@@ -266,6 +266,12 @@ static int aax_read_header(AVFormatContext *s)
                     return AVERROR_INVALIDDATA;
                 a->segments[r].start = start + a->data_offset;
                 a->segments[r].end   = a->segments[r].start + size;
+                if (r &&
+                    a->segments[r].start < a->segments[r-1].end &&
+                    a->segments[r].end   > a->segments[r-1].start) {
+                    ret = AVERROR_INVALIDDATA;
+                    goto fail;
+                }
             } else {
                 ret = AVERROR_INVALIDDATA;
                 goto fail;
