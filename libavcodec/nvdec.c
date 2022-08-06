@@ -516,6 +516,13 @@ static int nvdec_retrieve_data(void *logctx, AVFrame *frame)
         goto copy_fail;
     }
 
+    unmap_data->idx = cf->idx;
+    if (!(unmap_data->idx_ref     = av_buffer_ref(cf->idx_ref)) ||
+        !(unmap_data->decoder_ref = av_buffer_ref(cf->decoder_ref))) {
+        ret = AVERROR(ENOMEM);
+        goto copy_fail;
+    }
+
     frame->buf[1] = av_buffer_create((uint8_t *)unmap_data, sizeof(*unmap_data),
                                      nvdec_unmap_mapped_frame, (void*)devptr,
                                      AV_BUFFER_FLAG_READONLY);
@@ -531,10 +538,6 @@ static int nvdec_retrieve_data(void *logctx, AVFrame *frame)
         goto copy_fail;
     }
 
-    unmap_data->idx = cf->idx;
-    unmap_data->idx_ref = av_buffer_ref(cf->idx_ref);
-    unmap_data->decoder_ref = av_buffer_ref(cf->decoder_ref);
-
     av_pix_fmt_get_chroma_sub_sample(hwctx->sw_format, &shift_h, &shift_v);
     for (i = 0; frame->linesize[i]; i++) {
         frame->data[i] = (uint8_t*)(devptr + offset);
@@ -547,6 +550,10 @@ static int nvdec_retrieve_data(void *logctx, AVFrame *frame)
 copy_fail:
     if (!frame->buf[1]) {
         CHECK_CU(decoder->cvdl->cuvidUnmapVideoFrame(decoder->decoder, devptr));
+        if (unmap_data) {
+            av_buffer_unref(&unmap_data->idx_ref);
+            av_buffer_unref(&unmap_data->decoder_ref);
+        }
         av_freep(&unmap_data);
     } else {
         av_buffer_unref(&frame->buf[1]);
