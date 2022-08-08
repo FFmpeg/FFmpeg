@@ -50,26 +50,40 @@ static void av_noinline free_picture_tables(Picture *pic)
     }
 }
 
+static int make_table_writable(AVBufferRef **ref)
+{
+    AVBufferRef *old = *ref, *new;
+
+    if (av_buffer_is_writable(old))
+        return 0;
+    new = av_buffer_allocz(old->size);
+    if (!new)
+        return AVERROR(ENOMEM);
+    av_buffer_unref(ref);
+    *ref = new;
+    return 0;
+}
+
 static int make_tables_writable(Picture *pic)
 {
     int ret, i;
-#define MAKE_WRITABLE(table) \
+#define MAKE_WRITABLE(table, make_writable) \
 do {\
     if (pic->table &&\
-       (ret = av_buffer_make_writable(&pic->table)) < 0)\
+       (ret = make_writable(&pic->table)) < 0)\
     return ret;\
 } while (0)
 
-    MAKE_WRITABLE(mb_var_buf);
-    MAKE_WRITABLE(mc_mb_var_buf);
-    MAKE_WRITABLE(mb_mean_buf);
-    MAKE_WRITABLE(mbskip_table_buf);
-    MAKE_WRITABLE(qscale_table_buf);
-    MAKE_WRITABLE(mb_type_buf);
+    MAKE_WRITABLE(mb_var_buf,       av_buffer_make_writable);
+    MAKE_WRITABLE(mc_mb_var_buf,    av_buffer_make_writable);
+    MAKE_WRITABLE(mb_mean_buf,      av_buffer_make_writable);
+    MAKE_WRITABLE(mbskip_table_buf, make_table_writable);
+    MAKE_WRITABLE(qscale_table_buf, make_table_writable);
+    MAKE_WRITABLE(mb_type_buf,      make_table_writable);
 
     for (i = 0; i < 2; i++) {
-        MAKE_WRITABLE(motion_val_buf[i]);
-        MAKE_WRITABLE(ref_index_buf[i]);
+        MAKE_WRITABLE(motion_val_buf[i], make_table_writable);
+        MAKE_WRITABLE(ref_index_buf[i],  make_table_writable);
     }
 
     return 0;
