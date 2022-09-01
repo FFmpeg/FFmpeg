@@ -132,6 +132,7 @@ typedef struct MOVFragmentStreamInfo {
     int64_t next_trun_dts;
     int index_entry;
     MOVEncryptionIndex *encryption_index;
+    int stsd_id; // current fragment stsd_id
 } MOVFragmentStreamInfo;
 
 typedef struct MOVFragmentIndexItem {
