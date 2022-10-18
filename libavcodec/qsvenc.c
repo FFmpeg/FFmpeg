@@ -1454,8 +1454,8 @@ static int encode_frame(AVCodecContext *avctx, QSVEncContext *q,
     }
 #endif
 
-    if (q->set_encode_ctrl_cb) {
-        q->set_encode_ctrl_cb(avctx, frame, &qsv_frame->enc_ctrl);
+    if (q->set_encode_ctrl_cb && enc_ctrl) {
+        q->set_encode_ctrl_cb(avctx, frame, enc_ctrl);
     }
 
     sync = av_mallocz(sizeof(*sync));
