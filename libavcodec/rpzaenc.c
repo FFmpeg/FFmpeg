@@ -786,7 +786,7 @@ static int rpza_encode_frame(AVCodecContext *avctx, AVPacket *pkt,
     uint8_t *buf;
     int ret;
 
-    if ((ret = ff_alloc_packet2(avctx, pkt, 6LL * avctx->height * avctx->width, 0)) < 0)
+    if ((ret = ff_alloc_packet2(avctx, pkt, 4LL + 6LL * avctx->height * avctx->width, 0)) < 0)
         return ret;
 
     init_put_bits(&s->pb, pkt->data, pkt->size);
