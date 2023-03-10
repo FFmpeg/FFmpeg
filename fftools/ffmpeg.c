@@ -3291,7 +3291,7 @@ static void parse_forced_key_frames(char *kf, OutputStream *ost,
         if (next)
             *next++ = 0;
 
-        if (!memcmp(p, "chapters", 8)) {
+        if (strstr(p, "chapters") == p) {
 
             AVFormatContext *avf = output_files[ost->file_index]->ctx;
             int j;
