@@ -316,12 +316,13 @@ static int binkaudio_receive_frame(AVCodecContext *avctx, AVFrame *frame)
     /* get output buffer */
     frame->nb_samples = s->frame_len;
     if ((ret = ff_get_buffer(avctx, frame, 0)) < 0)
-        return ret;
+        goto fail;
 
     if (decode_block(s, (float **)frame->extended_data,
                      avctx->codec->id == AV_CODEC_ID_BINKAUDIO_DCT)) {
         av_log(avctx, AV_LOG_ERROR, "Incomplete packet\n");
-        return AVERROR_INVALIDDATA;
+        ret = AVERROR_INVALIDDATA;
+        goto fail;
     }
     get_bits_align32(gb);
     if (!get_bits_left(gb)) {
