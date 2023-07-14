@@ -2268,15 +2268,16 @@ static int copy_chapters(InputFile *ifile, OutputFile *ofile, AVFormatContext *o
 
 static int set_dispositions(OutputFile *of, AVFormatContext *ctx)
 {
-    int nb_streams[AVMEDIA_TYPE_NB]   = { 0 };
-    int have_default[AVMEDIA_TYPE_NB] = { 0 };
+    // indexed by type+1, because AVMEDIA_TYPE_UNKNOWN=-1
+    int nb_streams[AVMEDIA_TYPE_NB + 1]   = { 0 };
+    int have_default[AVMEDIA_TYPE_NB + 1] = { 0 };
     int have_manual = 0;
 
     // first, copy the input dispositions
     for (int i = 0; i < ctx->nb_streams; i++) {
         OutputStream *ost = output_streams[of->ost_index + i];
 
-        nb_streams[ost->st->codecpar->codec_type]++;
+        nb_streams[ost->st->codecpar->codec_type + 1]++;
 
         have_manual |= !!ost->disposition;
 
@@ -2284,7 +2285,7 @@ static int set_dispositions(OutputFile *of, AVFormatContext *ctx)
             ost->st->disposition = input_streams[ost->source_index]->st->disposition;
 
             if (ost->st->disposition & AV_DISPOSITION_DEFAULT)
-                have_default[ost->st->codecpar->codec_type] = 1;
+                have_default[ost->st->codecpar->codec_type + 1] = 1;
         }
     }
 
@@ -2320,12 +2321,12 @@ static int set_dispositions(OutputFile *of, AVFormatContext *ctx)
             OutputStream *ost = output_streams[of->ost_index + i];
             enum AVMediaType type = ost->st->codecpar->codec_type;
 
-            if (nb_streams[type] < 2 || have_default[type] ||
+            if (nb_streams[type + 1] < 2 || have_default[type + 1] ||
                 ost->st->disposition & AV_DISPOSITION_ATTACHED_PIC)
                 continue;
 
             ost->st->disposition |= AV_DISPOSITION_DEFAULT;
-            have_default[type] = 1;
+            have_default[type + 1] = 1;
         }
     }
 
