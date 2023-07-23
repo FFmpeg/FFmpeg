@@ -2183,7 +2183,7 @@ void mpv_reconstruct_mb_internal(MpegEncContext *s, int16_t block[12][64],
                         int hsub = i ? s->chroma_x_shift : 0;
                         int lowres = lowres_flag ? s->avctx->lowres : 0;
                         int step = 1 << lowres;
-                        dest_pcm[i] += (linesize[i] / 2) * ((16 >> vsub) - 1);
+                        dest_pcm[i] += (linesize[i] / 2) * ((16 >> vsub + lowres) - 1);
                         for (h = (16 >> (vsub + lowres)) - 1; h >= 0; h--){
                             for (w = (16 >> (hsub + lowres)) - 1, idx = 0; w >= 0; w--, idx += step)
                                 dest_pcm[i][w] = src[idx];
