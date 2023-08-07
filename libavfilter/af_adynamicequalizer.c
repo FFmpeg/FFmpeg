@@ -223,7 +223,7 @@ static int filter_channels(AVFilterContext *ctx, void *arg, int jobnr, int nb_jo
                 break;
             case 2:
                 k = 1. / tqfactor;
-                g = fg / sqrt(gain);
+                g = fg * sqrt(gain);
 
                 fa[0] = 1. / (1. + g * (g + k));
                 fa[1] = g * fa[0];
