@@ -160,4 +160,10 @@ void ff_dnn_uninit(DnnContext *ctx)
         (ctx->dnn_module->free_model)(&ctx->model);
         av_freep(&ctx->dnn_module);
     }
+    if (ctx->model_outputnames) {
+        for (int i = 0; i < ctx->nb_outputs; i++)
+            av_free(ctx->model_outputnames[i]);
+
+        av_freep(&ctx->model_outputnames);
+    }
 }
