@@ -117,6 +117,28 @@ static int get_channel(char **map, uint64_t *ch, char delim)
     return 0;
 }
 
+static int check_idx_and_id(AVFilterContext *ctx, int channel_idx, uint64_t channel, uint64_t ch_layout, int nb_channels, const char *io)
+{
+    char layout_name[256];
+
+    if (channel_idx < 0 || channel_idx >= nb_channels) {
+        av_get_channel_layout_string(layout_name, sizeof(layout_name),
+                                     nb_channels, ch_layout);
+        if (channel) {
+            av_log(ctx, AV_LOG_ERROR,
+                   "%sput channel '%s' not available from %sput layout '%s'\n",
+                   io, av_get_channel_name(channel), io, layout_name);
+        } else {
+            av_log(ctx, AV_LOG_ERROR,
+                   "%sput channel #%d not available from %sput layout '%s'\n",
+                   io, channel_idx, io, layout_name);
+        }
+        return AVERROR(EINVAL);
+    }
+
+    return 0;
+}
+
 static av_cold int channelmap_init(AVFilterContext *ctx)
 {
     ChannelMapContext *s = ctx->priv;
@@ -346,10 +368,7 @@ static int channelmap_config_input(AVFilterLink *inlink)
 {
     AVFilterContext *ctx = inlink->dst;
     ChannelMapContext *s = ctx->priv;
-    int nb_channels = inlink->channels;
     int i, err = 0;
-    const char *channel_name;
-    char layout_name[256];
 
     for (i = 0; i < s->nch; i++) {
         struct ChannelMap *m = &s->map[i];
@@ -359,21 +378,8 @@ static int channelmap_config_input(AVFilterLink *inlink)
                 inlink->channel_layout, m->in_channel);
         }
 
-        if (m->in_channel_idx < 0 || m->in_channel_idx >= nb_channels) {
-            av_get_channel_layout_string(layout_name, sizeof(layout_name),
-                                         nb_channels, inlink->channel_layout);
-            if (m->in_channel) {
-                channel_name = av_get_channel_name(m->in_channel);
-                av_log(ctx, AV_LOG_ERROR,
-                       "input channel '%s' not available from input layout '%s'\n",
-                       channel_name, layout_name);
-            } else {
-                av_log(ctx, AV_LOG_ERROR,
-                       "input channel #%d not available from input layout '%s'\n",
-                       m->in_channel_idx, layout_name);
-            }
+        if (check_idx_and_id(ctx, m->in_channel_idx, m->in_channel, inlink->channel_layout, inlink->channels, "in") < 0)
             err = AVERROR(EINVAL);
-        }
     }
 
     return err;
