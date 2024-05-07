@@ -380,7 +380,6 @@ static DNNReturnType init_model_ov(OVModel *ov_model, const char *input_name, co
     return DNN_SUCCESS;
 
 err:
-    ff_dnn_free_model_ov(&ov_model->model);
     return DNN_ERROR;
 }
 
