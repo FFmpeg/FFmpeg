@@ -2315,6 +2315,7 @@ SYSTEM_FUNCS="
     strerror_r
     sysconf
     sysctl
+    tempnam
     usleep
     UTGetOSTypeFromString
     VirtualAlloc
@@ -6284,6 +6285,7 @@ check_struct "sys/stat.h" "struct stat" st_mtim.tv_nsec -D_BSD_SOURCE
 check_func  strerror_r
 check_func  sysconf
 check_func  sysctl
+check_func  tempnam
 check_func  usleep
 
 check_func_headers conio.h kbhit
