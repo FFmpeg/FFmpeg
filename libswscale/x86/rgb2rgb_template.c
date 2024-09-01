@@ -1903,10 +1903,16 @@ static void RENAME(deinterleaveBytes)(const uint8_t *src, uint8_t *dst1, uint8_t
                                       int width, int height, int srcStride,
                                       int dst1Stride, int dst2Stride)
 {
+    const int mmsize = COMPILE_TEMPLATE_SSE2 ? 16 : 8;
     int h;
 
     for (h = 0; h < height; h++) {
-        RENAME(ff_nv12ToUV)(dst1, dst2, NULL, src, NULL, width, NULL);
+        if (width >= mmsize)
+            RENAME(ff_nv12ToUV)(dst1, dst2, NULL, src, NULL, width - mmsize + 1, NULL);
+        for (int w = (width & ~(mmsize - 1)); w < width; w++) {
+            dst1[w] = src[2*w+0];
+            dst2[w] = src[2*w+1];
+        }
         src  += srcStride;
         dst1 += dst1Stride;
         dst2 += dst2Stride;
