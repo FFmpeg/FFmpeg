@@ -1824,7 +1824,12 @@ static void RENAME(deinterleaveBytes)(const uint8_t *src, uint8_t *dst1, uint8_t
     int h;
 
     for (h = 0; h < height; h++) {
-        RENAME(ff_nv12ToUV)(dst1, dst2, NULL, src, NULL, width, NULL);
+        if (width >= 16)
+            RENAME(ff_nv12ToUV)(dst1, dst2, NULL, src, NULL, width - 15, NULL);
+        for (int w = (width & (~15)); w < width; w++) {
+            dst1[w] = src[2*w+0];
+            dst2[w] = src[2*w+1];
+        }
         src  += srcStride;
         dst1 += dst1Stride;
         dst2 += dst2Stride;
