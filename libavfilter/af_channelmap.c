@@ -54,15 +54,16 @@ enum MappingMode {
     MAP_PAIR_STR_STR
 };
 
-#define MAX_CH 64
 typedef struct ChannelMapContext {
     const AVClass *class;
     char *mapping_str;
     char *channel_layout_str;
     uint64_t output_layout;
-    struct ChannelMap map[MAX_CH];
+    struct ChannelMap *map;
     int nch;
     enum MappingMode mode;
+
+    uint8_t **source_planes;
 } ChannelMapContext;
 
 #define OFFSET(x) offsetof(ChannelMapContext, x)
@@ -78,6 +79,13 @@ static const AVOption channelmap_options[] = {
 
 AVFILTER_DEFINE_CLASS(channelmap);
 
+static void channelmap_uninit(AVFilterContext *ctx)
+{
+    ChannelMapContext *s = ctx->priv;
+    av_freep(&s->map);
+    av_freep(&s->source_planes);
+}
+
 static char* split(char *message, char delim) {
     char *next = strchr(message, delim);
     if (next)
@@ -85,7 +93,7 @@ static char* split(char *message, char delim) {
     return next;
 }
 
-static int get_channel_idx(char **map, int *ch, char delim, int max_nb_channels)
+static int get_channel_idx(char **map, int *ch, char delim)
 {
     char *next;
     int len;
@@ -99,7 +107,7 @@ static int get_channel_idx(char **map, int *ch, char delim, int max_nb_channels)
     sscanf(*map, "%d%n", ch, &n);
     if (n != len)
         return AVERROR(EINVAL);
-    if (*ch < 0 || *ch >= max_nb_channels)
+    if (*ch < 0)
         return AVERROR(EINVAL);
     *map = next;
     return 0;
@@ -181,25 +189,23 @@ static av_cold int channelmap_init(AVFilterContext *ctx)
             if (*++sep)  // Allow trailing comma
                 map_entries++;
         }
-    }
 
-    if (map_entries > MAX_CH) {
-        av_log(ctx, AV_LOG_ERROR, "Too many channels mapped: '%d'.\n", map_entries);
-        return AVERROR(EINVAL);
-    }
-
-    for (i = 0; i < MAX_CH; i++) {
-        s->map[i].in_channel_idx  = -1;
-        s->map[i].out_channel_idx = -1;
+        s->map = av_calloc(map_entries, sizeof(*s->map));
+        if (!s->map)
+            return AVERROR(ENOMEM);
     }
 
     for (i = 0; i < map_entries; i++) {
         int in_ch_idx = -1, out_ch_idx = -1;
         uint64_t in_ch = 0, out_ch = 0;
         static const char err[] = "Failed to parse channel map\n";
+
+        s->map[i].in_channel_idx  = -1;
+        s->map[i].out_channel_idx = -1;
+
         switch (mode) {
         case MAP_ONE_INT:
-            if (get_channel_idx(&mapping, &in_ch_idx, separator, MAX_CH) < 0) {
+            if (get_channel_idx(&mapping, &in_ch_idx, separator) < 0) {
                 av_log(ctx, AV_LOG_ERROR, err);
                 return AVERROR(EINVAL);
             }
@@ -215,8 +221,8 @@ static av_cold int channelmap_init(AVFilterContext *ctx)
             s->map[i].out_channel_idx = i;
             break;
         case MAP_PAIR_INT_INT:
-            if (get_channel_idx(&mapping, &in_ch_idx, '-', MAX_CH) < 0 ||
-                get_channel_idx(&mapping, &out_ch_idx, separator, MAX_CH) < 0) {
+            if (get_channel_idx(&mapping, &in_ch_idx, '-') < 0 ||
+                get_channel_idx(&mapping, &out_ch_idx, separator) < 0) {
                 av_log(ctx, AV_LOG_ERROR, err);
                 return AVERROR(EINVAL);
             }
@@ -224,7 +230,7 @@ static av_cold int channelmap_init(AVFilterContext *ctx)
             s->map[i].out_channel_idx = out_ch_idx;
             break;
         case MAP_PAIR_INT_STR:
-            if (get_channel_idx(&mapping, &in_ch_idx, '-', MAX_CH) < 0 ||
+            if (get_channel_idx(&mapping, &in_ch_idx, '-') < 0 ||
                 get_channel(&mapping, &out_ch, separator) < 0) {
                 av_log(ctx, AV_LOG_ERROR, err);
                 return AVERROR(EINVAL);
@@ -235,7 +241,7 @@ static av_cold int channelmap_init(AVFilterContext *ctx)
             break;
         case MAP_PAIR_STR_INT:
             if (get_channel(&mapping, &in_ch, '-') < 0 ||
-                get_channel_idx(&mapping, &out_ch_idx, separator, MAX_CH) < 0) {
+                get_channel_idx(&mapping, &out_ch_idx, separator) < 0) {
                 av_log(ctx, AV_LOG_ERROR, err);
                 return AVERROR(EINVAL);
             }
@@ -269,6 +275,11 @@ static av_cold int channelmap_init(AVFilterContext *ctx)
         if (mode == MAP_NONE) {
             int i;
             s->nch = av_get_channel_layout_nb_channels(fmt);
+
+            s->map = av_calloc(s->nch, sizeof(*s->map));
+            if (!s->map)
+                return AVERROR(ENOMEM);
+
             for (i = 0; i < s->nch; i++) {
                 s->map[i].in_channel_idx  = i;
                 s->map[i].out_channel_idx = i;
@@ -345,10 +356,9 @@ static int channelmap_filter_frame(AVFilterLink *inlink, AVFrame *buf)
     const int nch_in = inlink->channels;
     const int nch_out = s->nch;
     int ch;
-    uint8_t *source_planes[MAX_CH];
 
-    memcpy(source_planes, buf->extended_data,
-           nch_in * sizeof(source_planes[0]));
+    memcpy(s->source_planes, buf->extended_data,
+           nch_in * sizeof(s->source_planes[0]));
 
     if (nch_out > nch_in) {
         if (nch_out > FF_ARRAY_ELEMS(buf->data)) {
@@ -372,7 +382,7 @@ static int channelmap_filter_frame(AVFilterLink *inlink, AVFrame *buf)
 
     for (ch = 0; ch < nch_out; ch++) {
         buf->extended_data[s->map[ch].out_channel_idx] =
-            source_planes[s->map[ch].in_channel_idx];
+            s->source_planes[s->map[ch].in_channel_idx];
     }
 
     if (buf->data != buf->extended_data)
@@ -403,6 +413,12 @@ static int channelmap_config_input(AVFilterLink *inlink)
             err = AVERROR(EINVAL);
     }
 
+    av_freep(&s->source_planes);
+    s->source_planes = av_calloc(inlink->channels,
+                                 sizeof(*s->source_planes));
+    if (!s->source_planes)
+        return AVERROR(ENOMEM);
+
     return err;
 }
 
@@ -429,6 +445,7 @@ AVFilter ff_af_channelmap = {
     .name          = "channelmap",
     .description   = NULL_IF_CONFIG_SMALL("Remap audio channels."),
     .init          = channelmap_init,
+    .uninit        = channelmap_uninit,
     .query_formats = channelmap_query_formats,
     .priv_size     = sizeof(ChannelMapContext),
     .priv_class    = &channelmap_class,
