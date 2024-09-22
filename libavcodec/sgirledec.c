@@ -115,6 +115,9 @@ static int sgirle_decode_frame(AVCodecContext *avctx, void *data,
     AVFrame *frame = data;
     int ret;
 
+    if (avpkt->size * 192ll / 2 < avctx->width * avctx->height)
+        return AVERROR_INVALIDDATA;
+
     if ((ret = ff_get_buffer(avctx, frame, 0)) < 0)
         return ret;
 
