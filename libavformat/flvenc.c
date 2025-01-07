@@ -537,7 +537,12 @@ static void flv_write_codec_header(AVFormatContext* s, AVCodecParameters* par, i
             avio_w8(pb, par->codec_tag | FLV_FRAME_KEY); // flags
             avio_w8(pb, 0); // AVC sequence header
             avio_wb24(pb, 0); // composition time
-            ff_isom_write_avcc(pb, par->extradata, par->extradata_size);
+            if (par->codec_id == AV_CODEC_ID_H264)
+                ff_isom_write_avcc(pb, par->extradata, par->extradata_size);
+            else if (par->codec_id == AV_CODEC_ID_MPEG4)
+                avio_write(pb, par->extradata, par->extradata_size);
+            else
+                av_assert0(0);
         }
         data_size = avio_tell(pb) - pos;
         avio_seek(pb, -data_size - 10, SEEK_CUR);
