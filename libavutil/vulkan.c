@@ -2127,10 +2127,12 @@ void ff_vk_pipeline_free(FFVulkanContext *s, FFVulkanPipeline *pl)
         av_free(set->binding_offset);
     }
 
-    for (int i = 0; i < pl->nb_descriptor_sets; i++)
-        if (pl->desc_layout[i])
-            vk->DestroyDescriptorSetLayout(s->hwctx->act_dev, pl->desc_layout[i],
-                                           s->hwctx->alloc);
+    if (pl->desc_layout) {
+        for (int i = 0; i < pl->nb_descriptor_sets; i++)
+            if (pl->desc_layout[i])
+                vk->DestroyDescriptorSetLayout(s->hwctx->act_dev, pl->desc_layout[i],
+                                               s->hwctx->alloc);
+    }
 
     if (pl->desc_pool)
         vk->DestroyDescriptorPool(s->hwctx->act_dev, pl->desc_pool,
