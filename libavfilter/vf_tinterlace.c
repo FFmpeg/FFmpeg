@@ -231,7 +231,11 @@ static int config_out_props(AVFilterLink *outlink)
     if (tinterlace->mode == MODE_PAD) {
         uint8_t black[4] = { 0, 0, 0, 16 };
         int ret;
-        ff_draw_init(&tinterlace->draw, outlink->format, 0);
+        ret = ff_draw_init(&tinterlace->draw, outlink->format, 0);
+        if (ret < 0) {
+            av_log(ctx, AV_LOG_ERROR, "Failed to initialize FFDrawContext\n");
+            return ret;
+        }
         ff_draw_color(&tinterlace->draw, &tinterlace->color, black);
         if (ff_fmt_is_in(outlink->format, full_scale_yuvj_pix_fmts))
             tinterlace->color.comp[0].u8[0] = 0;
