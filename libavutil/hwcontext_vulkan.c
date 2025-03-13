@@ -3811,7 +3811,7 @@ static int copy_buffer_data(AVHWFramesContext *hwfc, AVBufferRef *buf,
         .size   = VK_WHOLE_SIZE,
     };
 
-    if (!(vkbuf->flags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) && !upload) {
+    if (!upload && !(vkbuf->flags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)) {
         ret = vk->InvalidateMappedMemoryRanges(hwctx->act_dev, 1,
                                                &flush_info);
         if (ret != VK_SUCCESS) {
@@ -3821,15 +3821,25 @@ static int copy_buffer_data(AVHWFramesContext *hwfc, AVBufferRef *buf,
         }
     }
 
-    for (int i = 0; i < planes; i++)
-        av_image_copy_plane(vkbuf->mapped_mem + region[i].bufferOffset,
-                            region[i].bufferRowLength,
-                            swf->data[i],
-                            swf->linesize[i],
-                            swf->linesize[i],
-                            region[i].imageExtent.height);
+    if (upload) {
+        for (int i = 0; i < planes; i++)
+            av_image_copy_plane(vkbuf->mapped_mem + region[i].bufferOffset,
+                                region[i].bufferRowLength,
+                                swf->data[i],
+                                swf->linesize[i],
+                                swf->linesize[i],
+                                region[i].imageExtent.height);
+    } else {
+        for (int i = 0; i < planes; i++)
+            av_image_copy_plane(swf->data[i],
+                                swf->linesize[i],
+                                vkbuf->mapped_mem + region[i].bufferOffset,
+                                region[i].bufferRowLength,
+                                swf->linesize[i],
+                                region[i].imageExtent.height);
+    }
 
-    if (!(vkbuf->flags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) && upload) {
+    if (upload && !(vkbuf->flags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)) {
         ret = vk->FlushMappedMemoryRanges(hwctx->act_dev, 1,
                                           &flush_info);
         if (ret != VK_SUCCESS) {
