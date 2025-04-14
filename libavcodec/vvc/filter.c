@@ -1031,14 +1031,6 @@ static void alf_filter_luma(VVCLocalContext *lc, uint8_t *dst, const uint8_t *sr
     fc->vvcdsp.alf.filter[LUMA](dst, dst_stride, src, src_stride, width, height, coeff, clip, vb_pos);
 }
 
-static int alf_clip_from_idx(const VVCFrameContext *fc, const int idx)
-{
-    const VVCSPS *sps  = fc->ps.sps;
-    const int offset[] = {0, 3, 5, 7};
-
-    return 1 << (sps->bit_depth - offset[idx]);
-}
-
 static void alf_filter_chroma(VVCLocalContext *lc, uint8_t *dst, const uint8_t *src,
     const ptrdiff_t dst_stride, const ptrdiff_t src_stride, const int c_idx,
     const int width, const int height, const int vb_pos, const ALFParams *alf)
@@ -1048,11 +1040,13 @@ static void alf_filter_chroma(VVCLocalContext *lc, uint8_t *dst, const uint8_t *
     const VVCALF *aps             = fc->ps.alf_list[rsh->sh_alf_aps_id_chroma];
     const int idx                 = alf->alf_ctb_filter_alt_idx[c_idx - 1];
     const int16_t *coeff          = aps->chroma_coeff[idx];
-    int16_t clip[ALF_NUM_COEFF_CHROMA];
+    union {
+        int16_t narrow[ALF_NUM_COEFF_CHROMA * 2];
+        int wide[ALF_NUM_COEFF_CHROMA];
+    } clips;
+    int16_t *clip = fc->ps.sps->bit_depth > 12 ? (int16_t *)clips.wide : clips.narrow;
 
-    for (int i = 0; i < ALF_NUM_COEFF_CHROMA; i++)
-        clip[i] = alf_clip_from_idx(fc, aps->chroma_clip_idx[idx][i]);
-
+    fc->vvcdsp.alf.get_clip_from_idx(clip, aps->chroma_clip_idx[idx]);
     fc->vvcdsp.alf.filter[CHROMA](dst, dst_stride, src, src_stride, width, height, coeff, clip, vb_pos);
 }
 
