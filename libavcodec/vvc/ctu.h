@@ -445,10 +445,10 @@ typedef struct VVCLocalContext {
             DECLARE_ALIGNED(32, uint8_t, edge_emu_buffer)[EDGE_EMU_BUFFER_STRIDE * EDGE_EMU_BUFFER_STRIDE * 2];
             /* *4: tpixel is int for bit depths greater than 12 */
             DECLARE_ALIGNED(32, uint8_t, scaled_tmp)[EDGE_EMU_BUFFER_STRIDE * MAX_PB_SIZE * sizeof(int)];
-            DECLARE_ALIGNED(32, int16_t, tmp)[MAX_PB_SIZE * MAX_PB_SIZE];
-            DECLARE_ALIGNED(32, int16_t, tmp1)[MAX_PB_SIZE * MAX_PB_SIZE];
+            DECLARE_ALIGNED(32, int16_t, tmp)[MAX_PB_SIZE * MAX_PB_SIZE * 2];
+            DECLARE_ALIGNED(32, int16_t, tmp1)[MAX_PB_SIZE * MAX_PB_SIZE * 2];
             union {
-                DECLARE_ALIGNED(32, int16_t, prof_tmp)[MAX_PB_SIZE * MAX_PB_SIZE];
+                DECLARE_ALIGNED(32, int16_t, prof_tmp)[MAX_PB_SIZE * MAX_PB_SIZE * 2];
                 DECLARE_ALIGNED(32, uint8_t, ciip_tmp)[MAX_PB_SIZE * MAX_PB_SIZE * 2];
             };
         } pred; ///< only accessed in ff_vvc_predict_inter() and ff_vvc_predict_ciip()
