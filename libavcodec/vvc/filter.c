@@ -1027,6 +1027,11 @@ static void alf_filter_luma(VVCLocalContext *lc, uint8_t *dst, const uint8_t *sr
     int16_t *coeff            = lc->alf.coeff_tmp;
     int16_t *clip             = lc->alf.clip_tmp;
 
+    av_assert0(ALF_MAX_FILTER_SIZE * sizeof(*coeff) <= sizeof(lc->alf.coeff_tmp));
+    av_assert0(ALF_MAX_FILTER_SIZE *
+               (fc->ps.sps->bit_depth > 12 ? sizeof(int) : sizeof(int16_t)) <=
+               sizeof(lc->alf.clip_tmp));
+
     alf_get_coeff_and_clip(lc, coeff, clip, src, src_stride, width, height, vb_pos, alf);
     fc->vvcdsp.alf.filter[LUMA](dst, dst_stride, src, src_stride, width, height, coeff, clip, vb_pos);
 }
