@@ -32,6 +32,7 @@
 #include "me_cmp.h"
 #include "vlc.h"
 #include "idctdsp.h"
+#include "pixblockdsp.h"
 
 typedef struct DVwork_chunk {
     uint16_t buf_offset;
@@ -56,6 +57,8 @@ typedef struct DVVideoContext {
     IDCTDSPContext idsp;
 
     int quant_deadzone;
+
+    PixblockDSPContext pdsp;
 } DVVideoContext;
 
 enum dv_section_type {
