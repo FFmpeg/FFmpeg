@@ -47,6 +47,9 @@ typedef struct ASV1Context {
     IDCTDSPContext idsp;
     PixblockDSPContext pdsp;
     PutBitContext pb;
+    void (*get_pixels)(int16_t *av_restrict block,
+                       const uint8_t *pixels,
+                       ptrdiff_t stride);
     GetBitContext gb;
     ScanTable scantable;
     int inv_qscale;
