@@ -27,12 +27,13 @@
 static void av_always_inline FUNC(put_scaled)(uint8_t *_dst, const ptrdiff_t _dst_stride,
     const uint8_t *const _src, ptrdiff_t _src_stride, const int src_height,
     const int _x, const int _y, const int dx, const int dy,
-    const int height, const int8_t *hf, const int8_t *vf, const int width, const int is_uni, const int is_chroma)
+    const int height, const int8_t *hf, const int8_t *vf, const int width, const int is_uni, const int is_chroma,
+    uint8_t *_tmp_array)
 {
-    int16_t tmp_array[TMP_STRIDE * MAX_PB_SIZE];
-    int16_t *tmp                 = tmp_array;
-    pixel *dst                   = (pixel*)_dst;
-    int16_t *dst16               = (int16_t*)_dst;
+    tpixel *tmp_array            = (tpixel *)_tmp_array;
+    tpixel *tmp                  = tmp_array;
+    pixel *dst                   = (pixel *)_dst;
+    tpixel *dst16                = (tpixel *)_dst;
     const ptrdiff_t dst_stride   = _dst_stride / sizeof(pixel);
     const ptrdiff_t src_stride   = _src_stride / sizeof(pixel);
     const int shift              = FFMAX(2, 14 - BIT_DEPTH);
@@ -40,7 +41,8 @@ static void av_always_inline FUNC(put_scaled)(uint8_t *_dst, const ptrdiff_t _ds
     const int taps               = is_chroma ? VVC_INTER_CHROMA_TAPS : VVC_INTER_LUMA_TAPS;
     const int extra              = is_chroma ? CHROMA_EXTRA : LUMA_EXTRA;
     const int extra_before       = is_chroma ? CHROMA_EXTRA_BEFORE : LUMA_EXTRA_BEFORE;
-    const int shift1             = 6 - is_chroma;
+    const int shift1             = FFMIN(4, BIT_DEPTH - 8);
+    const int shift_x            = 6 - is_chroma;
     const int shift2             = 4 + is_chroma;
     const int x0                 = SCALED_INT(_x);
     const int y0                 = SCALED_INT(_y);
@@ -48,12 +50,12 @@ static void av_always_inline FUNC(put_scaled)(uint8_t *_dst, const ptrdiff_t _ds
     for (int i = 0; i < width; i++) {
         const int tx         = _x + dx * i;
         const int x          = SCALED_INT(tx) - x0;
-        const int mx         = av_zero_extend(tx >> shift1, shift2);
+        const int mx         = av_zero_extend(tx >> shift_x, shift2);
         const int8_t *filter = hf + mx * taps;
         const pixel *src     = (pixel*)_src - extra_before * src_stride;
 
         for (int j = 0; j < src_height + extra; j++) {
-            tmp[j] = (is_chroma ? CHROMA_FILTER(src, 1) : LUMA_FILTER(src, 1)) >> (BIT_DEPTH - 8);
+            tmp[j] = (is_chroma ? CHROMA_FILTER(src, 1) : LUMA_FILTER(src, 1)) >> shift1;
             src += src_stride;
         }
         tmp += TMP_STRIDE;
@@ -62,7 +64,7 @@ static void av_always_inline FUNC(put_scaled)(uint8_t *_dst, const ptrdiff_t _ds
     for (int i = 0; i < height; i++) {
         const int ty         = _y + dy * i;
         const int x          = SCALED_INT(ty) - y0;
-        const int mx         = av_zero_extend(ty >> shift1, shift2);
+        const int mx         = av_zero_extend(ty >> shift_x, shift2);
         const int8_t *filter = vf + mx * taps;
 
         tmp = tmp_array + extra_before;
@@ -84,42 +86,43 @@ static void av_always_inline FUNC(put_scaled)(uint8_t *_dst, const ptrdiff_t _ds
 static void FUNC(put_luma_scaled)(int16_t *_dst,
     const uint8_t *_src, ptrdiff_t _src_stride, const int src_height,
     const int x, const int y, const int dx, const int dy,
-    const int height, const int8_t *hf, const int8_t *vf, const int width)
+    const int height, const int8_t *hf, const int8_t *vf, const int width, uint8_t *tmp_array)
 {
-    FUNC(put_scaled)((uint8_t *)_dst, MAX_PB_SIZE * sizeof(pixel), _src, _src_stride, src_height, x, y, dx, dy, height, hf, vf, width, 0, 0);
+    FUNC(put_scaled)((uint8_t *)_dst, MAX_PB_SIZE * sizeof(pixel), _src, _src_stride, src_height, x, y, dx, dy, height, hf, vf, width, 0, 0, tmp_array);
 }
 
 static void FUNC(put_chroma_scaled)(int16_t *_dst,
     const uint8_t *_src, ptrdiff_t _src_stride, const int src_height,
     const int x, const int y, const int dx, const int dy,
-    const int height, const int8_t *hf, const int8_t *vf, const int width)
+    const int height, const int8_t *hf, const int8_t *vf, const int width, uint8_t *tmp_array)
 {
-    FUNC(put_scaled)((uint8_t *)_dst, MAX_PB_SIZE * sizeof(pixel), _src, _src_stride, src_height, x, y, dx, dy, height, hf, vf, width, 0, 1);
+    FUNC(put_scaled)((uint8_t *)_dst, MAX_PB_SIZE * sizeof(pixel), _src, _src_stride, src_height, x, y, dx, dy, height, hf, vf, width, 0, 1, tmp_array);
 }
 
 static void FUNC(put_uni_luma_scaled)(uint8_t *_dst, const ptrdiff_t _dst_stride,
     const uint8_t *_src, ptrdiff_t _src_stride, const int src_height,
     const int x, const int y, const int dx, const int dy,
-    const int height, const int8_t *hf, const int8_t *vf, const int width)
+    const int height, const int8_t *hf, const int8_t *vf, const int width, uint8_t *tmp_array)
 {
-    FUNC(put_scaled)(_dst, _dst_stride, _src, _src_stride, src_height, x, y, dx, dy, height, hf, vf, width, 1, 0);
+    FUNC(put_scaled)(_dst, _dst_stride, _src, _src_stride, src_height, x, y, dx, dy, height, hf, vf, width, 1, 0, tmp_array);
 }
 
 static void FUNC(put_uni_chroma_scaled)(uint8_t *_dst, const ptrdiff_t _dst_stride,
     const uint8_t *_src, ptrdiff_t _src_stride, const int src_height,
     const int x, const int y, const int dx, const int dy,
-    const int height, const int8_t *hf, const int8_t *vf, const int width)
+    const int height, const int8_t *hf, const int8_t *vf, const int width, uint8_t *tmp_array)
 {
-    FUNC(put_scaled)(_dst, _dst_stride, _src, _src_stride, src_height, x, y, dx, dy, height, hf, vf, width, 1, 1);
+    FUNC(put_scaled)(_dst, _dst_stride, _src, _src_stride, src_height, x, y, dx, dy, height, hf, vf, width, 1, 1, tmp_array);
 }
 
 static void av_always_inline FUNC(put_uni_w_scaled)(uint8_t *_dst, const ptrdiff_t _dst_stride,
     const uint8_t *const _src, ptrdiff_t _src_stride, const int src_height,
     const int _x, const int _y, const int dx, const int dy, const int denom, const int wx, const int _ox,
-    const int height, const int8_t *hf, const int8_t *vf, const int width, const int is_chroma)
+    const int height, const int8_t *hf, const int8_t *vf, const int width, const int is_chroma,
+    uint8_t *_tmp_array)
 {
-    int16_t tmp_array[TMP_STRIDE * MAX_PB_SIZE];
-    int16_t *tmp                 = tmp_array;
+    tpixel *tmp_array            = (tpixel *)_tmp_array;
+    tpixel *tmp                  = tmp_array;
     pixel *dst                   = (pixel*)_dst;
     const ptrdiff_t dst_stride   = _dst_stride / sizeof(pixel);
     const ptrdiff_t src_stride   = _src_stride / sizeof(pixel);
@@ -129,7 +132,8 @@ static void av_always_inline FUNC(put_uni_w_scaled)(uint8_t *_dst, const ptrdiff
     const int taps               = is_chroma ? VVC_INTER_CHROMA_TAPS : VVC_INTER_LUMA_TAPS;
     const int extra              = is_chroma ? CHROMA_EXTRA : LUMA_EXTRA;
     const int extra_before       = is_chroma ? CHROMA_EXTRA_BEFORE : LUMA_EXTRA_BEFORE;
-    const int shift1             = 6 - is_chroma;
+    const int shift1             = FFMIN(4, BIT_DEPTH - 8);
+    const int shift_x            = 6 - is_chroma;
     const int shift2             = 4 + is_chroma;
     const int x0                 = SCALED_INT(_x);
     const int y0                 = SCALED_INT(_y);
@@ -137,12 +141,12 @@ static void av_always_inline FUNC(put_uni_w_scaled)(uint8_t *_dst, const ptrdiff
     for (int i = 0; i < width; i++) {
         const int tx         = _x + dx * i;
         const int x          = SCALED_INT(tx) - x0;
-        const int mx         = av_zero_extend(tx >> shift1, shift2);
+        const int mx         = av_zero_extend(tx >> shift_x, shift2);
         const int8_t *filter = hf + mx * taps;
         const pixel *src     = (pixel*)_src - extra_before * src_stride;
 
         for (int j = 0; j < src_height + extra; j++) {
-            tmp[j] = (is_chroma ? CHROMA_FILTER(src, 1) : LUMA_FILTER(src, 1)) >> (BIT_DEPTH - 8);
+            tmp[j] = (is_chroma ? CHROMA_FILTER(src, 1) : LUMA_FILTER(src, 1)) >> shift1;
             src += src_stride;
         }
         tmp += TMP_STRIDE;
@@ -151,7 +155,7 @@ static void av_always_inline FUNC(put_uni_w_scaled)(uint8_t *_dst, const ptrdiff
     for (int i = 0; i < height; i++) {
         const int ty         = _y + dy * i;
         const int x          = SCALED_INT(ty) - y0;
-        const int mx         = av_zero_extend(ty >> shift1, shift2);
+        const int mx         = av_zero_extend(ty >> shift_x, shift2);
         const int8_t *filter = vf + mx * taps;
 
         tmp = tmp_array + extra_before;
@@ -167,17 +171,17 @@ static void av_always_inline FUNC(put_uni_w_scaled)(uint8_t *_dst, const ptrdiff
 static void FUNC(put_uni_luma_w_scaled)(uint8_t *_dst, const ptrdiff_t _dst_stride,
     const uint8_t *_src, ptrdiff_t _src_stride, const int src_height,
     const int x, const int y, const int dx, const int dy, const int height,
-    const int denom, const int wx, const int ox, const int8_t *hf, const int8_t *vf, const int width)
+    const int denom, const int wx, const int ox, const int8_t *hf, const int8_t *vf, const int width, uint8_t *tmp_array)
 {
-    FUNC(put_uni_w_scaled)(_dst, _dst_stride, _src, _src_stride, src_height, x, y, dx, dy, denom, wx, ox, height, hf, vf, width, 0);
+    FUNC(put_uni_w_scaled)(_dst, _dst_stride, _src, _src_stride, src_height, x, y, dx, dy, denom, wx, ox, height, hf, vf, width, 0, tmp_array);
 }
 
 static void FUNC(put_uni_chroma_w_scaled)(uint8_t *_dst, const ptrdiff_t _dst_stride,
     const uint8_t *_src, ptrdiff_t _src_stride, const int src_height,
     const int x, const int y, const int dx, const int dy, const int height,
-    const int denom, const int wx, const int ox, const int8_t *hf, const int8_t *vf, const int width)
+    const int denom, const int wx, const int ox, const int8_t *hf, const int8_t *vf, const int width, uint8_t *tmp_array)
 {
-    FUNC(put_uni_w_scaled)(_dst, _dst_stride, _src, _src_stride, src_height, x, y, dx, dy,  denom, wx, ox, height, hf, vf, width, 1);
+    FUNC(put_uni_w_scaled)(_dst, _dst_stride, _src, _src_stride, src_height, x, y, dx, dy, denom, wx, ox, height, hf, vf, width, 1, tmp_array);
 }
 
 #undef TMP_STRIDE
