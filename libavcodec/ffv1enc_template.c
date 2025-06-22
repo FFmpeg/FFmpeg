@@ -23,7 +23,7 @@
 #include "ffv1_template.c"
 
 static av_always_inline int RENAME(encode_line)(FFV1Context *s, int w,
-                                                TYPE *sample[3],
+                                                TYPE *const sample[3],
                                                 int plane_index, int bits)
 {
     PlaneContext *const p = &s->plane[plane_index];
@@ -144,6 +144,9 @@ static int RENAME(encode_rgb_frame)(FFV1Context *s, const uint8_t *src[4],
     int packed_size = (3 + transparency)*2;
 
     s->run_index = 0;
+
+    for (int p = 0; p < MAX_PLANES; ++p)
+        sample[p][2] = RENAME(s->sample_buffer);
 
     memset(RENAME(s->sample_buffer), 0, ring_size * MAX_PLANES *
            (w + 6) * sizeof(*RENAME(s->sample_buffer)));

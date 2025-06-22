@@ -278,6 +278,8 @@ static int encode_plane(FFV1Context *s, const uint8_t *src, int w, int h,
     int16_t *sample[3];
     s->run_index = 0;
 
+    sample[2] = s->sample_buffer; // dummy to avoid UB pointer arithmetic
+
     memset(s->sample_buffer, 0, ring_size * (w + 6) * sizeof(*s->sample_buffer));
 
     for (y = 0; y < h; y++) {
