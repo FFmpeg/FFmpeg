@@ -245,7 +245,7 @@ static int scd_read_header(AVFormatContext *s)
     SCDDemuxContext *ctx = s->priv_data;
     uint8_t buf[SCD_MIN_HEADER_SIZE];
 
-    if ((ret = avio_read(s->pb, buf, SCD_MIN_HEADER_SIZE)) < 0)
+    if ((ret = ffio_read_size(s->pb, buf, SCD_MIN_HEADER_SIZE)) < 0)
         return ret;
 
     ctx->hdr.magic       = AV_RB64(buf +  0);
