@@ -311,6 +311,7 @@ FF_ENABLE_DEPRECATION_WARNINGS
             for (i = 0; i < s->nch; i++) {
                 s->map[i].in_channel_idx  = i;
                 s->map[i].out_channel_idx = i;
+                s->map[i].out_channel = av_channel_layout_channel_from_index(&fmt, i);
             }
         } else if (out_ch_mask > 0 && av_channel_layout_compare(&s->output_layout, &fmt)) {
             av_channel_layout_describe(&s->output_layout, buf, sizeof(buf));
