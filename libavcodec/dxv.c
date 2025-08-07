@@ -37,6 +37,7 @@ typedef struct DXVContext {
     GetByteContext gbc;
 
     uint8_t *tex_data;   // Compressed texture
+    unsigned tex_data_size;
     uint8_t *ctex_data;  // Compressed texture
     int tex_rat;         // Compression ratio
     int tex_step;        // Distance between blocks
@@ -1052,6 +1053,8 @@ static int dxv_decode(AVCodecContext *avctx, void *data,
     int version_major, version_minor = 0;
     int size = 0, old_type = 0;
     int ret;
+    unsigned old_size;
+    void *ptr;
 
     bytestream2_init(gbc, avpkt->data, avpkt->size);
 
@@ -1182,9 +1185,14 @@ static int dxv_decode(AVCodecContext *avctx, void *data,
     }
 
     ctx->tex_size = avctx->coded_width * avctx->coded_height * 4 / ctx->tex_rat;
-    ret = av_reallocp(&ctx->tex_data, ctx->tex_size + AV_INPUT_BUFFER_PADDING_SIZE);
-    if (ret < 0)
-        return ret;
+    old_size = ctx->tex_data_size;
+    ptr = av_fast_realloc(ctx->tex_data, &ctx->tex_data_size, ctx->tex_size + AV_INPUT_BUFFER_PADDING_SIZE);
+    if (!ptr)
+        return AVERROR(ENOMEM);
+    ctx->tex_data = ptr;
+
+    if (ctx->tex_data_size > old_size)
+        memset(ctx->tex_data + old_size, 0, ctx->tex_data_size - old_size);
 
     if (ctx->ctex_size) {
         int i;
@@ -1257,6 +1265,8 @@ static int dxv_close(AVCodecContext *avctx)
     DXVContext *ctx = avctx->priv_data;
 
     av_freep(&ctx->tex_data);
+    ctx->tex_data_size = 0;
+
     av_freep(&ctx->ctex_data);
     av_freep(&ctx->op_data[0]);
     av_freep(&ctx->op_data[1]);
