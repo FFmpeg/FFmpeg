@@ -43,7 +43,7 @@ typedef struct DXVContext {
     int tex_rat;         // Compression ratio
     int tex_step;        // Distance between blocks
     int ctex_step;       // Distance between blocks
-    int64_t tex_size;    // Texture size
+    size_t tex_size;     // Texture size
     int64_t ctex_size;   // Texture size
 
     /* Optimal number of slices for parallel decoding */
@@ -1027,7 +1027,7 @@ static int dxv_decompress_dxt5(AVCodecContext *avctx)
 static int dxv_decompress_lzf(AVCodecContext *avctx)
 {
     DXVContext *ctx = avctx->priv_data;
-    return ff_lzf_uncompress(&ctx->gbc, &ctx->tex_data, &ctx->tex_size);
+    return ff_lzf_uncompress(&ctx->gbc, &ctx->tex_data, &ctx->tex_size, &ctx->tex_data_size);
 }
 
 static int dxv_decompress_raw(AVCodecContext *avctx)
