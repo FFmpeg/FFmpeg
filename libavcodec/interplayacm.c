@@ -615,6 +615,14 @@ static int decode_frame(AVCodecContext *avctx, void *data,
     return n;
 }
 
+static void decode_flush(AVCodecContext *avctx)
+{
+    InterplayACMContext *s = avctx->priv_data;
+
+    s->bitstream_size = 0;
+    s->bitstream_index = 0;
+}
+
 static av_cold int decode_close(AVCodecContext *avctx)
 {
     InterplayACMContext *s = avctx->priv_data;
@@ -634,6 +642,7 @@ AVCodec ff_interplay_acm_decoder = {
     .type           = AVMEDIA_TYPE_AUDIO,
     .id             = AV_CODEC_ID_INTERPLAY_ACM,
     .init           = decode_init,
+    .flush          = decode_flush,
     .close          = decode_close,
     .decode         = decode_frame,
     .capabilities   = AV_CODEC_CAP_DELAY | AV_CODEC_CAP_DR1,
