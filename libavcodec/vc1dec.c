@@ -489,7 +489,11 @@ static av_cold int vc1_decode_init(AVCodecContext *avctx)
             if (size <= 0)
                 continue;
             buf2_size = vc1_unescape_buffer(start + 4, size, buf2);
-            init_get_bits(&gb, buf2, buf2_size * 8);
+            ret = init_get_bits8(&gb, buf2, buf2_size);
+            if (ret < 0) {
+                av_free(buf2);
+                return ret;
+            }
             switch (AV_RB32(start)) {
             case VC1_CODE_SEQHDR:
                 if ((ret = ff_vc1_decode_sequence_header(avctx, v, &gb)) < 0) {
@@ -700,8 +704,11 @@ static int vc1_decode_frame(AVCodecContext *avctx, void *data,
                     }
                     buf_size3 = vc1_unescape_buffer(start + 4, size,
                                                     slices[n_slices].buf);
-                    init_get_bits(&slices[n_slices].gb, slices[n_slices].buf,
-                                  buf_size3 << 3);
+                    ret = init_get_bits8(&slices[n_slices].gb, slices[n_slices].buf, buf_size3);
+                    if (ret < 0) {
+                        ret = AVERROR(ENOMEM);
+                        goto err;
+                    }
                     slices[n_slices].mby_start = avctx->coded_height + 31 >> 5;
                     slices[n_slices].rawbuf = start;
                     slices[n_slices].raw_size = size + 4;
@@ -711,7 +718,11 @@ static int vc1_decode_frame(AVCodecContext *avctx, void *data,
                 }
                 case VC1_CODE_ENTRYPOINT: /* it should be before frame data */
                     buf_size2 = vc1_unescape_buffer(start + 4, size, buf2);
-                    init_get_bits(&s->gb, buf2, buf_size2 * 8);
+                    ret = init_get_bits8(&s->gb, buf2, buf_size2);
+                    if (ret < 0) {
+                        ret = AVERROR(ENOMEM);
+                        goto err;
+                    }
                     ff_vc1_decode_entry_point(avctx, v, &s->gb);
                     break;
                 case VC1_CODE_SLICE: {
@@ -729,8 +740,11 @@ static int vc1_decode_frame(AVCodecContext *avctx, void *data,
                     }
                     buf_size3 = vc1_unescape_buffer(start + 4, size,
                                                     slices[n_slices].buf);
-                    init_get_bits(&slices[n_slices].gb, slices[n_slices].buf,
-                                  buf_size3 << 3);
+                    ret = init_get_bits8(&slices[n_slices].gb, slices[n_slices].buf, buf_size3);
+                    if (ret < 0) {
+                        ret = AVERROR(ENOMEM);
+                        goto err;
+                    }
                     slices[n_slices].mby_start = get_bits(&slices[n_slices].gb, 9);
                     slices[n_slices].rawbuf = start;
                     slices[n_slices].raw_size = size + 4;
@@ -763,8 +777,11 @@ static int vc1_decode_frame(AVCodecContext *avctx, void *data,
                     goto err;
                 }
                 buf_size3 = vc1_unescape_buffer(divider + 4, buf + buf_size - divider - 4, slices[n_slices].buf);
-                init_get_bits(&slices[n_slices].gb, slices[n_slices].buf,
-                              buf_size3 << 3);
+                ret = init_get_bits8(&slices[n_slices].gb, slices[n_slices].buf, buf_size3);
+                if (ret < 0) {
+                    ret = AVERROR(ENOMEM);
+                    goto err;
+                }
                 slices[n_slices].mby_start = s->mb_height + 1 >> 1;
                 slices[n_slices].rawbuf = divider;
                 slices[n_slices].raw_size = buf + buf_size - divider;
@@ -775,7 +792,9 @@ static int vc1_decode_frame(AVCodecContext *avctx, void *data,
         } else {
             buf_size2 = vc1_unescape_buffer(buf, buf_size, buf2);
         }
-        init_get_bits(&s->gb, buf2, buf_size2*8);
+        ret = init_get_bits8(&s->gb, buf2, buf_size2);
+        if (ret < 0)
+            return ret;
     } else{
         ret = init_get_bits8(&s->gb, buf, buf_size);
         if (ret < 0)
