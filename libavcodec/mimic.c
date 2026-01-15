@@ -392,7 +392,9 @@ static int mimic_decode_frame(AVCodecContext *avctx, AVFrame *rframe,
     ctx->bbdsp.bswap_buf(ctx->swap_buf,
                          (const uint32_t *) (buf + MIMIC_HEADER_SIZE),
                          swap_buf_size >> 2);
-    init_get_bits(&ctx->gb, ctx->swap_buf, swap_buf_size << 3);
+    res = init_get_bits8(&ctx->gb, ctx->swap_buf, swap_buf_size);
+    if (res < 0)
+        return res;
 
     ff_progress_frame_unref(&ctx->frames[ctx->cur_index]);
     res = ff_progress_frame_get_buffer(avctx, &ctx->frames[ctx->cur_index],
