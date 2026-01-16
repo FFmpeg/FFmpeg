@@ -644,6 +644,7 @@ static int decode_vps_ext(GetBitContext *gb, AVCodecContext *avctx, HEVCVPS *vps
     vps->num_output_layer_sets = 2;
     vps->ols[1] = 3;
 
+    if (nb_ptl > 1)
     for (int j = 0; j < av_popcount64(vps->ols[1]); j++) {
         int ptl_idx = get_bits(gb, av_ceil_log2(nb_ptl));
         if (ptl_idx < 1 || ptl_idx >= nb_ptl) {
