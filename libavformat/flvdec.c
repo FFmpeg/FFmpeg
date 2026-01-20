@@ -241,9 +241,13 @@ static int flv_same_audio_codec(AVCodecParameters *apar, int flags)
     }
 }
 
-static void flv_set_audio_codec(AVFormatContext *s, AVStream *astream,
+static int flv_set_audio_codec(AVFormatContext *s, AVStream *astream,
                                 AVCodecParameters *apar, int flv_codecid)
 {
+    FFStream *const astreami = ffstream(astream);
+    AVCodecParameters *par = astream->codecpar;
+    enum AVCodecID old_codec_id = astream->codecpar->codec_id;
+
     switch (flv_codecid) {
     // no distinction between S16 and S8 PCM codec flags
     case FLV_CODECID_PCM:
@@ -299,6 +303,12 @@ static void flv_set_audio_codec(AVFormatContext *s, AVStream *astream,
                flv_codecid >> FLV_AUDIO_CODECID_OFFSET);
         apar->codec_tag = flv_codecid >> FLV_AUDIO_CODECID_OFFSET;
     }
+
+    if (!astreami->need_context_update && par->codec_id != old_codec_id) {
+        avpriv_request_sample(s, "Changing the codec id midstream");
+        return AVERROR_PATCHWELCOME;
+    }
+    return 0;
 }
 
 static int flv_same_video_codec(AVCodecParameters *vpar, int flags)
@@ -626,7 +636,9 @@ static int amf_parse_object(AVFormatContext *s, AVStream *astream,
                             return ret;
                     } else if (!strcmp(key, "audiocodecid") && apar) {
                         int id = ((int)num_val) << FLV_AUDIO_CODECID_OFFSET;
-                        flv_set_audio_codec(s, astream, apar, id);
+                        int ret = flv_set_audio_codec(s, astream, apar, id);
+                        if (ret < 0)
+                            return ret;
                     } else if (!strcmp(key, "audiosamplerate") && apar) {
                         apar->sample_rate = num_val;
                     } else if (!strcmp(key, "audiosamplesize") && apar) {
@@ -1210,8 +1222,10 @@ retry_duration:
             st->codecpar->bits_per_coded_sample = bits_per_coded_sample;
         }
         if (!st->codecpar->codec_id) {
-            flv_set_audio_codec(s, st, st->codecpar,
+            ret = flv_set_audio_codec(s, st, st->codecpar,
                                 flags & FLV_AUDIO_CODECID_MASK);
+            if (ret < 0)
+                goto leave;
             flv->last_sample_rate =
             sample_rate           = st->codecpar->sample_rate;
             flv->last_channels    =
@@ -1224,7 +1238,9 @@ retry_duration:
             }
             par->sample_rate = sample_rate;
             par->bits_per_coded_sample = bits_per_coded_sample;
-            flv_set_audio_codec(s, st, par, flags & FLV_AUDIO_CODECID_MASK);
+            ret = flv_set_audio_codec(s, st, par, flags & FLV_AUDIO_CODECID_MASK);
+            if (ret < 0)
+                goto leave;
             sample_rate = par->sample_rate;
             avcodec_parameters_free(&par);
         }
