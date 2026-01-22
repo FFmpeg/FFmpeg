@@ -1290,6 +1290,8 @@ static int read_usac_sbr_data(AACDecContext *ac, SpectralBandReplication *sbr,
         if ((sbr->data[0].bs_add_harmonic_flag = get_bits1(gb)))
             get_bits1_vector(gb, sbr->data[0].bs_add_harmonic, sbr->n[1]);
     } else if (get_bits1(gb)) { /* bs_coupling == 1 */
+        sbr->bs_coupling = 1;
+
         /* if (harmonicSBR) ... */
 
         if (read_sbr_grid(ac, sbr, gb, &sbr->data[0]))
@@ -1320,7 +1322,10 @@ static int read_usac_sbr_data(AACDecContext *ac, SpectralBandReplication *sbr,
         if ((sbr->data[1].bs_add_harmonic_flag = get_bits1(gb)))
             get_bits1_vector(gb, sbr->data[1].bs_add_harmonic, sbr->n[1]);
     } else { /* bs_coupling == 0 */
+        sbr->bs_coupling = 0;
+
         /* if (harmonicSBR) ... */
+
         if (read_sbr_grid(ac, sbr, gb, &sbr->data[0]))
             return -1;
         if (read_sbr_grid(ac, sbr, gb, &sbr->data[1]))
