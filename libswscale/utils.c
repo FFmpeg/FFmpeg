@@ -1375,7 +1375,7 @@ static av_cold int sws_init_single_context(SwsContext *c, SwsFilter *srcFilter,
     }
     if (flags & SWS_FAST_BILINEAR) {
         /* the fast bilinear scalers keep the source position in 16.16 fixed point */
-        if (srcW < 8 || dstW < 8 || srcW >= 65536) {
+        if (srcW < 8 || dstW <= 8 || srcW >= 65536) {
             flags ^= SWS_FAST_BILINEAR | SWS_BILINEAR;
             c->flags = flags;
         }
