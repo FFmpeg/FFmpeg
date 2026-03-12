@@ -131,6 +131,8 @@ static int parse_mb_skip(WMV2DecContext *w)
                     mb_type[mb_y * s->mb_stride + mb_x] =
                         MB_TYPE_SKIP | MB_TYPE_16x16 | MB_TYPE_L0;
             } else {
+                if (get_bits_left(&s->gb) < s->mb_width)
+                    return AVERROR_INVALIDDATA;
                 for (mb_x = 0; mb_x < s->mb_width; mb_x++)
                     mb_type[mb_y * s->mb_stride + mb_x] =
                         (get_bits1(&s->gb) ? MB_TYPE_SKIP : 0) | MB_TYPE_16x16 | MB_TYPE_L0;
@@ -146,6 +148,8 @@ static int parse_mb_skip(WMV2DecContext *w)
                     mb_type[mb_y * s->mb_stride + mb_x] =
                         MB_TYPE_SKIP | MB_TYPE_16x16 | MB_TYPE_L0;
             } else {
+                if (get_bits_left(&s->gb) < s->mb_height)
+                    return AVERROR_INVALIDDATA;
                 for (mb_y = 0; mb_y < s->mb_height; mb_y++)
                     mb_type[mb_y * s->mb_stride + mb_x] =
                         (get_bits1(&s->gb) ? MB_TYPE_SKIP : 0) | MB_TYPE_16x16 | MB_TYPE_L0;
