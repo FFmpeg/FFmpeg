@@ -3310,6 +3310,7 @@ static int vulkan_map_to_drm(AVHWFramesContext *hwfc, AVFrame *dst,
         .flags          = 0x0,
         .semaphoreCount = planes,
     };
+    int free_drm_desc_on_err = 1;
 
     AVDRMFrameDescriptor *drm_desc = av_mallocz(sizeof(*drm_desc));
     if (!drm_desc)
@@ -3328,6 +3329,9 @@ static int vulkan_map_to_drm(AVHWFramesContext *hwfc, AVFrame *dst,
     err = ff_hwframe_map_create(src->hw_frames_ctx, dst, src, &vulkan_unmap_to_drm, drm_desc);
     if (err < 0)
         goto end;
+
+    /* It will be freed in ff_hwframe_map_create callback */
+    free_drm_desc_on_err = 0;
 
     ret = vk->GetImageDrmFormatModifierPropertiesEXT(hwctx->act_dev, f->img[0],
                                                      &drm_mod);
@@ -3396,7 +3400,8 @@ static int vulkan_map_to_drm(AVHWFramesContext *hwfc, AVFrame *dst,
     return 0;
 
 end:
-    av_free(drm_desc);
+    if (free_drm_desc_on_err)
+        av_free(drm_desc);
     return err;
 }
 
