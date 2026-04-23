@@ -82,8 +82,11 @@ static int scale_vaapi_config_output(AVFilterLink *outlink)
                                         &vpp_ctx->output_width, &vpp_ctx->output_height)) < 0)
         return err;
 
-    ff_scale_adjust_dimensions(inlink, &vpp_ctx->output_width, &vpp_ctx->output_height,
-                               ctx->force_original_aspect_ratio, ctx->force_divisible_by);
+    err = ff_scale_adjust_dimensions(inlink, &vpp_ctx->output_width, &vpp_ctx->output_height,
+                                     ctx->force_original_aspect_ratio,
+                                     ctx->force_divisible_by);
+    if (err < 0)
+        return err;
 
     err = ff_vaapi_vpp_config_output(outlink);
     if (err < 0)
