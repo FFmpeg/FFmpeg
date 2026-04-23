@@ -520,9 +520,9 @@ static int libplacebo_config_output(AVFilterLink *outlink)
     RET(ff_scale_eval_dimensions(s, s->w_expr, s->h_expr, inlink, outlink,
                                  out_w, out_h));
 
-    ff_scale_adjust_dimensions(inlink, out_w, out_h,
-                               s->force_original_aspect_ratio,
-                               s->force_divisible_by);
+    RET(ff_scale_adjust_dimensions(inlink, out_w, out_h,
+                                   s->force_original_aspect_ratio,
+                                   s->force_divisible_by));
 
     scale_sar = (AVRational){outlink->h * inlink->w, *out_w * *out_h};
     if (inlink->sample_aspect_ratio.num)
