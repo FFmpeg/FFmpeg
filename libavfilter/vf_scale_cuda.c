@@ -363,8 +363,11 @@ static av_cold int cudascale_config_props(AVFilterLink *outlink)
                                         &w, &h)) < 0)
         goto fail;
 
-    ff_scale_adjust_dimensions(inlink, &w, &h,
-                               s->force_original_aspect_ratio, s->force_divisible_by);
+    ret = ff_scale_adjust_dimensions(inlink, &w, &h,
+                                     s->force_original_aspect_ratio,
+                                     s->force_divisible_by);
+    if (ret < 0)
+        goto fail;
 
     if (((int64_t)h * inlink->w) > INT_MAX  ||
         ((int64_t)w * inlink->h) > INT_MAX)
