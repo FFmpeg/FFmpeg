@@ -2151,6 +2151,10 @@ static int dash_read_header(AVFormatContext *s)
 
         if (ret)
             goto fail;
+        if (rep->ctx->nb_streams == 0) {
+            ret = AVERROR_PATCHWELCOME;
+            goto fail;
+        }
         rep->stream_index = stream_index;
         ++stream_index;
     }
@@ -2169,6 +2173,10 @@ static int dash_read_header(AVFormatContext *s)
 
         if (ret)
             goto fail;
+        if (rep->ctx->nb_streams == 0) {
+            ret = AVERROR_PATCHWELCOME;
+            goto fail;
+        }
         rep->stream_index = stream_index;
         ++stream_index;
     }
@@ -2187,6 +2195,10 @@ static int dash_read_header(AVFormatContext *s)
 
         if (ret)
             goto fail;
+        if (rep->ctx->nb_streams == 0) {
+            ret = AVERROR_PATCHWELCOME;
+            goto fail;
+        }
         rep->stream_index = stream_index;
         ++stream_index;
     }
