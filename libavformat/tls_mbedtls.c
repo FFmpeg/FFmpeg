@@ -383,6 +383,7 @@ static int mbedtls_recv(void *ctx, unsigned char *buf, size_t len)
     URLContext *h = shr->is_dtls ? shr->udp : shr->tcp;
     int ret = ffurl_read(h, buf, len);
     if (ret >= 0) {
+#if CONFIG_UDP_PROTOCOL
         if (shr->is_dtls && shr->listen && !tls_ctx->dest_addr_len) {
             int err_ret;
 
@@ -394,6 +395,7 @@ static int mbedtls_recv(void *ctx, unsigned char *buf, size_t len)
             }
             av_log(tls_ctx, AV_LOG_TRACE, "Set UDP remote addr on UDP socket, now 'connected'\n");
         }
+#endif
         return ret;
     }
     if (h->max_packet_size && len > h->max_packet_size)
