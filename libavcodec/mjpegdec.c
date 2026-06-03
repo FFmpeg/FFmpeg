@@ -2437,6 +2437,7 @@ int ff_mjpeg_receive_frame(AVCodecContext *avctx, AVFrame *frame)
     AVDictionaryEntry *e = NULL;
 
     s->force_pal8 = 0;
+    s->total_ls_decoded_height = 0;
 
     if (avctx->codec_id == AV_CODEC_ID_SMVJPEG && s->smv_next_frame > 0)
         return smv_process_frame(avctx, frame);
