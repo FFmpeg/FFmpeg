@@ -800,12 +800,25 @@ int attribute_align_arg sws_scale(struct SwsContext *c,
         return ret;
     }
 
-    if (c->cascaded_context[0] && srcSliceY == 0 && srcSliceH == c->cascaded_context[0]->srcH) {
+    if (c->cascaded_context[0] && srcSliceH) {
+        int frame_in_progress = c->cascaded_context[0]->sliceDir != 0;
         ret = sws_scale(c->cascaded_context[0],
                         srcSlice, srcStride, srcSliceY, srcSliceH,
                         c->cascaded_tmp, c->cascaded_tmpStride);
         if (ret < 0)
             return ret;
+
+        /* The first stage assembles the full intermediate image from the input,
+         * one slice at a time (it is itself a regular slice-capable context). The
+         * second stage scales that whole intermediate to the output in one step,
+         * so it can only run once the entire source has been consumed. The first
+         * stage resets its slice direction to 0 at end of frame; until then the
+         * intermediate is incomplete and this call produces no output lines.
+         * A rejected first slice returns 0 and leaves the slice direction at 0. */
+        if (c->cascaded_context[0]->sliceDir != 0 ||
+            (!frame_in_progress && (srcSliceH != c->cascaded_context[0]->srcH || !ret)))
+            return 0;
+
         ret = sws_scale(c->cascaded_context[1],
                         (const uint8_t * const * )c->cascaded_tmp, c->cascaded_tmpStride, 0, c->cascaded_context[0]->dstH,
                         dst, dstStride);
