@@ -155,7 +155,7 @@ static inline void get_row_data(const SwsOpPass *p, const int y_dst,
     const SwsOpExec *base = &p->exec_base;
     const int y_src = p->offsets_y ? p->offsets_y[y_dst] : y_dst;
     for (int i = 0; i < p->planes_in; i++)
-        in[i] = base->in[i] + (y_src >> base->in_sub_y[i]) * base->in_stride[i];
+        in[i] = base->in[i] + y_src * base->in_stride[i];
     for (int i = 0; i < p->planes_out; i++)
         out[i] = base->out[i] + y_dst * base->out_stride[i];
 }
@@ -426,7 +426,7 @@ static void op_pass_run(const SwsFrame *out, const SwsFrame *in, const int y,
         /* Input offsets are relative to the base pointer */
         if (!exec.in_offset_x || memcpy_in)
             exec.in[i] += p->tail_off_in;
-        tail.in[i] += (y_in >> exec.in_sub_y[i]) * tail.in_stride[i];
+        tail.in[i] += y_in * tail.in_stride[i];
     }
     for (int i = 0; i < p->planes_out; i++) {
         exec.out[i] += p->tail_off_out;
@@ -436,9 +436,8 @@ static void op_pass_run(const SwsFrame *out, const SwsFrame *in, const int y,
     for (int i = 0; i < p->planes_in; i++) {
         if (memcpy_in) {
             if (!p->offsets_y) { /* already copied by op_pass_setup() */
-                const int lines = h >> exec.in_sub_y[i];
                 copy_lines((uint8_t *) tail.in[i], tail.in_stride[i],
-                           exec.in[i], exec.in_stride[i], lines, p->tail_size_in);
+                           exec.in[i], exec.in_stride[i], h, p->tail_size_in);
             }
         } else {
             /* Reuse input pointers directly */
@@ -609,9 +608,6 @@ static int compile_single(const CompileArgs *args, const SwsOpList *ops,
         const int idx = ops->plane_src[i];
         const int chroma = idx == 1 || idx == 2;
         const int sub_x = chroma ? indesc->log2_chroma_w : 0;
-        const int sub_y = chroma ? indesc->log2_chroma_h : 0;
-        exec->in_sub_x[i] = sub_x;
-        exec->in_sub_y[i] = sub_y;
         exec->block_size_in[i] = block_bits_in >> 3;
         p->idx_in[i] = idx;
 

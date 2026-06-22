@@ -59,14 +59,6 @@ typedef struct SwsOpExec {
     int32_t block_size_out[4];
 
     /**
-     * Subsampling factors for each input plane. Note that output planes
-     * are never subsampled within a single pass, since the pass dispatch
-     * dimensions must match the plane size being operated on.
-     */
-    uint8_t in_sub_y[4];
-    uint8_t in_sub_x[4];
-
-    /**
      * Line bump; determines how many additional lines to advance (after
      * incrementing normally to the next line), for each filtered output line.
      *
@@ -87,7 +79,6 @@ typedef struct SwsOpExec {
 
 static_assert(sizeof(SwsOpExec) == 24 * sizeof(void *) +
                                    12 * sizeof(int32_t) +
-                                   8  * sizeof(uint8_t) +
                                    2  * sizeof(void *),
               "SwsOpExec layout mismatch");
 
