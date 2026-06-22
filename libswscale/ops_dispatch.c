@@ -57,6 +57,7 @@ typedef struct SwsOpPass {
     int filter_size_v;
     bool memcpy_in;
     bool memcpy_out;
+    size_t input_bytes[4];
     size_t tail_blocks;
     uint8_t *tail_buf; /* extra memory for fixing unpadded tails */
     unsigned int tail_buf_size;
@@ -223,8 +224,7 @@ static int op_pass_setup(const SwsFrame *out, const SwsFrame *in,
     size_t safe_blocks = num_blocks;
     for (int i = 0; i < p->planes_in; i++) {
         const int idx = p->idx_in[i];
-        const int plane_w = AV_CEIL_RSHIFT(in->width, exec->in_sub_x[i]);
-        size_t input_bytes = pixel_bytes(plane_w, p->pixel_bits_in, AV_ROUND_UP);
+        size_t input_bytes = p->input_bytes[i];
         /* Floating point inputs may contain NaN / Infinity in the padding */
         if (!p->filter_size_h || !float_in)
             input_bytes += in->padding[idx];
@@ -616,6 +616,9 @@ static int compile_single(const CompileArgs *args, const SwsOpList *ops,
         exec->in_sub_y[i] = sub_y;
         exec->block_size_in[i] = block_bits_in >> 3;
         p->idx_in[i] = idx;
+
+        const int plane_w = AV_CEIL_RSHIFT(src->width, sub_x);
+        p->input_bytes[i] = pixel_bytes(plane_w, p->pixel_bits_in, AV_ROUND_UP);
     }
 
     for (int i = 0; i < p->planes_out; i++) {
