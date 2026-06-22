@@ -156,7 +156,7 @@ static inline void get_row_data(const SwsOpPass *p, const int y_dst,
     for (int i = 0; i < p->planes_in; i++)
         in[i] = base->in[i] + (y_src >> base->in_sub_y[i]) * base->in_stride[i];
     for (int i = 0; i < p->planes_out; i++)
-        out[i] = base->out[i] + (y_dst >> base->out_sub_y[i]) * base->out_stride[i];
+        out[i] = base->out[i] + y_dst * base->out_stride[i];
 }
 
 static inline size_t pixel_bytes(size_t pixels, int pixel_bits,
@@ -254,8 +254,7 @@ static int op_pass_setup(const SwsFrame *out, const SwsFrame *in,
 
     for (int i = 0; i < p->planes_out; i++) {
         const int idx = p->idx_out[i];
-        const int plane_w = AV_CEIL_RSHIFT(out->width, exec->out_sub_x[i]);
-        size_t output_bytes = pixel_bytes(plane_w, p->pixel_bits_out, AV_ROUND_UP) +
+        size_t output_bytes = pixel_bytes(width, p->pixel_bits_out, AV_ROUND_UP) +
                               out->padding[idx];
         size_t safe_bytes = safe_bytes_pad(output_bytes, comp->over_write[i]);
         size_t safe_blocks_out = safe_bytes / exec->block_size_out[i];
@@ -463,9 +462,8 @@ static void op_pass_run(const SwsFrame *out, const SwsFrame *in, const int y,
     comp->func(&tail, comp->priv, num_blocks - tail_blocks, y, num_blocks, y + h);
 
     for (int i = 0; memcpy_out && i < p->planes_out; i++) {
-        const int lines = h >> tail.out_sub_y[i];
         copy_lines(exec.out[i], exec.out_stride[i],
-                   tail.out[i], tail.out_stride[i], lines, p->tail_size_out);
+                   tail.out[i], tail.out_stride[i], h, p->tail_size_out);
     }
 }
 
@@ -626,8 +624,6 @@ static int compile_single(const CompileArgs *args, const SwsOpList *ops,
         const int chroma = idx == 1 || idx == 2;
         const int sub_x = chroma ? outdesc->log2_chroma_w : 0;
         const int sub_y = chroma ? outdesc->log2_chroma_h : 0;
-        exec->out_sub_x[i] = sub_x;
-        exec->out_sub_y[i] = sub_y;
         exec->block_size_out[i] = block_bits_out >> 3;
         p->idx_out[i] = idx;
 

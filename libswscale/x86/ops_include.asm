@@ -126,9 +126,7 @@ struc SwsOpExec
     .block_size_in resd 4
     .block_size_out resd 4
     .in_sub_y4 resb 4
-    .out_sub_y4 resb 4
     .in_sub_x4 resb 4
-    .out_sub_x4 resb 4
     .in_bump_y resq 1
     .in_offset_x resq 1
 endstruc
