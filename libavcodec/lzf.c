@@ -32,6 +32,7 @@
 #include "libavutil/mem.h"
 
 #include "bytestream.h"
+#include "defs.h"
 #include "lzf.h"
 
 #define LZF_LITERAL_MAX (1 << 5)
@@ -48,8 +49,8 @@ int ff_lzf_uncompress(GetByteContext *gb, uint8_t **buf, int64_t *size)
 
         if (s < LZF_LITERAL_MAX) {
             s++;
-            if (s > *size - len) {
-                *size += s + *size /2;
+            if (s + AV_INPUT_BUFFER_PADDING_SIZE > *size - len) {
+                *size += s + AV_INPUT_BUFFER_PADDING_SIZE + *size /2;
                 ret = av_reallocp(buf, *size);
                 if (ret < 0)
                     return ret;
@@ -74,8 +75,8 @@ int ff_lzf_uncompress(GetByteContext *gb, uint8_t **buf, int64_t *size)
             if (off > len)
                 return AVERROR_INVALIDDATA;
 
-            if (l > *size - len) {
-                *size += l + *size / 2;
+            if (l + AV_INPUT_BUFFER_PADDING_SIZE > *size - len) {
+                *size += l + AV_INPUT_BUFFER_PADDING_SIZE + *size / 2;
                 ret = av_reallocp(buf, *size);
                 if (ret < 0)
                     return ret;
@@ -88,6 +89,9 @@ int ff_lzf_uncompress(GetByteContext *gb, uint8_t **buf, int64_t *size)
             len += l;
         }
     }
+
+    if (*buf)
+        memset(*buf + len, 0, AV_INPUT_BUFFER_PADDING_SIZE);
 
     *size = len;
 
