@@ -149,9 +149,11 @@ static av_cold int dtls_initialize(RTCContext *rtc)
     av_dict_set_int(&opts, "listen", is_dtls_active ? 0 : 1, 0);
     // Do not verify CA
     av_dict_set_int(&opts, "verify", 0, 0);
+    ret = av_dict_set(&opts, "peer_fp", rtc->remote_fingerprint, 0);
+    if (ret < 0)
+        goto end;
     ret = ffurl_open_whitelist(&rtc->dtls_uc, buf, AVIO_FLAG_READ_WRITE, &rtc->ctx->interrupt_callback,
         &opts, rtc->ctx->protocol_whitelist, rtc->ctx->protocol_blacklist, NULL);
-    av_dict_free(&opts);
     if (ret < 0) {
         av_log(rtc->ctx, AV_LOG_ERROR, "Failed to open DTLS url:%s\n", buf);
         goto end;
@@ -159,6 +161,7 @@ static av_cold int dtls_initialize(RTCContext *rtc)
     /* reuse the udp socket created by the caller */
     ff_tls_set_external_socket(rtc->dtls_uc, rtc->udp);
 end:
+    av_dict_free(&opts);
     return ret;
 }
 
