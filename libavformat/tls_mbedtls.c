@@ -54,25 +54,16 @@ static unsigned int tls_mbedtls_version_number(void)
 #endif
 }
 
-static int mbedtls_x509_fingerprint(char *cert_buf, size_t cert_sz, char **fingerprint)
+static int mbedtls_x509_crt_fingerprint(const mbedtls_x509_crt *crt, char **fingerprint)
 {
     unsigned char md[32];
     size_t n = sizeof(md);
     AVBPrint buf;
     int ret;
-    mbedtls_x509_crt crt;
 
-    mbedtls_x509_crt_init(&crt);
-
-    if ((ret = mbedtls_x509_crt_parse(&crt, cert_buf, cert_sz)) != 0) {
-        mbedtls_x509_crt_free(&crt);
+    ret = mbedtls_sha256(crt->raw.p, crt->raw.len, md, 0);
+    if (ret)
         return AVERROR(EINVAL);
-    }
-
-    if ((ret = mbedtls_sha256(crt.raw.p, crt.raw.len, md, 0)) != 0) {
-        mbedtls_x509_crt_free(&crt);
-        return AVERROR(EINVAL);
-    }
 
     av_bprint_init(&buf, n*3, n*3);
 
@@ -81,6 +72,24 @@ static int mbedtls_x509_fingerprint(char *cert_buf, size_t cert_sz, char **finge
     av_bprintf(&buf, "%02X", md[n - 1]);
 
     return av_bprint_finalize(&buf, fingerprint);
+}
+
+static int mbedtls_x509_fingerprint(char *cert_buf, size_t cert_sz, char **fingerprint)
+{
+    int ret;
+    mbedtls_x509_crt crt;
+
+    mbedtls_x509_crt_init(&crt);
+
+    ret = mbedtls_x509_crt_parse(&crt, cert_buf, cert_sz);
+    if (ret) {
+        mbedtls_x509_crt_free(&crt);
+        return AVERROR(EINVAL);
+    }
+
+    ret = mbedtls_x509_crt_fingerprint(&crt, fingerprint);
+    mbedtls_x509_crt_free(&crt);
+    return ret;
 }
 
 int ff_ssl_read_key_cert(char *key_url, char *cert_url, char *key_buf, size_t key_sz, char *cert_buf, size_t cert_sz, char **fingerprint)
@@ -273,6 +282,7 @@ typedef struct TLSContext {
     dtls_srtp_keys srtp_key;
     struct sockaddr_storage dest_addr;
     socklen_t dest_addr_len;
+    int peer_fp_matched;
 } TLSContext;
 
 int ff_tls_set_external_socket(URLContext *h, URLContext *sock)
@@ -480,6 +490,31 @@ static void handle_handshake_error(URLContext *h, int ret)
     }
 }
 
+/* Return value: 0 success, < 0 fail. */
+static int mbedtls_verify_fingerprint(void *data, mbedtls_x509_crt *crt,
+                                      int depth, uint32_t *flags)
+{
+    TLSContext *tls_ctx = data;
+    TLSShared *shr = &tls_ctx->tls_shared;
+    char *fingerprint = NULL;
+    int ret;
+
+    if (depth)
+        return 0;
+
+    ret = mbedtls_x509_crt_fingerprint(crt, &fingerprint);
+    if (ret < 0) {
+        ret = MBEDTLS_ERR_X509_FATAL_ERROR;
+        goto end;
+    }
+
+    ret = av_strcasecmp(shr->peer_fp, fingerprint) ? MBEDTLS_ERR_X509_FATAL_ERROR : 0;
+    tls_ctx->peer_fp_matched = !ret;
+end:
+    av_freep(&fingerprint);
+    return ret;
+}
+
 static int tls_handshake(URLContext *h)
 {
     TLSContext *tls_ctx = h->priv_data;
@@ -499,6 +534,11 @@ static int tls_handshake(URLContext *h)
             handle_handshake_error(h, ret);
             return ret;
         }
+    }
+
+    if (shr->peer_fp && !tls_ctx->peer_fp_matched) {
+        av_log(h, AV_LOG_ERROR, "No peer certificate for fingerprint verification\n");
+        return AVERROR(EIO);
     }
 
     if (shr->verify) {
@@ -652,7 +692,9 @@ static int tls_open(URLContext *h, const char *uri, int flags, AVDictionary **op
 
     // not VERIFY_REQUIRED because we manually check after handshake
     mbedtls_ssl_conf_authmode(&tls_ctx->ssl_config,
-                              shr->verify ? MBEDTLS_SSL_VERIFY_OPTIONAL : MBEDTLS_SSL_VERIFY_NONE);
+                              shr->verify || shr->peer_fp ? MBEDTLS_SSL_VERIFY_OPTIONAL : MBEDTLS_SSL_VERIFY_NONE);
+    if (shr->peer_fp)
+        mbedtls_ssl_conf_verify(&tls_ctx->ssl_config, mbedtls_verify_fingerprint, tls_ctx);
     mbedtls_ssl_conf_rng(&tls_ctx->ssl_config, mbedtls_ctr_drbg_random, &tls_ctx->ctr_drbg_context);
     mbedtls_ssl_conf_ca_chain(&tls_ctx->ssl_config, &tls_ctx->ca_cert, NULL);
 

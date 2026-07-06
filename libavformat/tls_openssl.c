@@ -24,6 +24,7 @@
 
 #include "network.h"
 #include "os_support.h"
+#include "libavutil/mem.h"
 #include "libavutil/time.h"
 #include "libavutil/random_seed.h"
 #include "url.h"
@@ -431,6 +432,7 @@ typedef struct TLSContext {
     char error_message[256];
     struct sockaddr_storage dest_addr;
     socklen_t dest_addr_len;
+    int peer_fp_matched;
 } TLSContext;
 
 /**
@@ -695,6 +697,12 @@ static int dtls_handshake(URLContext *h)
     if (SSL_is_init_finished(c->ssl) != TLS_ST_OK)
         goto end;
 
+    if (c->tls_shared.peer_fp && !c->peer_fp_matched) {
+        av_log(h, AV_LOG_ERROR, "No peer certificate for fingerprint verification\n");
+        ret = AVERROR(EIO);
+        goto end;
+    }
+
     ret = 0;
 end:
     if (!(h->flags & AVIO_FLAG_NONBLOCK))
@@ -794,6 +802,32 @@ fail:
     return ret;
 }
 
+/* Return value: 1 success, 0 fail. */
+static int openssl_verify_fingerprint(int preverify_ok, X509_STORE_CTX *ctx)
+{
+    int ret = 0;
+    char* fingerprint = NULL;
+    SSL *ssl = X509_STORE_CTX_get_ex_data(ctx, SSL_get_ex_data_X509_STORE_CTX_idx());
+    TLSContext *c = SSL_get_ex_data(ssl, 0);
+    X509 *cert = X509_STORE_CTX_get0_cert(ctx);
+
+    if (c->tls_shared.verify && !preverify_ok)
+        return 0;
+
+    ret = x509_fingerprint(cert, &fingerprint);
+    if (ret < 0) {
+        ret = 0;
+        goto end;
+    }
+
+    ret = av_strcasecmp(c->tls_shared.peer_fp, fingerprint) ? 0 : 1;
+    c->peer_fp_matched = ret;
+
+end:
+    av_freep(&fingerprint);
+    return ret;
+}
+
 static int tls_open(URLContext *h, const char *uri, int flags, AVDictionary **options)
 {
     TLSContext *c = h->priv_data;
@@ -831,8 +865,9 @@ static int tls_open(URLContext *h, const char *uri, int flags, AVDictionary **op
     ret = openssl_init_ca_key_cert(h);
     if (ret < 0) goto fail;
 
-    if (s->verify)
-        SSL_CTX_set_verify(c->ctx, SSL_VERIFY_PEER|SSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
+    if (s->verify || s->peer_fp)
+        SSL_CTX_set_verify(c->ctx, SSL_VERIFY_PEER|SSL_VERIFY_FAIL_IF_NO_PEER_CERT,
+                           s->peer_fp ? openssl_verify_fingerprint : NULL);
 
     if (s->is_dtls && s->use_srtp) {
         /**
@@ -941,6 +976,11 @@ static int tls_open(URLContext *h, const char *uri, int flags, AVDictionary **op
             goto fail;
         }
         c->do_shutdown = 1;
+        if (s->peer_fp && !c->peer_fp_matched) {
+            av_log(h, AV_LOG_ERROR, "No peer certificate for fingerprint verification\n");
+            ret = AVERROR(EIO);
+            goto fail;
+        }
     }
 
     return 0;
