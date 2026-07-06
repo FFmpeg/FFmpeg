@@ -1770,6 +1770,10 @@ static void vulkan_free_internal(AVVkFrame *f)
 {
     av_unused AVVkFrameInternal *internal = f->internal;
 
+    // Make this function safe to call repeatedly
+    if (!internal)
+        return;
+
 #if CONFIG_CUDA
     if (internal->cuda_fc_ref) {
         AVHWFramesContext *cuda_fc = (AVHWFramesContext *)internal->cuda_fc_ref->data;
@@ -2852,6 +2856,16 @@ static int vulkan_export_to_cuda(AVHWFramesContext *hwfc,
     dst_int = dst_f->internal;
 
     if (!dst_int->cuda_fc_ref) {
+        int nb_images = ff_vk_count_images(dst_f);
+        if (nb_images != planes) {
+            av_log(ctx, AV_LOG_ERROR,
+                   "Cannot map a multiplane Vulkan image (%d image(s) "
+                   "for %d plane(s)) to CUDA; create the Vulkan device "
+                   "with the disable_multiplane=1 option (one image per "
+                   "plane) for CUDA interop.\n", nb_images, planes);
+            return AVERROR(ENOSYS);
+        }
+
         dst_int->cuda_fc_ref = av_buffer_ref(cuda_hwfc);
         if (!dst_int->cuda_fc_ref)
             return AVERROR(ENOMEM);
