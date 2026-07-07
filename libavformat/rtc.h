@@ -176,6 +176,7 @@ typedef struct RTCContext {
     char *dtls_fingerprint;
     /* remote DTLS cert fingerprint from SDP answer (sha-256). */
     char *remote_fingerprint;
+    char *remote_fingerprint_algo;
 
     /**
      * This represents the material used to build the SRTP master key. It is

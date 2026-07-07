@@ -368,10 +368,15 @@ int ff_rtc_parse_answer(RTCContext *rtc)
              * the algo token, store the hex string for post-handshake compare. */
             const char *space = strchr(ptr, ' ');
             if (space) {
+                rtc->remote_fingerprint_algo = av_strndup(ptr, space - ptr);
                 rtc->remote_fingerprint = av_strdup(space + 1);
-                if (!rtc->remote_fingerprint) {
+                if (!rtc->remote_fingerprint_algo || !rtc->remote_fingerprint) {
                     ret = AVERROR(ENOMEM);
                     goto end;
+                }
+                if (av_strcasecmp(rtc->remote_fingerprint_algo, "sha-256")) {
+                    av_freep(&rtc->remote_fingerprint_algo);
+                    av_freep(&rtc->remote_fingerprint);
                 }
             }
         } else if (av_strstart(line, "a=candidate:", &ptr) && !rtc->ice_protocol) {
@@ -1016,4 +1021,5 @@ av_cold void ff_rtc_deinit(RTCContext *rtc)
     ffurl_closep(&rtc->udp);
     av_freep(&rtc->dtls_fingerprint);
     av_freep(&rtc->remote_fingerprint);
+    av_freep(&rtc->remote_fingerprint_algo);
 }
