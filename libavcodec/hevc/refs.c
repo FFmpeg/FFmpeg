@@ -35,6 +35,8 @@ void ff_hevc_unref_frame(HEVCFrame *frame, int flags)
 {
     frame->flags &= ~flags;
     if (!frame->flags) {
+        ff_refstruct_unref(&frame->hwaccel_picture_private);
+
         ff_progress_frame_unref(&frame->tf);
         av_frame_unref(frame->frame_grain);
         frame->needs_fg = 0;
@@ -46,8 +48,6 @@ void ff_hevc_unref_frame(HEVCFrame *frame, int flags)
         frame->nb_rpl_elems = 0;
         ff_refstruct_unref(&frame->rpl_tab);
         frame->refPicList = NULL;
-
-        ff_refstruct_unref(&frame->hwaccel_picture_private);
     }
 }
 
