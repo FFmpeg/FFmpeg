@@ -96,9 +96,9 @@ static void vp9_tile_data_free(VP9TileData *td)
 
 static void vp9_frame_unref(VP9Frame *f)
 {
+    ff_refstruct_unref(&f->hwaccel_picture_private);
     ff_progress_frame_unref(&f->tf);
     ff_refstruct_unref(&f->extradata);
-    ff_refstruct_unref(&f->hwaccel_picture_private);
     f->segmentation_map = NULL;
 }
 
