@@ -1809,8 +1809,10 @@ static void vp9_decode_flush(AVCodecContext *avctx)
 
     for (i = 0; i < 3; i++)
         vp9_frame_unref(avctx, &s->s.frames[i]);
-    for (i = 0; i < 8; i++)
+    for (i = 0; i < 8; i++) {
         ff_thread_release_buffer(avctx, &s->s.refs[i]);
+        ff_thread_release_buffer(avctx, &s->next_refs[i]);
+    }
 }
 
 static int init_frames(AVCodecContext *avctx)
