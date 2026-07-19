@@ -199,8 +199,6 @@ static int url_bio_bwrite(BIO *b, const char *buf, int len)
     BIO_clear_retry_flags(b);
     if (ret == AVERROR(EAGAIN))
         BIO_set_retry_write(b);
-    if (ret == AVERROR_EXIT)
-        return 0;
     return -1;
 }
 

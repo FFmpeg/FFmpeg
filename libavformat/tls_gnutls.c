@@ -129,8 +129,9 @@ static ssize_t gnutls_url_push(gnutls_transport_ptr_t transport,
     if (ret >= 0)
         return ret;
     if (ret == AVERROR_EXIT)
-        return 0;
-    if (ret == AVERROR(EAGAIN))
+        /* Use EINTR, not 0: returning 0 would cause GnuTLS to busy-spin. */
+        errno = EINTR;
+    else if (ret == AVERROR(EAGAIN))
         errno = EAGAIN;
     else
         errno = EIO;
