@@ -541,6 +541,18 @@ static int display_end_segment(AVCodecContext *avctx, void *data,
         sub->num_rects++;
         sub->rects[i]->type = SUBTITLE_BITMAP;
 
+        /* Allocate the palette now so that the error paths below, which
+         * leave the rect empty, still hand consumers a complete bitmap
+         * rect rather than one with a NULL palette. */
+        sub->rects[i]->nb_colors    = 256;
+        sub->rects[i]->data[1] = av_mallocz(AVPALETTE_SIZE);
+        if (!sub->rects[i]->data[1]) {
+            avsubtitle_free(sub);
+            return AVERROR(ENOMEM);
+        }
+        if (!ctx->forced_subs_only || ctx->presentation.objects[i].composition_flag & 0x40)
+            memcpy(sub->rects[i]->data[1], palette->clut, sub->rects[i]->nb_colors * sizeof(uint32_t));
+
         /* Process bitmap */
         object = find_object(ctx->presentation.objects[i].id, &ctx->objects);
         if (!object) {
@@ -586,17 +598,6 @@ static int display_end_segment(AVCodecContext *avctx, void *data,
                 continue;
             }
         }
-        /* Allocate memory for colors */
-        sub->rects[i]->nb_colors    = 256;
-        sub->rects[i]->data[1] = av_mallocz(AVPALETTE_SIZE);
-        if (!sub->rects[i]->data[1]) {
-            avsubtitle_free(sub);
-            return AVERROR(ENOMEM);
-        }
-
-        if (!ctx->forced_subs_only || ctx->presentation.objects[i].composition_flag & 0x40)
-        memcpy(sub->rects[i]->data[1], palette->clut, sub->rects[i]->nb_colors * sizeof(uint32_t));
-
 #if FF_API_AVPICTURE
 FF_DISABLE_DEPRECATION_WARNINGS
 {
