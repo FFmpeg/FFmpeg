@@ -47,16 +47,21 @@ enum {
     OUTPUT_LUT_SIZE_PT = (1 << OUTPUT_LUT_BITS_PT) + 1,
 };
 
+/**
+ * Note: The start of this struct is hard-coded in assembly, do not re-order
+ * these fields.
+ */
 typedef struct SwsLut3D {
-    SwsColorMap map;
-    bool dynamic;
-
     /* Gamut mapping 3DLUT(s) */
     v3u16_t  input[INPUT_LUT_SIZE][INPUT_LUT_SIZE][INPUT_LUT_SIZE];
     v3u16_t output[OUTPUT_LUT_SIZE_PT][OUTPUT_LUT_SIZE_PT][OUTPUT_LUT_SIZE_I];
 
     /* Split tone mapping LUT (for dynamic tone mapping) */
     v2u16_t tone_map[TONE_LUT_SIZE + 1]; /* new luma, desaturation */
+
+    /* Metadata used only from C */
+    SwsColorMap map;
+    bool dynamic;
 } SwsLut3D;
 
 /**
