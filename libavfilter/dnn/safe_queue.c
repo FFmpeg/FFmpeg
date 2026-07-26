@@ -79,7 +79,14 @@ void ff_safe_queue_destroy(SafeQueue *sq)
 
 size_t ff_safe_queue_size(SafeQueue *sq)
 {
-    return sq ? ff_queue_size(sq->q) : 0;
+    size_t size;
+
+    if (!sq)
+        return 0;
+    ff_mutex_lock(&sq->mutex);
+    size = ff_queue_size(sq->q);
+    ff_mutex_unlock(&sq->mutex);
+    return size;
 }
 
 int ff_safe_queue_push_front(SafeQueue *sq, void *v)
