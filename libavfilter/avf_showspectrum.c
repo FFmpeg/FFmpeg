@@ -1310,7 +1310,7 @@ static int calc_channel_magnitudes(AVFilterContext *ctx, void *arg, int jobnr, i
 {
     ShowSpectrumContext *s = ctx->priv;
     const double w = s->win_scale * (s->scale == LOG ? s->win_scale : 1);
-    int y, h = s->orientation == VERTICAL ? s->h : s->w;
+    int y, h = s->orientation == VERTICAL ? s->channel_height : s->channel_width;
     const float f = s->gain * w;
     const int ch = jobnr;
     float *magnitudes = s->magnitudes[ch];
@@ -1324,7 +1324,7 @@ static int calc_channel_magnitudes(AVFilterContext *ctx, void *arg, int jobnr, i
 static int calc_channel_phases(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
 {
     ShowSpectrumContext *s = ctx->priv;
-    const int h = s->orientation == VERTICAL ? s->h : s->w;
+    const int h = s->orientation == VERTICAL ? s->channel_height : s->channel_width;
     const int ch = jobnr;
     float *phases = s->phases[ch];
     int y;
@@ -1359,7 +1359,7 @@ static void unwrap(float *x, int N, float tol, float *mi, float *ma)
 static int calc_channel_uphases(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
 {
     ShowSpectrumContext *s = ctx->priv;
-    const int h = s->orientation == VERTICAL ? s->h : s->w;
+    const int h = s->orientation == VERTICAL ? s->channel_height : s->channel_width;
     const int ch = jobnr;
     float *phases = s->phases[ch];
     float min, max, scale;
@@ -1378,7 +1378,7 @@ static int calc_channel_uphases(AVFilterContext *ctx, void *arg, int jobnr, int 
 static void acalc_magnitudes(ShowSpectrumContext *s)
 {
     const double w = s->win_scale * (s->scale == LOG ? s->win_scale : 1);
-    int ch, y, h = s->orientation == VERTICAL ? s->h : s->w;
+    int ch, y, h = s->orientation == VERTICAL ? s->channel_height : s->channel_width;
     const float f = s->gain * w;
 
     for (ch = 0; ch < s->nb_display_channels; ch++) {
