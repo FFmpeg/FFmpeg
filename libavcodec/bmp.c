@@ -26,6 +26,7 @@
 #include "bmp.h"
 #include "internal.h"
 #include "msrledec.h"
+#include "libavutil/intreadwrite.h"
 
 static int bmp_decode_frame(AVCodecContext *avctx,
                             void *data, int *got_frame,
@@ -330,11 +331,13 @@ static int bmp_decode_frame(AVCodecContext *avctx,
             break;
         case 16:
             for (i = 0; i < avctx->height; i++) {
-                const uint16_t *src = (const uint16_t *) buf;
+                const uint8_t *src  = buf;
                 uint16_t *dst       = (uint16_t *) ptr;
 
-                for (j = 0; j < avctx->width; j++)
-                    *dst++ = av_le2ne16(*src++);
+                for (j = 0; j < avctx->width; j++) {
+                    *dst++ = AV_RL16(src);
+                    src += 2;
+                }
 
                 buf += n;
                 ptr += linesize;
