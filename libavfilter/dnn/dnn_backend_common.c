@@ -90,10 +90,13 @@ int ff_dnn_async_module_cleanup(DNNAsyncExecModule *async_module)
         return AVERROR(EINVAL);
     }
 #if HAVE_PTHREAD_CANCEL
-    pthread_join(async_module->thread_id, &status);
-    if (status == DNN_ASYNC_FAIL) {
-        av_log(NULL, AV_LOG_ERROR, "Last Inference Failed.\n");
-        return DNN_GENERIC_ERROR;
+    if (async_module->thread_started) {
+        pthread_join(async_module->thread_id, &status);
+        async_module->thread_started = 0;
+        if (status == DNN_ASYNC_FAIL) {
+            av_log(NULL, AV_LOG_ERROR, "Last Inference Failed.\n");
+            return DNN_GENERIC_ERROR;
+        }
     }
 #endif
     async_module->start_inference = NULL;
@@ -121,16 +124,20 @@ int ff_dnn_start_inference_async(void *ctx, DNNAsyncExecModule *async_module)
     }
 
 #if HAVE_PTHREAD_CANCEL
-    pthread_join(async_module->thread_id, &status);
-    if (status == DNN_ASYNC_FAIL) {
-        av_log(ctx, AV_LOG_ERROR, "Unable to start inference as previous inference failed.\n");
-        return DNN_GENERIC_ERROR;
+    if (async_module->thread_started) {
+        pthread_join(async_module->thread_id, &status);
+        async_module->thread_started = 0;
+        if (status == DNN_ASYNC_FAIL) {
+            av_log(ctx, AV_LOG_ERROR, "Unable to start inference as previous inference failed.\n");
+            return DNN_GENERIC_ERROR;
+        }
     }
     ret = pthread_create(&async_module->thread_id, NULL, async_thread_routine, async_module);
     if (ret != 0) {
         av_log(ctx, AV_LOG_ERROR, "Unable to start async inference.\n");
         return ret;
     }
+    async_module->thread_started = 1;
 #else
     ret = async_module->start_inference(async_module->args);
     if (ret != 0) {

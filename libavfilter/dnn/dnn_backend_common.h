@@ -85,6 +85,7 @@ typedef struct DNNAsyncExecModule {
 #if HAVE_PTHREAD_CANCEL
     pthread_t thread_id;
     pthread_attr_t thread_attr;
+    int thread_started;
 #endif
 } DNNAsyncExecModule;
 
