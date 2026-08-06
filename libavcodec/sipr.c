@@ -503,8 +503,12 @@ static av_cold int sipr_decoder_init(AVCodecContext * avctx)
     if (ctx->mode == MODE_16k) {
         ff_sipr_init_16k(ctx);
         ctx->decode_frame = ff_sipr_decode_frame_16k;
+        if (!avctx->sample_rate)
+            avctx->sample_rate = 16000;
     } else {
         ctx->decode_frame = decode_frame;
+        if (!avctx->sample_rate)
+            avctx->sample_rate = 8000;
     }
 
     for (i = 0; i < LP_FILTER_ORDER; i++)
