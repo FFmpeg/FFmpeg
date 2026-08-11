@@ -112,6 +112,8 @@ static int fir_channel(AVFilterContext *ctx, AVFrame *out, int ch)
     const int selir = s->selir;
 
     for (int offset = 0; offset < out->nb_samples; offset += min_part_size) {
+        const int nb_samples = FFMIN(min_part_size, s->in->nb_samples - offset);
+
         switch (s->format) {
         case AV_SAMPLE_FMT_FLTP:
             if (prev_selir != selir && s->loading[ch] != 0) {
@@ -128,11 +130,11 @@ static int fir_channel(AVFilterContext *ctx, AVFrame *out, int ch)
                 fir_quantum_float(ctx, s->fadein[1], ch, offset, 0, selir);
 
                 if (s->loading[ch] > s->max_offset[selir]) {
-                    for (int n = 0; n < min_part_size; n++)
+                    for (int n = 0; n < nb_samples; n++)
                         dst[n] = xfade1[n] * src0[n] + xfade0[n] * src1[n];
                     s->loading[ch] = 0;
                 } else {
-                    memcpy(dst, src0, min_part_size * sizeof(float));
+                    memcpy(dst, src0, nb_samples * sizeof(float));
                 }
             } else {
                 fir_quantum_float(ctx, out, ch, offset, offset, selir);
@@ -153,11 +155,11 @@ static int fir_channel(AVFilterContext *ctx, AVFrame *out, int ch)
                 fir_quantum_double(ctx, s->fadein[1], ch, offset, 0, selir);
 
                 if (s->loading[ch] > s->max_offset[selir]) {
-                    for (int n = 0; n < min_part_size; n++)
+                    for (int n = 0; n < nb_samples; n++)
                         dst[n] = xfade1[n] * src0[n] + xfade0[n] * src1[n];
                     s->loading[ch] = 0;
                 } else {
-                    memcpy(dst, src0, min_part_size * sizeof(double));
+                    memcpy(dst, src0, nb_samples * sizeof(double));
                 }
             } else {
                 fir_quantum_double(ctx, out, ch, offset, offset, selir);
