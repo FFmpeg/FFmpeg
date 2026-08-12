@@ -52,6 +52,8 @@ typedef enum Predictor {
     MEDIAN,
 } Predictor;
 
+#define READ_LOWBYTE(plane, bps) ((bps) <= 8 ? (plane)[0] : *(const uint16_t *)(plane) & 0xFF)
+
 typedef struct HYuvContext {
     AVClass *class;
     AVCodecContext *avctx;
