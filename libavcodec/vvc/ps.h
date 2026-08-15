@@ -81,7 +81,7 @@ typedef struct VVCSPS {
     uint32_t    ladf_interval_lower_bound[LADF_MAX_INTERVAL];       ///< SpsLadfIntervalLowerBound[]
     uint8_t     log2_parallel_merge_level;                          ///< sps_log2_parallel_merge_level_minus2 + 2;
     uint8_t     log2_transform_range;                               ///< Log2TransformRange
-    int8_t      chroma_qp_table[3][VVC_MAX_POINTS_IN_QP_TABLE];     ///< ChromaQpTable
+    int8_t      chroma_qp_table[3][VVC_MAX_POINTS_IN_QP_TABLE + 1]; ///< ChromaQpTable
 } VVCSPS;
 
 typedef struct DBParams {

@@ -97,7 +97,7 @@ static int sps_chroma_qp_table(VVCSPS *sps)
 
     for (int i = 0; i < num_qp_tables; i++) {
         int num_points_in_qp_table;
-        int8_t qp_in[VVC_MAX_POINTS_IN_QP_TABLE], qp_out[VVC_MAX_POINTS_IN_QP_TABLE];
+        int8_t qp_in[VVC_MAX_POINTS_IN_QP_TABLE + 1], qp_out[VVC_MAX_POINTS_IN_QP_TABLE + 1];
         unsigned int delta_qp_in[VVC_MAX_POINTS_IN_QP_TABLE];
         int off = sps->qp_bd_offset;
 

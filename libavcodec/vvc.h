@@ -118,6 +118,9 @@ enum {
     //and sps_qp_table_start_minus26[i] in range [−26 − QpBdOffset, 36].
     //so sps_num_points_in_qp_table_minus1[i] should in range [0, 62 + QpBdOffset]
     //since 16 bits QpBdOffset is 48, sps_num_points_in_qp_table_minus1[i] should range [0, 110]
+    //ChromaQpTable is indexed by qPi + QpBdOffset for qPi in [-QpBdOffset, 63],
+    //so the table size is 64 + QpBdOffset = 112 (VVC_MAX_POINTS_IN_QP_TABLE + 1).
+    //qp_in/qp_out store the start point plus up to VVC_MAX_POINTS_IN_QP_TABLE deltas.
     VVC_MAX_POINTS_IN_QP_TABLE = 111,
 
     // 7.4.6.1: hrd_cpb_cnt_minus1 is in [0, 31].
