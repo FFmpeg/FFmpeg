@@ -1573,7 +1573,8 @@ static void squeezeh##name##_transition(AVFilterContext *ctx,                   
         type *dst = (type *)(out->data[p] + slice_start * out->linesize[p]);         \
                                                                                      \
         for (int y = 0; y < height; y++) {                                           \
-            const float z = .5f + ((slice_start + y) / h - .5f) / progress;          \
+            const float z = progress > 0.f ?                                         \
+                            .5f + ((slice_start + y) / h - .5f) / progress : -1.f;   \
                                                                                      \
             if (z < 0.f || z > 1.f) {                                                \
                 for (int x = 0; x < out->width; x++)                                 \
@@ -1612,7 +1613,8 @@ static void squeezev##name##_transition(AVFilterContext *ctx,                   
                                                                                      \
         for (int y = 0; y < height; y++) {                                           \
             for (int x = 0; x < out->width; x++) {                                   \
-                const float z = .5f + (x / w - .5f) / progress;                      \
+                const float z = progress > 0.f ?                                     \
+                                .5f + (x / w - .5f) / progress : -1.f;               \
                                                                                      \
                 if (z < 0.f || z > 1.f) {                                            \
                     dst[x] = xf1[x];                                                 \
