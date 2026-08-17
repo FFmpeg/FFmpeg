@@ -31,6 +31,7 @@ typedef uintptr_t LCEVC_DecoderHandle;
 
 typedef struct FFLCEVCContext {
     LCEVC_DecoderHandle decoder;
+    int64_t last_pts;
     int initialized;
 } FFLCEVCContext;
 
