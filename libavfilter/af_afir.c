@@ -837,6 +837,9 @@ static av_cold int init(AVFilterContext *ctx)
     AVFilterPad pad, vpad;
     int ret;
 
+    /* ir is bounded by nbirs, not by its static AVOption range. */
+    s->selir      = FFMIN(s->nb_irs - 1, s->selir);
+
     pad = (AVFilterPad) {
         .name = "main",
         .type = AVMEDIA_TYPE_AUDIO,
