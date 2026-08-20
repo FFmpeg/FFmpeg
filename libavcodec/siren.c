@@ -402,6 +402,8 @@ static av_cold int siren_init(AVCodecContext *avctx)
     av_channel_layout_uninit(&avctx->ch_layout);
     avctx->ch_layout      = (AVChannelLayout)AV_CHANNEL_LAYOUT_MONO;
     avctx->sample_fmt     = AV_SAMPLE_FMT_FLT;
+    if (!avctx->sample_rate && avctx->codec_id == AV_CODEC_ID_SIREN)
+        avctx->sample_rate = 16000;
 
     s->rate_control_possibilities = 16;
     s->esf_adjustment = 7;
