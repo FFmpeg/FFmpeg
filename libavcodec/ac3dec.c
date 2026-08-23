@@ -1045,7 +1045,7 @@ static int decode_audio_block(AC3DecodeContext *s, int blk, int offset)
     }
 
     /* dynamic range */
-    i = !s->channel_mode;
+    i = 0;
     do {
         if (get_bits1(gbc)) {
             /* Allow asymmetric application of DRC when drc_scale > 1.
@@ -1059,7 +1059,7 @@ static int decode_audio_block(AC3DecodeContext *s, int blk, int offset)
         } else if (blk == 0) {
             s->dynamic_range[i] = AC3_DYNAMIC_RANGE1;
         }
-    } while (i--);
+    } while (++i < (s->channel_mode ? 1 : 2));
 
     /* spectral extension strategy */
     if (s->eac3 && (!blk || get_bits1(gbc))) {
@@ -1343,7 +1343,7 @@ static int decode_audio_block(AC3DecodeContext *s, int blk, int offset)
         int audio_channel = 0;
         INTFLOAT gain;
         if (s->channel_mode == AC3_CHMODE_DUALMONO && ch <= 2)
-            audio_channel = 2-ch;
+            audio_channel = ch-1;
         if (s->heavy_compression && s->compression_exists[audio_channel])
             gain = s->heavy_dynamic_range[audio_channel];
         else
