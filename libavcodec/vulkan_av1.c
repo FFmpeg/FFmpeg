@@ -480,6 +480,10 @@ static int vk_av1_decode_slice(AVCodecContext *avctx,
     FFVulkanDecodePicture *vp = &ap->vp;
 
     for (int i = s->tg_start; i <= s->tg_end; i++) {
+        /* Too many tiles, exceeding all defined levels in the AV1 spec */
+        if (ap->tile_list.nb_tiles >= MAX_TILES)
+            return AVERROR(ENOSYS);
+
         ap->tiles[ap->tile_list.nb_tiles] = (StdVideoAV1MESATile) {
             .size     = s->tile_group_info[i].tile_size,
             .offset   = s->tile_group_info[i].tile_offset,
