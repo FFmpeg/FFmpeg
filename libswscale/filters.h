@@ -128,8 +128,7 @@ typedef struct SwsFilterWeights {
     double ratio;     /* effective scaling ratio */
     double radius;    /* effective (resolved) filter radius */
     double stretch;   /* filter stretch factor (for anti-aliasing) */
-    int sum_positive; /* (maximum) sum of all positive weights */
-    int sum_negative; /* (minimum) sum of all negative weights */
+    int overshoot;    /* maximum filter overshoot (relative to SWS_FILTER_SCALE) */
 } SwsFilterWeights;
 
 /**

@@ -329,8 +329,9 @@ static SwsCompFlags merge_comp_flags(SwsCompFlags a, SwsCompFlags b)
 
 static void apply_filter_weights(SwsOpPad *pad, const SwsFilterWeights *weights)
 {
-    const AVRational64 posw = { weights->sum_positive, SWS_FILTER_SCALE };
-    const AVRational64 negw = { weights->sum_negative, SWS_FILTER_SCALE };
+    const int one = SWS_FILTER_SCALE, overshoot = weights->overshoot;
+    const AVRational64 posw = { one + overshoot, one };
+    const AVRational64 negw = { -overshoot, one };
 
     /* Only point sampling preserves exactness */
     if (weights->filter_size != 1)

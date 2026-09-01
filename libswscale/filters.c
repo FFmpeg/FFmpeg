@@ -142,10 +142,9 @@ static void compute_row(SwsFilterWeights *f, const SwsFilterFunction *fun,
             sum_neg += out[i];
     }
 
-    if (sum_pos > f->sum_positive)
-        f->sum_positive = sum_pos;
-    if (sum_neg < f->sum_negative)
-        f->sum_negative = sum_neg;
+    const int overshoot = sum_pos - SWS_FILTER_SCALE;
+    if (overshoot > f->overshoot)
+        f->overshoot = overshoot;
 }
 
 static void sws_filter_free(AVRefStructOpaque opaque, void *obj)
@@ -294,8 +293,6 @@ int ff_sws_filter_generate(void *log, const SwsFilterParams *params,
     filter->ratio = ratio;
     filter->radius = radius;
     filter->stretch = stretch;
-    if (filter->filter_size == 1)
-        filter->sum_positive = SWS_FILTER_SCALE;
 
     av_log(log, AV_LOG_DEBUG, "Generating %s filter with %d taps (radius = %f)\n",
            ff_sws_scaler_name(scaler), filter->filter_size, radius);
