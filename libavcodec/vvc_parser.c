@@ -73,6 +73,11 @@ static const enum AVPixelFormat pix_fmts_12bit[] = {
     AV_PIX_FMT_YUV422P12, AV_PIX_FMT_YUV444P12
 };
 
+static const enum AVPixelFormat pix_fmts_14bit[] = {
+    AV_PIX_FMT_GRAY14, AV_PIX_FMT_YUV420P14,
+    AV_PIX_FMT_YUV422P14, AV_PIX_FMT_YUV444P14
+};
+
 static int get_format(const H266RawSPS *sps)
 {
     switch (sps->sps_bitdepth_minus8) {
@@ -82,6 +87,8 @@ static int get_format(const H266RawSPS *sps)
         return pix_fmts_10bit[sps->sps_chroma_format_idc];
     case 4:
         return pix_fmts_12bit[sps->sps_chroma_format_idc];
+    case 6:
+        return pix_fmts_14bit[sps->sps_chroma_format_idc];
     }
     return AV_PIX_FMT_NONE;
 }
