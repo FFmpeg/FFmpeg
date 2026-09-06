@@ -704,7 +704,7 @@ static inline void rv34_mc(RV34DecContext *r, const int block_type,
         /* wait for the referenced mb row to be finished */
         int mb_row = s->mb_y + ((yoff + my + 5 + 8 * height) >> 4);
         ThreadFrame *f = dir ? &s->next_picture_ptr->tf : &s->last_picture_ptr->tf;
-        ff_thread_await_progress(f, mb_row, 0);
+        ff_thread_await_progress(f, FFMAX(0, mb_row), 0);
     }
 
     dxy = ly*4 + lx;
