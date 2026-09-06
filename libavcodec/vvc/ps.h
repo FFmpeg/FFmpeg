@@ -43,7 +43,7 @@
 #define GDR_IS_RECOVERED(s)  (s->gdr_recovery_point_poc == INV_POC)
 #define GDR_SET_RECOVERED(s) (s->gdr_recovery_point_poc =  INV_POC)
 
-#define LMCS_MAX_BIT_DEPTH  12
+#define LMCS_MAX_BIT_DEPTH  16
 #define LMCS_MAX_LUT_SIZE   (1 << LMCS_MAX_BIT_DEPTH)
 #define LMCS_MAX_BIN_SIZE   16
 #define LADF_MAX_INTERVAL   5
@@ -207,7 +207,7 @@ typedef struct VVCLMCS {
         uint16_t u16[LMCS_MAX_LUT_SIZE]; ///< for high bit-depth
     } fwd_lut, inv_lut;
 
-    uint16_t pivot[LMCS_MAX_BIN_SIZE + 1];
+    uint32_t pivot[LMCS_MAX_BIN_SIZE + 1];
     uint16_t chroma_scale_coeff[LMCS_MAX_BIN_SIZE];
 } VVCLMCS;
 
