@@ -44,6 +44,16 @@
 #include "libavutil/avstring.h"
 #include "libavutil/random_seed.h"
 
+/* The version module is optional in mbedTLS (MBEDTLS_VERSION_C). */
+static unsigned int tls_mbedtls_version_number(void)
+{
+#if defined(MBEDTLS_VERSION_C)
+    return mbedtls_version_get_number();
+#else
+    return MBEDTLS_VERSION_NUMBER;
+#endif
+}
+
 static int mbedtls_x509_fingerprint(char *cert_buf, size_t cert_sz, char **fingerprint)
 {
     unsigned char md[32];
@@ -634,7 +644,7 @@ static int tls_open(URLContext *h, const char *uri, int flags, AVDictionary **op
 
 #ifdef MBEDTLS_SSL_PROTO_TLS1_3
     // this version does not allow disabling certificate verification with TLSv1.3 (yes, really).
-    if (mbedtls_version_get_number() == 0x03060000 && !shr->verify) {
+    if (tls_mbedtls_version_number() == 0x03060000 && !shr->verify) {
         av_log(h, AV_LOG_INFO, "Forcing TLSv1.2 because certificate verification is disabled\n");
         mbedtls_ssl_conf_max_tls_version(&tls_ctx->ssl_config, MBEDTLS_SSL_VERSION_TLS1_2);
     }
