@@ -336,10 +336,29 @@ PLANAR_DISPATCH(8, avx2)
 
 #endif // ARCH_X86_64
 
+#define ITX_PROTOTYPES(opt)                                                                                            \
+void ff_vvc_inv_dct2_16_##opt(int *coeffs, ptrdiff_t stride, size_t nz);                                               \
+void ff_vvc_inv_dct2_32_##opt(int *coeffs, ptrdiff_t stride, size_t nz);                                               \
+void ff_vvc_inv_dct2_64_##opt(int *coeffs, ptrdiff_t stride, size_t nz);
+
+ITX_PROTOTYPES(avx2)
+
+#define ITX_INIT(opt)                                                                                                  \
+    do {                                                                                                               \
+        c->itx.itx[VVC_DCT2][VVC_TX_SIZE_16] = ff_vvc_inv_dct2_16_##opt;                                               \
+        c->itx.itx[VVC_DCT2][VVC_TX_SIZE_32] = ff_vvc_inv_dct2_32_##opt;                                               \
+        c->itx.itx[VVC_DCT2][VVC_TX_SIZE_64] = ff_vvc_inv_dct2_64_##opt;                                               \
+    } while (0)
+
 av_cold void ff_vvc_dsp_init_x86(VVCDSPContext *const c, const int bd)
 {
 #if ARCH_X86_64
     const int cpu_flags = av_get_cpu_flags();
+
+#if HAVE_AVX2_EXTERNAL
+    if (EXTERNAL_AVX2_FAST(cpu_flags))
+        ITX_INIT(avx2);
+#endif
 
     switch (bd) {
     case 8:
