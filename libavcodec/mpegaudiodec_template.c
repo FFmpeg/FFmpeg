@@ -286,6 +286,11 @@ static av_cold int decode_ctx_init(AVCodecContext *avctx, MPADecodeContext *s)
 {
     static AVOnce init_static_once = AV_ONCE_INIT;
 
+    if (avctx->codec_id == AV_CODEC_ID_AHX && avctx->sample_rate <= 0) {
+        av_log(avctx, AV_LOG_ERROR, "Sample rate must be set for AHX\n");
+        return AVERROR(EINVAL);
+    }
+
     s->avctx = avctx;
 
 #if USE_FLOATS
