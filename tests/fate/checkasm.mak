@@ -101,6 +101,7 @@ FATE_CHECKASM = fate-checkasm-aacencdsp                                 \
                 fate-checkasm-vp8dsp                                    \
                 fate-checkasm-vp9dsp                                    \
                 fate-checkasm-vvc_alf                                   \
+                fate-checkasm-vvc_itx                                   \
                 fate-checkasm-vvc_mc                                    \
                 fate-checkasm-vvc_pred                                  \
                 fate-checkasm-vvc_sao                                   \
