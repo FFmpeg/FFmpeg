@@ -159,6 +159,11 @@ static int decode_frame(AVCodecContext *avctx, void *data, int *got_frame,
         stride = aligned_width * 8 / 3;
     }
 
+    if (stride < ((avctx->width + 5) / 6) * 6 * 8 / 3) {
+        av_log(avctx, AV_LOG_ERROR, "custom_stride %d is smaller than one row\n", stride);
+        return AVERROR_INVALIDDATA;
+    }
+
     if (avpkt->size < stride * avctx->height) {
         if ((((avctx->width + 23) / 24) * 24 * 8) / 3 * avctx->height == avpkt->size) {
             stride = avpkt->size / avctx->height;
