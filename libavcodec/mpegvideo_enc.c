@@ -3717,9 +3717,9 @@ static void set_frame_distances(MpegEncContext * s){
         s->pb_time= s->pp_time - (s->last_non_b_time - s->time);
         av_assert1(s->pb_time > 0 && s->pb_time < s->pp_time);
     }else{
+        av_assert1(s->picture_number == 0 || s->time > s->last_non_b_time);
         s->pp_time= s->time - s->last_non_b_time;
         s->last_non_b_time= s->time;
-        av_assert1(s->picture_number==0 || s->pp_time > 0);
     }
 }
 
