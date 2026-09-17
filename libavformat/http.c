@@ -1178,6 +1178,7 @@ static int get_cookies(HTTPContext *s, char **cookies, const char *path)
         AVDictionary *cookie_params = NULL;
         AVDictionaryEntry *cookie_entry, *e;
         const char *domain;
+        size_t len;
 
         next = NULL;
         // store the cookie in a dict in case it is updated in the response
@@ -1209,7 +1210,12 @@ static int get_cookies(HTTPContext *s, char **cookies, const char *path)
 
         // ensure this cookie matches the path
         e = av_dict_get(cookie_params, "path", NULL, 0);
-        if (!e || av_strncasecmp(path, e->value, strlen(e->value)))
+        if (!e)
+            goto skip_cookie;
+        len = strlen(e->value);
+        if (av_strncasecmp(path, e->value, len) ||
+            (len && path[len] && path[len] != '/' && path[len] != '?' &&
+             e->value[len - 1] != '/'))
             goto skip_cookie;
 
         // cookie parameters match, so copy the value
