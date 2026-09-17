@@ -97,6 +97,7 @@ typedef struct HTTPContext {
     char *cookies;          ///< holds newline (\n) delimited Set-Cookie header field values (without the "Set-Cookie: " field name)
     /* A dictionary containing cookies keyed by cookie name */
     AVDictionary *cookie_dict;
+    char *host;
     int icy;
     /* how much data was read since the last ICY metadata packet */
     uint64_t icy_data_read;
@@ -205,6 +206,12 @@ static int http_open_cnx_internal(URLContext *h, AVDictionary **options)
     av_url_split(proto, sizeof(proto), auth, sizeof(auth),
                  hostname, sizeof(hostname), &port,
                  path1, sizeof(path1), s->location);
+
+    av_freep(&s->host);
+    s->host = av_strdup(hostname);
+    if (!s->host)
+        return AVERROR(ENOMEM);
+
     ff_url_join(hoststr, sizeof(hoststr), NULL, NULL, hostname, port, NULL);
 
     proxy_path = s->http_proxy ? s->http_proxy : getenv("http_proxy");
@@ -653,8 +660,10 @@ static int http_open(URLContext *h, const char *uri, int flags,
     }
     ret = http_open_cnx(h, options);
 bail_out:
-    if (ret < 0)
+    if (ret < 0) {
         av_dict_free(&s->chained_options);
+        av_freep(&s->host);
+    }
     return ret;
 }
 
@@ -1130,8 +1139,7 @@ static int process_line(URLContext *h, char *line, int line_count,
  *
  * @return a negative value if an error condition occurred, 0 otherwise
  */
-static int get_cookies(HTTPContext *s, char **cookies, const char *path,
-                       const char *domain)
+static int get_cookies(HTTPContext *s, char **cookies, const char *path)
 {
     // cookie strings will look like Set-Cookie header field values.  Multiple
     // Set-Cookie fields will result in multiple values delimited by a newline
@@ -1180,12 +1188,12 @@ static int get_cookies(HTTPContext *s, char **cookies, const char *path,
         // if no domain in the cookie assume it appied to this request
         if ((e = av_dict_get(cookie_params, "domain", NULL, 0)) && e->value) {
             // find the offset comparison is on the min domain (b.com, not a.b.com)
-            int domain_offset = strlen(domain) - strlen(e->value);
+            int domain_offset = strlen(s->host) - strlen(e->value);
             if (domain_offset < 0)
                 goto skip_cookie;
 
             // match the cookie domain
-            if (av_strcasecmp(&domain[domain_offset], e->value))
+            if (av_strcasecmp(&s->host[domain_offset], e->value))
                 goto skip_cookie;
         }
 
@@ -1375,7 +1383,7 @@ static int http_connect(URLContext *h, const char *path, const char *local_path,
         av_bprintf(&request, "Content-Type: %s\r\n", s->content_type);
     if (!has_header(s->headers, "\r\nCookie: ") && s->cookies) {
         char *cookies = NULL;
-        if (!get_cookies(s, &cookies, path, hoststr) && cookies) {
+        if (!get_cookies(s, &cookies, path) && cookies) {
             av_bprintf(&request, "Cookie: %s\r\n", cookies);
             av_free(cookies);
         }
@@ -1777,6 +1785,7 @@ static int http_close(URLContext *h)
     if (s->hd)
         ffurl_closep(&s->hd);
     av_dict_free(&s->chained_options);
+    av_freep(&s->host);
     return ret;
 }
 
