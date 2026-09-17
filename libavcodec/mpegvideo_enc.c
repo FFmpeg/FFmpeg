@@ -1646,6 +1646,12 @@ static int select_input_picture(MpegEncContext *s)
 
             emms_c();
 
+            if (s->codec_id == AV_CODEC_ID_MPEG4)
+                while (b_frames &&
+                       s->input_picture[b_frames]->f->pts * s->avctx->time_base.num -
+                       s->last_non_b_time > UINT16_MAX)
+                    b_frames--;
+
             for (i = b_frames - 1; i >= 0; i--) {
                 int type = s->input_picture[i]->f->pict_type;
                 if (type && type != AV_PICTURE_TYPE_B)
