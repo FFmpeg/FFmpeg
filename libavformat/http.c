@@ -1320,7 +1320,7 @@ static int get_cookies(HTTPContext *s, char **cookies, const char *path)
     *cookies = NULL;
     while ((cookie = av_strtok(next, "\n", &saveptr)) && !ret) {
         AVDictionary *cookie_params = NULL;
-        AVDictionaryEntry *cookie_entry, *e;
+        const AVDictionaryEntry *cookie_entry, *e;
         const char *domain, *eql;
 
         next = NULL;
@@ -1338,6 +1338,10 @@ static int get_cookies(HTTPContext *s, char **cookies, const char *path)
         if (!cookie_entry || !eql || eql == cookie + strspn(cookie, WHITESPACES) ||
             memchr(cookie, ';', eql - cookie))
             goto skip_cookie;
+
+        for (e = cookie_entry; (e = av_dict_iterate(cookie_params, e)); )
+            if (!av_strcasecmp(e->key, "secure") && !av_stristart(s->location, "https:", NULL))
+                goto skip_cookie;
 
         // if the cookie has expired, don't add it
         if ((e = av_dict_get(cookie_params, "expires", NULL, 0)) && e->value) {
