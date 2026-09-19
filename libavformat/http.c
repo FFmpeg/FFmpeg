@@ -1432,7 +1432,7 @@ static int get_cookies(HTTPContext *s, char **cookies, const char *path)
         if (!e)
             goto skip_cookie;
         len = strlen(e->value);
-        if (av_strncasecmp(path, e->value, len) ||
+        if (strncmp(path, e->value, len) ||
             (len && path[len] && path[len] != '/' && path[len] != '?' &&
              e->value[len - 1] != '/'))
             goto skip_cookie;
