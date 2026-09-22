@@ -1834,8 +1834,9 @@ static int config_output(AVFilterLink *outlink)
 
     s->first_pts = s->last_pts = s->pts = AV_NOPTS_VALUE;
 
-    if (s->duration)
-        s->duration_pts = av_rescale_q(s->duration, AV_TIME_BASE_Q, outlink->time_base);
+    s->duration_pts = av_rescale_q(s->duration, AV_TIME_BASE_Q, outlink->time_base);
+    if (!s->duration_pts)
+        s->duration_pts = 1;
     if (s->offset)
         s->offset_pts = av_rescale_q(s->offset, AV_TIME_BASE_Q, outlink->time_base);
 
