@@ -1939,8 +1939,15 @@ int av_opt_copy(void *dst, const void *src)
             if (ret2 < 0)
                 ret = ret2;
         } else if (o->type == AV_OPT_TYPE_CHLAYOUT) {
-            if (field_dst != field_src)
+            const AVChannelLayout *slayout = (const AVChannelLayout *)field_src;
+            AVChannelLayout *dlayout = (AVChannelLayout *)field_dst;
+            if (dlayout != slayout) {
+                if (dlayout->order == AV_CHANNEL_ORDER_CUSTOM &&
+                    slayout->order == AV_CHANNEL_ORDER_CUSTOM &&
+                    dlayout->u.map == slayout->u.map)
+                    dlayout->u.map = NULL;
                 ret = av_channel_layout_copy(field_dst, field_src);
+            }
         } else {
             int size = opt_size(o->type);
             if (size < 0)
