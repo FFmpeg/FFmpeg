@@ -315,10 +315,10 @@ static int config_input(AVFilterLink *inlink)
 {
     AVFilterContext *ctx = inlink->dst;
     AudioLimiterContext *s = ctx->priv;
-    int obuffer_size;
+    int64_t obuffer_size;
 
-    obuffer_size = inlink->sample_rate * inlink->channels * 100 / 1000. + inlink->channels;
-    if (obuffer_size < inlink->channels)
+    obuffer_size = inlink->sample_rate * (int64_t)inlink->channels / 10 + inlink->channels;
+    if (obuffer_size > INT_MAX)
         return AVERROR(EINVAL);
 
     s->buffer = av_calloc(obuffer_size, sizeof(*s->buffer));
