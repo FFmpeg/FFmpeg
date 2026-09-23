@@ -211,6 +211,11 @@ fate-filter-pan-channel-id-limit: REF = Input channel id 768
 FATE_AFILTER-$(call ALLYES, LAVFI_INDEV AEVALSRC_FILTER SILENCEREMOVE_FILTER ARESAMPLE_FILTER) += fate-filter-silenceremove
 fate-filter-silenceremove: CMD = framecrc -auto_conversion_filters -f lavfi -i "aevalsrc=between(t\,1\,2)+between(t\,4\,5)+between(t\,7\,9):d=10:n=8192,silenceremove=start_periods=0:start_duration=0:start_threshold=0:stop_periods=-1:stop_duration=0:stop_threshold=-90dB:window=0:detection=avg"
 
+FATE_AFILTER-$(call ALLYES, AEVALSRC_FILTER ARESAMPLE_FILTER LOUDNORM_FILTER ASTATS_FILTER PCM_S16LE_ENCODER NULL_MUXER) += fate-filter-loudnorm-silence
+fate-filter-loudnorm-silence: CMD = run $(FFMPEG) -nostdin -hide_banner -filter_complex "aevalsrc=0:c=stereo:d=2:n=4096,loudnorm,astats" -c:a pcm_s16le -f null -
+fate-filter-loudnorm-silence: CMP = grep
+fate-filter-loudnorm-silence: REF = Number of NaNs: 0
+
 FATE_FILTER_STEREOTOOLS-$(call FRAMECRC) += fate-filter-stereotools
 FATE_AFILTER_SAMPLES-$(call FILTERDEMDECENCMUX, STEREOTOOLS ARESAMPLE, WAV, PCM_S16LE, PCM_S16LE, WAV) += $(FATE_FILTER_STEREOTOOLS-yes)
 fate-filter-stereotools: SRC = $(TARGET_SAMPLES)/audio-reference/luckynight_2ch_44kHz_s16.wav

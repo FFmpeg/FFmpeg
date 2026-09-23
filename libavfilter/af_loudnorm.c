@@ -458,9 +458,22 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *in)
                 true_peak = tmp;
         }
 
-        offset    = pow(10., (s->target_i - global) / 20.);
-        offset_tp = true_peak * offset;
-        s->offset = offset_tp < s->target_tp ? offset : s->target_tp / true_peak;
+        /* Digital silence has no true peak.  global is -inf, so offset is
+         * +inf and true_peak * offset is 0 * inf, a NaN; the comparison below
+         * is false for a NaN, so s->offset takes target_tp / 0 == +inf and
+         * every output sample comes out 0 * inf, again NaN.
+         *
+         * Only a zero peak is a problem.  A signal quieter than the -70 LUFS
+         * absolute gate also reports global == -inf, but it has a peak, so
+         * the branch below still yields target_tp / true_peak and scales it
+         * up to the true peak ceiling as intended. */
+        if (true_peak <= 0.) {
+            s->offset = 1.;
+        } else {
+            offset    = pow(10., (s->target_i - global) / 20.);
+            offset_tp = true_peak * offset;
+            s->offset = offset_tp < s->target_tp ? offset : s->target_tp / true_peak;
+        }
         s->frame_type = LINEAR_MODE;
     }
 
