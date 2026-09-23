@@ -140,6 +140,16 @@ fate-parse-skip-samples: CMD = run libavformat/tests/parse_skip_samples$(EXESUF)
 
 FATE_EXTERN += $(FATE_LIBAVFORMAT_SAMPLES-yes)
 
+# 103-byte BRSTM with samples_per_block set to zero
+BRSTM_ZERO_SAMPLES_1 = UlNUTf7/AQAAAABnAA5IRUFEAAAAUAAAAAAAAAAYAAAAAAAAAAAAAAAAAAAAAAAAAQAfQAAA
+BRSTM_ZERO_SAMPLES_2 = AAAAAAAAAAEAAABmAAAAAQAAAAEAAAAAAAAAAQAAAAEAAAABAAAAAERBVEEAAAAJAA==
+BRSTM_DATA_URI = data:application/octet-stream;base64,
+BRSTM_ZERO_SAMPLES_URI = $(BRSTM_DATA_URI)$(BRSTM_ZERO_SAMPLES_1)$(BRSTM_ZERO_SAMPLES_2)
+FATE_LIBAVFORMAT-$(call ALLYES, BRSTM_DEMUXER DATA_PROTOCOL FFPROBE) += fate-brstm-zero-samples-per-block
+fate-brstm-zero-samples-per-block: ffprobe$(PROGSSUF)$(EXESUF)
+fate-brstm-zero-samples-per-block: CMD = probe -v quiet -show_error -of default=nw=1 \
+    "$(BRSTM_ZERO_SAMPLES_URI)" || true
+
 FATE_LIBAVFORMAT += $(FATE_LIBAVFORMAT-yes)
 FATE-$(CONFIG_AVFORMAT) += $(FATE_LIBAVFORMAT)
 fate-libavformat: $(FATE_LIBAVFORMAT) $(if $(SAMPLES),$(FATE_LIBAVFORMAT_SAMPLES-yes))

@@ -253,6 +253,8 @@ static int read_header(AVFormatContext *s)
         return AVERROR_INVALIDDATA;
 
     b->samples_per_block = read32(s);
+    if (!b->samples_per_block)
+        return AVERROR_INVALIDDATA;
     b->last_block_used_bytes = read32(s);
     b->last_block_samples = read32(s);
     b->last_block_size = read32(s);
