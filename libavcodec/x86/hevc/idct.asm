@@ -698,8 +698,13 @@ cglobal hevc_idct_transpose_16x16, 0, 0, 0
 ; void ff_hevc_idct_16x16_{8,10}_<opt>(int16_t *coeffs, int col_limit)
 ; %1 = bitdepth
 %macro IDCT_16x16 1
-cglobal hevc_idct_16x16_%1, 1, 2, 16, coeffs
-    mov r1d, 3
+cglobal hevc_idct_16x16_%1, 2, 3, 16, coeffs, col_limit
+    ; skip 4-column strips at or beyond col_limit, clamped to the block width
+    dec r1d
+    shr r1d, 2
+    mov r2d, 3
+    cmp r1d, r2d
+    cmova r1d, r2d
 .loop16:
     TR_16x4 8 * r1, 7, [pd_64], 64, 2, 32, 8, 16, 1, 0
     dec r1d
@@ -860,8 +865,13 @@ cglobal hevc_idct_transpose_32x32, 0, 0, 0
 ; void ff_hevc_idct_32x32_{8,10}_<opt>(int16_t *coeffs, int col_limit)
 ; %1 = bitdepth
 %macro IDCT_32x32 1
-cglobal hevc_idct_32x32_%1, 1, 6, 16, 256, coeffs
-    mov r1d, 7
+cglobal hevc_idct_32x32_%1, 2, 6, 16, 256, coeffs, col_limit
+    ; skip 4-column strips at or beyond col_limit, clamped to the block width
+    dec r1d
+    shr r1d, 2
+    mov r2d, 7
+    cmp r1d, r2d
+    cmova r1d, r2d
 .loop32:
     TR_32x4 8 * r1, %1, 1
     dec r1d
