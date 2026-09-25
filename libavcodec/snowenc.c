@@ -1801,6 +1801,11 @@ static int encode_frame(AVCodecContext *avctx, AVPacket *pkt,
 
     mpv->picture_number = avctx->frame_num;
     if(avctx->flags&AV_CODEC_FLAG_PASS2){
+        if (avctx->frame_num >= mpv->rc_context.num_entries) {
+            av_log(avctx, AV_LOG_ERROR,
+                   "Pass-2 statistics contain fewer frames than the input.\n");
+            return AVERROR_INVALIDDATA;
+        }
         mpv->pict_type = pic->pict_type = mpv->rc_context.entry[avctx->frame_num].new_pict_type;
         s->keyframe = pic->pict_type == AV_PICTURE_TYPE_I;
         if(!(avctx->flags&AV_CODEC_FLAG_QSCALE)) {
