@@ -72,13 +72,14 @@ static int dnn_classify_post_proc(AVFrame *frame, DNNData *output, uint32_t bbox
     AVFrameSideData *sd;
     int output_size = output->dims[3] * output->dims[2] * output->dims[1];
     if (output_size <= 0) {
-        return -1;
+        av_log(filter_ctx, AV_LOG_ERROR, "Model output has no class scores.\n");
+        return AVERROR_INVALIDDATA;
     }
 
     sd = av_frame_get_side_data(frame, AV_FRAME_DATA_DETECTION_BBOXES);
     if (!sd) {
         av_log(filter_ctx, AV_LOG_ERROR, "Cannot get side data in dnn_classify_post_proc\n");
-        return -1;
+        return AVERROR(EINVAL);
     }
     header = (AVDetectionBBoxHeader *)sd->data;
 
