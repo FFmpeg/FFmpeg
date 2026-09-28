@@ -756,7 +756,7 @@ static void infer_completion_callback(void *args) {
         av_log(ctx, AV_LOG_ERROR, "Tensorflow backend does not support this kind of dnn filter now\n");
         goto err;
     }
-    task->inference_done++;
+    ff_dnn_complete_lltask(task);
 err:
     tf_free_request(infer_request);
     av_freep(&outputs);

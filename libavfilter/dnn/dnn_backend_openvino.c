@@ -480,7 +480,7 @@ static void infer_completion_callback(void *args)
             break;
         }
 
-        task->inference_done++;
+        ff_dnn_complete_lltask(task);
         av_freep(&request->lltasks[i]);
         for (int i = 0; i < ov_model->nb_outputs; i++)
             outputs[i].data = (uint8_t *)outputs[i].data +

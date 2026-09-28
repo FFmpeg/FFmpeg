@@ -935,7 +935,7 @@ static void infer_completion_callback(void *args)
         if (ret < 0)
             av_log(ctx, AV_LOG_ERROR, "D3D12 writeback failed (%d)\n", ret);
         else
-            task->inference_done++;
+            ff_dnn_complete_lltask(task);
         goto err;
     }
 #endif
@@ -1122,7 +1122,7 @@ static void infer_completion_callback(void *args)
         goto err;
     }
 
-    task->inference_done++;
+    ff_dnn_complete_lltask(task);
 
 err:
     av_freep(&outputs);

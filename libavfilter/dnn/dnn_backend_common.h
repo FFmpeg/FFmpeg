@@ -135,6 +135,21 @@ void ff_dnn_wait_requests(SafeQueue *request_queue, int nireq);
 int ff_dnn_start_inference_async(void *ctx, DNNAsyncExecModule *async_module);
 
 /**
+ * Count one inference (LastLevelTaskItem) of a task as done.
+ *
+ * Completion callbacks may run on other threads than the filter (async
+ * OpenVINO requests, and the TensorFlow and Torch async modules), while
+ * ff_dnn_get_result_common() polls the count from the filter thread.
+ * Backends therefore update task->inference_done only through this
+ * function, which does so under the lock ff_dnn_get_result_common()
+ * takes to read it: everything the callback wrote before this call,
+ * such as the output frame or its side data, is visible to the thread
+ * that takes the result. The call that completes the task hands it
+ * over to that thread, which may free it at any time after.
+ */
+void ff_dnn_complete_lltask(TaskItem *task);
+
+/**
  * Extract input and output frame from the Task Queue after
  * asynchronous inference.
  *

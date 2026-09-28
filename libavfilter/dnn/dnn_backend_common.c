@@ -68,6 +68,20 @@ int ff_dnn_fill_task(TaskItem *task, DNNExecBaseParams *exec_params, void *backe
 }
 
 /**
+ * Protects TaskItem.inference_done, which completion callbacks update
+ * from inference threads and ff_dnn_get_result_common() reads from the
+ * filter thread. It is only held for those accesses.
+ */
+static AVMutex task_completion_lock = AV_MUTEX_INITIALIZER;
+
+void ff_dnn_complete_lltask(TaskItem *task)
+{
+    ff_mutex_lock(&task_completion_lock);
+    task->inference_done++;
+    ff_mutex_unlock(&task_completion_lock);
+}
+
+/**
  * Thread routine for async execution.
  * @param args pointer to DNNAsyncExecModule module
  */
@@ -142,12 +156,16 @@ int ff_dnn_start_inference_async(void *ctx, DNNAsyncExecModule *async_module)
 DNNAsyncStatusType ff_dnn_get_result_common(Queue *task_queue, AVFrame **in, AVFrame **out)
 {
     TaskItem *task = ff_queue_peek_front(task_queue);
+    int done;
 
     if (!task) {
         return DAST_EMPTY_QUEUE;
     }
 
-    if (task->inference_done != task->inference_todo) {
+    ff_mutex_lock(&task_completion_lock);
+    done = task->inference_done == task->inference_todo;
+    ff_mutex_unlock(&task_completion_lock);
+    if (!done) {
         return DAST_NOT_READY;
     }
 

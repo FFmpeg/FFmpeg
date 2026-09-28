@@ -517,7 +517,7 @@ static void infer_completion_callback(void *args) {
             avpriv_report_missing_feature(th_model->ctx, "model function type %d", th_model->model.func_type);
             goto err;
         }
-        task->inference_done++;
+        ff_dnn_complete_lltask(task);
     }
 
 err:
