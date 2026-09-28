@@ -176,10 +176,9 @@ DNNAsyncStatusType ff_dnn_get_result_common(Queue *task_queue, AVFrame **in, AVF
     ff_queue_pop_front(task_queue);
 
     if (task_status < 0) {
-        // Post-processing of the inference output into out_frame failed
-        // (either the default ff_proc_from_dnn_to_frame() or a custom
-        // FramePrePostProc callback). out_frame was never validly
-        // written, so it must not be handed back as a result; release
+        // Frame/detect/classify post-processing failed, so out_frame was
+        // not validly written, or in_frame lacks the analytics side data
+        // it should carry. Neither is handed back as a result; release
         // both frames here since the caller has no valid pointer to
         // free them through once DAST_FAIL is returned. vf_sr passes the
         // same frame as input and output, so free it only once then.

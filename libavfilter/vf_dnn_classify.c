@@ -220,7 +220,14 @@ static int dnn_classify_flush_frame(AVFilterLink *outlink, int64_t pts, int64_t 
     do {
         AVFrame *in_frame = NULL;
         AVFrame *out_frame = NULL;
-        async_state = ff_dnn_get_result(&ctx->dnnctx, &in_frame, &out_frame, NULL);
+        int proc_status = 0;
+        async_state = ff_dnn_get_result(&ctx->dnnctx, &in_frame, &out_frame, &proc_status);
+        if (async_state == DAST_FAIL) {
+            av_log(ctx, AV_LOG_ERROR,
+                   "DNN post-processing of inference output failed while flushing: %s\n",
+                   av_err2str(proc_status));
+            return proc_status < 0 ? proc_status : AVERROR_EXTERNAL;
+        }
         if (async_state == DAST_SUCCESS) {
             ret = ff_filter_frame(outlink, in_frame);
             if (ret < 0)
@@ -263,7 +270,14 @@ static int dnn_classify_activate(AVFilterContext *filter_ctx)
     do {
         AVFrame *in_frame = NULL;
         AVFrame *out_frame = NULL;
-        async_state = ff_dnn_get_result(&ctx->dnnctx, &in_frame, &out_frame, NULL);
+        int proc_status = 0;
+        async_state = ff_dnn_get_result(&ctx->dnnctx, &in_frame, &out_frame, &proc_status);
+        if (async_state == DAST_FAIL) {
+            av_log(ctx, AV_LOG_ERROR,
+                   "DNN post-processing of inference output failed: %s\n",
+                   av_err2str(proc_status));
+            return proc_status < 0 ? proc_status : AVERROR_EXTERNAL;
+        }
         if (async_state == DAST_SUCCESS) {
             ret = ff_filter_frame(outlink, in_frame);
             if (ret < 0)

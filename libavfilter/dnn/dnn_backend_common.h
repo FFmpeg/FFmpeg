@@ -53,8 +53,8 @@ typedef struct TaskItem {
     uint32_t inference_todo;
     uint32_t inference_done;
     /**
-     * Zero on success, or a negative AVERROR from frame post-processing
-     * (ff_proc_from_dnn_to_frame() or a FramePrePostProc callback).
+     * Zero on success, or a negative AVERROR from frame/detect/classify
+     * post-processing.
      * Set to 0 by ff_dnn_fill_task(); written by ff_dnn_complete_lltask(),
      * which keeps the first error, under the same lock as inference_done.
      * Consumed by ff_dnn_get_result_common(), which releases failed tasks
@@ -171,15 +171,16 @@ void ff_dnn_complete_lltask(TaskItem *task, int status);
  * @param in double pointer to the input frame
  * @param out double pointer to the output frame
  * @param status optional pointer to receive the negative AVERROR
- *               stored on the task when post-processing failed.
+ *               stored on the task when frame/detect/classify
+ *               post-processing failed.
  *               Only written when DAST_FAIL is returned; may be NULL
  *               if the caller does not need the specific error code.
  *
  * @retval DAST_EMPTY_QUEUE if task queue is empty
  * @retval DAST_NOT_READY if inference not completed yet.
- * @retval DAST_FAIL if inference completed but post-processing of the
- *                    output into out_frame failed; *in and *out are
- *                    set to NULL and both frames are released.
+ * @retval DAST_FAIL if inference completed but frame/detect/classify
+ *                    post-processing failed; the task and both frames
+ *                    are released, and *in and *out are set to NULL.
  * @retval DAST_SUCCESS if result successfully extracted
  */
 DNNAsyncStatusType ff_dnn_get_result_common(Queue *task_queue, AVFrame **in, AVFrame **out, int *status);

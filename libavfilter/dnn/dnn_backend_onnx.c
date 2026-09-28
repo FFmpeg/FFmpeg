@@ -1104,17 +1104,15 @@ static void infer_completion_callback(void *args)
         ret = onnx_model->model.detect_post_proc(task->in_frame, outputs,
                                                  infer_request->nb_outputs,
                                                  onnx_model->model.filter_ctx);
-        if (ret < 0)
-            goto err;
         break;
     case DFT_ANALYTICS_CLASSIFY:
         if (!onnx_model->model.classify_post_proc) {
             av_log(ctx, AV_LOG_ERROR, "classify filter needs to provide classify_post_proc\n");
             goto err;
         }
-        onnx_model->model.classify_post_proc(task->in_frame, outputs,
-                                             request->lltask->bbox_index,
-                                             onnx_model->model.filter_ctx);
+        ret = onnx_model->model.classify_post_proc(task->in_frame, outputs,
+                                                   request->lltask->bbox_index,
+                                                   onnx_model->model.filter_ctx);
         break;
     default:
         avpriv_report_missing_feature(ctx, "model function type %d", onnx_model->model.func_type);

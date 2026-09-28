@@ -463,19 +463,22 @@ static void infer_completion_callback(void *args)
                 av_log(ctx, AV_LOG_ERROR, "detect filter needs to provide post proc\n");
                 goto end;
             }
-            ov_model->model.detect_post_proc(task->in_frame, outputs,
-                                              ov_model->nb_outputs,
-                                              ov_model->model.filter_ctx);
+            ret = ov_model->model.detect_post_proc(task->in_frame, outputs,
+                                                    ov_model->nb_outputs,
+                                                    ov_model->model.filter_ctx);
             break;
         case DFT_ANALYTICS_CLASSIFY:
             if (!ov_model->model.classify_post_proc) {
                 av_log(ctx, AV_LOG_ERROR, "classify filter needs to provide post proc\n");
                 goto end;
             }
-            for (int output_i = 0; output_i < ov_model->nb_outputs; output_i++)
-                ov_model->model.classify_post_proc(task->in_frame, outputs,
-                                                    request->lltasks[i]->bbox_index,
-                                                    ov_model->model.filter_ctx);
+            for (int output_i = 0; output_i < ov_model->nb_outputs; output_i++) {
+                int err = ov_model->model.classify_post_proc(task->in_frame, outputs,
+                                                              request->lltasks[i]->bbox_index,
+                                                              ov_model->model.filter_ctx);
+                if (err < 0 && ret >= 0)
+                    ret = err;
+            }
             break;
         default:
             av_assert0(!"should not reach here");
