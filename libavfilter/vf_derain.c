@@ -54,6 +54,7 @@ AVFILTER_DNN_DEFINE_CLASS(derain, DNN_TF);
 static int filter_frame(AVFilterLink *inlink, AVFrame *in)
 {
     DNNAsyncStatusType async_state = 0;
+    int proc_status = 0;
     AVFilterContext *ctx  = inlink->dst;
     AVFilterLink *outlink = ctx->outputs[0];
     DRContext *dr_context = ctx->priv;
@@ -75,9 +76,15 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *in)
         return dnn_result;
     }
     do {
-        async_state = ff_dnn_get_result(&dr_context->dnnctx, &in, &out, NULL);
+        async_state = ff_dnn_get_result(&dr_context->dnnctx, &in, &out, &proc_status);
     } while (async_state == DAST_NOT_READY);
 
+    if (async_state == DAST_FAIL) {
+        av_log(ctx, AV_LOG_ERROR,
+               "DNN post-processing of inference output failed: %s\n",
+               av_err2str(proc_status));
+        return proc_status < 0 ? proc_status : AVERROR_EXTERNAL;
+    }
     if (async_state != DAST_SUCCESS)
         return AVERROR(EINVAL);
 
