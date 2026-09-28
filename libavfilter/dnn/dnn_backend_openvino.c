@@ -339,19 +339,20 @@ static void infer_completion_callback(void *args)
     OVModel *ov_model = task->model;
     SafeQueue *requestq = ov_model->request_queue;
     DNNData *outputs;
-    int ret;
+    int ret = 0;
     DnnContext *ctx = ov_model->ctx;
 #if HAVE_OPENVINO2
     size_t* dims;
     ov_status_e status;
-    ov_tensor_t *output_tensor;
+    ov_tensor_t *output_tensor = NULL;
     ov_shape_t output_shape = {0};
     ov_element_type_e precision;
 
     outputs = av_calloc(ov_model->nb_outputs, sizeof(*outputs));
     if (!outputs) {
-        av_log(ctx, AV_LOG_ERROR, "Failed to alloc outputs.");
-        return;
+        av_log(ctx, AV_LOG_ERROR, "Failed to alloc outputs.\n");
+        ret = AVERROR(ENOMEM);
+        goto end;
     }
 
     for (int i = 0; i < ov_model->nb_outputs; i++) {
@@ -360,20 +361,23 @@ static void infer_completion_callback(void *args)
                                                            &output_tensor);
         if (status != OK) {
             av_log(ctx, AV_LOG_ERROR,
-                "Failed to get output tensor.");
+                "Failed to get output tensor.\n");
+            ret = ov2_map_error(status, NULL);
             goto end;
         }
 
         status = ov_tensor_data(output_tensor, &outputs[i].data);
         if (status != OK) {
             av_log(ctx, AV_LOG_ERROR,
-                "Failed to get output data.");
+                "Failed to get output data.\n");
+            ret = ov2_map_error(status, NULL);
             goto end;
         }
 
         status = ov_tensor_get_shape(output_tensor, &output_shape);
         if (status != OK) {
             av_log(ctx, AV_LOG_ERROR, "Failed to get output port shape.\n");
+            ret = ov2_map_error(status, NULL);
             goto end;
         }
         dims = output_shape.dims;
@@ -381,6 +385,7 @@ static void infer_completion_callback(void *args)
         status = ov_port_get_element_type(ov_model->output_ports[i], &precision);
         if (status != OK) {
             av_log(ctx, AV_LOG_ERROR, "Failed to get output port data type.\n");
+            ret = ov2_map_error(status, NULL);
             goto end;
         }
         outputs[i].dt       = precision_to_datatype(precision);
@@ -389,7 +394,13 @@ static void infer_completion_callback(void *args)
         outputs[i].dims[1]  = output_shape.rank > 2 ? dims[output_shape.rank - 3] : 1;
         outputs[i].dims[2]  = output_shape.rank > 1 ? dims[output_shape.rank - 2] : 1;
         outputs[i].dims[3]  = output_shape.rank > 0 ? dims[output_shape.rank - 1] : 1;
-        av_assert0(request->lltask_count <= dims[0]);
+        if (dims[0] < request->lltask_count) {
+            av_log(ctx, AV_LOG_ERROR,
+                   "Output %d has %zu entries in its first dimension, fewer than the batch of %u.\n",
+                   i, dims[0], request->lltask_count);
+            ret = AVERROR(EINVAL);
+            goto end;
+        }
         outputs[i].layout   = ctx->ov_option.layout;
         outputs[i].scale    = ctx->ov_option.scale;
         outputs[i].mean     = ctx->ov_option.mean;
@@ -461,6 +472,7 @@ static void infer_completion_callback(void *args)
         case DFT_ANALYTICS_DETECT:
             if (!ov_model->model.detect_post_proc) {
                 av_log(ctx, AV_LOG_ERROR, "detect filter needs to provide post proc\n");
+                ret = AVERROR(EINVAL);
                 goto end;
             }
             ret = ov_model->model.detect_post_proc(task->in_frame, outputs,
@@ -470,6 +482,7 @@ static void infer_completion_callback(void *args)
         case DFT_ANALYTICS_CLASSIFY:
             if (!ov_model->model.classify_post_proc) {
                 av_log(ctx, AV_LOG_ERROR, "classify filter needs to provide post proc\n");
+                ret = AVERROR(EINVAL);
                 goto end;
             }
             for (int output_i = 0; output_i < ov_model->nb_outputs; output_i++) {
@@ -493,6 +506,15 @@ static void infer_completion_callback(void *args)
                 get_datatype_size(outputs[i].dt);
     }
 end:
+    /* On failure, finish the lltasks that were not processed with the
+     * error, so that their tasks still complete and get_result reports
+     * DAST_FAIL instead of DAST_NOT_READY forever. */
+    for (int i = 0; i < request->lltask_count; i++) {
+        if (!request->lltasks[i])
+            continue;
+        ff_dnn_complete_lltask(request->lltasks[i]->task, ret < 0 ? ret : AVERROR_BUG);
+        av_freep(&request->lltasks[i]);
+    }
 #if HAVE_OPENVINO2
     av_freep(&outputs);
     ov_shape_free(&output_shape);
@@ -1368,6 +1390,12 @@ static int get_output_ov(DNNModel *model, const char *input_name, int input_widt
     }
 
     ret = execute_model_ov(request, ov_model->lltask_queue);
+    if (ret != 0)
+        goto err;
+    if (task.status < 0) {
+        ret = task.status;
+        goto err;
+    }
     *output_width = task.out_frame->width;
     *output_height = task.out_frame->height;
 err:

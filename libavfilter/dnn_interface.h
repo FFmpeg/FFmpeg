@@ -199,8 +199,8 @@ struct DNNModule {
     // Retrieve inference result. status, if non-NULL, receives the
     // negative AVERROR stored on the task when DAST_FAIL is returned
     // (i.e. inference completed but frame/detect/classify
-    // post-processing failed); the frames are then released and *in
-    // and *out are set to NULL.
+    // post-processing or reading the inference output failed); the
+    // frames are then released and *in and *out are set to NULL.
     DNNAsyncStatusType (*get_result)(const DNNModel *model, AVFrame **in, AVFrame **out, int *status);
     // Flush all the pending tasks.
     int (*flush)(const DNNModel *model);
