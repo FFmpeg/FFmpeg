@@ -44,6 +44,11 @@ static const int8_t ws_adpcm_4bit[] = {
 
 static av_cold int ws_snd_decode_init(AVCodecContext *avctx)
 {
+    if (avctx->sample_rate <= 0) {
+        av_log(avctx, AV_LOG_ERROR, "Invalid sample rate: %d\n", avctx->sample_rate);
+        return AVERROR(EINVAL);
+    }
+
     av_channel_layout_uninit(&avctx->ch_layout);
     avctx->ch_layout      = (AVChannelLayout)AV_CHANNEL_LAYOUT_MONO;
     avctx->sample_fmt     = AV_SAMPLE_FMT_U8;
