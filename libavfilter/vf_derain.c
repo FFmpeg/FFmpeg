@@ -75,7 +75,7 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *in)
         return dnn_result;
     }
     do {
-        async_state = ff_dnn_get_result(&dr_context->dnnctx, &in, &out);
+        async_state = ff_dnn_get_result(&dr_context->dnnctx, &in, &out, NULL);
     } while (async_state == DAST_NOT_READY);
 
     if (async_state != DAST_SUCCESS)

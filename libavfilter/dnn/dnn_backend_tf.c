@@ -697,6 +697,7 @@ static void infer_completion_callback(void *args) {
     LastLevelTaskItem *lltask = request->lltask;
     TaskItem *task = lltask->task;
     DNNData *outputs;
+    int ret = 0;
     TFInferRequest *infer_request = request->infer_request;
     TFModel *tf_model = task->model;
     DnnContext *ctx = tf_model->ctx;
@@ -734,9 +735,9 @@ static void infer_completion_callback(void *args) {
         //it only support 1 output if it's frame in & frame out
         if (task->do_ioproc) {
             if (tf_model->model.frame_post_proc != NULL) {
-                tf_model->model.frame_post_proc(task->out_frame, outputs, tf_model->model.filter_ctx);
+                ret = tf_model->model.frame_post_proc(task->out_frame, outputs, tf_model->model.filter_ctx);
             } else {
-                ff_proc_from_dnn_to_frame(task->out_frame, outputs, ctx);
+                ret = ff_proc_from_dnn_to_frame(task->out_frame, outputs, ctx);
             }
         } else {
             task->out_frame->width =
@@ -756,7 +757,7 @@ static void infer_completion_callback(void *args) {
         av_log(ctx, AV_LOG_ERROR, "Tensorflow backend does not support this kind of dnn filter now\n");
         goto err;
     }
-    ff_dnn_complete_lltask(task);
+    ff_dnn_complete_lltask(task, ret);
 err:
     tf_free_request(infer_request);
     av_freep(&outputs);
@@ -879,10 +880,10 @@ static int dnn_execute_model_tf(const DNNModel *model, DNNExecBaseParams *exec_p
     return execute_model_tf(request, tf_model->lltask_queue);
 }
 
-static DNNAsyncStatusType dnn_get_result_tf(const DNNModel *model, AVFrame **in, AVFrame **out)
+static DNNAsyncStatusType dnn_get_result_tf(const DNNModel *model, AVFrame **in, AVFrame **out, int *status)
 {
     TFModel *tf_model = (TFModel *)model;
-    return ff_dnn_get_result_common(tf_model->task_queue, in, out);
+    return ff_dnn_get_result_common(tf_model->task_queue, in, out, status);
 }
 
 static int dnn_flush_tf(const DNNModel *model)

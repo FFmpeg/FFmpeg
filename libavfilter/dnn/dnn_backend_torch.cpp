@@ -461,6 +461,7 @@ static void infer_completion_callback(void *args) {
     for (uint32_t i = 0; i < request->lltask_count; i++) {
         lltask = request->lltasks[i];
         TaskItem *task = lltask->task;
+        int ret = 0;
         torch::Tensor out_slice = slices[i];
         c10::IntArrayRef sizes = out_slice.sizes();
 
@@ -499,11 +500,11 @@ static void infer_completion_callback(void *args) {
                     outputs.scale = (outputs.dt == DNN_UINT8) ? 1 : 255;
                     outputs.data = out_slice.data_ptr();
                     if (th_model->model.frame_post_proc != NULL) {
-                        th_model->model.frame_post_proc(task->out_frame, &outputs,
-                                                        th_model->model.filter_ctx);
+                        ret = th_model->model.frame_post_proc(task->out_frame, &outputs,
+                                                              th_model->model.filter_ctx);
                     } else {
-                        ff_proc_from_dnn_to_frame(task->out_frame, &outputs,
-                                                  th_model->ctx);
+                        ret = ff_proc_from_dnn_to_frame(task->out_frame, &outputs,
+                                                        th_model->ctx);
                     }
 #if CONFIG_CUDA
                 }
@@ -517,7 +518,7 @@ static void infer_completion_callback(void *args) {
             avpriv_report_missing_feature(th_model->ctx, "model function type %d", th_model->model.func_type);
             goto err;
         }
-        ff_dnn_complete_lltask(task);
+        ff_dnn_complete_lltask(task, ret);
     }
 
 err:
@@ -812,10 +813,10 @@ static int dnn_execute_model_th(const DNNModel *model, DNNExecBaseParams *exec_p
     return 0;
 }
 
-static DNNAsyncStatusType dnn_get_result_th(const DNNModel *model, AVFrame **in, AVFrame **out)
+static DNNAsyncStatusType dnn_get_result_th(const DNNModel *model, AVFrame **in, AVFrame **out, int *status)
 {
     THModel *th_model = (THModel *)model;
-    return ff_dnn_get_result_common(th_model->task_queue, in, out);
+    return ff_dnn_get_result_common(th_model->task_queue, in, out, status);
 }
 
 static int dnn_flush_th(const DNNModel *model)

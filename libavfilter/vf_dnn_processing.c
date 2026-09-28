@@ -425,7 +425,14 @@ static int flush_frame(AVFilterLink *outlink, int64_t pts, int64_t *out_pts)
     do {
         AVFrame *in_frame = NULL;
         AVFrame *out_frame = NULL;
-        async_state = ff_dnn_get_result(&ctx->dnnctx, &in_frame, &out_frame);
+        int proc_status = 0;
+        async_state = ff_dnn_get_result(&ctx->dnnctx, &in_frame, &out_frame, &proc_status);
+        if (async_state == DAST_FAIL) {
+            av_log(ctx, AV_LOG_ERROR,
+                   "DNN post-processing of inference output failed while flushing: %s\n",
+                   av_err2str(proc_status));
+            return proc_status < 0 ? proc_status : AVERROR_EXTERNAL;
+        }
         if (out_frame) {
             if (isPlanarYUV(in_frame->format))
                 copy_uv_planes(ctx, out_frame, in_frame);
@@ -483,7 +490,14 @@ static int activate(AVFilterContext *filter_ctx)
     do {
         AVFrame *in_frame = NULL;
         AVFrame *out_frame = NULL;
-        async_state = ff_dnn_get_result(&ctx->dnnctx, &in_frame, &out_frame);
+        int proc_status = 0;
+        async_state = ff_dnn_get_result(&ctx->dnnctx, &in_frame, &out_frame, &proc_status);
+        if (async_state == DAST_FAIL) {
+            av_log(ctx, AV_LOG_ERROR,
+                   "DNN post-processing of inference output failed: %s\n",
+                   av_err2str(proc_status));
+            return proc_status < 0 ? proc_status : AVERROR_EXTERNAL;
+        }
         if (out_frame) {
             if (isPlanarYUV(in_frame->format))
                 copy_uv_planes(ctx, out_frame, in_frame);

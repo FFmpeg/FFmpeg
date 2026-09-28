@@ -219,7 +219,7 @@ static int dnn_classify_flush_frame(AVFilterLink *outlink, int64_t pts, int64_t 
     do {
         AVFrame *in_frame = NULL;
         AVFrame *out_frame = NULL;
-        async_state = ff_dnn_get_result(&ctx->dnnctx, &in_frame, &out_frame);
+        async_state = ff_dnn_get_result(&ctx->dnnctx, &in_frame, &out_frame, NULL);
         if (async_state == DAST_SUCCESS) {
             ret = ff_filter_frame(outlink, in_frame);
             if (ret < 0)
@@ -262,7 +262,7 @@ static int dnn_classify_activate(AVFilterContext *filter_ctx)
     do {
         AVFrame *in_frame = NULL;
         AVFrame *out_frame = NULL;
-        async_state = ff_dnn_get_result(&ctx->dnnctx, &in_frame, &out_frame);
+        async_state = ff_dnn_get_result(&ctx->dnnctx, &in_frame, &out_frame, NULL);
         if (async_state == DAST_SUCCESS) {
             ret = ff_filter_frame(outlink, in_frame);
             if (ret < 0)

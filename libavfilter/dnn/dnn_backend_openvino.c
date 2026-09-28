@@ -339,6 +339,7 @@ static void infer_completion_callback(void *args)
     OVModel *ov_model = task->model;
     SafeQueue *requestq = ov_model->request_queue;
     DNNData *outputs;
+    int ret;
     DnnContext *ctx = ov_model->ctx;
 #if HAVE_OPENVINO2
     size_t* dims;
@@ -440,14 +441,15 @@ static void infer_completion_callback(void *args)
     av_assert0(request->lltask_count >= 1);
     for (int i = 0; i < request->lltask_count; ++i) {
         task = request->lltasks[i]->task;
+        ret = 0;
 
         switch (ov_model->model.func_type) {
         case DFT_PROCESS_FRAME:
             if (task->do_ioproc) {
                 if (ov_model->model.frame_post_proc != NULL) {
-                    ov_model->model.frame_post_proc(task->out_frame, outputs, ov_model->model.filter_ctx);
+                    ret = ov_model->model.frame_post_proc(task->out_frame, outputs, ov_model->model.filter_ctx);
                 } else {
-                    ff_proc_from_dnn_to_frame(task->out_frame, outputs, ctx);
+                    ret = ff_proc_from_dnn_to_frame(task->out_frame, outputs, ctx);
                 }
             } else {
                 task->out_frame->width =
@@ -480,7 +482,7 @@ static void infer_completion_callback(void *args)
             break;
         }
 
-        ff_dnn_complete_lltask(task);
+        ff_dnn_complete_lltask(task, ret);
         av_freep(&request->lltasks[i]);
         for (int i = 0; i < ov_model->nb_outputs; i++)
             outputs[i].data = (uint8_t *)outputs[i].data +
@@ -1568,10 +1570,10 @@ fail:
     return ret;
 }
 
-static DNNAsyncStatusType dnn_get_result_ov(const DNNModel *model, AVFrame **in, AVFrame **out)
+static DNNAsyncStatusType dnn_get_result_ov(const DNNModel *model, AVFrame **in, AVFrame **out, int *status)
 {
     OVModel *ov_model = (OVModel *)model;
-    return ff_dnn_get_result_common(ov_model->task_queue, in, out);
+    return ff_dnn_get_result_common(ov_model->task_queue, in, out, status);
 }
 
 static int dnn_flush_ov(const DNNModel *model)

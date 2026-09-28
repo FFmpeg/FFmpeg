@@ -927,15 +927,14 @@ static void infer_completion_callback(void *args)
     size_t num_dims;
     int64_t *dims;
     OrtStatus *status;
-    int ret;
+    int ret = 0;
 
 #if CONFIG_DNN_ONNX_D3D12
     if (infer_request->hw_in_tensor) {
         ret = ff_dnn_onnx_d3d12_writeback(onnx_model->hw_ctx, task->out_frame);
         if (ret < 0)
             av_log(ctx, AV_LOG_ERROR, "D3D12 writeback failed (%d)\n", ret);
-        else
-            ff_dnn_complete_lltask(task);
+        ff_dnn_complete_lltask(task, ret);
         goto err;
     }
 #endif
@@ -1092,9 +1091,9 @@ static void infer_completion_callback(void *args)
         if (task->do_ioproc) {
             outputs[0].scale = (outputs[0].dt == DNN_UINT8) ? 1 : 255;
             if (onnx_model->model.frame_post_proc != NULL) {
-                onnx_model->model.frame_post_proc(task->out_frame, outputs, onnx_model->model.filter_ctx);
+                ret = onnx_model->model.frame_post_proc(task->out_frame, outputs, onnx_model->model.filter_ctx);
             } else {
-                ff_proc_from_dnn_to_frame(task->out_frame, outputs, ctx);
+                ret = ff_proc_from_dnn_to_frame(task->out_frame, outputs, ctx);
             }
         } else {
             task->out_frame->width  = outputs[0].dims[dnn_get_width_idx_by_layout(outputs[0].layout)];
@@ -1122,7 +1121,7 @@ static void infer_completion_callback(void *args)
         goto err;
     }
 
-    ff_dnn_complete_lltask(task);
+    ff_dnn_complete_lltask(task, ret);
 
 err:
     av_freep(&outputs);
@@ -1660,10 +1659,10 @@ static int dnn_execute_model_onnx(const DNNModel *model, DNNExecBaseParams *exec
     return execute_model_onnx(onnx_model, request, onnx_model->lltask_queue);
 }
 
-static DNNAsyncStatusType dnn_get_result_onnx(const DNNModel *model, AVFrame **in, AVFrame **out)
+static DNNAsyncStatusType dnn_get_result_onnx(const DNNModel *model, AVFrame **in, AVFrame **out, int *status)
 {
     ONNXModel *onnx_model = (ONNXModel *)model;
-    return ff_dnn_get_result_common(onnx_model->task_queue, in, out);
+    return ff_dnn_get_result_common(onnx_model->task_queue, in, out, status);
 }
 
 static int dnn_flush_onnx(const DNNModel *model)

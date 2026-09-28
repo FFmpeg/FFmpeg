@@ -52,6 +52,15 @@ typedef struct TaskItem {
     uint32_t nb_output;
     uint32_t inference_todo;
     uint32_t inference_done;
+    /**
+     * Zero on success, or a negative AVERROR from frame post-processing
+     * (ff_proc_from_dnn_to_frame() or a FramePrePostProc callback).
+     * Set to 0 by ff_dnn_fill_task(); written by ff_dnn_complete_lltask(),
+     * which keeps the first error, under the same lock as inference_done.
+     * Consumed by ff_dnn_get_result_common(), which releases failed tasks
+     * and their frames.
+     */
+    int status;
 } TaskItem;
 
 // one task might have multiple inferences
@@ -135,19 +144,24 @@ void ff_dnn_wait_requests(SafeQueue *request_queue, int nireq);
 int ff_dnn_start_inference_async(void *ctx, DNNAsyncExecModule *async_module);
 
 /**
- * Count one inference (LastLevelTaskItem) of a task as done.
+ * Count one inference (LastLevelTaskItem) of a task as done, and record
+ * its result in task->status if it is the task's first error.
  *
  * Completion callbacks may run on other threads than the filter (async
  * OpenVINO requests, and the TensorFlow and Torch async modules), while
  * ff_dnn_get_result_common() polls the count from the filter thread.
- * Backends therefore update task->inference_done only through this
- * function, which does so under the lock ff_dnn_get_result_common()
- * takes to read it: everything the callback wrote before this call,
+ * Backends therefore update task->inference_done and task->status only
+ * through this function, which does so under the lock
+ * ff_dnn_get_result_common() takes to read them: everything the callback wrote before this call,
  * such as the output frame or its side data, is visible to the thread
  * that takes the result. The call that completes the task hands it
  * over to that thread, which may free it at any time after.
+ *
+ * @param task   the task the inference belongs to
+ * @param status 0 or another non-negative value on success, a negative
+ *               AVERROR if the inference output could not be processed
  */
-void ff_dnn_complete_lltask(TaskItem *task);
+void ff_dnn_complete_lltask(TaskItem *task, int status);
 
 /**
  * Extract input and output frame from the Task Queue after
@@ -156,12 +170,19 @@ void ff_dnn_complete_lltask(TaskItem *task);
  * @param task_queue pointer to the task queue of the backend
  * @param in double pointer to the input frame
  * @param out double pointer to the output frame
+ * @param status optional pointer to receive the negative AVERROR
+ *               stored on the task when post-processing failed.
+ *               Only written when DAST_FAIL is returned; may be NULL
+ *               if the caller does not need the specific error code.
  *
  * @retval DAST_EMPTY_QUEUE if task queue is empty
  * @retval DAST_NOT_READY if inference not completed yet.
+ * @retval DAST_FAIL if inference completed but post-processing of the
+ *                    output into out_frame failed; *in and *out are
+ *                    set to NULL and both frames are released.
  * @retval DAST_SUCCESS if result successfully extracted
  */
-DNNAsyncStatusType ff_dnn_get_result_common(Queue *task_queue, AVFrame **in, AVFrame **out);
+DNNAsyncStatusType ff_dnn_get_result_common(Queue *task_queue, AVFrame **in, AVFrame **out, int *status);
 
 /**
  * Allocate input and output frames and fill the Task
