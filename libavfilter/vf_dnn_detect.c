@@ -876,7 +876,7 @@ static int dnn_detect_flush_frame(AVFilterLink *outlink, int64_t pts, int64_t *o
 
     ret = ff_dnn_flush(&ctx->dnnctx);
     if (ret != 0) {
-        return -1;
+        return ret;
     }
 
     do {
