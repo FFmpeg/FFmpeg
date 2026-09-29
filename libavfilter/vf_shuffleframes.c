@@ -157,4 +157,5 @@ const AVFilter ff_vf_shuffleframes = {
     FILTER_INPUTS(shuffleframes_inputs),
     FILTER_OUTPUTS(ff_video_default_filterpad),
     .flags         = AVFILTER_FLAG_SUPPORT_TIMELINE_GENERIC,
+    .flags_internal = FF_FILTER_FLAG_DYNAMIC_FRAME_PARAMS,
 };

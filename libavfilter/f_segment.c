@@ -300,6 +300,7 @@ const AVFilter ff_vf_segment = {
     FILTER_INPUTS(segment_inputs),
     .outputs     = NULL,
     .flags       = AVFILTER_FLAG_DYNAMIC_OUTPUTS | AVFILTER_FLAG_METADATA_ONLY,
+    .flags_internal = FF_FILTER_FLAG_DYNAMIC_FRAME_PARAMS,
 };
 #endif // CONFIG_SEGMENT_FILTER
 

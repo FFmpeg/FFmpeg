@@ -366,6 +366,7 @@ const AVFilter ff_vf_trim = {
     .flags       = AVFILTER_FLAG_METADATA_ONLY,
     FILTER_INPUTS(trim_inputs),
     FILTER_OUTPUTS(ff_video_default_filterpad),
+    .flags_internal = FF_FILTER_FLAG_DYNAMIC_FRAME_PARAMS,
 };
 #endif // CONFIG_TRIM_FILTER
 
