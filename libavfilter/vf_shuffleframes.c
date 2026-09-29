@@ -166,4 +166,5 @@ AVFilter ff_vf_shuffleframes = {
     .inputs        = shuffleframes_inputs,
     .outputs       = shuffleframes_outputs,
     .flags         = AVFILTER_FLAG_SUPPORT_TIMELINE_GENERIC,
+    .flags_internal = FF_FILTER_FLAG_DYNAMIC_FRAME_PARAMS,
 };

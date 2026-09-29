@@ -220,4 +220,5 @@ AVFilter ff_vf_tpad = {
     .uninit        = uninit,
     .inputs        = tpad_inputs,
     .outputs       = tpad_outputs,
+    .flags_internal = FF_FILTER_FLAG_DYNAMIC_FRAME_PARAMS,
 };

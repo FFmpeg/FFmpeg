@@ -99,6 +99,7 @@ AVFilter ff_vf_realtime = {
     .priv_class  = &realtime_class,
     .inputs      = avfilter_vf_realtime_inputs,
     .outputs     = avfilter_vf_realtime_outputs,
+    .flags_internal = FF_FILTER_FLAG_DYNAMIC_FRAME_PARAMS,
 };
 #endif /* CONFIG_REALTIME_FILTER */
 

@@ -141,6 +141,7 @@ AVFilter ff_vf_reverse = {
     .uninit      = uninit,
     .inputs      = reverse_inputs,
     .outputs     = reverse_outputs,
+    .flags_internal = FF_FILTER_FLAG_DYNAMIC_FRAME_PARAMS,
 };
 
 #endif /* CONFIG_REVERSE_FILTER */

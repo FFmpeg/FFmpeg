@@ -148,4 +148,5 @@ AVFilter ff_vf_random = {
     .uninit      = uninit,
     .inputs      = random_inputs,
     .outputs     = random_outputs,
+    .flags_internal = FF_FILTER_FLAG_DYNAMIC_FRAME_PARAMS,
 };

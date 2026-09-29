@@ -97,4 +97,5 @@ AVFilter ff_vf_framestep = {
     .inputs      = framestep_inputs,
     .outputs     = framestep_outputs,
     .flags       = AVFILTER_FLAG_SUPPORT_TIMELINE_GENERIC,
+    .flags_internal = FF_FILTER_FLAG_DYNAMIC_FRAME_PARAMS,
 };

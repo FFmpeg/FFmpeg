@@ -176,5 +176,6 @@ AVFilter ff_vf_perms = {
     .outputs     = perms_outputs,
     .priv_class  = &perms_class,
     .flags       = AVFILTER_FLAG_SUPPORT_TIMELINE_GENERIC,
+    .flags_internal = FF_FILTER_FLAG_DYNAMIC_FRAME_PARAMS,
 };
 #endif /* CONFIG_PERMS_FILTER */

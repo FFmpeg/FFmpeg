@@ -115,6 +115,7 @@ AVFilter ff_vf_bench = {
     .inputs        = bench_inputs,
     .outputs       = bench_outputs,
     .priv_class    = &bench_class,
+    .flags_internal = FF_FILTER_FLAG_DYNAMIC_FRAME_PARAMS,
 };
 #endif /* CONFIG_BENCH_FILTER */
 

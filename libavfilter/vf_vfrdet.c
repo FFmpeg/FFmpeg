@@ -112,4 +112,5 @@ AVFilter ff_vf_vfrdet = {
     .uninit      = uninit,
     .inputs      = vfrdet_inputs,
     .outputs     = vfrdet_outputs,
+    .flags_internal = FF_FILTER_FLAG_DYNAMIC_FRAME_PARAMS,
 };
