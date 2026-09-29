@@ -226,4 +226,5 @@ const AVFilter ff_vf_tpad = {
     FILTER_INPUTS(tpad_inputs),
     FILTER_OUTPUTS(tpad_outputs),
     FILTER_QUERY_FUNC(query_formats),
+    .flags_internal = FF_FILTER_FLAG_DYNAMIC_FRAME_PARAMS,
 };

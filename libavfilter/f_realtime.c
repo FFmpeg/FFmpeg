@@ -101,6 +101,7 @@ const AVFilter ff_vf_realtime = {
     FILTER_INPUTS(avfilter_vf_realtime_inputs),
     FILTER_OUTPUTS(avfilter_vf_realtime_outputs),
     .process_command = ff_filter_process_command,
+    .flags_internal = FF_FILTER_FLAG_DYNAMIC_FRAME_PARAMS,
 };
 #endif /* CONFIG_REALTIME_FILTER */
 

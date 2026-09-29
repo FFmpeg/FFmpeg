@@ -213,6 +213,7 @@ const AVFilter ff_vf_trim = {
     .priv_class  = &trim_class,
     FILTER_INPUTS(trim_inputs),
     FILTER_OUTPUTS(trim_outputs),
+    .flags_internal = FF_FILTER_FLAG_DYNAMIC_FRAME_PARAMS,
 };
 #endif // CONFIG_TRIM_FILTER
 

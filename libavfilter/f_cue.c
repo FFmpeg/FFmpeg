@@ -121,6 +121,7 @@ const AVFilter ff_vf_cue = {
     FILTER_INPUTS(cue_inputs),
     FILTER_OUTPUTS(cue_outputs),
     .activate    = activate,
+    .flags_internal = FF_FILTER_FLAG_DYNAMIC_FRAME_PARAMS,
 };
 #endif /* CONFIG_CUE_FILTER */
 

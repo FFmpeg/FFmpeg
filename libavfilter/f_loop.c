@@ -450,5 +450,6 @@ const AVFilter ff_vf_loop = {
     .activate    = activate,
     FILTER_INPUTS(inputs),
     FILTER_OUTPUTS(outputs),
+    .flags_internal = FF_FILTER_FLAG_DYNAMIC_FRAME_PARAMS,
 };
 #endif /* CONFIG_LOOP_FILTER */

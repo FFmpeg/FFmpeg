@@ -124,6 +124,7 @@ const AVFilter ff_vf_latency = {
                      AVFILTER_FLAG_METADATA_ONLY,
     FILTER_INPUTS(latency_inputs),
     FILTER_OUTPUTS(latency_outputs),
+    .flags_internal = FF_FILTER_FLAG_DYNAMIC_FRAME_PARAMS,
 };
 
 #endif // CONFIG_LATENCY_FILTER

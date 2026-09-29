@@ -429,5 +429,6 @@ const AVFilter ff_vf_metadata = {
     FILTER_OUTPUTS(outputs),
     .flags       = AVFILTER_FLAG_SUPPORT_TIMELINE_GENERIC |
                    AVFILTER_FLAG_METADATA_ONLY,
+    .flags_internal = FF_FILTER_FLAG_DYNAMIC_FRAME_PARAMS,
 };
 #endif /* CONFIG_METADATA_FILTER */
