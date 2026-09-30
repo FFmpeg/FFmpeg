@@ -197,6 +197,7 @@ FATE_H264  := $(FATE_H264:%=fate-h264-conformance-%)                    \
               fate-h264-data-partitioning-ab                            \
               fate-h264-data-partitioning-cip                           \
               fate-h264-data-partitioning-cip-strict                    \
+              fate-h264-frame-num-gap-wrap                              \
               fate-h264-intra-refresh-recovery                          \
               fate-h264-lossless                                        \
               fate-h264-3386                                            \
@@ -499,6 +500,7 @@ fate-h264-ref-pic-mod-overflow:                   CMD = framecrc -i $(TARGET_SAM
 fate-h264-twofields-packet:                       CMD = framecrc -i $(TARGET_SAMPLES)/h264/twofields_packet.mp4 -an -frames 30
 fate-h264-unescaped-extradata:                    CMD = framecrc -i $(TARGET_SAMPLES)/h264/unescaped_extradata.mp4 -an -frames 10
 fate-h264-3386:                                   CMD = framecrc -i $(TARGET_SAMPLES)/h264/bbc2.sample.h264
+fate-h264-frame-num-gap-wrap:                     CMD = framecrc -i $(TARGET_SAMPLES)/h264/frame_num_gap_wrap.h264
 fate-h264-missing-frame:                          CMD = framecrc -i $(TARGET_SAMPLES)/h264/nondeterministic_cut.h264
 fate-h264-timecode:                               CMD = framecrc -i $(TARGET_SAMPLES)/h264/crew_cif_timecode-2.h264
 fate-h264-slice-error-recovery-cabac:             CMD = threads=1 framecrc -bsf:v noise=amount=2800 -i $(TARGET_SAMPLES)/h264-conformance/CABACI3_Sony_B.jsv -frames:v 5
