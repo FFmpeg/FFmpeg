@@ -328,7 +328,7 @@ static int get_output_tf(void *model, const char *input_name, int input_width, i
     int ret;
     TFModel *tf_model = model;
     TFContext *ctx = &tf_model->ctx;
-    TaskItem task;
+    TaskItem task = { 0 };
     TFRequestItem *request;
     DNNExecBaseParams exec_params = {
         .input_name     = input_name,

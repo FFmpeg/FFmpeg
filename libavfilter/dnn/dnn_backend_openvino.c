@@ -658,7 +658,7 @@ static int get_output_ov(void *model, const char *input_name, int input_width, i
     int ret;
     OVModel *ov_model = model;
     OVContext *ctx = &ov_model->ctx;
-    TaskItem task;
+    TaskItem task = { 0 };
     OVRequestItem *request;
     IEStatusCode status;
     input_shapes_t input_shapes;
