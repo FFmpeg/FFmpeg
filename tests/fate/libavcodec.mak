@@ -56,6 +56,11 @@ fate-golomb: libavcodec/tests/golomb$(EXESUF)
 fate-golomb: CMD = run libavcodec/tests/golomb$(EXESUF)
 fate-golomb: CMP = null
 
+FATE_LIBAVCODEC-yes += fate-dts-gen
+fate-dts-gen: libavcodec/tests/dts_gen$(EXESUF)
+fate-dts-gen: CMD = run libavcodec/tests/dts_gen$(EXESUF)
+fate-dts-gen: CMP = null
+
 FATE_LIBAVCODEC-$(CONFIG_DXV_ENCODER) += fate-hashtable
 fate-hashtable: libavcodec/tests/hashtable$(EXESUF)
 fate-hashtable: CMD = run libavcodec/tests/hashtable$(EXESUF)
