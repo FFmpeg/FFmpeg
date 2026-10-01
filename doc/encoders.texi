@@ -3727,8 +3727,22 @@ Constant bitrate mode with frame drops
 @end table
 
 @item pts_as_dts @var{boolean}
-Use PTS as DTS. This is a workaround since MediaCodec API doesn't provide
-decoding timestamp. It is enabled automatically if B frame is 0.
+Use PTS as DTS when @option{reorder_delay} is @samp{auto}. It is enabled
+automatically if B frame is 0.
+
+@item reorder_delay @var{integer}
+Reorder delay in frames used to generate DTS, since MediaCodec API doesn't
+provide decoding timestamp. A value below the real reorder depth makes DTS
+non-monotonic, a larger value lowers every DTS by the excess frames.
+
+@table @samp
+@item auto
+Use the number of B frames, or 0 when @option{pts_as_dts} is enabled. This is
+the default.
+@item skip
+For codecs that support reordering, leave DTS unset. For codecs without
+reordering, including AV1, DTS equals PTS regardless of this option.
+@end table
 
 @item operating_rate @var{integer}
 The desired operating rate that the codec will need to operate at, zero for
