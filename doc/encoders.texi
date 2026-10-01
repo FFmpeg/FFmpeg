@@ -4332,6 +4332,23 @@ The default is 0 (no override).
 @item constrained-encoding @var{boolean}
 Enable constrained-frame encoding, making each slice in a constrained
 picture independent of the other slices. The default is 0.
+
+@item reorder_delay @var{integer}
+Set the reorder delay in frames used to generate DTS, since NVENC does not
+report decoding timestamps. This only affects the generated timestamps; the
+number of B-frames is set by @option{bf}. A value below the real reorder
+depth makes DTS non-monotonic, and a larger value lowers every DTS by the
+excess frames. The range is from @code{-2} to @code{16}. The default is
+@samp{auto}.
+
+@table @samp
+@item auto
+Use the number of B-frames between two non-B-frames that the encoder is
+configured with, which comes from @option{bf} or else from the preset. The
+value is doubled when encoding MV-HEVC and limited to @code{16}.
+@item skip
+Leave DTS unset.
+@end table
 @end table
 
 @subsection HEVC and AV1 options

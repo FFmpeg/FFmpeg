@@ -176,6 +176,7 @@ static const AVOption options[] = {
                                                             OFFSET(constrained_encoding), AV_OPT_TYPE_BOOL,  { .i64 = 0 }, 0, 1, VE },
     { "cbr_padding",  "Pad the bitstream to ensure bitrate does not drop below the target in CBR mode",
                                                             OFFSET(cbr_padding),  AV_OPT_TYPE_BOOL,  { .i64 = 0 }, 0, 1, VE },
+    FF_DTS_GEN_REORDER_DELAY_OPTION(OFFSET(reorder_delay), VE),
 #ifdef NVENC_HAVE_H264_AND_AV1_TEMPORAL_FILTER
     { "tf_level",     "Specifies the strength of the temporal filtering",
                                                             OFFSET(tf_level),     AV_OPT_TYPE_INT,   { .i64 = -1 }, -1, INT_MAX, VE, .unit = "tf_level" },
