@@ -34,7 +34,7 @@ static int sunrast_decode_frame(AVCodecContext *avctx, void *data,
     const uint8_t *buf_end   = avpkt->data + avpkt->size;
     AVFrame * const p        = data;
     unsigned int w, h, depth, type, maptype, maplength, stride, x, y, len, alen;
-    uint8_t *ptr, *ptr2 = NULL;
+    uint8_t *ptr, *ptr2 = NULL, *end;
     const uint8_t *bufstart = buf;
     int ret;
 
@@ -155,11 +155,11 @@ static int sunrast_decode_frame(AVCodecContext *avctx, void *data,
         stride = p->linesize[0];
     }
 
+    end = ptr + h * stride;
+    x = 0;
     if (type == RT_BYTE_ENCODED) {
         int value, run;
-        uint8_t *end = ptr + h * stride;
 
-        x = 0;
         while (ptr != end && buf < buf_end) {
             run = 1;
             if (buf_end - buf < 1)
@@ -190,6 +190,8 @@ static int sunrast_decode_frame(AVCodecContext *avctx, void *data,
             buf += alen;
         }
     }
+    for (; ptr != end; ptr += stride, x = 0)
+        memset(ptr + x, 0, len - x);
     if (avctx->pix_fmt == AV_PIX_FMT_PAL8 && depth < 8) {
         uint8_t *ptr_free = ptr2;
         ptr = p->data[0];
