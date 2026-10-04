@@ -101,8 +101,10 @@ DECLARE_FF_NVX_TO_ALL_RGBX_FUNCS(nv21)
         && c->dstFormat == AV_PIX_FMT_##OFMT                                                \
         && !(c->srcH & 1)                                                                   \
         && !(c->srcW & 15)                                                                  \
-        && !accurate_rnd)                                                                   \
+        && !accurate_rnd) {                                                                 \
         c->convert_unscaled = ifmt##_to_##ofmt##_neon_wrapper;                              \
+        c->dst_slice_align = FFMAX(c->dst_slice_align, 1 << c->chrSrcVSubSample);            \
+    }                                                                                     \
 } while (0)
 
 #define SET_FF_NVX_TO_ALL_RGBX_FUNC(nvx, NVX, accurate_rnd) do {                            \
