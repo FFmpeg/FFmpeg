@@ -1185,15 +1185,15 @@ static int decode_slice(AVCodecContext *avctx, AVFrame *p, int height,
         const int last_line = (y_offset + height - 1) * p->linesize[0];
 
         if (s->bitstream_bpp == 32) {
-            left[A] = p->data[0][last_line + A] = get_bits(&s->gb, 8);
-            left[R] = p->data[0][last_line + R] = get_bits(&s->gb, 8);
-            left[G] = p->data[0][last_line + G] = get_bits(&s->gb, 8);
-            left[B] = p->data[0][last_line + B] = get_bits(&s->gb, 8);
+            left[A] = get_bits(&s->gb, 8);
+            left[R] = get_bits(&s->gb, 8);
+            left[G] = get_bits(&s->gb, 8);
+            left[B] = get_bits(&s->gb, 8);
         } else {
-            left[R] = p->data[0][last_line + R] = get_bits(&s->gb, 8);
-            left[G] = p->data[0][last_line + G] = get_bits(&s->gb, 8);
-            left[B] = p->data[0][last_line + B] = get_bits(&s->gb, 8);
-            left[A] = p->data[0][last_line + A] = 255;
+            left[R] = get_bits(&s->gb, 8);
+            left[G] = get_bits(&s->gb, 8);
+            left[B] = get_bits(&s->gb, 8);
+            left[A] = 255;
             skip_bits(&s->gb, 8);
         }
 
@@ -1202,8 +1202,10 @@ static int decode_slice(AVCodecContext *avctx, AVFrame *p, int height,
             case LEFT:
             case PLANE:
                 decode_bgr_bitstream(s, width - 1);
-                s->hdsp.add_hfyu_left_pred_bgr32(p->data[0] + last_line + 4,
-                                                 s->temp[0], width - 1, left);
+                memmove(s->temp[0] + 4, s->temp[0], 4 * (width - 1));
+                AV_ZERO32(s->temp[0]);
+                s->hdsp.add_hfyu_left_pred_bgr32(p->data[0] + last_line,
+                                                 s->temp[0], width, left);
 
                 for (y = height - 2; y >= 0; y--) { // Yes it is stored upside down.
                     decode_bgr_bitstream(s, width);
