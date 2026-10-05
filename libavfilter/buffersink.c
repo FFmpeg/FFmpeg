@@ -424,6 +424,7 @@ const AVFilter ff_vsink_buffer = {
     FILTER_INPUTS(avfilter_vsink_buffer_inputs),
     .outputs       = NULL,
     FILTER_QUERY_FUNC(vsink_query_formats),
+    .flags_internal = FF_FILTER_FLAG_DYNAMIC_FRAME_PARAMS,
 };
 
 static const AVFilterPad avfilter_asink_abuffer_inputs[] = {

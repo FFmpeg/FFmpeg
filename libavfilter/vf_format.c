@@ -177,6 +177,7 @@ const AVFilter ff_vf_format = {
     FILTER_OUTPUTS(avfilter_vf_format_outputs),
 
     FILTER_QUERY_FUNC(query_formats),
+    .flags_internal = FF_FILTER_FLAG_DYNAMIC_FRAME_PARAMS,
 };
 #endif /* CONFIG_FORMAT_FILTER */
 
@@ -213,5 +214,6 @@ const AVFilter ff_vf_noformat = {
     FILTER_OUTPUTS(avfilter_vf_noformat_outputs),
 
     FILTER_QUERY_FUNC(query_formats),
+    .flags_internal = FF_FILTER_FLAG_DYNAMIC_FRAME_PARAMS,
 };
 #endif /* CONFIG_NOFORMAT_FILTER */

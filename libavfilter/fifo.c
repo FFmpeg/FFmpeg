@@ -133,6 +133,7 @@ const AVFilter ff_vf_fifo = {
     .uninit      = uninit,
     .priv_size   = sizeof(FifoContext),
     .flags       = AVFILTER_FLAG_METADATA_ONLY,
+    .flags_internal = FF_FILTER_FLAG_DYNAMIC_FRAME_PARAMS,
     FILTER_INPUTS(avfilter_vf_fifo_inputs),
     FILTER_OUTPUTS(avfilter_vf_fifo_outputs),
 };
