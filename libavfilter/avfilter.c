@@ -1031,14 +1031,11 @@ int ff_filter_frame(AVFilterLink *link, AVFrame *frame)
 
     /* Consistency checks */
     if (link->type == AVMEDIA_TYPE_VIDEO) {
-        if (strcmp(link->dst->filter->name, "buffersink") &&
-            strcmp(link->dst->filter->name, "format") &&
-            strcmp(link->dst->filter->name, "idet") &&
-            strcmp(link->dst->filter->name, "null") &&
-            strcmp(link->dst->filter->name, "scale")) {
-            av_assert1(frame->format        == link->format);
-            av_assert1(frame->width         == link->w);
-            av_assert1(frame->height        == link->h);
+        int dynamic_flags = link->dst->filter->flags_internal;
+
+        if ((ret = ff_inlink_check_frame_params(link, frame, dynamic_flags)) < 0) {
+            av_frame_free(&frame);
+            return ret;
         }
 
         frame->sample_aspect_ratio = link->sample_aspect_ratio;
