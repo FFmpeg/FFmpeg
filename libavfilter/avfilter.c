@@ -374,6 +374,9 @@ int avfilter_config_links(AVFilterContext *filter)
                     return ret;
                 }
 
+            link->cfg_format = link->format;
+            link->cfg_w      = link->w;
+            link->cfg_h      = link->h;
             link->init_state = AVLINK_INIT;
         }
     }
@@ -1533,6 +1536,20 @@ int ff_inlink_consume_samples(AVFilterLink *link, unsigned min, unsigned max,
 AVFrame *ff_inlink_peek_frame(AVFilterLink *link, size_t idx)
 {
     return ff_framequeue_peek(&link->fifo, idx);
+}
+
+int ff_inlink_check_frame_params(AVFilterLink *link, const AVFrame *frame,
+                                 int dynamic_flags)
+{
+    if ((frame->format == link->cfg_format ||
+         dynamic_flags & FF_FILTER_FLAG_DYNAMIC_FRAME_FORMAT) &&
+        (frame->width == link->cfg_w && frame->height == link->cfg_h ||
+         dynamic_flags & FF_FILTER_FLAG_DYNAMIC_FRAME_SIZE))
+        return 0;
+
+    av_log(link->dst, AV_LOG_ERROR,
+           "Frame size or format changed without filter graph reinitialization\n");
+    return AVERROR(EINVAL);
 }
 
 int ff_inlink_make_frame_writable(AVFilterLink *link, AVFrame **rframe)
