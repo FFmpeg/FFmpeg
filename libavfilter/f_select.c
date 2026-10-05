@@ -32,6 +32,7 @@
 #include "libavutil/pixdesc.h"
 #include "avfilter.h"
 #include "audio.h"
+#include "filters.h"
 #include "formats.h"
 #include "internal.h"
 #include "video.h"
@@ -415,7 +416,13 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *frame)
 {
     AVFilterContext *ctx = inlink->dst;
     SelectContext *select = ctx->priv;
+    int ret;
 
+    if (select->do_scene_detect &&
+        (ret = ff_inlink_check_frame_params(inlink, frame, 0)) < 0) {
+        av_frame_free(&frame);
+        return ret;
+    }
     select_frame(ctx, frame);
     if (select->select)
         return ff_filter_frame(ctx->outputs[select->select_out], frame);
@@ -552,5 +559,6 @@ AVFilter ff_vf_select = {
     .priv_class    = &select_class,
     .inputs        = avfilter_vf_select_inputs,
     .flags         = AVFILTER_FLAG_DYNAMIC_OUTPUTS,
+    .flags_internal = FF_FILTER_FLAG_DYNAMIC_FRAME_PARAMS,
 };
 #endif /* CONFIG_SELECT_FILTER */
