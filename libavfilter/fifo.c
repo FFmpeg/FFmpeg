@@ -136,6 +136,7 @@ AVFilter ff_vf_fifo = {
     .priv_size   = sizeof(FifoContext),
     .inputs      = avfilter_vf_fifo_inputs,
     .outputs     = avfilter_vf_fifo_outputs,
+    .flags_internal = FF_FILTER_FLAG_DYNAMIC_FRAME_PARAMS,
 };
 
 static const AVFilterPad avfilter_af_afifo_inputs[] = {
