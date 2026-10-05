@@ -375,6 +375,8 @@ static int npptranspose_filter(AVFilterContext *ctx, AVFrame *out, AVFrame *in)
     ret = av_hwframe_get_buffer(src->hw_frames_ctx, s->tmp_frame, 0);
     if (ret < 0)
         return ret;
+    s->tmp_frame->width  = src->width;
+    s->tmp_frame->height = src->height;
 
     av_frame_move_ref(out, src);
     av_frame_move_ref(src, s->tmp_frame);
