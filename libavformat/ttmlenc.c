@@ -30,7 +30,9 @@
 #include "avformat.h"
 #include "internal.h"
 #include "libavcodec/ttmlenc.h"
+#include "libavutil/avstring.h"
 #include "libavutil/internal.h"
+#include "libavutil/mem.h"
 
 enum TTMLPacketType {
     PACKET_TYPE_PARAGRAPH,
@@ -89,7 +91,6 @@ static int ttml_write_header(AVFormatContext *ctx)
 
         AVDictionaryEntry *lang = av_dict_get(st->metadata, "language", NULL,
                                               0);
-        const char *printed_lang = (lang && lang->value) ? lang->value : "";
 
         // Not perfect, but decide whether the packet is a document or not
         // by the existence of the lavc ttmlenc extradata.
@@ -103,8 +104,16 @@ static int ttml_write_header(AVFormatContext *ctx)
 
         avpriv_set_pts_info(st, 64, 1, 1000);
 
-        if (ttml_ctx->input_type == PACKET_TYPE_PARAGRAPH)
+        if (ttml_ctx->input_type == PACKET_TYPE_PARAGRAPH) {
+            char *printed_lang;
+            int ret = av_escape(&printed_lang, lang ? lang->value : "", NULL,
+                                AV_ESCAPE_MODE_XML, AV_ESCAPE_FLAG_XML_DOUBLE_QUOTES);
+            if (ret < 0)
+                return ret;
+
             avio_printf(pb, ttml_header_text, printed_lang);
+            av_free(printed_lang);
+        }
     }
 
     return 0;
