@@ -468,8 +468,10 @@ int av_hwframe_transfer_data(AVFrame *dst, const AVFrame *src, int flags)
             return AVERROR(ENOSYS);
         }
 
-        ret = src_ctx->internal->hw_type->transfer_data_from(src_ctx, dst, src);
-        if (ret == AVERROR(ENOSYS))
+        ret = AVERROR(ENOSYS);
+        if (src_ctx->internal->hw_type->transfer_data_from)
+            ret = src_ctx->internal->hw_type->transfer_data_from(src_ctx, dst, src);
+        if (ret == AVERROR(ENOSYS) && dst_ctx->internal->hw_type->transfer_data_to)
             ret = dst_ctx->internal->hw_type->transfer_data_to(dst_ctx, dst, src);
         if (ret < 0)
             return ret;
@@ -477,11 +479,17 @@ int av_hwframe_transfer_data(AVFrame *dst, const AVFrame *src, int flags)
         if (src->hw_frames_ctx) {
             ctx = (AVHWFramesContext*)src->hw_frames_ctx->data;
 
+            if (!ctx->internal->hw_type->transfer_data_from)
+                return AVERROR(ENOSYS);
+
             ret = ctx->internal->hw_type->transfer_data_from(ctx, dst, src);
             if (ret < 0)
                 return ret;
         } else if (dst->hw_frames_ctx) {
             ctx = (AVHWFramesContext*)dst->hw_frames_ctx->data;
+
+            if (!ctx->internal->hw_type->transfer_data_to)
+                return AVERROR(ENOSYS);
 
             ret = ctx->internal->hw_type->transfer_data_to(ctx, dst, src);
             if (ret < 0)
