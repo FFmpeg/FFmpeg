@@ -354,14 +354,21 @@ static int decode_exponents(AC3DecodeContext *s,
     return 0;
 }
 
+static av_always_inline INTFLOAT ac3_dither_coeff(AC3DecodeContext *s,
+                                                  int exponent, int coeff_bits);
+static av_always_inline INTFLOAT dequantize_coeff(int mantissa, int exponent,
+                                                  int coeff_bits);
+
 /**
  * Generate transform coefficients for each coupled channel in the coupling
  * range using the coupling coefficients and coupling coordinates.
  * reference: Section 7.4.3 Coupling Coordinate Format
  */
-static void calc_transform_coeffs_cpl(AC3DecodeContext *s)
+static void calc_transform_coeffs_cpl(AC3DecodeContext *s, int blk)
 {
     int bin, band, ch;
+    const uint8_t *bap = s->channel_uses_aht[CPL_CH] ? s->cpl_aht_bap :
+                                                     s->bap[CPL_CH];
 
     bin = s->start_freq[CPL_CH];
     for (band = 0; band < s->num_cpl_bands; band++) {
@@ -371,20 +378,36 @@ static void calc_transform_coeffs_cpl(AC3DecodeContext *s)
             if (s->channel_in_cpl[ch]) {
 #if USE_FIXED
                 int cpl_coord = s->cpl_coords[ch][band] << 5;
+                int coeff_bits = fixed_coeff_bits(s);
 #else
                 float cpl_coord = s->cpl_coords[ch][band] * (1.0f / (1 << 23));
+                int coeff_bits = 0;
 #endif
                 for (bin = band_start; bin < band_end; bin++) {
+                    INTFLOAT coeff = s->coeffs[CPL_CH][bin];
+
+                    if (!bap[bin]) {
+                        /* dither each extracted channel independently. */
+                        if (!s->dither_flag[ch])
+                            coeff = 0;
+                        else if (s->channel_uses_aht[CPL_CH])
+                            coeff = dequantize_coeff(s->pre_mantissa[ch][bin][blk],
+                                                     s->dexps[CPL_CH][bin], 0);
+                        else
+                            coeff = ac3_dither_coeff(s, s->dexps[CPL_CH][bin],
+                                                     coeff_bits);
+                    }
 #if USE_FIXED
-                    s->coeffs[ch][bin] =
-                        MULH(s->coeffs[CPL_CH][bin] * (1 << 4), cpl_coord);
+                    s->coeffs[ch][bin] = MULH(coeff * (1 << 4), cpl_coord);
 #else
-                    s->coeffs[ch][bin] = s->coeffs[CPL_CH][bin] * cpl_coord;
+                    s->coeffs[ch][bin] = coeff * cpl_coord;
 #endif
                 }
                 if (ch == 2 && s->phase_flags[band]) {
+                    /* leave undithered zero coefficients unchanged. */
                     for (bin = band_start; bin < band_end; bin++)
-                        s->coeffs[2][bin] = -s->coeffs[2][bin];
+                        if (bap[bin] || s->dither_flag[2])
+                            s->coeffs[2][bin] = -s->coeffs[2][bin];
                 }
             }
         }
@@ -424,6 +447,19 @@ static av_always_inline int dequantize_dexp24_dither(int mantissa)
 }
 #endif
 
+static av_always_inline INTFLOAT ac3_dither_coeff(AC3DecodeContext *s,
+                                                  int exponent, int coeff_bits)
+{
+    int mantissa = (((av_lfg_get(&s->dith_state) >> 8) * 181) >> 8) - 5931008;
+
+#if USE_FIXED
+    /* keep Q2 precision for dither at the largest exponent. */
+    if (coeff_bits && exponent == AC3_FIXED_EXPONENT_MAX)
+        return dequantize_dexp24_dither(mantissa);
+#endif
+    return dequantize_coeff(mantissa, exponent, coeff_bits);
+}
+
 /**
  * Decode the transform coefficients for a particular channel
  * reference: Section 7.3 Quantization and Decoding of Mantissas
@@ -435,7 +471,8 @@ static void ac3_decode_transform_coeffs_ch(AC3DecodeContext *s, int ch_index, ma
     uint8_t *baps  = s->bap[ch_index];
     int8_t *exps   = s->dexps[ch_index];
     INTFLOAT *coeffs = s->coeffs[ch_index];
-    int dither     = (ch_index == CPL_CH) || s->dither_flag[ch_index];
+    /* the coupling channel is not output, dither its extracted channels. */
+    int dither     = ch_index != CPL_CH && s->dither_flag[ch_index];
 #if USE_FIXED
     int coeff_bits = fixed_coeff_bits(s);
 #else
@@ -451,18 +488,10 @@ static void ac3_decode_transform_coeffs_ch(AC3DecodeContext *s, int ch_index, ma
         case 0:
             /* random noise with approximate range of -0.707 to 0.707 */
             if (dither) {
-                mantissa = (((av_lfg_get(&s->dith_state)>>8)*181)>>8) - 5931008;
-#if USE_FIXED
-                /* At dexp 24 the dither is below half a Q0 step. Keep two
-                 * fractional bits so it is not truncated to -1 or 0. */
-                if (coeff_bits && exps[freq] == AC3_FIXED_EXPONENT_MAX) {
-                    coeffs[freq] = dequantize_dexp24_dither(mantissa);
-                    continue;
-                }
-#endif
-            } else {
-                mantissa = 0;
+                coeffs[freq] = ac3_dither_coeff(s, exps[freq], coeff_bits);
+                continue;
             }
+            mantissa = 0;
             break;
         case 1:
             if (m->b1) {
@@ -518,24 +547,6 @@ static void ac3_decode_transform_coeffs_ch(AC3DecodeContext *s, int ch_index, ma
     }
 }
 
-/**
- * Remove random dithering from coupling range coefficients with zero-bit
- * mantissas for coupled channels which do not use dithering.
- * reference: Section 7.3.4 Dither for Zero Bit Mantissas (bap=0)
- */
-static void remove_dithering(AC3DecodeContext *s) {
-    int ch, i;
-
-    for (ch = 1; ch <= s->fbw_channels; ch++) {
-        if (!s->dither_flag[ch] && s->channel_in_cpl[ch]) {
-            for (i = s->start_freq[CPL_CH]; i < s->end_freq[CPL_CH]; i++) {
-                if (!s->bap[CPL_CH][i])
-                    s->coeffs[ch][i] = 0;
-            }
-        }
-    }
-}
-
 static inline void decode_transform_coeffs_ch(AC3DecodeContext *s, int blk,
                                               int ch, mant_groups *m)
 {
@@ -573,7 +584,7 @@ static inline void decode_transform_coeffs(AC3DecodeContext *s, int blk)
         if (s->channel_in_cpl[ch])  {
             if (!got_cplchan) {
                 decode_transform_coeffs_ch(s, blk, CPL_CH, &m);
-                calc_transform_coeffs_cpl(s);
+                calc_transform_coeffs_cpl(s, blk);
                 got_cplchan = 1;
             }
             end = s->end_freq[CPL_CH];
@@ -584,9 +595,6 @@ static inline void decode_transform_coeffs(AC3DecodeContext *s, int blk)
             s->coeffs[ch][end] = 0;
         while (++end < 256);
     }
-
-    /* zero the dithered coefficients for appropriate channels */
-    remove_dithering(s);
 }
 
 /**

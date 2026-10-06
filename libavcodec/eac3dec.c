@@ -199,6 +199,10 @@ static void ff_eac3_decode_transform_coeffs_aht_ch(AC3DecodeContext *s, int ch)
     GetBitContext *gbc = &s->gbc;
     int gaq_gain[AC3_MAX_COEFS];
 
+    /* Later BAP updates do not change already decoded AHT mantissas. */
+    if (ch == CPL_CH)
+        memcpy(s->cpl_aht_bap, s->bap[ch], sizeof(s->cpl_aht_bap));
+
     gaq_mode = get_bits(gbc, 2);
     end_bap = (gaq_mode < 2) ? 12 : 17;
 
@@ -235,6 +239,19 @@ static void ff_eac3_decode_transform_coeffs_aht_ch(AC3DecodeContext *s, int ch)
     for (bin = s->start_freq[ch]; bin < s->end_freq[ch]; bin++) {
         int hebap = s->bap[ch][bin];
         int bits = ff_eac3_bits_vs_hebap[hebap];
+        if (!hebap && ch == CPL_CH) {
+            /* Reconstruct independent AHT dither before applying exponents
+             * and coupling coordinates, just like the uncoupled AHT path. */
+            for (int c = 1; c <= s->fbw_channels; c++) {
+                if (!s->channel_in_cpl[c])
+                    continue;
+                for (blk = 0; blk < 6; blk++)
+                    s->pre_mantissa[c][bin][blk] =
+                        (av_lfg_get(&s->dith_state) & 0x7FFFFF) - 0x400000;
+                idct6(s->pre_mantissa[c][bin]);
+            }
+            continue;
+        }
         if (!hebap) {
             /* zero-mantissa dithering */
             for (blk = 0; blk < 6; blk++) {

@@ -190,6 +190,7 @@ typedef struct AC3DecodeContext {
 
 ///@name Adaptive hybrid transform
     int channel_uses_aht[AC3_MAX_CHANNELS];                         ///< channel AHT in use (chahtinu)
+    uint8_t cpl_aht_bap[AC3_MAX_COEFS];                             ///< coupling AHT bit allocation for all six blocks
     int pre_mantissa[AC3_MAX_CHANNELS][AC3_MAX_COEFS][AC3_MAX_BLOCKS];  ///< pre-IDCT mantissas
 ///@}
 
@@ -197,7 +198,7 @@ typedef struct AC3DecodeContext {
     int fbw_channels;                           ///< number of full-bandwidth channels
     int channels;                               ///< number of total channels
     int lfe_ch;                                 ///< index of LFE channel
-    int downmixed;                              ///< indicates if coeffs are currently downmixed
+    int downmixed;                              ///< indicates whether the delay samples are downmixed
     int output_mode;                            ///< output channel configuration
     int prev_output_mode;                       ///< output channel configuration for previous frame
     int out_channels;                           ///< number of output channels
