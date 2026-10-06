@@ -174,7 +174,7 @@ static int rfc4175_handle_packet(AVFormatContext *ctx, PayloadContext *data,
             rfc4175_finalize_packet(data, pkt, st->index);
         }
 
-        data->frame = av_malloc(data->frame_size);
+        data->frame = av_mallocz(data->frame_size + AV_INPUT_BUFFER_PADDING_SIZE);
 
         data->timestamp = *timestamp;
 
