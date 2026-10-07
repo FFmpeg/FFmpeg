@@ -494,7 +494,6 @@ static int submit_packet(PerThreadContext *p, AVCodecContext *user_avctx,
 {
     FrameThreadContext *fctx = p->parent;
     PerThreadContext *prev_thread = fctx->prev_thread;
-    const AVCodec *codec = p->avctx->codec;
     int ret;
 
     pthread_mutex_lock(&p->mutex);
@@ -522,20 +521,14 @@ static int submit_packet(PerThreadContext *p, AVCodecContext *user_avctx,
             pthread_mutex_unlock(&prev_thread->progress_mutex);
         }
 
-        /* codecs without delay might not be prepared to be called repeatedly here during
-         * flushing (vp3/theora), and also don't need to be, since from this point on, they
-         * will always return EOF anyway */
-        if (!p->avctx->internal->draining ||
-            (codec->capabilities & AV_CODEC_CAP_DELAY)) {
-            ret = update_context_from_thread(p->avctx, prev_thread->avctx, 0);
-            if (ret) {
-                /* No packet was submitted and the thread indices did not advance,
-                 * so retrying the drain packet can repeat this error forever. */
-                if (user_avctx->internal->draining)
-                    user_avctx->internal->draining_done = 1;
-                pthread_mutex_unlock(&p->mutex);
-                return ret;
-            }
+        ret = update_context_from_thread(p->avctx, prev_thread->avctx, 0);
+        if (ret) {
+            /* No packet was submitted and the thread indices did not advance,
+             * so retrying the drain packet can repeat this error forever. */
+            if (user_avctx->internal->draining)
+                user_avctx->internal->draining_done = 1;
+            pthread_mutex_unlock(&p->mutex);
+            return ret;
         }
     }
 
@@ -584,6 +577,15 @@ int ff_thread_receive_frame(AVCodecContext *avctx, AVFrame *frame, unsigned flag
         ret = ff_decode_get_packet(avctx, fctx->next_pkt);
         if (ret < 0 && ret != AVERROR_EOF)
             goto finish;
+
+        /* codecs without delay do not decode the empty packet, and the
+         * thread getting it would keep an outdated context: only return
+         * the frames in flight, then EOF */
+        if (ret == AVERROR_EOF && !(avctx->codec->capabilities & AV_CODEC_CAP_DELAY)) {
+            if (fctx->next_decoding == fctx->next_finished)
+                goto finish;
+            goto wait_for_result;
+        }
 
         ret = submit_packet(&fctx->threads[fctx->next_decoding], avctx,
                             fctx->next_pkt);
