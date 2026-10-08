@@ -3420,6 +3420,10 @@ static int vulkan_frames_init(AVHWFramesContext *hwfc)
     if (err)
         return err;
 
+    fp->compute_exec.owner  = hwfc;
+    fp->upload_exec.owner   = hwfc;
+    fp->download_exec.owner = hwfc;
+
     /* Test to see if allocation will fail */
     err = create_frame(hwfc, &f, hwctx->tiling, hwctx->usage, hwctx->img_flags,
                        hwctx->nb_layers, hwctx->create_pnext);

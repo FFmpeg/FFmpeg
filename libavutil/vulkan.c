@@ -913,6 +913,16 @@ int ff_vk_exec_add_dep_frame(FFVulkanContext *s, FFVkExecContext *e, AVFrame *f,
         if (!e->buf_deps[e->nb_buf_deps])
             return AVERROR(ENOMEM);
         e->nb_buf_deps++;
+
+        /* Freeing the frame needs its frames context, so hold that after it
+         * (deps are released in order), unless this pool belongs to it */
+        if (e->parent->owner != hwfc) {
+            av_assert1(e->nb_buf_deps < FF_VK_EXEC_MAX_BUF_DEPS);
+            e->buf_deps[e->nb_buf_deps] = av_buffer_ref(f->hw_frames_ctx);
+            if (!e->buf_deps[e->nb_buf_deps])
+                return AVERROR(ENOMEM);
+            e->nb_buf_deps++;
+        }
     }
 
     e->frame_deps[e->nb_frame_deps] = f;

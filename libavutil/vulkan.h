@@ -287,6 +287,9 @@ typedef struct FFVkExecPool {
     /* Registered shaders' data */
     FFVulkanShaderData reg_shd[FF_VK_MAX_SHADERS];
     int nb_reg_shd;
+
+    /* Frames context the pool belongs to, if any */
+    const AVHWFramesContext *owner;
 } FFVkExecPool;
 
 typedef struct FFVulkanContext {
