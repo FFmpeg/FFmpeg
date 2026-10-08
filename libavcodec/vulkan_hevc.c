@@ -152,7 +152,7 @@ static int vk_hevc_fill_pict(AVCodecContext *avctx, HEVCFrame **ref_src,
 
     *h265_ref = (StdVideoDecodeH265ReferenceInfo) {
         .flags = (StdVideoDecodeH265ReferenceInfoFlags) {
-            .used_for_long_term_reference = pic->flags & HEVC_FRAME_FLAG_LONG_REF,
+            .used_for_long_term_reference = !!(pic->flags & HEVC_FRAME_FLAG_LONG_REF),
             .unused_for_reference = 0,
         },
         .PicOrderCntVal = pic->poc,
