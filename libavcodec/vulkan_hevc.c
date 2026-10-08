@@ -115,6 +115,10 @@ static int alloc_hevc_header_structs(FFVulkanDecodeContext *s,
 typedef struct HEVCVulkanDecodePicture {
     FFVulkanDecodePicture           vp;
 
+    /* DPB slot the picture was decoded into, valid while has_slot is set */
+    int                             slot;
+    int                             has_slot;
+
     /* Current picture */
     StdVideoDecodeH265ReferenceInfo h265_ref;
     VkVideoDecodeH265DpbSlotInfoKHR vkh265_ref;
@@ -134,7 +138,7 @@ static int vk_hevc_fill_pict(AVCodecContext *avctx, HEVCFrame **ref_src,
                              VkVideoPictureResourceInfoKHR *ref,          /* Goes in ^ */
                              VkVideoDecodeH265DpbSlotInfoKHR *vkh265_ref, /* Goes in ^ */
                              StdVideoDecodeH265ReferenceInfo *h265_ref,   /* Goes in ^ */
-                             HEVCFrame *pic, int is_current, int pic_id)
+                             HEVCFrame *pic, int is_current)
 {
     FFVulkanDecodeContext *dec = avctx->internal->hwaccel_priv_data;
     FFVulkanDecodeShared *ctx = dec->shared_ctx;
@@ -163,14 +167,14 @@ static int vk_hevc_fill_pict(AVCodecContext *avctx, HEVCFrame **ref_src,
         .sType = VK_STRUCTURE_TYPE_VIDEO_PICTURE_RESOURCE_INFO_KHR,
         .codedOffset = (VkOffset2D){ 0, 0 },
         .codedExtent = (VkExtent2D){ pic->f->width, pic->f->height },
-        .baseArrayLayer = ctx->common.layered_dpb ? pic_id : 0,
+        .baseArrayLayer = ctx->common.layered_dpb ? hp->slot : 0,
         .imageViewBinding = vkpic->view.ref,
     };
 
     *ref_slot = (VkVideoReferenceSlotInfoKHR) {
         .sType = VK_STRUCTURE_TYPE_VIDEO_REFERENCE_SLOT_INFO_KHR,
         .pNext = vkh265_ref,
-        .slotIndex = pic_id,
+        .slotIndex = hp->slot,
         .pPictureResource = ref,
     };
 
@@ -716,6 +720,12 @@ static int vk_hevc_create_params(AVCodecContext *avctx, VkVideoSessionParameters
     return 0;
 }
 
+static uint8_t vk_hevc_ref_slot(const HEVCFrame *f)
+{
+    const HEVCVulkanDecodePicture *hp = f->hwaccel_picture_private;
+    return hp && hp->has_slot ? hp->slot : STD_VIDEO_H265_NO_REFERENCE_PICTURE;
+}
+
 static int vk_hevc_start_frame(AVCodecContext          *avctx,
                                av_unused const AVBufferRef *buffer_ref,
                                av_unused const uint8_t *buffer,
@@ -724,6 +734,8 @@ static int vk_hevc_start_frame(AVCodecContext          *avctx,
     int err;
     HEVCContext *h = avctx->priv_data;
     HEVCLayerContext *l = &h->layers[h->cur_layer];
+    FFVulkanDecodeContext *dec = avctx->internal->hwaccel_priv_data;
+    FFVulkanDecodeShared *ctx = dec->shared_ctx;
 
     HEVCFrame *pic = h->cur_frame;
     HEVCVulkanDecodePicture *hp = pic->hwaccel_picture_private;
@@ -731,6 +743,26 @@ static int vk_hevc_start_frame(AVCodecContext          *avctx,
     const HEVCPPS *pps = h->pps;
     const HEVCSPS *sps = pps->sps;
     int nb_refs = 0;
+    uint32_t used = 0;
+
+    /* The DPB has more entries than the session has slots, so use the lowest
+     * free one. Unreferenced pictures lose theirs, so no slot is bound twice */
+    for (int i = 0; i < FF_ARRAY_ELEMS(l->DPB); i++) {
+        HEVCVulkanDecodePicture *rp = l->DPB[i].hwaccel_picture_private;
+        if (!rp)
+            continue;
+        if (!(l->DPB[i].flags & (HEVC_FRAME_FLAG_SHORT_REF | HEVC_FRAME_FLAG_LONG_REF)))
+            rp->has_slot = 0;
+        else if (rp->has_slot)
+            used |= 1U << rp->slot;
+    }
+    /* ff_ctz(0) is undefined, so check for a full mask */
+    hp->slot = ~used ? ff_ctz(~used) : ctx->caps.maxDpbSlots;
+    if (hp->slot >= ctx->caps.maxDpbSlots) {
+        av_log(avctx, AV_LOG_ERROR, "Not enough DPB slots for the "
+               "stream's references\n");
+        return AVERROR(ENOTSUP);
+    }
 
     hp->h265pic = (StdVideoDecodeH265PictureInfo) {
         .flags = (StdVideoDecodeH265PictureInfoFlags) {
@@ -758,12 +790,16 @@ static int vk_hevc_start_frame(AVCodecContext          *avctx,
 
         if (ref == pic) {
             err = vk_hevc_fill_pict(avctx, NULL, &vp->ref_slot, &vp->ref,
-                                    &hp->vkh265_ref, &hp->h265_ref, pic, 1, i);
+                                    &hp->vkh265_ref, &hp->h265_ref, pic, 1);
             if (err < 0)
                 return err;
 
             continue;
         }
+
+        /* Pictures never decoded into a slot are not bound */
+        if (vk_hevc_ref_slot(ref) == STD_VIDEO_H265_NO_REFERENCE_PICTURE)
+            continue;
 
         if (nb_refs >= HEVC_MAX_REFS) {
             av_log(avctx, AV_LOG_ERROR,
@@ -774,7 +810,7 @@ static int vk_hevc_start_frame(AVCodecContext          *avctx,
 
         err = vk_hevc_fill_pict(avctx, &hp->ref_src[idx], &vp->ref_slots[idx],
                                 &vp->refs[idx], &hp->vkh265_refs[idx],
-                                &hp->h265_refs[idx], (HEVCFrame *)ref, 0, i);
+                                &hp->h265_refs[idx], (HEVCFrame *)ref, 0);
         if (err < 0)
             return err;
 
@@ -789,38 +825,14 @@ static int vk_hevc_start_frame(AVCodecContext          *avctx,
     }
 
     memset(hp->h265pic.RefPicSetStCurrBefore, 0xff, 8);
-    for (int i = 0; i < h->rps[ST_CURR_BEF].nb_refs; i++) {
-        HEVCFrame *frame = h->rps[ST_CURR_BEF].ref[i];
-        for (int j = 0; j < FF_ARRAY_ELEMS(l->DPB); j++) {
-            const HEVCFrame *ref = &l->DPB[j];
-            if (ref == frame) {
-                hp->h265pic.RefPicSetStCurrBefore[i] = j;
-                break;
-            }
-        }
-    }
+    for (int i = 0; i < h->rps[ST_CURR_BEF].nb_refs; i++)
+        hp->h265pic.RefPicSetStCurrBefore[i] = vk_hevc_ref_slot(h->rps[ST_CURR_BEF].ref[i]);
     memset(hp->h265pic.RefPicSetStCurrAfter, 0xff, 8);
-    for (int i = 0; i < h->rps[ST_CURR_AFT].nb_refs; i++) {
-        HEVCFrame *frame = h->rps[ST_CURR_AFT].ref[i];
-        for (int j = 0; j < FF_ARRAY_ELEMS(l->DPB); j++) {
-            const HEVCFrame *ref = &l->DPB[j];
-            if (ref == frame) {
-                hp->h265pic.RefPicSetStCurrAfter[i] = j;
-                break;
-            }
-        }
-    }
+    for (int i = 0; i < h->rps[ST_CURR_AFT].nb_refs; i++)
+        hp->h265pic.RefPicSetStCurrAfter[i] = vk_hevc_ref_slot(h->rps[ST_CURR_AFT].ref[i]);
     memset(hp->h265pic.RefPicSetLtCurr, 0xff, 8);
-    for (int i = 0; i < h->rps[LT_CURR].nb_refs; i++) {
-        HEVCFrame *frame = h->rps[LT_CURR].ref[i];
-        for (int j = 0; j < FF_ARRAY_ELEMS(l->DPB); j++) {
-            const HEVCFrame *ref = &l->DPB[j];
-            if (ref == frame) {
-                hp->h265pic.RefPicSetLtCurr[i] = j;
-                break;
-            }
-        }
-    }
+    for (int i = 0; i < h->rps[LT_CURR].nb_refs; i++)
+        hp->h265pic.RefPicSetLtCurr[i] = vk_hevc_ref_slot(h->rps[LT_CURR].ref[i]);
 
     hp->h265_pic_info = (VkVideoDecodeH265PictureInfoKHR) {
         .sType = VK_STRUCTURE_TYPE_VIDEO_DECODE_H265_PICTURE_INFO_KHR,
@@ -951,7 +963,13 @@ static int vk_hevc_end_frame(AVCodecContext *avctx)
     av_log(avctx, AV_LOG_DEBUG, "Decoding frame, %zu bytes, %i slices\n",
            vp->slices_size, hp->h265_pic_info.sliceSegmentCount);
 
-    return ff_vk_decode_frame(avctx, pic->f, vp, rav, rvp);
+    err = ff_vk_decode_frame(avctx, pic->f, vp, rav, rvp);
+    if (err < 0)
+        return err;
+
+    hp->has_slot = 1;
+
+    return 0;
 }
 
 static void vk_hevc_free_frame_priv(AVRefStructOpaque _hwctx, void *data)
