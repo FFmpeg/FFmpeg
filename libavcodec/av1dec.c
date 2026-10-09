@@ -710,8 +710,10 @@ static int get_pixel_format(AVCodecContext *avctx)
     *fmtp = AV_PIX_FMT_NONE;
 
     /* the negotiated hwaccel can only be kept if the underlying pixel
-     * format did not change, otherwise its surfaces have the wrong format */
-    if (pix_fmt == avctx->sw_pix_fmt)
+     * format did not change and the new maximum frame size fits */
+    if (pix_fmt == avctx->sw_pix_fmt &&
+        avctx->coded_width  <= s->hwaccel_width &&
+        avctx->coded_height <= s->hwaccel_height)
         for (int i = 0; pix_fmts[i] != pix_fmt; i++)
             if (pix_fmts[i] == avctx->pix_fmt) {
                 s->pix_fmt = pix_fmt;
@@ -737,6 +739,8 @@ static int get_pixel_format(AVCodecContext *avctx)
     }
 
     s->pix_fmt = pix_fmt;
+    s->hwaccel_width  = avctx->coded_width;
+    s->hwaccel_height = avctx->coded_height;
     avctx->pix_fmt = ret;
 
     av_log(avctx, AV_LOG_DEBUG, "AV1 decode get format: %s.\n",

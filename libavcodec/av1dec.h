@@ -87,6 +87,8 @@ typedef struct AV1DecContext {
     AVCodecContext *avctx;
 
     enum AVPixelFormat pix_fmt;
+    /* coded size the hwaccel was negotiated for */
+    int hwaccel_width, hwaccel_height;
     CodedBitstreamContext *cbc;
     CodedBitstreamFragment current_obu;
     AVPacket *pkt;
