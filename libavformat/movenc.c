@@ -469,8 +469,6 @@ static int mov_parse_eac3_info(MOVTrack *track, struct eac3_info *info)
             bit_rate = 0;
             info->ac3_bit_rate_code = FFMAX(info->ac3_bit_rate_code,
                                             hdr->ac3_bit_rate_code);
-            info->complexity_index_type_a = FFMAX(info->complexity_index_type_a,
-                                                  hdr->complexity_index_type_a);
 
             first = !offset;
             if (first) {
@@ -498,6 +496,11 @@ static int mov_parse_eac3_info(MOVTrack *track, struct eac3_info *info)
                 info->substream[0].chan_loc |= hdr->channel_mode;
             }
         }
+        /* The JOC extension may be carried by a dependent substream only,
+         * e.g. an AC-3 core with the objects in an E-AC-3 dependent frame
+         * (ETSI TS 103 420). */
+        info->complexity_index_type_a = FFMAX(info->complexity_index_type_a,
+                                              hdr->complexity_index_type_a);
         /* Dependent substreams add to the rate of their independent one. */
         bit_rate += hdr->bit_rate;
         info->data_rate = FFMAX(info->data_rate, FFMIN(bit_rate / 1000, 0x1FFF));
