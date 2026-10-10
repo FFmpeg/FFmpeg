@@ -958,7 +958,8 @@ static int expand_timestamps(void *log, struct sbg_script *s)
 }
 
 static int expand_tseq(void *log, struct sbg_script *s, int *nb_ev_max,
-                       int64_t t0, struct sbg_script_tseq *tseq)
+                       int64_t max_events, int64_t t0,
+                       struct sbg_script_tseq *tseq)
 {
     int i, r;
     struct sbg_script_definition *def;
@@ -988,11 +989,15 @@ static int expand_tseq(void *log, struct sbg_script *s, int *nb_ev_max,
     if (def->type == 'B') {
         be = s->block_tseq + def->elements;
         for (i = 0; i < def->nb_elements; i++) {
-            r = expand_tseq(log, s, nb_ev_max, t0, &be[i]);
+            r = expand_tseq(log, s, nb_ev_max, max_events, t0, &be[i]);
             if (r < 0)
                 return r;
         }
     } else {
+        if (s->nb_events >= max_events) {
+            av_log(log, AV_LOG_ERROR, "Too many events\n");
+            return AVERROR_INVALIDDATA;
+        }
         ev = alloc_array_elem((void **)&s->events, sizeof(*ev),
                               &s->nb_events, nb_ev_max);
         if (!ev)
@@ -1006,7 +1011,7 @@ static int expand_tseq(void *log, struct sbg_script *s, int *nb_ev_max,
     return 0;
 }
 
-static int expand_script(void *log, struct sbg_script *s)
+static int expand_script(void *log, struct sbg_script *s, int64_t max_events)
 {
     int i, r, nb_events_max = 0;
 
@@ -1014,7 +1019,7 @@ static int expand_script(void *log, struct sbg_script *s)
     if (r < 0)
         return r;
     for (i = 0; i < s->nb_tseq; i++) {
-        r = expand_tseq(log, s, &nb_events_max, 0, &s->tseq[i]);
+        r = expand_tseq(log, s, &nb_events_max, max_events, 0, &s->tseq[i]);
         if (r < 0)
             return r;
     }
@@ -1415,7 +1420,7 @@ static av_cold int sbg_read_probe(const AVProbeData *p)
 static av_cold int sbg_read_header(AVFormatContext *avf)
 {
     struct sbg_demuxer *sbg = avf->priv_data;
-    int r;
+    int r, script_size;
     char *buf = NULL;
     struct sbg_script script = { 0 };
     AVStream *st;
@@ -1424,7 +1429,8 @@ static av_cold int sbg_read_header(AVFormatContext *avf)
     r = read_whole_file(avf->pb, sbg->max_file_size, &buf);
     if (r < 0)
         goto fail;
-    r = parse_script(avf, buf, r, &script);
+    script_size = r;
+    r = parse_script(avf, buf, script_size, &script);
     if (r < 0)
         goto fail;
     if (!sbg->sample_rate)
@@ -1436,7 +1442,7 @@ static av_cold int sbg_read_header(AVFormatContext *avf)
     if (script.opt_mix)
         av_log(avf, AV_LOG_WARNING, "Mix feature not implemented: "
                "-m is ignored and mix channels will be silent.\n");
-    r = expand_script(avf, &script);
+    r = expand_script(avf, &script, 4 * (int64_t)script_size + 16384);
     if (r < 0)
         goto fail;
     av_freep(&buf);
