@@ -1915,6 +1915,11 @@ reload:
                    "skipping %"PRId64" segments ahead, expired from playlists\n",
                    v->start_seq_no - v->cur_seq_no);
             v->cur_seq_no = v->start_seq_no;
+            /* The prefetched segment expired as well. */
+            if (v->input_next_requested) {
+                ff_format_io_close(v->parent, &v->input_next);
+                v->input_next_requested = 0;
+            }
         }
         if (v->cur_seq_no > v->last_seq_no) {
             v->last_seq_no = v->cur_seq_no;
