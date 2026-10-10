@@ -1102,47 +1102,100 @@ static inline void RENAME(rgb24tobgr24)(const uint8_t *src, uint8_t *dst, int sr
     }
 }
 
-static inline void RENAME(yuvPlanartoyuy2)(const uint8_t *ysrc, const uint8_t *usrc, const uint8_t *vsrc, uint8_t *dst,
-                                           int width, int height,
-                                           int lumStride, int chromStride, int dstStride, int vertLumPerChroma)
+static inline void RENAME(yuvPlanartoyuy2_line)(uint8_t *dst, const uint8_t *ysrc, const uint8_t *usrc, const uint8_t *vsrc,
+                                           x86_reg chromWidth)
 {
-    int y;
+    __asm__ volatile(
+        "xor                 %%"FF_REG_a", %%"FF_REG_a" \n\t"
+        ".p2align                    4              \n\t"
+        "1:                                         \n\t"
+        PREFETCH" 32(%1, %%"FF_REG_a", 2)           \n\t"
+        PREFETCH" 32(%2, %%"FF_REG_a")              \n\t"
+        PREFETCH" 32(%3, %%"FF_REG_a")              \n\t"
+        "movq       (%2, %%"FF_REG_a"), %%mm0       \n\t" // U(0)
+        "movq                    %%mm0, %%mm2       \n\t" // U(0)
+        "movq       (%3, %%"FF_REG_a"), %%mm1       \n\t" // V(0)
+        "punpcklbw               %%mm1, %%mm0       \n\t" // UVUV UVUV(0)
+        "punpckhbw               %%mm1, %%mm2       \n\t" // UVUV UVUV(8)
+
+        "movq     (%1, %%"FF_REG_a",2), %%mm3       \n\t" // Y(0)
+        "movq    8(%1, %%"FF_REG_a",2), %%mm5       \n\t" // Y(8)
+        "movq                    %%mm3, %%mm4       \n\t" // Y(0)
+        "movq                    %%mm5, %%mm6       \n\t" // Y(8)
+        "punpcklbw               %%mm0, %%mm3       \n\t" // YUYV YUYV(0)
+        "punpckhbw               %%mm0, %%mm4       \n\t" // YUYV YUYV(4)
+        "punpcklbw               %%mm2, %%mm5       \n\t" // YUYV YUYV(8)
+        "punpckhbw               %%mm2, %%mm6       \n\t" // YUYV YUYV(12)
+
+        MOVNTQ"                  %%mm3,   (%0, %%"FF_REG_a", 4)    \n\t"
+        MOVNTQ"                  %%mm4,  8(%0, %%"FF_REG_a", 4)    \n\t"
+        MOVNTQ"                  %%mm5, 16(%0, %%"FF_REG_a", 4)    \n\t"
+        MOVNTQ"                  %%mm6, 24(%0, %%"FF_REG_a", 4)    \n\t"
+
+        "add                        $8, %%"FF_REG_a" \n\t"
+        "cmp                        %4, %%"FF_REG_a" \n\t"
+        " jb                        1b               \n\t"
+        ::"r"(dst), "r"(ysrc), "r"(usrc), "r"(vsrc), "g" (chromWidth)
+        : "%"FF_REG_a
+    );
+}
+
+static inline void RENAME(yuvPlanartouyvy_line)(uint8_t *dst, const uint8_t *ysrc, const uint8_t *usrc, const uint8_t *vsrc,
+                                           x86_reg chromWidth)
+{
+    __asm__ volatile(
+        "xor             %%"FF_REG_a", %%"FF_REG_a" \n\t"
+        ".p2align                   4               \n\t"
+        "1:                                         \n\t"
+        PREFETCH" 32(%1, %%"FF_REG_a", 2)           \n\t"
+        PREFETCH" 32(%2, %%"FF_REG_a")              \n\t"
+        PREFETCH" 32(%3, %%"FF_REG_a")              \n\t"
+        "movq      (%2, %%"FF_REG_a"), %%mm0        \n\t" // U(0)
+        "movq                   %%mm0, %%mm2        \n\t" // U(0)
+        "movq      (%3, %%"FF_REG_a"), %%mm1        \n\t" // V(0)
+        "punpcklbw              %%mm1, %%mm0        \n\t" // UVUV UVUV(0)
+        "punpckhbw              %%mm1, %%mm2        \n\t" // UVUV UVUV(8)
+
+        "movq    (%1, %%"FF_REG_a",2), %%mm3        \n\t" // Y(0)
+        "movq   8(%1, %%"FF_REG_a",2), %%mm5        \n\t" // Y(8)
+        "movq                   %%mm0, %%mm4        \n\t" // Y(0)
+        "movq                   %%mm2, %%mm6        \n\t" // Y(8)
+        "punpcklbw              %%mm3, %%mm0        \n\t" // YUYV YUYV(0)
+        "punpckhbw              %%mm3, %%mm4        \n\t" // YUYV YUYV(4)
+        "punpcklbw              %%mm5, %%mm2        \n\t" // YUYV YUYV(8)
+        "punpckhbw              %%mm5, %%mm6        \n\t" // YUYV YUYV(12)
+
+        MOVNTQ"                 %%mm0,   (%0, %%"FF_REG_a", 4)     \n\t"
+        MOVNTQ"                 %%mm4,  8(%0, %%"FF_REG_a", 4)     \n\t"
+        MOVNTQ"                 %%mm2, 16(%0, %%"FF_REG_a", 4)     \n\t"
+        MOVNTQ"                 %%mm6, 24(%0, %%"FF_REG_a", 4)     \n\t"
+
+        "add                       $8, %%"FF_REG_a" \n\t"
+        "cmp                       %4, %%"FF_REG_a" \n\t"
+        " jb                       1b               \n\t"
+        ::"r"(dst), "r"(ysrc), "r"(usrc), "r"(vsrc), "g" (chromWidth)
+        : "%"FF_REG_a
+    );
+}
+
+static inline void RENAME(yuvPlanartopacked)(void (*pack_line)(uint8_t *, const uint8_t *, const uint8_t *, const uint8_t *, x86_reg),
+                                            int luma_first,
+                                            const uint8_t *ysrc, const uint8_t *usrc, const uint8_t *vsrc, uint8_t *dst,
+                                            int width, int height,
+                                            int lumStride, int chromStride, int dstStride, int vertLumPerChroma)
+{
     const x86_reg chromWidth= width>>1;
-    for (y=0; y<height; y++) {
+    for (int y = 0; y < height; y++) {
         //FIXME handle 2 lines at once (fewer prefetches, reuse some chroma, but very likely memory-limited anyway)
-        __asm__ volatile(
-            "xor                 %%"FF_REG_a", %%"FF_REG_a" \n\t"
-            ".p2align                    4              \n\t"
-            "1:                                         \n\t"
-            PREFETCH" 32(%1, %%"FF_REG_a", 2)           \n\t"
-            PREFETCH" 32(%2, %%"FF_REG_a")              \n\t"
-            PREFETCH" 32(%3, %%"FF_REG_a")              \n\t"
-            "movq       (%2, %%"FF_REG_a"), %%mm0       \n\t" // U(0)
-            "movq                    %%mm0, %%mm2       \n\t" // U(0)
-            "movq       (%3, %%"FF_REG_a"), %%mm1       \n\t" // V(0)
-            "punpcklbw               %%mm1, %%mm0       \n\t" // UVUV UVUV(0)
-            "punpckhbw               %%mm1, %%mm2       \n\t" // UVUV UVUV(8)
-
-            "movq     (%1, %%"FF_REG_a",2), %%mm3       \n\t" // Y(0)
-            "movq    8(%1, %%"FF_REG_a",2), %%mm5       \n\t" // Y(8)
-            "movq                    %%mm3, %%mm4       \n\t" // Y(0)
-            "movq                    %%mm5, %%mm6       \n\t" // Y(8)
-            "punpcklbw               %%mm0, %%mm3       \n\t" // YUYV YUYV(0)
-            "punpckhbw               %%mm0, %%mm4       \n\t" // YUYV YUYV(4)
-            "punpcklbw               %%mm2, %%mm5       \n\t" // YUYV YUYV(8)
-            "punpckhbw               %%mm2, %%mm6       \n\t" // YUYV YUYV(12)
-
-            MOVNTQ"                  %%mm3,   (%0, %%"FF_REG_a", 4)    \n\t"
-            MOVNTQ"                  %%mm4,  8(%0, %%"FF_REG_a", 4)    \n\t"
-            MOVNTQ"                  %%mm5, 16(%0, %%"FF_REG_a", 4)    \n\t"
-            MOVNTQ"                  %%mm6, 24(%0, %%"FF_REG_a", 4)    \n\t"
-
-            "add                        $8, %%"FF_REG_a" \n\t"
-            "cmp                        %4, %%"FF_REG_a" \n\t"
-            " jb                        1b               \n\t"
-            ::"r"(dst), "r"(ysrc), "r"(usrc), "r"(vsrc), "g" (chromWidth)
-            : "%"FF_REG_a
-        );
+        if (chromWidth < 8) {
+            ff_pack_yuv422_line(dst, ysrc, usrc, vsrc, 0, chromWidth, luma_first);
+        } else {
+            pack_line(dst, ysrc, usrc, vsrc, chromWidth & ~7);
+            if (chromWidth & 7) {
+                x86_reg i = chromWidth - 8;
+                pack_line(dst + 4 * i, ysrc + 2 * i, usrc + i, vsrc + i, 8);
+            }
+        }
         if ((y&(vertLumPerChroma-1)) == vertLumPerChroma-1) {
             usrc += chromStride;
             vsrc += chromStride;
@@ -1155,101 +1208,34 @@ static inline void RENAME(yuvPlanartoyuy2)(const uint8_t *ysrc, const uint8_t *u
             :::"memory");
 }
 
-/**
- * Height should be a multiple of 2 and width should be a multiple of 16.
- * (If this is a problem for anyone then tell me, and I will fix it.)
- */
 static inline void RENAME(yv12toyuy2)(const uint8_t *ysrc, const uint8_t *usrc, const uint8_t *vsrc, uint8_t *dst,
                                       int width, int height,
                                       int lumStride, int chromStride, int dstStride)
 {
     //FIXME interpolate chroma
-    RENAME(yuvPlanartoyuy2)(ysrc, usrc, vsrc, dst, width, height, lumStride, chromStride, dstStride, 2);
+    RENAME(yuvPlanartopacked)(RENAME(yuvPlanartoyuy2_line), 1, ysrc, usrc, vsrc, dst, width, height, lumStride, chromStride, dstStride, 2);
 }
 
-static inline void RENAME(yuvPlanartouyvy)(const uint8_t *ysrc, const uint8_t *usrc, const uint8_t *vsrc, uint8_t *dst,
-                                           int width, int height,
-                                           int lumStride, int chromStride, int dstStride, int vertLumPerChroma)
-{
-    int y;
-    const x86_reg chromWidth= width>>1;
-    for (y=0; y<height; y++) {
-        //FIXME handle 2 lines at once (fewer prefetches, reuse some chroma, but very likely memory-limited anyway)
-        __asm__ volatile(
-            "xor             %%"FF_REG_a", %%"FF_REG_a" \n\t"
-            ".p2align                   4               \n\t"
-            "1:                                         \n\t"
-            PREFETCH" 32(%1, %%"FF_REG_a", 2)           \n\t"
-            PREFETCH" 32(%2, %%"FF_REG_a")              \n\t"
-            PREFETCH" 32(%3, %%"FF_REG_a")              \n\t"
-            "movq      (%2, %%"FF_REG_a"), %%mm0        \n\t" // U(0)
-            "movq                   %%mm0, %%mm2        \n\t" // U(0)
-            "movq      (%3, %%"FF_REG_a"), %%mm1        \n\t" // V(0)
-            "punpcklbw              %%mm1, %%mm0        \n\t" // UVUV UVUV(0)
-            "punpckhbw              %%mm1, %%mm2        \n\t" // UVUV UVUV(8)
-
-            "movq    (%1, %%"FF_REG_a",2), %%mm3        \n\t" // Y(0)
-            "movq   8(%1, %%"FF_REG_a",2), %%mm5        \n\t" // Y(8)
-            "movq                   %%mm0, %%mm4        \n\t" // Y(0)
-            "movq                   %%mm2, %%mm6        \n\t" // Y(8)
-            "punpcklbw              %%mm3, %%mm0        \n\t" // YUYV YUYV(0)
-            "punpckhbw              %%mm3, %%mm4        \n\t" // YUYV YUYV(4)
-            "punpcklbw              %%mm5, %%mm2        \n\t" // YUYV YUYV(8)
-            "punpckhbw              %%mm5, %%mm6        \n\t" // YUYV YUYV(12)
-
-            MOVNTQ"                 %%mm0,   (%0, %%"FF_REG_a", 4)     \n\t"
-            MOVNTQ"                 %%mm4,  8(%0, %%"FF_REG_a", 4)     \n\t"
-            MOVNTQ"                 %%mm2, 16(%0, %%"FF_REG_a", 4)     \n\t"
-            MOVNTQ"                 %%mm6, 24(%0, %%"FF_REG_a", 4)     \n\t"
-
-            "add                       $8, %%"FF_REG_a" \n\t"
-            "cmp                       %4, %%"FF_REG_a" \n\t"
-            " jb                       1b               \n\t"
-            ::"r"(dst), "r"(ysrc), "r"(usrc), "r"(vsrc), "g" (chromWidth)
-            : "%"FF_REG_a
-        );
-        if ((y&(vertLumPerChroma-1)) == vertLumPerChroma-1) {
-            usrc += chromStride;
-            vsrc += chromStride;
-        }
-        ysrc += lumStride;
-        dst += dstStride;
-    }
-    __asm__(EMMS"       \n\t"
-            SFENCE"     \n\t"
-            :::"memory");
-}
-
-/**
- * Height should be a multiple of 2 and width should be a multiple of 16
- * (If this is a problem for anyone then tell me, and I will fix it.)
- */
 static inline void RENAME(yv12touyvy)(const uint8_t *ysrc, const uint8_t *usrc, const uint8_t *vsrc, uint8_t *dst,
                                       int width, int height,
                                       int lumStride, int chromStride, int dstStride)
 {
     //FIXME interpolate chroma
-    RENAME(yuvPlanartouyvy)(ysrc, usrc, vsrc, dst, width, height, lumStride, chromStride, dstStride, 2);
+    RENAME(yuvPlanartopacked)(RENAME(yuvPlanartouyvy_line), 0, ysrc, usrc, vsrc, dst, width, height, lumStride, chromStride, dstStride, 2);
 }
 
-/**
- * Width should be a multiple of 16.
- */
 static inline void RENAME(yuv422ptouyvy)(const uint8_t *ysrc, const uint8_t *usrc, const uint8_t *vsrc, uint8_t *dst,
                                          int width, int height,
                                          int lumStride, int chromStride, int dstStride)
 {
-    RENAME(yuvPlanartouyvy)(ysrc, usrc, vsrc, dst, width, height, lumStride, chromStride, dstStride, 1);
+    RENAME(yuvPlanartopacked)(RENAME(yuvPlanartouyvy_line), 0, ysrc, usrc, vsrc, dst, width, height, lumStride, chromStride, dstStride, 1);
 }
 
-/**
- * Width should be a multiple of 16.
- */
 static inline void RENAME(yuv422ptoyuy2)(const uint8_t *ysrc, const uint8_t *usrc, const uint8_t *vsrc, uint8_t *dst,
                                          int width, int height,
                                          int lumStride, int chromStride, int dstStride)
 {
-    RENAME(yuvPlanartoyuy2)(ysrc, usrc, vsrc, dst, width, height, lumStride, chromStride, dstStride, 1);
+    RENAME(yuvPlanartopacked)(RENAME(yuvPlanartoyuy2_line), 1, ysrc, usrc, vsrc, dst, width, height, lumStride, chromStride, dstStride, 1);
 }
 
 /**
