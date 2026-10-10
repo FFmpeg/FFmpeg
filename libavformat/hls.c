@@ -1871,8 +1871,6 @@ static int reload_playlist(struct playlist *v, HLSContext *c)
     int ret = 0;
     int reload_count = 0;
 
-    v->needed = playlist_needed(v);
-
     if (!v->needed)
         return AVERROR_EOF;
 
@@ -2056,7 +2054,8 @@ restart:
 
         return ret;
     }
-    if (ret == 0 && segment_continues(seg, next_segment(v), v->input_end)) {
+    if (ret == 0 && segment_continues(seg, next_segment(v), v->input_end) &&
+        playlist_needed(v)) {
         /* The next segment follows within the requested range and is read
          * on from the same input. */
         v->cur_seq_no++;
@@ -3014,10 +3013,10 @@ static void reset_reading(struct playlist *pls)
     pls->cur_init_section = NULL;
 }
 
-static int recheck_discard_flags(AVFormatContext *s, int first)
+static void recheck_discard_flags(AVFormatContext *s)
 {
     HLSContext *c = s->priv_data;
-    int i, changed = 0;
+    int i;
     int cur_needed;
 
     /* Check if any new streams are needed */
@@ -3031,10 +3030,8 @@ static int recheck_discard_flags(AVFormatContext *s, int first)
         }
         if (cur_needed && !pls->needed) {
             pls->needed = 1;
-            changed = 1;
             pls->cur_seq_no = select_cur_seq_no(c, pls);
-            pls->first_read_seq_no = -1;
-            pls->pb.pub.eof_reached = 0;
+            reset_reading(pls);
             if (c->cur_timestamp != AV_NOPTS_VALUE) {
                 /* catch up */
                 pls->seek_timestamp = av_sat_add64(c->cur_timestamp,
@@ -3043,21 +3040,12 @@ static int recheck_discard_flags(AVFormatContext *s, int first)
                 pls->seek_stream_index = -1;
             }
             av_log(s, AV_LOG_INFO, "Now receiving playlist %d, segment %"PRId64"\n", i, pls->cur_seq_no);
-        } else if (first && !cur_needed && pls->needed) {
-            ff_format_io_close(pls->parent, &pls->input);
-            pls->input_read_done = 0;
-            ff_format_io_close(pls->parent, &pls->input_next);
-            pls->input_next_requested = 0;
-            if (pls->is_subtitle) {
-                avformat_close_input(&pls->ctx);
-                free_subtitle_cues(pls);
-            }
+        } else if (!cur_needed && pls->needed) {
+            reset_reading(pls);
             pls->needed = 0;
-            changed = 1;
             av_log(s, AV_LOG_INFO, "No longer receiving playlist %d\n", i);
         }
     }
-    return changed;
 }
 
 static void fill_timing_for_id3_timestamped_stream(struct playlist *pls)
@@ -3130,7 +3118,7 @@ static int hls_read_packet(AVFormatContext *s, AVPacket *pkt)
     HLSContext *c = s->priv_data;
     int ret, i, minplaylist = -1, deferred = 0, unanchored = 0;
 
-    recheck_discard_flags(s, c->first_packet);
+    recheck_discard_flags(s);
     c->first_packet = 0;
 
 retry:
