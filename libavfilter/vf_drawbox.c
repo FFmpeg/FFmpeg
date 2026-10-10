@@ -481,6 +481,7 @@ const AVFilter ff_vf_drawbox = {
     FILTER_PIXFMTS_ARRAY(pix_fmts),
     .process_command = process_command,
     .flags         = AVFILTER_FLAG_SUPPORT_TIMELINE_GENERIC,
+    .flags_internal = FF_FILTER_FLAG_DYNAMIC_FRAME_SIZE,
 };
 #endif /* CONFIG_DRAWBOX_FILTER */
 
@@ -556,6 +557,7 @@ const AVFilter ff_vf_drawgrid = {
     FILTER_PIXFMTS_ARRAY(pix_fmts),
     .flags         = AVFILTER_FLAG_SUPPORT_TIMELINE_GENERIC,
     .process_command = process_command,
+    .flags_internal = FF_FILTER_FLAG_DYNAMIC_FRAME_SIZE,
 };
 
 #endif  /* CONFIG_DRAWGRID_FILTER */
