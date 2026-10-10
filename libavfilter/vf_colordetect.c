@@ -198,7 +198,7 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *in)
 {
     AVFilterContext *ctx = inlink->dst;
     ColorDetectContext *s = ctx->priv;
-    const int nb_threads = FFMIN(inlink->h, s->nb_threads);
+    const int nb_threads = FFMIN(in->height, s->nb_threads);
 
     if (s->mode & COLOR_DETECT_COLOR_RANGE && s->detected_range == AVCOL_RANGE_UNSPECIFIED)
         ff_filter_execute(ctx, detect_range, in, NULL, nb_threads);
