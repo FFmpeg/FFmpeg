@@ -156,4 +156,5 @@ AVFilter ff_vf_ocr = {
     .uninit        = uninit,
     .inputs        = ocr_inputs,
     .outputs       = ocr_outputs,
+    .flags_internal = FF_FILTER_FLAG_DYNAMIC_FRAME_SIZE,
 };

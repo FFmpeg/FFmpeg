@@ -481,6 +481,7 @@ AVFilter ff_vf_drawgraph = {
     .uninit        = uninit,
     .inputs        = drawgraph_inputs,
     .outputs       = drawgraph_outputs,
+    .flags_internal = FF_FILTER_FLAG_DYNAMIC_FRAME_PARAMS,
 };
 
 #endif // CONFIG_DRAWGRAPH_FILTER

@@ -370,6 +370,7 @@ AVFilter ff_vf_drawbox = {
     .outputs       = drawbox_outputs,
     .process_command = process_command,
     .flags         = AVFILTER_FLAG_SUPPORT_TIMELINE_GENERIC,
+    .flags_internal = FF_FILTER_FLAG_DYNAMIC_FRAME_SIZE,
 };
 #endif /* CONFIG_DRAWBOX_FILTER */
 
@@ -504,6 +505,7 @@ AVFilter ff_vf_drawgrid = {
     .outputs       = drawgrid_outputs,
     .flags         = AVFILTER_FLAG_SUPPORT_TIMELINE_GENERIC,
     .process_command = process_command,
+    .flags_internal = FF_FILTER_FLAG_DYNAMIC_FRAME_SIZE,
 };
 
 #endif  /* CONFIG_DRAWGRID_FILTER */
