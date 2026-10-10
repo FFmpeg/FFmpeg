@@ -140,4 +140,5 @@ const AVFilter ff_vf_iccdetect = {
     .uninit      = &iccdetect_uninit,
     FILTER_INPUTS(iccdetect_inputs),
     FILTER_OUTPUTS(iccdetect_outputs),
+    .flags_internal = FF_FILTER_FLAG_DYNAMIC_FRAME_PARAMS,
 };
