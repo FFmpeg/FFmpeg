@@ -1303,6 +1303,12 @@ Following syntax is required.
 sftp://[user[:password]@@]server[:port]/path/to/remote/resource.mpeg
 @end example
 
+The URL path is percent-decoded once. For example, @code{My%20Movie.mkv}
+expands to @code{My Movie.mkv}. Encode literal percent signs as @code{%25};
+for example, @code{My%2520Movie.mkv} expands to @code{My%20Movie.mkv}.
+Literal @code{+} characters remain unchanged. A path containing an encoded
+NUL byte (@code{%00}) is rejected.
+
 This protocol accepts the following options.
 
 @table @option

@@ -29,6 +29,7 @@
 #include "avformat.h"
 #include "internal.h"
 #include "url.h"
+#include "urldecode.h"
 
 typedef struct {
     const AVClass *class;
@@ -230,6 +231,16 @@ static av_cold int libssh_close(URLContext *h)
     return 0;
 }
 
+static int libssh_decode_path(char *path, size_t path_size)
+{
+    int len = ff_urldecode_len(path, path_size, path, strlen(path), 0);
+
+    if (len < 0)
+        return len;
+    /* An encoded NUL (%00) would silently truncate the path. */
+    return memchr(path, 0, len) ? AVERROR(EINVAL) : 0;
+}
+
 static av_cold int libssh_connect(URLContext *h, const char *url, char *path, size_t path_size)
 {
     LIBSSHContext *libssh = h->priv_data;
@@ -244,6 +255,9 @@ static av_cold int libssh_connect(URLContext *h, const char *url, char *path, si
                  &port,
                  path, path_size,
                  url);
+
+    if ((ret = libssh_decode_path(path, path_size)) < 0)
+        return ret;
 
     if (!(*path))
         av_strlcpy(path, "/", path_size);
@@ -497,6 +511,9 @@ static int libssh_move(URLContext *h_src, URLContext *h_dst)
             port_src != port_dst) {
         return AVERROR(EINVAL);
     }
+
+    if ((ret = libssh_decode_path(path_dst, sizeof(path_dst))) < 0)
+        return ret;
 
     if ((ret = libssh_connect(h_src, h_src->filename, path_src, sizeof(path_src))) < 0)
         goto cleanup;
