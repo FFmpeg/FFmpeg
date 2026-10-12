@@ -86,7 +86,8 @@ const FFCodec ff_rawvideo_encoder = {
     .p.long_name    = NULL_IF_CONFIG_SMALL("raw video"),
     .p.type         = AVMEDIA_TYPE_VIDEO,
     .p.id           = AV_CODEC_ID_RAWVIDEO,
-    .p.capabilities = AV_CODEC_CAP_DR1 | AV_CODEC_CAP_FRAME_THREADS,
+    .p.capabilities = AV_CODEC_CAP_DR1 | AV_CODEC_CAP_FRAME_THREADS |
+                      AV_CODEC_CAP_PARAM_CHANGE,
     .init           = raw_encode_init,
     FF_CODEC_ENCODE_CB(raw_encode),
     .caps_internal  = FF_CODEC_CAP_INIT_THREADSAFE,
