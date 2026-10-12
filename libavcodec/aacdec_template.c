@@ -3493,6 +3493,7 @@ static int aac_decode_frame(AVCodecContext *avctx, void *data,
     default:
         err = aac_decode_frame_int(avctx, data, got_frame_ptr, &gb, avpkt);
     }
+    ac->frame = NULL;
     if (err < 0)
         return err;
 
