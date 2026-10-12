@@ -114,6 +114,7 @@ AVCodec ff_wrapped_avframe_encoder = {
     .long_name      = NULL_IF_CONFIG_SMALL("AVFrame to AVPacket passthrough"),
     .type           = AVMEDIA_TYPE_VIDEO,
     .id             = AV_CODEC_ID_WRAPPED_AVFRAME,
+    .capabilities   = AV_CODEC_CAP_PARAM_CHANGE,
     .encode2        = wrapped_avframe_encode,
     .caps_internal  = FF_CODEC_CAP_INIT_THREADSAFE,
 };

@@ -90,6 +90,7 @@ AVCodec ff_rawvideo_encoder = {
     .long_name      = NULL_IF_CONFIG_SMALL("raw video"),
     .type           = AVMEDIA_TYPE_VIDEO,
     .id             = AV_CODEC_ID_RAWVIDEO,
+    .capabilities   = AV_CODEC_CAP_PARAM_CHANGE,
     .init           = raw_encode_init,
     .encode2        = raw_encode,
 };
