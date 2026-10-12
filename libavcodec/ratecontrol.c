@@ -606,6 +606,11 @@ av_cold int ff_rate_control_init(MpegEncContext *s)
                        rce->pict_type, i);
                 return -1;
             }
+            if ((unsigned)rce->f_code > MAX_FCODE || (unsigned)rce->b_code > MAX_FCODE) {
+                av_log(s->avctx, AV_LOG_ERROR, "invalid fcode %d / bcode %d at line %d\n",
+                       rce->f_code, rce->b_code, i);
+                return -1;
+            }
 
             p = next;
         }
