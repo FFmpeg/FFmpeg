@@ -58,6 +58,7 @@ typedef struct OVModel{
     SafeQueue *request_queue;   // holds OVRequestItem
     Queue *task_queue;          // holds TaskItem
     Queue *lltask_queue;     // holds LastLevelTaskItem
+    int nb_requests;
 } OVModel;
 
 // one request for one call to openvino
@@ -406,6 +407,7 @@ static int init_model_ov(OVModel *ov_model, const char *input_name, const char *
             ret = AVERROR(ENOMEM);
             goto err;
         }
+        ov_model->nb_requests++;
 
         status = ie_exec_network_create_infer_request(ov_model->exe_network, &item->infer_request);
         if (status != OK) {
@@ -910,7 +912,7 @@ void ff_dnn_free_model_ov(DNNModel **model)
 {
     if (*model){
         OVModel *ov_model = (*model)->model;
-        ff_dnn_wait_requests(ov_model->request_queue, ov_model->ctx.options.nireq);
+        ff_dnn_wait_requests(ov_model->request_queue, ov_model->nb_requests);
         while (ff_safe_queue_size(ov_model->request_queue) != 0) {
             OVRequestItem *item = ff_safe_queue_pop_front(ov_model->request_queue);
             if (item && item->infer_request) {
