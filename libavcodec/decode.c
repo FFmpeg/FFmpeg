@@ -1612,8 +1612,8 @@ static void update_frame_props(AVCodecContext *avctx, AVFrame *frame)
     if (dc->lcevc.frame) {
         dc->lcevc.width  = frame->width;
         dc->lcevc.height = frame->height;
-        frame->width  = frame->width  * 2 / FFMAX(frame->sample_aspect_ratio.den, 1);
-        frame->height = frame->height * 2 / FFMAX(frame->sample_aspect_ratio.num, 1);
+        frame->width  = FFMAX(frame->width,  frame->width  * 2 / FFMAX(frame->sample_aspect_ratio.den, 1));
+        frame->height = FFMAX(frame->height, frame->height * 2 / FFMAX(frame->sample_aspect_ratio.num, 1));
     }
 #endif
 }
