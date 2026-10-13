@@ -104,6 +104,12 @@ static void run_copy(const SwsImg *out_base, const SwsImg *in_base,
         const int lines = h >> ff_fmt_vshift(in.fmt, i);
         av_assert1(in.data[i]);
 
+        if (i == 1 && av_pix_fmt_desc_get(in.fmt)->flags & AV_PIX_FMT_FLAG_PAL) {
+            if (!y && in_base->data[1] != out_base->data[1])
+                memcpy(out_base->data[1], in_base->data[1], AVPALETTE_SIZE);
+            break;
+        }
+
         ff_copyPlane(in.data[i], in.linesize[i], 0, lines,
                      av_image_get_linesize(out.fmt, pass->width, i),
                      out.data[i], out.linesize[i]);
