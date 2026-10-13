@@ -1920,7 +1920,7 @@ vbv_retry:
             pkt->size = avctx->internal->byte_buffer_size;
         }
         if (ret < 0)
-            return -1;
+            return ret;
 
 #if FF_API_STAT_BITS
 FF_DISABLE_DEPRECATION_WARNINGS
