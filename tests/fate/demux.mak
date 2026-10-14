@@ -94,6 +94,11 @@ fate-mlv-demux: CMD = crc -i $(TARGET_SAMPLES)/mlv/M19-0333-cut.MLV -c copy
 FATE_SAMPLES_DEMUX-$(call FRAMECRC, MOV) += fate-mov-mp3-demux
 fate-mov-mp3-demux: CMD = framecrc -i $(TARGET_SAMPLES)/mpegaudio/packed_maindata.mp3.mp4 -c copy
 
+FATE_FFPROBE_DEMUX-$(call PARSERDEM, AC4, MPEGTS) += fate-ts-ac4-demux
+fate-ts-ac4-demux: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -v error -bitexact \
+    -select_streams a:0 -show_entries stream=sample_rate:packet=pts,dts,pos,duration,size,flags,data_hash:packet_side_data= \
+    -show_data_hash CRC32 -of compact $(TARGET_SAMPLES)/ac4/sync-frames.ts
+
 FATE_FFPROBE_DEMUX-$(call PARSERDEMDEC, OPUS, MPEGTS, OPUS) += fate-ts-opus-demux
 fate-ts-opus-demux: CMD = ffprobe_demux $(TARGET_SAMPLES)/opus/test-8-7.1.opus-small.ts
 

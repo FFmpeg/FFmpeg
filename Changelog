@@ -12,6 +12,7 @@ version <next>:
 - Added the ability to derive an AMF hwdevice from a Vulkan hwdevice
 - MIGraphX execution provider support for the ONNX Runtime DNN backend
 - VVC decoder supports 14- and 16-bit bitstreams
+- AC-4 parser
 
 version 9.1:
 - ASTC image encoding and decoding via libastcenc, with .astc and KTX 1.0 muxers and demuxers
