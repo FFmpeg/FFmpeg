@@ -391,6 +391,11 @@ FF_ENABLE_DEPRECATION_WARNINGS
                    s->options.max_prediction_order, MAX_FIXED_ORDER);
             s->options.max_prediction_order = MAX_FIXED_ORDER;
         }
+    } else if (s->options.min_prediction_order < MIN_LPC_ORDER) {
+        av_log(avctx, AV_LOG_WARNING,
+               "invalid min prediction order %d, clamped to %d\n",
+               s->options.min_prediction_order, MIN_LPC_ORDER);
+        s->options.min_prediction_order = MIN_LPC_ORDER;
     }
 
     if (s->options.max_prediction_order < s->options.min_prediction_order) {
