@@ -179,8 +179,8 @@ static int draw_gradients_slice(AVFilterContext *ctx, void *arg, int job, int nb
     AVFrame *frame = arg;
     const int width  = frame->width;
     const int height = frame->height;
-    const int start = (height *  job   ) / nb_jobs;
-    const int end   = (height * (job+1)) / nb_jobs;
+    const int start = ff_slice_pos(height, job, nb_jobs);
+    const int end   = ff_slice_pos(height, job + 1, nb_jobs);
     const int linesize = frame->linesize[0] / 4;
     uint32_t *dst = (uint32_t *)frame->data[0] + start * linesize;
 
@@ -202,8 +202,8 @@ static int draw_gradients_slice16(AVFilterContext *ctx, void *arg, int job, int 
     AVFrame *frame = arg;
     const int width  = frame->width;
     const int height = frame->height;
-    const int start = (height *  job   ) / nb_jobs;
-    const int end   = (height * (job+1)) / nb_jobs;
+    const int start = ff_slice_pos(height, job, nb_jobs);
+    const int end   = ff_slice_pos(height, job + 1, nb_jobs);
     const int linesize = frame->linesize[0] / 8;
     uint64_t *dst = (uint64_t *)frame->data[0] + start * linesize;
 
