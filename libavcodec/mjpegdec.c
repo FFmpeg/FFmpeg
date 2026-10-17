@@ -772,6 +772,10 @@ int ff_mjpeg_decode_sof(MJpegDecodeContext *s)
     }
 
     if (s->avctx->hwaccel) {
+        if (!s->raw_image_buffer) {
+            av_log(s->avctx, AV_LOG_ERROR, "SOF without SOI\n");
+            return AVERROR_INVALIDDATA;
+        }
         s->hwaccel_picture_private =
             av_mallocz(s->avctx->hwaccel->frame_priv_data_size);
         if (!s->hwaccel_picture_private)
@@ -2418,6 +2422,9 @@ int ff_mjpeg_receive_frame(AVCodecContext *avctx, AVFrame *frame)
 
     if (avctx->codec_id == AV_CODEC_ID_SMVJPEG && s->smv_next_frame > 0)
         return smv_process_frame(avctx, frame);
+
+    s->raw_image_buffer      = NULL;
+    s->raw_image_buffer_size = 0;
 
     av_dict_free(&s->exif_metadata);
     av_freep(&s->stereo3d);
