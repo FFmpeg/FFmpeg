@@ -1343,7 +1343,7 @@ static void unwrap(float *x, int N, float tol, float *mi, float *ma)
     float min = FLT_MAX;
 
     for (int i = 0; i < N; i++) {
-        const float d = x[FFMIN(i + 1, N)] - x[i];
+        const float d = x[FFMIN(i + 1, N - 1)] - x[i];
         const float p = ceilf(fabsf(d) / rng) * rng * (((d < tol) > 0.f) - ((d > -tol) > 0.f));
 
         x[i] += p + prev_p;
