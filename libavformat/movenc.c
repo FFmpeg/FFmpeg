@@ -5049,6 +5049,12 @@ static int mov_write_string_metadata(AVFormatContext *s, AVIOContext *pb,
     AVDictionaryEntry *t = get_metadata_lang(s->metadata, tag, &lang);
     if (!t)
         return 0;
+    /* QuickTime-style strings store their length in 16 bits */
+    if (!long_style && strlen(t->value) > UINT16_MAX) {
+        av_log(s, AV_LOG_WARNING,
+               "Metadata '%s' is too long for a QuickTime string, skipped\n", tag);
+        return 0;
+    }
     return mov_write_string_tag(pb, name, t->value, lang, long_style);
 }
 
