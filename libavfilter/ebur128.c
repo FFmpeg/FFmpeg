@@ -97,6 +97,10 @@ struct FFEBUR128StateInternal {
     unsigned long window;
     /** Data pointer array for interleaved data */
     void **data_ptrs;
+    /** Energy of each 100ms block of audio_data, per channel. */
+    double *block_energy;
+    /** Frame of audio_data up to which block_energy is current. */
+    size_t block_energy_frame;
 };
 
 static AVOnce histogram_init = AV_ONCE_INIT;
@@ -257,6 +261,11 @@ FFEBUR128State *ff_ebur128_init(unsigned int channels,
         (double *) av_calloc(st->d->audio_data_frames,
                              st->channels * sizeof(*st->d->audio_data));
     CHECK_ERROR(!st->d->audio_data, 0, free_sample_peak)
+    st->d->block_energy =
+        av_calloc(st->d->audio_data_frames / st->d->samples_in_100ms,
+                  st->channels * sizeof(*st->d->block_energy));
+    CHECK_ERROR(!st->d->block_energy, 0, free_audio_data)
+    st->d->block_energy_frame = 0;
 
     ebur128_init_filter(st);
 
@@ -288,6 +297,7 @@ free_short_term_block_energy_histogram:
 free_block_energy_histogram:
     av_free(st->d->block_energy_histogram);
 free_audio_data:
+    av_free(st->d->block_energy);
     av_free(st->d->audio_data);
 free_sample_peak:
     av_free(st->d->sample_peak);
@@ -306,6 +316,7 @@ void ff_ebur128_destroy(FFEBUR128State ** st)
     av_free((*st)->d->block_energy_histogram);
     av_free((*st)->d->short_term_block_energy_histogram);
     av_free((*st)->d->audio_data);
+    av_free((*st)->d->block_energy);
     av_free((*st)->d->channel_map);
     av_free((*st)->d->sample_peak);
     av_free((*st)->d->data_ptrs);
@@ -388,6 +399,29 @@ static size_t find_histogram_index(double energy)
     return index_min;
 }
 
+/* Compute the energy of the 100ms blocks that filled up since the last call. */
+static void ebur128_update_block_energy(FFEBUR128State *st)
+{
+    struct FFEBUR128StateInternal *d = st->d;
+    const size_t end = d->audio_data_index / st->channels % d->audio_data_frames;
+
+    /* every call completes a block, and a ring filled in one call ends where it started */
+    do {
+        const size_t start = d->block_energy_frame;
+        double *energy = d->block_energy + start / d->samples_in_100ms * st->channels;
+
+        for (size_t c = 0; c < st->channels; c++) {
+            double sum = 0.0;
+            if (d->channel_map[c] == FF_EBUR128_UNUSED)
+                continue;
+            for (size_t i = start; i < start + d->samples_in_100ms; i++)
+                sum += d->audio_data[i * st->channels + c] * d->audio_data[i * st->channels + c];
+            energy[c] = sum;
+        }
+        d->block_energy_frame = (start + d->samples_in_100ms) % d->audio_data_frames;
+    } while (d->block_energy_frame != end);
+}
+
 static void ebur128_calc_gating_block(FFEBUR128State * st,
                                       size_t frames_per_block,
                                       double *optional_output)
@@ -395,11 +429,22 @@ static void ebur128_calc_gating_block(FFEBUR128State * st,
     size_t i, c;
     double sum = 0.0;
     double channel_sum;
+    const size_t nb_blocks = st->d->audio_data_frames / st->d->samples_in_100ms;
+    const size_t end = st->d->audio_data_index / st->channels % st->d->audio_data_frames;
+    /* a window of whole blocks up to the last completed one sums their energies */
+    const int whole_blocks = !(frames_per_block % st->d->samples_in_100ms) &&
+                             end == st->d->block_energy_frame;
     for (c = 0; c < st->channels; ++c) {
         if (st->d->channel_map[c] == FF_EBUR128_UNUSED)
             continue;
         channel_sum = 0.0;
-        if (st->d->audio_data_index < frames_per_block * st->channels) {
+        if (whole_blocks) {
+            size_t b = end / st->d->samples_in_100ms;
+            for (i = 0; i < frames_per_block / st->d->samples_in_100ms; i++) {
+                b = (b ? b : nb_blocks) - 1;
+                channel_sum += st->d->block_energy[b * st->channels + c];
+            }
+        } else if (st->d->audio_data_index < frames_per_block * st->channels) {
             for (i = 0; i < st->d->audio_data_index / st->channels; ++i) {
                 channel_sum += st->d->audio_data[i * st->channels + c] *
                     st->d->audio_data[i * st->channels + c];
@@ -467,6 +512,7 @@ static void ebur128_add_frames_planar_##type(FFEBUR128State* st, const type** sr
             src_index += st->d->needed_frames * stride;                                \
             frames -= st->d->needed_frames;                                            \
             st->d->audio_data_index += st->d->needed_frames * st->channels;            \
+            ebur128_update_block_energy(st);                                           \
             /* calculate the new gating block */                                       \
             if ((st->mode & FF_EBUR128_MODE_I) == FF_EBUR128_MODE_I) {                 \
                 ebur128_calc_gating_block(st, st->d->samples_in_100ms * 4, NULL);      \
