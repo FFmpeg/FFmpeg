@@ -264,8 +264,10 @@ static int encode_sample_description(AVCodecContext *avctx)
     if (style && ass->styles_count) {
         // Find unique font names
         if (style->font_name) {
-            av_dynarray_add(&s->fonts, &s->font_count, style->font_name);
-            font_names_total_len += strlen(style->font_name);
+            ret = av_dynarray_add_nofree(&s->fonts, &s->font_count,
+                                         style->font_name);
+            if (ret < 0)
+                goto fail;
         }
         for (i = 0; i < ass->styles_count; i++) {
             int found = 0;
@@ -278,15 +280,20 @@ static int encode_sample_description(AVCodecContext *avctx)
                 }
             }
             if (!found) {
-                av_dynarray_add(&s->fonts, &s->font_count,
-                                           ass->styles[i].font_name);
-                font_names_total_len += strlen(ass->styles[i].font_name);
+                ret = av_dynarray_add_nofree(&s->fonts, &s->font_count,
+                                             ass->styles[i].font_name);
+                if (ret < 0)
+                    goto fail;
             }
         }
     } else {
-        av_dynarray_add(&s->fonts, &s->font_count, (char*)"Serif");
-        font_names_total_len = strlen("Serif");
+        ret = av_dynarray_add_nofree(&s->fonts, &s->font_count, (char*)"Serif");
+        if (ret < 0)
+            goto fail;
     }
+
+    for (i = 0; i < s->font_count; i++)
+        font_names_total_len += strlen(s->fonts[i]);
 
     //     FontTableBox {
     p = buf;
