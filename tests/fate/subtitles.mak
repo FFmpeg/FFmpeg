@@ -261,6 +261,9 @@ fate-sub-scc-lossofdata-drain: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-
 FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-lossofdata
 fate-sub-scc-lossofdata: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-lossofdata.scc
 
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-glyphs
+fate-sub-scc-glyphs: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-glyphs.scc
+
 
 FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-erase-noop
 fate-sub-scc-erase-noop: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-erase-noop.scc

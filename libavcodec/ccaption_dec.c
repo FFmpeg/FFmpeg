@@ -146,8 +146,8 @@ enum cc_charset {
         ENTRY(0x26, "\u00f2")                            \
         ENTRY(0x27, "\u00d5")                            \
         ENTRY(0x28, "\u00f5")                            \
-        ENTRY(0x29, "{")                                 \
-        ENTRY(0x2a, "}")                                 \
+        ENTRY(0x29, "\\{")                               \
+        ENTRY(0x2a, "\\}")                               \
         ENTRY(0x2b, "\\")                                \
         ENTRY(0x2c, "^")                                 \
         ENTRY(0x2d, "_")                                 \
@@ -160,7 +160,7 @@ enum cc_charset {
         ENTRY(0x34, "\u00df")                            \
         ENTRY(0x35, "\u00a5")                            \
         ENTRY(0x36, "\u00a4")                            \
-        ENTRY(0x37, "\u00a6")                            \
+        ENTRY(0x37, "\u2502")                            \
         ENTRY(0x38, "\u00c5")                            \
         ENTRY(0x39, "\u00e5")                            \
         ENTRY(0x3a, "\u00d8")                            \
