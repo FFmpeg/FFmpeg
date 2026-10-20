@@ -176,7 +176,7 @@ int ff_dovi_configure_ext(DOVIContext *s, AVCodecParameters *codecpar,
     }
 
     pps = codecpar->width * codecpar->height;
-    if (codecpar->framerate.num) {
+    if (codecpar->framerate.num > 0 && codecpar->framerate.den > 0) {
         pps = pps * codecpar->framerate.num / codecpar->framerate.den;
     } else {
         pps *= 25; /* sanity fallback */
