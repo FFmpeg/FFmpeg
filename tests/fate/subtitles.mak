@@ -134,6 +134,12 @@ fate-sub-scc: CMP = diff
 FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-extended
 fate-sub-scc-extended: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-extended.scc
 
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-channel
+fate-sub-scc-channel: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-channel.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-channel2
+fate-sub-scc-channel2: CMD = fmtstdout ass -data_channel 2 -i $(SRC_PATH)/tests/sub-scc-channel.scc
+
 FATE_SUBTITLES-$(call DEMMUX, SCC, SCC) += fate-sub-scc-remux
 fate-sub-scc-remux: CMD = fmtstdout scc -i $(TARGET_SAMPLES)/sub/witch.scc -ss 4:00 -map 0 -c copy
 

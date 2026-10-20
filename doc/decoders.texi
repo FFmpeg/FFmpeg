@@ -699,6 +699,25 @@ Embed ARIB subtitle in transcoded video:
 ffmpeg -sub_type bitmap -i src.m2t -filter_complex "[0:v][0:s]overlay" -vcodec h264 dest.mp4
 @end example
 
+@section cc_dec
+
+CEA-608 closed caption decoder (@code{cc_dec}). It decodes the line 21 captions
+carried in ATSC A/53 @code{cc_data} (for example the @code{+subcc} stream of
+the @code{movie} source, or the output of the SCC demuxer) into ASS events.
+
+Each of the two fields carries two data channels. A caption is decoded when it
+is addressed to the selected field and data channel (CC1 and CC3 are channel 1
+of the first and second field, CC2 and CC4 channel 2).
+
+@subsection Options
+
+@table @option
+@item data_channel
+Select the data channel of the field to decode, 1 (CC1 or CC3, the default) or
+2 (CC2 or CC4). Data addressed to the other channel is ignored, so a stream
+that only carries CC2 or CC4 needs this option.
+@end table
+
 @section dvbsub
 
 @subsection Options

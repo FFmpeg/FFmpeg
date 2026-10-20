@@ -1247,7 +1247,8 @@ Render CC to ASS using the built-in decoder:
 ffmpeg -i CC.rcwt.bin CC.ass
 @end example
 Note that if your output appears to be empty, you may have to manually
-set the decoder's @option{data_field} option to pick the desired CC substream.
+set the decoder's @option{data_field} and @option{data_channel} options to pick
+the desired CC substream.
 
 @item
 Convert an RCWT backup to Scenarist (SCC) format:

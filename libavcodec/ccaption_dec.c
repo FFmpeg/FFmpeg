@@ -275,6 +275,8 @@ typedef struct CCaptionSubContext {
     int screen_touched;
     int64_t last_real_time;
     uint8_t prev_cmd[2];
+    int data_channel;       /* data channel to decode, 1 or 2 (CC1/CC3 or CC2/CC4) */
+    int cur_channel;        /* data channel addressed by the last control code */
     int readorder;
 } CCaptionSubContext;
 
@@ -291,6 +293,7 @@ static av_cold int init_decoder(AVCodecContext *avctx)
     ctx->bg_color = CCCOL_BLACK;
     ctx->rollup = 2;
     ctx->cursor_row = 10;
+    ctx->cur_channel = 1;
     return ff_ass_subtitle_header(avctx, "Monospace",
                                  ASS_DEFAULT_FONT_SIZE,
                                  ASS_DEFAULT_COLOR,
@@ -325,6 +328,7 @@ static av_cold void flush_decoder(AVCodecContext *avctx)
     ctx->cursor_color = 0;
     ctx->bg_color = CCCOL_BLACK;
     ctx->cursor_charset = 0;
+    ctx->cur_channel = 1;
     ctx->active_screen = 0;
     ctx->last_real_time = 0;
     ctx->screen_touched = 0;
@@ -770,6 +774,15 @@ static int process_cc608(CCaptionSubContext *ctx, uint8_t hi, uint8_t lo)
     ctx->prev_cmd[0] = hi;
     ctx->prev_cmd[1] = lo;
 
+    /* Bit 3 of a control code's first byte selects data channel 1 or 2;
+     * the characters that follow belong to the channel last addressed. */
+    if (hi >= 0x10 && hi <= 0x1f) {
+        ctx->cur_channel = (hi & 0x08) ? 2 : 1;
+        hi &= ~0x08;
+    }
+    if (ctx->cur_channel != ctx->data_channel)
+        return 0;
+
     if ( (hi == 0x10 && (lo >= 0x40 && lo <= 0x5f)) ||
        ( (hi >= 0x11 && hi <= 0x17) && (lo >= 0x40 && lo <= 0x7f) ) ) {
         handle_pac(ctx, hi, lo);
@@ -949,6 +962,7 @@ static const AVOption options[] = {
     { "auto",   "pick first one that appears", 0, AV_OPT_TYPE_CONST, { .i64 =-1 }, 0, 0, SD, .unit = "data_field" },
     { "first",  NULL, 0, AV_OPT_TYPE_CONST, { .i64 = 0 }, 0, 0, SD, .unit = "data_field" },
     { "second", NULL, 0, AV_OPT_TYPE_CONST, { .i64 = 1 }, 0, 0, SD, .unit = "data_field" },
+    { "data_channel", "select data channel (1: CC1/CC3, 2: CC2/CC4)", OFFSET(data_channel), AV_OPT_TYPE_INT, { .i64 = 1 }, 1, 2, SD },
     {NULL}
 };
 
