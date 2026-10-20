@@ -26,6 +26,7 @@
 
 #include <time.h>
 #include "ass.h"
+#include "decode.h"
 #include "jacosub.h"
 #include "libavutil/avstring.h"
 #include "libavutil/bprint.h"
@@ -166,11 +167,13 @@ static int jacosub_decode_frame(AVCodecContext *avctx,
 {
     int ret;
     AVSubtitle *sub = data;
-    const char *ptr = avpkt->data;
+    const char *ptr = ff_decode_subtitle_text(avctx, avpkt);
     FFASSDecoderContext *s = avctx->priv_data;
 
     if (avpkt->size <= 0)
         goto end;
+    if (!ptr)
+        return AVERROR(ENOMEM);
 
     if (*ptr) {
         AVBPrint buffer;
