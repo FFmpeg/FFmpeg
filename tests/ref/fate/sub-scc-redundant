@@ -15,5 +15,4 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 Dialogue: 0,0:00:00.00,0:00:01.00,Default,,0,0,0,,{\an7}{\pos(38,243)}A
 Dialogue: 0,0:00:00.00,0:00:01.00,Default,,0,0,0,,{\an7}{\pos(38,228)}A
 Dialogue: 0,0:00:00.00,0:00:01.00,Default,,0,0,0,,{\an7}{\pos(38,213)}A\N
-Dialogue: 0,0:00:00.00,0:00:01.00,Default,,0,0,0,,{\an7}{\pos(38,228)}\N
 Dialogue: 0,0:00:00.00,0:00:01.00,Default,,0,0,0,,{\an7}{\pos(38,243)}B

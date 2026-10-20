@@ -278,6 +278,8 @@ typedef struct CCaptionSubContext {
     uint8_t prev_cmd[2];
     int data_channel;       /* data channel to decode, 1 or 2 (CC1/CC3 or CC2/CC4) */
     int cur_channel;        /* data channel addressed by the last control code */
+    int margin;             /* the last character was written in the last column, the cursor stayed there (C.13) */
+    int margin_prev;        /* the same, before the pair being processed */
     int readorder;
 } CCaptionSubContext;
 
@@ -330,6 +332,8 @@ static av_cold void flush_decoder(AVCodecContext *avctx)
     ctx->bg_color = CCCOL_BLACK;
     ctx->cursor_charset = 0;
     ctx->cur_channel = 1;
+    ctx->margin = 0;
+    ctx->margin_prev = 0;
     ctx->active_screen = 0;
     ctx->last_real_time = 0;
     ctx->screen_touched = 0;
@@ -338,6 +342,27 @@ static av_cold void flush_decoder(AVCodecContext *avctx)
         ctx->readorder = 0;
     av_bprint_clear(&ctx->buffer[0]);
     av_bprint_clear(&ctx->buffer[1]);
+}
+
+/* Cell of a row that no character was written to (the space left by an indent,
+ * a tab offset or a backspace): not displayed, not even as a box. */
+#define CC_GAP 0x01
+
+static void clear_row(struct Screen *screen, int row, int from)
+{
+    memset(screen->characters[row] + from, 0, SCREEN_COLUMNS + 1 - from);
+    memset(screen->charsets[row]   + from, 0, SCREEN_COLUMNS + 1 - from);
+    memset(screen->colors[row]     + from, 0, SCREEN_COLUMNS + 1 - from);
+    memset(screen->bgs[row]        + from, 0, SCREEN_COLUMNS + 1 - from);
+    memset(screen->fonts[row]      + from, 0, SCREEN_COLUMNS + 1 - from);
+}
+
+/* Start using a row: cells left over from an earlier caption must not show. */
+static void touch_row(struct Screen *screen, int row)
+{
+    if (!CHECK_FLAG(screen->row_used, row))
+        clear_row(screen, row, 0);
+    SET_FLAG(screen->row_used, row);
 }
 
 /**
@@ -353,13 +378,23 @@ static void write_char(CCaptionSubContext *ctx, struct Screen *screen, char ch)
     char *charset = screen->charsets[ctx->cursor_row];
 
     if (col < SCREEN_COLUMNS) {
+        if (ch) {
+            int k;
+            for (k = 0; k < col; k++)
+                if (!row[k])
+                    row[k] = CC_GAP;
+        }
         row[col] = ch;
         font[col] = ctx->cursor_font;
         color[col] = ctx->cursor_color;
         bg[col] = ctx->bg_color;
         charset[col] = ctx->cursor_charset;
         ctx->cursor_charset = CCSET_BASIC_AMERICAN;
-        if (ch) ctx->cursor_column++;
+        /* the cursor never moves past the last column: further characters overwrite it */
+        if (ch) {
+            ctx->cursor_column = FFMIN(col + 1, SCREEN_COLUMNS - 1);
+            ctx->margin = col == SCREEN_COLUMNS - 1;
+        }
         return;
     }
     /* We have extra space at end only for null character */
@@ -464,26 +499,27 @@ static void roll_up(CCaptionSubContext *ctx)
     UNSET_FLAG(screen->row_used, ctx->cursor_row);
 }
 
+/* Does the row show anything? A cell that was allocated is not enough: the gaps of an indent or
+ * of a transparent space show nothing. */
+static int row_visible(const struct Screen *screen, int row)
+{
+    int j;
+
+    if (!CHECK_FLAG(screen->row_used, row))
+        return 0;
+    for (j = 0; j < SCREEN_COLUMNS; j++)
+        if (screen->characters[row][j] && screen->characters[row][j] != CC_GAP)
+            return 1;
+    return 0;
+}
+
 static int capture_screen(CCaptionSubContext *ctx)
 {
-    int i, j, tab = 0;
+    int i, j;
     struct Screen *screen = ctx->screen + ctx->active_screen;
     const int bidx = ctx->buffer_index;
 
     av_bprint_clear(&ctx->buffer[bidx]);
-
-    for (i = 0; screen->row_used && i < SCREEN_ROWS; i++)
-    {
-        if (CHECK_FLAG(screen->row_used, i)) {
-            const char *row = screen->characters[i];
-            const char *charset = screen->charsets[i];
-            j = 0;
-            while (row[j] == ' ' && charset[j] == CCSET_BASIC_AMERICAN)
-                j++;
-            if (!tab || j < tab)
-                tab = j;
-        }
-    }
 
     for (i = 0; screen->row_used && i < SCREEN_ROWS; i++)
     {
@@ -499,14 +535,16 @@ static int capture_screen(CCaptionSubContext *ctx)
             enum cc_color_code prev_color = CCCOL_WHITE;
             enum cc_color_code prev_bg_color = CCCOL_BLACK;
             int x, y, seen_char = 0;
-            j = 0;
 
-            /* skip leading space */
-            while (row[j] == ' ' && charset[j] == CCSET_BASIC_AMERICAN && j < tab)
-                j++;
+            if (!row_visible(screen, i))
+                continue;
 
-            x = ASS_DEFAULT_PLAYRESX * (0.1 + 0.0250 * j);
+            /* all rows start at the same x: the cells of an indent are transparent spaces like the
+             * ones inside a row, so that a column is the same distance from the left on every row
+             * whatever the advance of the font */
+            x = ASS_DEFAULT_PLAYRESX * 0.1;
             y = ASS_DEFAULT_PLAYRESY * (0.1 + 0.0533 * i);
+            j = 0;
             av_bprintf(&ctx->buffer[bidx], "{\\an7}{\\pos(%d,%d)}", x, y);
 
             for (; j < SCREEN_COLUMNS; j++) {
@@ -514,6 +552,11 @@ static int capture_screen(CCaptionSubContext *ctx)
 
                 if (row[j] == 0)
                     break;
+
+                if (row[j] == CC_GAP) {         /* a hole inside the row: transparent */
+                    av_bprintf(&ctx->buffer[bidx], "{\\3a&HFF&}\\h{\\3a&H00&}");
+                    continue;
+                }
 
                 if (prev_font != font[j]) {
                     switch (prev_font) {
@@ -645,7 +688,7 @@ static void handle_textattr(CCaptionSubContext *ctx, uint8_t hi, uint8_t lo)
     ctx->cursor_color = pac2_attribs[i][0];
     ctx->cursor_font = pac2_attribs[i][1];
 
-    SET_FLAG(screen->row_used, ctx->cursor_row);
+    touch_row(screen, ctx->cursor_row);
     write_char(ctx, screen, ' ');
 }
 
@@ -655,8 +698,7 @@ static void handle_pac(CCaptionSubContext *ctx, uint8_t hi, uint8_t lo)
         11, -1, 1, 2, 3, 4, 12, 13, 14, 15, 5, 6, 7, 8, 9, 10
     };
     const int index = ( (hi<<1) & 0x0e) | ( (lo>>5) & 0x01 );
-    struct Screen *screen = get_writing_screen(ctx);
-    int indent, i;
+    int indent;
 
     if (row_map[index] <= 0) {
         av_log(ctx->logctx, AV_LOG_DEBUG, "Invalid pac index encountered\n");
@@ -669,11 +711,8 @@ static void handle_pac(CCaptionSubContext *ctx, uint8_t hi, uint8_t lo)
     ctx->cursor_color =  pac2_attribs[lo][0];
     ctx->cursor_font = pac2_attribs[lo][1];
     ctx->cursor_charset = CCSET_BASIC_AMERICAN;
-    ctx->cursor_column = 0;
     indent = pac2_attribs[lo][2];
-    for (i = 0; i < indent; i++) {
-        write_char(ctx, screen, ' ');
-    }
+    ctx->cursor_column = FFMIN(indent, SCREEN_COLUMNS - 1);
 }
 
 static int handle_edm(CCaptionSubContext *ctx)
@@ -721,26 +760,28 @@ static int handle_eoc(CCaptionSubContext *ctx)
 static void handle_delete_end_of_row(CCaptionSubContext *ctx)
 {
     struct Screen *screen = get_writing_screen(ctx);
-    write_char(ctx, screen, 0);
+
+    if (ctx->cursor_column < SCREEN_COLUMNS)
+        clear_row(screen, ctx->cursor_row, ctx->cursor_column);
 }
 
 static void handle_char(CCaptionSubContext *ctx, char hi, char lo)
 {
     struct Screen *screen = get_writing_screen(ctx);
 
-    SET_FLAG(screen->row_used, ctx->cursor_row);
+    touch_row(screen, ctx->cursor_row);
 
     switch (hi) {
       case 0x11:
         ctx->cursor_charset = CCSET_SPECIAL_AMERICAN;
         break;
       case 0x12:
-        if (ctx->cursor_column > 0)
+        if (ctx->cursor_column > 0 && !ctx->margin_prev)
             ctx->cursor_column -= 1;
         ctx->cursor_charset = CCSET_EXTENDED_SPANISH_FRENCH_MISC;
         break;
       case 0x13:
-        if (ctx->cursor_column > 0)
+        if (ctx->cursor_column > 0 && !ctx->margin_prev)
             ctx->cursor_column -= 1;
         ctx->cursor_charset = CCSET_EXTENDED_PORTUGUESE_GERMAN_DANISH;
         break;
@@ -753,7 +794,6 @@ static void handle_char(CCaptionSubContext *ctx, char hi, char lo)
     if (lo) {
         write_char(ctx, screen, lo);
     }
-    write_char(ctx, screen, 0);
 
     if (ctx->mode != CCMODE_POPON)
         ctx->screen_touched = 1;
@@ -788,6 +828,12 @@ static int process_cc608(CCaptionSubContext *ctx, uint8_t hi, uint8_t lo)
     }
     if (ctx->cur_channel != ctx->data_channel)
         return 0;
+
+    /* the cursor stays on the last column after a character written there: what an extended
+     * character or a code with an automatic backspace replaces is that character. Data of the
+     * other data channel does not change it. */
+    ctx->margin_prev = ctx->margin;
+    ctx->margin = 0;
 
     if ( (hi == 0x10 && (lo >= 0x40 && lo <= 0x5f)) ||
        ( (hi >= 0x11 && hi <= 0x17) && (lo >= 0x40 && lo <= 0x7f) ) ) {
@@ -858,11 +904,8 @@ static int process_cc608(CCaptionSubContext *ctx, uint8_t hi, uint8_t lo)
         handle_char(ctx, hi, lo);
         ctx->prev_cmd[0] = ctx->prev_cmd[1] = 0;
     } else if (hi == 0x17 && lo >= 0x21 && lo <= 0x23) {
-        int i;
         /* Tab offsets (spacing) */
-        for (i = 0; i < lo - 0x20; i++) {
-            handle_char(ctx, ' ', 0);
-        }
+        ctx->cursor_column = FFMIN(ctx->cursor_column + lo - 0x20, SCREEN_COLUMNS - 1);
     } else {
         /* Ignoring all other non data code */
         ff_dlog(ctx->logctx, "Unknown command 0x%hhx 0x%hhx\n", hi, lo);
