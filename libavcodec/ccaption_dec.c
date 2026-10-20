@@ -24,6 +24,7 @@
 #include "ass.h"
 #include "codec_internal.h"
 #include "libavutil/attributes.h"
+#include "libavutil/mem.h"
 #include "libavutil/opt.h"
 
 #define SCREEN_ROWS 15
@@ -467,9 +468,6 @@ static int capture_screen(CCaptionSubContext *ctx)
 {
     int i, j, tab = 0;
     struct Screen *screen = ctx->screen + ctx->active_screen;
-    enum cc_font prev_font = CCFONT_REGULAR;
-    enum cc_color_code prev_color = CCCOL_WHITE;
-    enum cc_color_code prev_bg_color = CCCOL_BLACK;
     const int bidx = ctx->buffer_index;
 
     av_bprint_clear(&ctx->buffer[bidx]);
@@ -496,6 +494,10 @@ static int capture_screen(CCaptionSubContext *ctx)
             const char *color = screen->colors[i];
             const char *charset = screen->charsets[i];
             const char *override;
+            /* every row is an event of its own, which starts with the default style */
+            enum cc_font prev_font = CCFONT_REGULAR;
+            enum cc_color_code prev_color = CCCOL_WHITE;
+            enum cc_color_code prev_bg_color = CCCOL_BLACK;
             int x, y, seen_char = 0;
             j = 0;
 
@@ -606,13 +608,13 @@ static int capture_screen(CCaptionSubContext *ctx)
                 }
 
             }
-            av_bprintf(&ctx->buffer[bidx], "\\N");
+            av_bprintf(&ctx->buffer[bidx], "\n");
         }
     }
     if (!av_bprint_is_complete(&ctx->buffer[bidx]))
         return AVERROR(ENOMEM);
-    if (screen->row_used && ctx->buffer[bidx].len >= 2) {
-        ctx->buffer[bidx].len -= 2;
+    if (screen->row_used && ctx->buffer[bidx].len >= 1) {
+        ctx->buffer[bidx].len -= 1;
         ctx->buffer[bidx].str[ctx->buffer[bidx].len] = 0;
     }
     ctx->buffer_changed = 1;
@@ -869,6 +871,34 @@ static int process_cc608(CCaptionSubContext *ctx, uint8_t hi, uint8_t lo)
     return ret;
 }
 
+/**
+ * Add a caption to the subtitle as one ASS event per row: libass honours only
+ * the first \\pos of an event, so the rows of a caption (separated by '\n' in
+ * the buffer) cannot share one.
+ */
+static int add_rows(CCaptionSubContext *ctx, AVSubtitle *sub, const char *str,
+                    unsigned *nb_rect_allocated)
+{
+    int ret;
+
+    do {
+        const char *end = strchr(str, '\n');
+        /* a line break after every row but the last keeps the text of
+         * the event the same for converters that join the events */
+        char *row = end ? av_asprintf("%.*s\\N", (int)(end - str), str) : av_strdup(str);
+
+        if (!row)
+            return AVERROR(ENOMEM);
+        ret = ff_ass_add_rect2(sub, row, ctx->readorder++, 0, NULL, NULL, nb_rect_allocated);
+        av_free(row);
+        if (ret < 0)
+            return ret;
+        str = end ? end + 1 : NULL;
+    } while (str);
+
+    return 0;
+}
+
 static int decode(AVCodecContext *avctx, AVSubtitle *sub,
                   int *got_sub, const AVPacket *avpkt)
 {
@@ -938,7 +968,7 @@ static int decode(AVCodecContext *avctx, AVSubtitle *sub,
                                                      AV_TIME_BASE_Q, ms_tb);
             else
                 sub->end_display_time = -1;
-            ret = ff_ass_add_rect2(sub, ctx->buffer[bidx].str, ctx->readorder++, 0, NULL, NULL, &nb_rect_allocated);
+            ret = add_rows(ctx, sub, ctx->buffer[bidx].str, &nb_rect_allocated);
             if (ret < 0)
                 return ret;
             ctx->last_real_time = sub->pts;
@@ -948,7 +978,7 @@ static int decode(AVCodecContext *avctx, AVSubtitle *sub,
 
     if (!bptr && !ctx->real_time && ctx->buffer[!ctx->buffer_index].str[0]) {
         bidx = !ctx->buffer_index;
-        ret = ff_ass_add_rect2(sub, ctx->buffer[bidx].str, ctx->readorder++, 0, NULL, NULL, &nb_rect_allocated);
+        ret = add_rows(ctx, sub, ctx->buffer[bidx].str, &nb_rect_allocated);
         if (ret < 0)
             return ret;
         av_bprint_clear(&ctx->buffer[bidx]);
@@ -967,7 +997,7 @@ static int decode(AVCodecContext *avctx, AVSubtitle *sub,
         capture_screen(ctx);
         ctx->buffer_changed = 0;
 
-        ret = ff_ass_add_rect2(sub, ctx->buffer[bidx].str, ctx->readorder++, 0, NULL, NULL, &nb_rect_allocated);
+        ret = add_rows(ctx, sub, ctx->buffer[bidx].str, &nb_rect_allocated);
         if (ret < 0)
             return ret;
         sub->end_display_time = -1;

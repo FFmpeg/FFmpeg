@@ -146,6 +146,9 @@ fate-sub-scc-redundant: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-redunda
 FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER SRT_ENCODER SRT_MUXER) += fate-sub-scc-redundant-badparity
 fate-sub-scc-redundant-badparity: CMD = fmtstdout srt -i $(SRC_PATH)/tests/sub-scc-redundant-badparity.scc
 
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-rows
+fate-sub-scc-rows: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-rows.scc
+
 FATE_SUBTITLES-$(call DEMMUX, SCC, SCC) += fate-sub-scc-remux
 fate-sub-scc-remux: CMD = fmtstdout scc -i $(TARGET_SAMPLES)/sub/witch.scc -ss 4:00 -map 0 -c copy
 
