@@ -27,6 +27,7 @@
 
 #include "avcodec.h"
 #include "ass.h"
+#include "decode.h"
 #include "libavutil/bprint.h"
 
 static const struct {
@@ -84,9 +85,12 @@ static int webvtt_decode_frame(AVCodecContext *avctx,
 {
     int ret = 0;
     AVSubtitle *sub = data;
-    const char *ptr = avpkt->data;
+    const char *ptr = ff_decode_subtitle_text(avctx, avpkt);
     FFASSDecoderContext *s = avctx->priv_data;
     AVBPrint buf;
+
+    if (avpkt->size > 0 && !ptr)
+        return AVERROR(ENOMEM);
 
     av_bprint_init(&buf, 0, AV_BPRINT_SIZE_UNLIMITED);
     if (ptr && avpkt->size > 0 && !webvtt_event_to_ass(&buf, ptr))
