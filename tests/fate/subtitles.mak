@@ -204,12 +204,18 @@ fate-sub-scc-backspace: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-backspa
 FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-redundant-backspace
 fate-sub-scc-redundant-backspace: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-redundant-backspace.scc
 
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-enm
+fate-sub-scc-enm: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-enm.scc
+
 
 FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-erase-noop
 fate-sub-scc-erase-noop: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-erase-noop.scc
 
 FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-erase-noop-gap
 fate-sub-scc-erase-noop-gap: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-erase-noop-gap.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-textmode-enm
+fate-sub-scc-textmode-enm: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-textmode-enm.scc
 
 FATE_SUBTITLES-$(call DEMMUX, SCC, SCC) += fate-sub-scc-remux
 fate-sub-scc-remux: CMD = fmtstdout scc -i $(TARGET_SAMPLES)/sub/witch.scc -ss 4:00 -map 0 -c copy
