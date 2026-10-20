@@ -792,6 +792,43 @@ static int handle_eoc(CCaptionSubContext *ctx)
     return ret;
 }
 
+static void handle_backspace(CCaptionSubContext *ctx)
+{
+    struct Screen *screen = get_writing_screen(ctx);
+    const int row = ctx->cursor_row;
+
+    if (ctx->cursor_column > 0)
+        ctx->cursor_column--;
+    if (ctx->cursor_column < SCREEN_COLUMNS && screen->characters[row][ctx->cursor_column]) {
+        int col = ctx->cursor_column;
+        /* the last character of the row goes away, one in the middle leaves a hole */
+        if (col + 1 < SCREEN_COLUMNS && screen->characters[row][col + 1]) {
+            screen->characters[row][col] = CC_GAP;
+        } else {
+            clear_row(screen, row, col);
+            while (col > 0 && screen->characters[row][col - 1] == CC_GAP)
+                clear_row(screen, row, --col);     /* no transparent tail */
+        }
+    }
+}
+
+/* Whether erasing the cells from column first to last (included) changes what the row shows:
+ * backspace and delete to end of row that find nothing visible there (no cell, or only the
+ * gaps between characters) leave the display as it was, and must not end the event shown. */
+static int erase_changes_row(CCaptionSubContext *ctx, int first, int last)
+{
+    struct Screen *screen = get_writing_screen(ctx);
+    const int row = ctx->cursor_row;
+    int col;
+
+    if (!CHECK_FLAG(screen->row_used, row))
+        return 0;
+    for (col = FFMAX(first, 0); col <= last && col < SCREEN_COLUMNS; col++)
+        if (screen->characters[row][col] && screen->characters[row][col] != CC_GAP)
+            return 1;
+    return 0;
+}
+
 static void handle_delete_end_of_row(CCaptionSubContext *ctx)
 {
     struct Screen *screen = get_writing_screen(ctx);
@@ -901,7 +938,17 @@ static int process_cc608(CCaptionSubContext *ctx, uint8_t hi, uint8_t lo)
             /* resume caption loading */
             ctx->mode = CCMODE_POPON;
             break;
+        case 0x21:
+            /* backspace: at the first column there is nothing to back up over (C.13) */
+            if (ctx->cursor_column > 0) {
+                if (ctx->mode != CCMODE_POPON && erase_changes_row(ctx, ctx->cursor_column - 1, ctx->cursor_column - 1))
+                    display_will_change(ctx);
+                handle_backspace(ctx);
+            }
+            break;
         case 0x24:
+            if (ctx->mode != CCMODE_POPON && erase_changes_row(ctx, ctx->cursor_column, SCREEN_COLUMNS - 1))
+                display_will_change(ctx);
             handle_delete_end_of_row(ctx);
             break;
         case 0x25:
