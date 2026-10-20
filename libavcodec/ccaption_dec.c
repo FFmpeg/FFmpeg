@@ -767,6 +767,10 @@ static int process_cc608(CCaptionSubContext *ctx, uint8_t hi, uint8_t lo)
     int ret = 0;
 
     if (hi == ctx->prev_cmd[0] && lo == ctx->prev_cmd[1]) {
+        /* The second of two identical control codes is a redundant copy (CTA-608-E D.2);
+         * a third one is a new command. */
+        if (hi >= 0x10 && hi <= 0x1f)
+            ctx->prev_cmd[0] = ctx->prev_cmd[1] = 0;
         return 0;
     }
 
@@ -874,22 +878,42 @@ static int decode(AVCodecContext *avctx, AVSubtitle *sub,
     int64_t end_time;
     int bidx = ctx->buffer_index;
     const uint8_t *bptr = avpkt->data;
-    int len = avpkt->size;
+    int len = avpkt->size - avpkt->size % 3;    /* a partial triplet at the end is not a pair */
     int ret = 0;
     int i;
     unsigned nb_rect_allocated = 0;
 
     for (i = 0; i < len; i += 3) {
         uint8_t hi, cc_type = bptr[i] & 1;
+        int invalid;
 
         if (ctx->data_field < 0)
             ctx->data_field = cc_type;
 
-        if (validate_cc_data_pair(bptr + i, &hi))
+        invalid = validate_cc_data_pair(bptr + i, &hi);
+
+        /* a pair of the field whose data failed the check between two identical control codes
+         * makes the second one a command of its own (D.2). One that carries no data at all
+         * (cc_valid 0: a filler between the pictures that carry the codes, as when a stream with
+         * a higher frame rate sends a pair every other picture) does not: the two copies are
+         * still consecutive pairs of the field. */
+        if (invalid && (bptr[i] & 4) && (bptr[i] & 3) < 2 && cc_type == ctx->data_field)
+            ctx->prev_cmd[0] = ctx->prev_cmd[1] = 0;
+
+        if (invalid)
             continue;
 
         if (cc_type != ctx->data_field)
             continue;
+
+        /* The copy of a control code whose first byte fails the parity check is still the copy
+         * (47 CFR 15.119(i)(4)): its second byte is the one of the command before. It is not
+         * text, and a third copy is a new command, as for a copy that passes. */
+        if (!av_parity(bptr[i + 1]) && ctx->prev_cmd[0] >= 0x10 && ctx->prev_cmd[0] <= 0x1f &&
+            (bptr[i + 2] & 0x7f) == ctx->prev_cmd[1]) {
+            ctx->prev_cmd[0] = ctx->prev_cmd[1] = 0;
+            continue;
+        }
 
         ret = process_cc608(ctx, hi & 0x7f, bptr[i + 2] & 0x7f);
         if (ret < 0)
