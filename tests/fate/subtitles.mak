@@ -152,6 +152,9 @@ fate-sub-scc-rows: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-rows.scc
 FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER SRT_ENCODER SRT_MUXER) += fate-sub-scc-rows-srt
 fate-sub-scc-rows-srt: CMD = fmtstdout srt -i $(SRC_PATH)/tests/sub-scc-rows.scc
 
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-painton-start
+fate-sub-scc-painton-start: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-painton-start.scc
+
 FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-position
 fate-sub-scc-position: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-position.scc
 
@@ -173,6 +176,27 @@ fate-sub-scc-textmode-restart: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-
 FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-textmode-eoc
 fate-sub-scc-textmode-eoc: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-textmode-eoc.scc
 
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-realtime-final
+fate-sub-scc-realtime-final: CMD = fmtstdout ass -real_time 1 -real_time_latency_msec 0 -i $(SRC_PATH)/tests/sub-scc-realtime-final.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-realtime-drain
+fate-sub-scc-realtime-drain: CMD = fmtstdout ass -real_time 1 -real_time_latency_msec 200 -i $(SRC_PATH)/tests/sub-scc-realtime-drain.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-realtime-eoc
+fate-sub-scc-realtime-eoc: CMD = fmtstdout ass -real_time 1 -i $(SRC_PATH)/tests/sub-scc-realtime-eoc.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-realtime-empty-eoc
+fate-sub-scc-realtime-empty-eoc: CMD = fmtstdout ass -real_time 1 -i $(SRC_PATH)/tests/sub-scc-realtime-empty-eoc.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-realtime-empty-eoc-undoubled
+fate-sub-scc-realtime-empty-eoc-undoubled: CMD = fmtstdout ass -real_time 1 -i $(SRC_PATH)/tests/sub-scc-realtime-empty-eoc-undoubled.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER SETTS_BSF) += fate-sub-scc-untimed-realtime
+fate-sub-scc-untimed-realtime: CMD = fmtstdout ass -real_time 1 -bsf:s "setts=pts=if(eq(N\,2)+eq(N\,4)\,NOPTS\,PTS):dts=if(eq(N\,2)+eq(N\,4)\,NOPTS\,DTS)" -i $(SRC_PATH)/tests/sub-scc-untimed-realtime.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-rollup-start-drain
+fate-sub-scc-rollup-start-drain: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-rollup-start-drain.scc
 
 FATE_SUBTITLES-$(call DEMMUX, SCC, SCC) += fate-sub-scc-remux
 fate-sub-scc-remux: CMD = fmtstdout scc -i $(TARGET_SAMPLES)/sub/witch.scc -ss 4:00 -map 0 -c copy

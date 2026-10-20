@@ -16,11 +16,15 @@ Dialogue: 0,0:00:00.97,9:59:59.99,Default,,0,0,0,,{\an7}{\pos(38,44)}(
 Dialogue: 0,0:00:01.17,9:59:59.99,Default,,0,0,0,,{\an7}{\pos(38,44)}({\i1} inaudibl
 Dialogue: 0,0:00:01.37,9:59:59.99,Default,,0,0,0,,{\an7}{\pos(38,44)}({\i1} inaudible radio chat
 Dialogue: 0,0:00:01.57,9:59:59.99,Default,,0,0,0,,{\an7}{\pos(38,44)}({\i1} inaudible radio chatter{\i0} )
-Dialogue: 0,0:00:03.10,9:59:59.99,Default,,0,0,0,,{\an7}{\pos(38,28)}({\i1} inaudible radio chatter{\i0} )\N
-Dialogue: 0,0:00:03.10,9:59:59.99,Default,,0,0,0,,{\an7}{\pos(38,44)}>>
-Dialogue: 0,0:00:03.30,9:59:59.99,Default,,0,0,0,,{\an7}{\pos(38,28)}({\i1} inaudible radio chatter{\i0} )\N
-Dialogue: 0,0:00:03.30,9:59:59.99,Default,,0,0,0,,{\an7}{\pos(38,44)}>> Safety rema
-Dialogue: 0,0:00:03.50,9:59:59.99,Default,,0,0,0,,{\an7}{\pos(38,28)}({\i1} inaudible radio chatter{\i0} )\N
-Dialogue: 0,0:00:03.50,9:59:59.99,Default,,0,0,0,,{\an7}{\pos(38,44)}>> Safety remains our numb
-Dialogue: 0,0:00:03.70,9:59:59.99,Default,,0,0,0,,{\an7}{\pos(38,28)}({\i1} inaudible radio chatter{\i0} )\N
-Dialogue: 0,0:00:03.70,9:59:59.99,Default,,0,0,0,,{\an7}{\pos(38,44)}>> Safety remains our number one
+Dialogue: 0,0:00:02.97,9:59:59.99,Default,,0,0,0,,{\an7}{\pos(38,28)}({\i1} inaudible radio chatter{\i0} )
+Dialogue: 0,0:00:03.17,9:59:59.99,Default,,0,0,0,,{\an7}{\pos(38,28)}({\i1} inaudible radio chatter{\i0} )\N
+Dialogue: 0,0:00:03.17,9:59:59.99,Default,,0,0,0,,{\an7}{\pos(38,44)}>> Saf
+Dialogue: 0,0:00:03.37,9:59:59.99,Default,,0,0,0,,{\an7}{\pos(38,28)}({\i1} inaudible radio chatter{\i0} )\N
+Dialogue: 0,0:00:03.37,9:59:59.99,Default,,0,0,0,,{\an7}{\pos(38,44)}>> Safety remains 
+Dialogue: 0,0:00:03.57,9:59:59.99,Default,,0,0,0,,{\an7}{\pos(38,28)}({\i1} inaudible radio chatter{\i0} )\N
+Dialogue: 0,0:00:03.57,9:59:59.99,Default,,0,0,0,,{\an7}{\pos(38,44)}>> Safety remains our number o
+Dialogue: 0,0:00:03.77,9:59:59.99,Default,,0,0,0,,{\an7}{\pos(38,28)}({\i1} inaudible radio chatter{\i0} )\N
+Dialogue: 0,0:00:03.77,9:59:59.99,Default,,0,0,0,,{\an7}{\pos(38,44)}>> Safety remains our number one
+Dialogue: 0,0:00:04.34,9:59:59.99,Default,,0,0,0,,{\an7}{\pos(38,28)}>> Safety remains our number one
+Dialogue: 0,0:00:04.44,9:59:59.99,Default,,0,0,0,,{\an7}{\pos(38,28)}>> Safety remains our number one\N
+Dialogue: 0,0:00:04.44,9:59:59.99,Default,,0,0,0,,{\an7}{\pos(38,44)}io

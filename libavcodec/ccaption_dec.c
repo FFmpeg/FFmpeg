@@ -267,8 +267,8 @@ typedef struct CCaptionSubContext {
     uint8_t bg_color;
     uint8_t cursor_font;
     uint8_t cursor_charset;
-    AVBPrint buffer[2];
-    int buffer_index;
+    AVBPrint buffer;
+    int capture_error;      /* a capture ran out of memory: reported to the caller of decode() */
     int buffer_changed;
     int rollup;
     enum cc_mode mode;
@@ -278,6 +278,10 @@ typedef struct CCaptionSubContext {
     uint8_t prev_cmd[2];
     int data_channel;       /* data channel to decode, 1 or 2 (CC1/CC3 or CC2/CC4) */
     int cur_channel;        /* data channel addressed by the last control code */
+    int display_empty;      /* real-time mode: the last event emitted showed nothing */
+    int show_now;           /* real-time mode: show the screen in this packet whatever the latency */
+    int64_t last_pts;       /* time of the last packet that had one */
+    int dirty;              /* the displayed screen changed since it was last captured */
     int margin;             /* the last character was written in the last column, the cursor stayed there (C.13) */
     int margin_prev;        /* the same, before the pair being processed */
     int readorder;
@@ -289,14 +293,15 @@ static av_cold int init_decoder(AVCodecContext *avctx)
 
     ctx->logctx = avctx;
 
-    av_bprint_init(&ctx->buffer[0], 0, AV_BPRINT_SIZE_UNLIMITED);
-    av_bprint_init(&ctx->buffer[1], 0, AV_BPRINT_SIZE_UNLIMITED);
+    av_bprint_init(&ctx->buffer, 0, AV_BPRINT_SIZE_UNLIMITED);
     /* taking by default roll up to 2 */
     ctx->mode = CCMODE_ROLLUP;
     ctx->bg_color = CCCOL_BLACK;
     ctx->rollup = 2;
     ctx->cursor_row = 10;
     ctx->cur_channel = 1;
+    ctx->display_empty = 1;
+    ctx->last_pts = AV_NOPTS_VALUE;
     return ff_ass_subtitle_header(avctx, "Monospace",
                                  ASS_DEFAULT_FONT_SIZE,
                                  ASS_DEFAULT_COLOR,
@@ -311,8 +316,7 @@ static av_cold int init_decoder(AVCodecContext *avctx)
 static av_cold int close_decoder(AVCodecContext *avctx)
 {
     CCaptionSubContext *ctx = avctx->priv_data;
-    av_bprint_finalize(&ctx->buffer[0], NULL);
-    av_bprint_finalize(&ctx->buffer[1], NULL);
+    av_bprint_finalize(&ctx->buffer, NULL);
     return 0;
 }
 
@@ -336,12 +340,14 @@ static av_cold void flush_decoder(AVCodecContext *avctx)
     ctx->margin_prev = 0;
     ctx->active_screen = 0;
     ctx->last_real_time = 0;
+    ctx->show_now = 0;
+    ctx->last_pts = AV_NOPTS_VALUE;
     ctx->screen_touched = 0;
     ctx->buffer_changed = 0;
+    ctx->capture_error = 0;
     if (!(avctx->flags2 & AV_CODEC_FLAG2_RO_FLUSH_NOOP))
         ctx->readorder = 0;
-    av_bprint_clear(&ctx->buffer[0]);
-    av_bprint_clear(&ctx->buffer[1]);
+    av_bprint_clear(&ctx->buffer);
 }
 
 /* Cell of a row that no character was written to (the space left by an indent,
@@ -517,9 +523,9 @@ static int capture_screen(CCaptionSubContext *ctx)
 {
     int i, j;
     struct Screen *screen = ctx->screen + ctx->active_screen;
-    const int bidx = ctx->buffer_index;
 
-    av_bprint_clear(&ctx->buffer[bidx]);
+    ctx->dirty = 0;
+    av_bprint_clear(&ctx->buffer);
 
     for (i = 0; screen->row_used && i < SCREEN_ROWS; i++)
     {
@@ -545,7 +551,7 @@ static int capture_screen(CCaptionSubContext *ctx)
             x = ASS_DEFAULT_PLAYRESX * 0.1;
             y = ASS_DEFAULT_PLAYRESY * (0.1 + 0.0533 * i);
             j = 0;
-            av_bprintf(&ctx->buffer[bidx], "{\\an7}{\\pos(%d,%d)}", x, y);
+            av_bprintf(&ctx->buffer, "{\\an7}{\\pos(%d,%d)}", x, y);
 
             for (; j < SCREEN_COLUMNS; j++) {
                 const char *e_tag = "", *s_tag = "", *c_tag = "", *b_tag = "";
@@ -554,7 +560,7 @@ static int capture_screen(CCaptionSubContext *ctx)
                     break;
 
                 if (row[j] == CC_GAP) {         /* a hole inside the row: transparent */
-                    av_bprintf(&ctx->buffer[bidx], "{\\3a&HFF&}\\h{\\3a&H00&}");
+                    av_bprintf(&ctx->buffer, "{\\3a&HFF&}\\h{\\3a&H00&}");
                     continue;
                 }
 
@@ -641,24 +647,26 @@ static int capture_screen(CCaptionSubContext *ctx)
                 prev_bg_color = bg[j];
                 override = charset_overrides[(int)charset[j]][(int)row[j]];
                 if (override[0]) {
-                    av_bprintf(&ctx->buffer[bidx], "%s%s%s%s%s", e_tag, s_tag, c_tag, b_tag, override);
+                    av_bprintf(&ctx->buffer, "%s%s%s%s%s", e_tag, s_tag, c_tag, b_tag, override);
                     seen_char = 1;
                 } else if (row[j] == ' ' && !seen_char) {
-                    av_bprintf(&ctx->buffer[bidx], "%s%s%s%s\\h", e_tag, s_tag, c_tag, b_tag);
+                    av_bprintf(&ctx->buffer, "%s%s%s%s\\h", e_tag, s_tag, c_tag, b_tag);
                 } else {
-                    av_bprintf(&ctx->buffer[bidx], "%s%s%s%s%c", e_tag, s_tag, c_tag, b_tag, row[j]);
+                    av_bprintf(&ctx->buffer, "%s%s%s%s%c", e_tag, s_tag, c_tag, b_tag, row[j]);
                     seen_char = 1;
                 }
 
             }
-            av_bprintf(&ctx->buffer[bidx], "\n");
+            av_bprintf(&ctx->buffer, "\n");
         }
     }
-    if (!av_bprint_is_complete(&ctx->buffer[bidx]))
+    if (!av_bprint_is_complete(&ctx->buffer)) {
+        ctx->capture_error = AVERROR(ENOMEM);
         return AVERROR(ENOMEM);
-    if (screen->row_used && ctx->buffer[bidx].len >= 1) {
-        ctx->buffer[bidx].len -= 1;
-        ctx->buffer[bidx].str[ctx->buffer[bidx].len] = 0;
+    }
+    if (screen->row_used && ctx->buffer.len >= 1) {
+        ctx->buffer.len -= 1;
+        ctx->buffer.str[ctx->buffer.len] = 0;
     }
     ctx->buffer_changed = 1;
     return 0;
@@ -692,6 +700,31 @@ static void handle_textattr(CCaptionSubContext *ctx, uint8_t hi, uint8_t lo)
     write_char(ctx, screen, ' ');
 }
 
+/**
+ * Call before a command changes what is displayed (anything other than text,
+ * which is accumulated, and the commands that capture the screen themselves).
+ * In buffered mode the screen shown until now is emitted as an event first
+ * (it ends here); in real-time mode the change is flagged for the next event.
+ */
+static void display_will_change(CCaptionSubContext *ctx)
+{
+    if (ctx->real_time) {
+        ctx->screen_touched = 1;
+    } else {
+        capture_screen(ctx);
+        ctx->dirty = 1;                 /* the change follows */
+    }
+}
+
+/* Called before a cell is written (visible if it shows something). The text of a roll-up row
+ * appears when its first visible cell is written to the row, not when the display was last
+ * captured: the state shown until then ends here. */
+static void rollup_first_write(CCaptionSubContext *ctx, const struct Screen *screen, int visible)
+{
+    if (ctx->mode == CCMODE_ROLLUP && visible && !row_visible(screen, ctx->cursor_row))
+        display_will_change(ctx);
+}
+
 static void handle_pac(CCaptionSubContext *ctx, uint8_t hi, uint8_t lo)
 {
     static const int8_t row_map[] = {
@@ -718,7 +751,7 @@ static void handle_pac(CCaptionSubContext *ctx, uint8_t hi, uint8_t lo)
 static int handle_edm(CCaptionSubContext *ctx)
 {
     struct Screen *screen = ctx->screen + ctx->active_screen;
-    int ret;
+    int ret = 0;
 
     // In buffered mode, keep writing to screen until it is wiped.
     // Before wiping the display, capture contents to emit subtitle.
@@ -727,32 +760,34 @@ static int handle_edm(CCaptionSubContext *ctx)
 
     screen->row_used = 0;
     ctx->bg_color = CCCOL_BLACK;
+    ctx->dirty = 1;
 
-    // In realtime mode, emit an empty caption so the last one doesn't
-    // stay on the screen.
+    // In realtime mode, show the empty caption at the end of the packet so
+    // the last one doesn't stay on the screen.
     if (ctx->real_time)
-        ret = capture_screen(ctx);
+        ctx->show_now = 1;
 
     return ret;
 }
 
 static int handle_eoc(CCaptionSubContext *ctx)
 {
-    int ret;
+    int ret = 0;
+
+    // In buffered mode, emit what was displayed until now: its event ends here.
+    if (!ctx->real_time)
+        ret = capture_screen(ctx);
 
     ctx->active_screen = !ctx->active_screen;
-
-    // In buffered mode, we wait til the *next* EOC and
-    // capture what was already on the screen since the last EOC.
-    if (!ctx->real_time)
-        ret = handle_edm(ctx);
-
+    ctx->bg_color = CCCOL_BLACK;
     ctx->cursor_column = 0;
+    ctx->dirty = 1;
 
     // In realtime mode, we display the buffered contents (after
-    // flipping the buffer to active above) as soon as EOC arrives.
+    // flipping the buffer to active above) as soon as EOC arrives: at
+    // the end of the packet, which is the state to show.
     if (ctx->real_time)
-        ret = capture_screen(ctx);
+        ctx->show_now = 1;
 
     return ret;
 }
@@ -768,6 +803,15 @@ static void handle_delete_end_of_row(CCaptionSubContext *ctx)
 static void handle_char(CCaptionSubContext *ctx, char hi, char lo)
 {
     struct Screen *screen = get_writing_screen(ctx);
+
+    /* Text painted straight onto the displayed memory changes the display: emit the state shown
+     * until now, so that each painted state starts when its characters arrive. Roll-up text is
+     * emitted a line at a time, when the carriage return comes. */
+    if (ctx->mode == CCMODE_PAINTON && !ctx->real_time)
+        display_will_change(ctx);
+    if (ctx->mode == CCMODE_PAINTON)
+        ctx->dirty = 1;
+    rollup_first_write(ctx, screen, hi >= 0x20 || lo >= 0x20);
 
     touch_row(screen, ctx->cursor_row);
 
@@ -878,7 +922,7 @@ static int process_cc608(CCaptionSubContext *ctx, uint8_t hi, uint8_t lo)
             break;
         case 0x2c:
             /* erase display memory */
-            handle_edm(ctx);
+            ret = handle_edm(ctx);
             break;
         case 0x2d:
             /* carriage return */
@@ -886,6 +930,9 @@ static int process_cc608(CCaptionSubContext *ctx, uint8_t hi, uint8_t lo)
             if (!ctx->real_time)
                 ret = capture_screen(ctx);
             roll_up(ctx);
+            ctx->dirty = 1;
+            if (ctx->real_time)
+                ctx->screen_touched = 1;
             ctx->cursor_column = 0;
             break;
         case 0x2e:
@@ -962,12 +1009,15 @@ static int decode(AVCodecContext *avctx, AVSubtitle *sub,
     int64_t in_time = sub->pts;
     int64_t start_time;
     int64_t end_time;
-    int bidx = ctx->buffer_index;
     const uint8_t *bptr = avpkt->data;
     int len = avpkt->size - avpkt->size % 3;    /* a partial triplet at the end is not a pair */
     int ret = 0;
     int i;
     unsigned nb_rect_allocated = 0;
+
+    ctx->capture_error = 0;     /* an error of an earlier call was reported then */
+    if (in_time != AV_NOPTS_VALUE)
+        ctx->last_pts = in_time;
 
     for (i = 0; i < len; i += 3) {
         uint8_t hi, cc_type = bptr[i] & 1;
@@ -1005,58 +1055,91 @@ static int decode(AVCodecContext *avctx, AVSubtitle *sub,
         if (ret < 0)
             return ret;
 
+        if (ctx->capture_error) {
+            ret = ctx->capture_error;
+            ctx->capture_error = 0;
+            return ret;
+        }
+
         if (!ctx->buffer_changed)
             continue;
         ctx->buffer_changed = 0;
 
-        if (!ctx->real_time && ctx->mode == CCMODE_POPON)
-            ctx->buffer_index = bidx = !ctx->buffer_index;
-
         update_time(ctx, in_time);
 
-        if (ctx->buffer[bidx].str[0] || ctx->real_time) {
-            ff_dlog(avctx, "cdp writing data (%s)\n", ctx->buffer[bidx].str);
+        if (ctx->buffer.str[0]) {
+            ff_dlog(avctx, "cdp writing data (%s)\n", ctx->buffer.str);
+            /* buffered events start when the previous one ended */
             start_time = ctx->buffer_time[0];
-            sub->pts = start_time;
             end_time = ctx->buffer_time[1];
-            if (!ctx->real_time)
-                sub->end_display_time = av_rescale_q(end_time - start_time,
-                                                     AV_TIME_BASE_Q, ms_tb);
-            else
-                sub->end_display_time = -1;
-            ret = add_rows(ctx, sub, ctx->buffer[bidx].str, &nb_rect_allocated);
+            /* several changes in one packet: the states in between lasted no time and are not shown */
+            if (end_time <= start_time)
+                continue;
+            sub->pts = start_time;
+            sub->end_display_time = av_rescale_q(end_time - start_time,
+                                                 AV_TIME_BASE_Q, ms_tb);
+            ret = add_rows(ctx, sub, ctx->buffer.str, &nb_rect_allocated);
             if (ret < 0)
                 return ret;
-            ctx->last_real_time = sub->pts;
-            ctx->screen_touched = 0;
         }
     }
 
-    if (!bptr && !ctx->real_time && ctx->buffer[!ctx->buffer_index].str[0]) {
-        bidx = !ctx->buffer_index;
-        ret = add_rows(ctx, sub, ctx->buffer[bidx].str, &nb_rect_allocated);
+    if (!bptr && !ctx->real_time) {
+        /* end of stream: what is still displayed */
+        ret = capture_screen(ctx);
         if (ret < 0)
             return ret;
-        av_bprint_clear(&ctx->buffer[bidx]);
-        sub->pts = ctx->buffer_time[1];
-        sub->end_display_time = av_rescale_q(ctx->buffer_time[1] - ctx->buffer_time[0],
-                                             AV_TIME_BASE_Q, ms_tb);
-        if (sub->end_display_time == 0)
-            sub->end_display_time = ctx->buffer[bidx].len * 20;
+        ctx->buffer_changed = 0;
+        if (ctx->buffer.str[0]) {
+            ret = add_rows(ctx, sub, ctx->buffer.str, &nb_rect_allocated);
+            if (ret < 0)
+                return ret;
+            sub->pts = ctx->buffer_time[1];
+            sub->end_display_time = av_rescale_q(ctx->buffer_time[1] - ctx->buffer_time[0],
+                                                 AV_TIME_BASE_Q, ms_tb);
+            if (sub->end_display_time == 0)
+                sub->end_display_time = ctx->buffer.len * 20;
+            /* once only, however often the decoder is drained */
+            av_bprint_clear(&ctx->buffer);
+            ctx->screen[0].row_used = 0;
+            ctx->screen[1].row_used = 0;
+        }
     }
 
-    if (ctx->real_time && ctx->screen_touched &&
-        sub->pts >= ctx->last_real_time + av_rescale_q(ctx->real_time_latency_msec, ms_tb, AV_TIME_BASE_Q)) {
-        ctx->last_real_time = sub->pts;
-        ctx->screen_touched = 0;
+    if (ctx->real_time) {
+        /* end of stream: an update that is still held back by the latency is shown with the last packet's time */
+        const int drain = !bptr && ctx->screen_touched && ctx->last_pts != AV_NOPTS_VALUE;
 
-        capture_screen(ctx);
-        ctx->buffer_changed = 0;
-
-        ret = add_rows(ctx, sub, ctx->buffer[bidx].str, &nb_rect_allocated);
-        if (ret < 0)
-            return ret;
-        sub->end_display_time = -1;
+        /* A packet without a time (the end of the stream, or a demuxer or filter that left it out) is shown at the
+         * time of the last packet that had one; before any there is no time to show the screen at, so it waits
+         * for the first packet that has one. */
+        if (in_time == AV_NOPTS_VALUE)
+            in_time = ctx->last_pts;
+        /* The screen is serialised once, as the packet leaves it: the states in between lasted no time.
+         * The commands that change it for good (EDM, EOC) ask for it at once, typing waits for the latency. */
+        if (in_time != AV_NOPTS_VALUE &&
+            (ctx->show_now ||
+             (ctx->screen_touched &&
+              (drain || in_time >= ctx->last_real_time +
+                                   av_rescale_q(ctx->real_time_latency_msec, ms_tb, AV_TIME_BASE_Q))))) {
+            ctx->show_now = 0;
+            ctx->screen_touched = 0;
+            ret = capture_screen(ctx);
+            if (ret < 0)
+                return ret;
+            ctx->buffer_changed = 0;
+            if (ctx->buffer.str[0] || !ctx->display_empty) {
+                ctx->display_empty = !ctx->buffer.str[0];
+                ret = add_rows(ctx, sub, ctx->buffer.str, &nb_rect_allocated);
+                if (ret < 0)
+                    return ret;
+                sub->pts = in_time;
+                sub->end_display_time = -1;
+                /* the periodic updates are spaced from the last event, not from a check that
+                 * found nothing to emit */
+                ctx->last_real_time = in_time;
+            }
+        }
     }
 
     *got_sub = sub->num_rects > 0;
@@ -1067,7 +1150,7 @@ static int decode(AVCodecContext *avctx, AVSubtitle *sub,
 #define SD AV_OPT_FLAG_SUBTITLE_PARAM | AV_OPT_FLAG_DECODING_PARAM
 static const AVOption options[] = {
     { "real_time", "emit subtitle events as they are decoded for real-time display", OFFSET(real_time), AV_OPT_TYPE_BOOL, { .i64 = 0 }, 0, 1, SD },
-    { "real_time_latency_msec", "minimum elapsed time between emitting real-time subtitle events", OFFSET(real_time_latency_msec), AV_OPT_TYPE_INT, { .i64 = 200 }, 0, 500, SD },
+    { "real_time_latency_msec", "minimum elapsed time between periodic real-time subtitle updates", OFFSET(real_time_latency_msec), AV_OPT_TYPE_INT, { .i64 = 200 }, 0, 500, SD },
     { "data_field", "select data field", OFFSET(data_field), AV_OPT_TYPE_INT, { .i64 = -1 }, -1, 1, SD, .unit = "data_field" },
     { "auto",   "pick first one that appears", 0, AV_OPT_TYPE_CONST, { .i64 =-1 }, 0, 0, SD, .unit = "data_field" },
     { "first",  NULL, 0, AV_OPT_TYPE_CONST, { .i64 = 0 }, 0, 0, SD, .unit = "data_field" },
