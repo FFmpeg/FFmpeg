@@ -330,8 +330,8 @@ static void run_transcription(AVFilterContext *ctx, AVFrame *frame, int samples)
     av_freep(&segments_text);
 
     if (wctx->audio_buffer_fill_size > samples) {
-        memcpy(wctx->audio_buffer, wctx->audio_buffer + samples,
-               (wctx->audio_buffer_fill_size - samples) * sizeof(*wctx->audio_buffer));
+        memmove(wctx->audio_buffer, wctx->audio_buffer + samples,
+                (wctx->audio_buffer_fill_size - samples) * sizeof(*wctx->audio_buffer));
         wctx->audio_buffer_start_ms += duration * 1000;
     }
     wctx->audio_buffer_fill_size -= samples;
