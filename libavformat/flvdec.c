@@ -950,7 +950,7 @@ static int flv_read_header(AVFormatContext *s)
     FFFormatContext *const si = ffformatcontext(s);
     int flags;
     FLVContext *flv = s->priv_data;
-    int offset;
+    uint32_t offset;
     int pre_tag_size = 0;
 
     /* Actual FLV data at 0xe40000 in KUX file */
