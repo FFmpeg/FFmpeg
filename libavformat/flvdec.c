@@ -581,7 +581,7 @@ static int parse_keyframes_index(AVFormatContext *s, AVIOContext *ioc, int64_t m
             if (avio_r8(ioc) != AMF_DATA_TYPE_NUMBER)
                 goto invalid;
             d = av_int2double(avio_rb64(ioc)) * factor;
-            if (isnan(d) || d < INT64_MIN || d > INT64_MAX)
+            if (isnan(d) || d < INT32_MIN || d >= (double)INT64_MAX)
                 goto invalid;
             if (avio_feof(ioc))
                 goto invalid;
