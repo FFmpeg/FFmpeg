@@ -24,6 +24,8 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#include <float.h>
+
 #include "libavutil/attributes.h"
 #include "libavutil/avassert.h"
 #include "libavutil/avstring.h"
@@ -616,6 +618,19 @@ finish:
     return ret;
 }
 
+static void flv_set_mastering_value(AVFormatContext *s, double *dst,
+                                    const char *key, double value,
+                                    double min, double max)
+{
+    /* Older FFmpeg remuxes can contain endpoints rounded through float. */
+    if (value >= min * (1.0 - FLT_EPSILON) &&
+        value <= max * (1.0 + FLT_EPSILON))
+        *dst = av_clipd(value, min, max);
+    else
+        av_log(s, AV_LOG_WARNING, "Ignoring out of range value (%g) for %s\n",
+               value, key);
+}
+
 static int amf_parse_object(AVFormatContext *s, AVStream *astream,
                             AVStream *vstream, const char *key,
                             int64_t max_pos, int depth)
@@ -776,38 +791,48 @@ static int amf_parse_object(AVFormatContext *s, AVStream *astream,
         }
 
         if (amf_type == AMF_DATA_TYPE_NUMBER && flv->meta_color_info_flag == FLV_COLOR_INFO_FLAG_PARSING) {
+#define FLV_SET_VALIDATED(dst, val, min, max)                                             \
+    do {                                                                                  \
+        if ((val) >= (min) && (val) <= (max))                                             \
+            (dst) = (val);                                                                \
+        else                                                                              \
+            av_log(s, AV_LOG_WARNING, "Ignoring out of range value (%g) for %s\n",        \
+                   (double)(val), key);                                                   \
+    } while (0)
             FLVMetaVideoColor *meta_video_color = &flv->meta_color_info;
+            FLVMasteringMeta *mastering = &meta_video_color->mastering_meta;
             if (!strcmp(key, "colorPrimaries")) {
-                meta_video_color->primaries = num_val;
+                FLV_SET_VALIDATED(meta_video_color->primaries, num_val, 0, AVCOL_PRI_NB - 1);
             } else if (!strcmp(key, "transferCharacteristics")) {
-                meta_video_color->trc = num_val;
+                FLV_SET_VALIDATED(meta_video_color->trc, num_val, 0, AVCOL_TRC_NB - 1);
             } else if (!strcmp(key, "matrixCoefficients")) {
-                meta_video_color->matrix_coefficients = num_val;
+                FLV_SET_VALIDATED(meta_video_color->matrix_coefficients, num_val, 0, AVCOL_SPC_NB - 1);
             } else if (!strcmp(key, "maxFall")) {
-                meta_video_color->max_fall = num_val;
+                FLV_SET_VALIDATED(meta_video_color->max_fall, num_val, 0.0001, 10000);
             } else if (!strcmp(key, "maxCLL")) {
-                meta_video_color->max_cll = num_val;
+                FLV_SET_VALIDATED(meta_video_color->max_cll, num_val, 0.0001, 10000);
             } else if (!strcmp(key, "redX")) {
-                meta_video_color->mastering_meta.r_x = num_val;
+                flv_set_mastering_value(s, &mastering->r_x, key, num_val, 0.0001, 0.7400);
             } else if (!strcmp(key, "redY")) {
-                meta_video_color->mastering_meta.r_y = num_val;
+                flv_set_mastering_value(s, &mastering->r_y, key, num_val, 0.0001, 0.8400);
             } else if (!strcmp(key, "greenX")) {
-                meta_video_color->mastering_meta.g_x = num_val;
+                flv_set_mastering_value(s, &mastering->g_x, key, num_val, 0.0001, 0.7400);
             } else if (!strcmp(key, "greenY")) {
-                meta_video_color->mastering_meta.g_y = num_val;
+                flv_set_mastering_value(s, &mastering->g_y, key, num_val, 0.0001, 0.8400);
             } else if (!strcmp(key, "blueX")) {
-                meta_video_color->mastering_meta.b_x = num_val;
+                flv_set_mastering_value(s, &mastering->b_x, key, num_val, 0.0001, 0.7400);
             } else if (!strcmp(key, "blueY")) {
-                meta_video_color->mastering_meta.b_y = num_val;
+                flv_set_mastering_value(s, &mastering->b_y, key, num_val, 0.0001, 0.8400);
             } else if (!strcmp(key, "whitePointX")) {
-                meta_video_color->mastering_meta.white_x = num_val;
+                flv_set_mastering_value(s, &mastering->white_x, key, num_val, 0.0001, 0.7400);
             } else if (!strcmp(key, "whitePointY")) {
-                meta_video_color->mastering_meta.white_y = num_val;
+                flv_set_mastering_value(s, &mastering->white_y, key, num_val, 0.0001, 0.8400);
             } else if (!strcmp(key, "maxLuminance")) {
-                meta_video_color->mastering_meta.max_luminance = num_val;
+                flv_set_mastering_value(s, &mastering->max_luminance, key, num_val, 5, 10000);
             } else if (!strcmp(key, "minLuminance")) {
-                meta_video_color->mastering_meta.min_luminance = num_val;
+                flv_set_mastering_value(s, &mastering->min_luminance, key, num_val, 0.0001, 5);
             }
+#undef FLV_SET_VALIDATED
         }
 
         if (amf_type == AMF_DATA_TYPE_OBJECT && s->nb_streams == 1 &&
