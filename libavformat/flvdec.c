@@ -1992,8 +1992,8 @@ leave:
         }
     }
 
-    if (ret >= 0)
-        flv->last_ts = pkt->dts;
+    if (ret >= 0 && dts != AV_NOPTS_VALUE)
+        flv->last_ts = dts;
 
     return ret ? ret : res;
 }
