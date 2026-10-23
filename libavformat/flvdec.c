@@ -727,6 +727,14 @@ static int amf_parse_object(AVFormatContext *s, AVStream *astream,
     }
 
     if (key) {
+#define FLV_SET_VALIDATED(dst, val, min, max)                                             \
+    do {                                                                                  \
+        if ((val) >= (min) && (val) <= (max))                                             \
+            (dst) = (val);                                                                \
+        else                                                                              \
+            av_log(s, AV_LOG_WARNING, "Ignoring out of range value (%g) for %s\n",        \
+                   (double)(val), key);                                                   \
+    } while (0)
         apar = astream ? astream->codecpar : NULL;
         vpar = vstream ? vstream->codecpar : NULL;
 
@@ -749,24 +757,28 @@ static int amf_parse_object(AVFormatContext *s, AVStream *astream,
                         vstream->avg_frame_rate = flv->framerate;
                 } else if (flv->trust_metadata) {
                     if (!strcmp(key, "videocodecid") && vpar) {
-                        int ret = flv_set_video_codec(s, vstream, num_val, 0);
-                        if (ret < 0)
-                            return ret;
+                        if (0 <= num_val && num_val <= UINT32_MAX) {
+                            int ret = flv_set_video_codec(s, vstream, num_val, 0);
+                            if (ret < 0)
+                                return ret;
+                        }
                     } else if (!strcmp(key, "audiocodecid") && apar) {
-                        int id = ((int)num_val) << FLV_AUDIO_CODECID_OFFSET;
-                        int ret = flv_set_audio_codec(s, astream, apar, id);
-                        if (ret < 0)
-                            return ret;
+                        if (0 <= num_val && num_val <= (INT_MAX >> FLV_AUDIO_CODECID_OFFSET)) {
+                            int id = ((int)num_val) << FLV_AUDIO_CODECID_OFFSET;
+                            int ret = flv_set_audio_codec(s, astream, apar, id);
+                            if (ret < 0)
+                                return ret;
+                        }
                     } else if (!strcmp(key, "audiosamplerate") && apar) {
-                        apar->sample_rate = num_val;
+                        FLV_SET_VALIDATED(apar->sample_rate, num_val, 0, INT_MAX);
                     } else if (!strcmp(key, "audiosamplesize") && apar) {
-                        apar->bits_per_coded_sample = num_val;
+                        FLV_SET_VALIDATED(apar->bits_per_coded_sample, num_val, 0, INT_MAX);
                     } else if (!strcmp(key, "stereo") && apar) {
-                        av_channel_layout_default(&apar->ch_layout, num_val + 1);
+                        av_channel_layout_default(&apar->ch_layout, (num_val > 0) + 1);
                     } else if (!strcmp(key, "width") && vpar) {
-                        vpar->width = num_val;
+                        FLV_SET_VALIDATED(vpar->width, num_val, 0, INT_MAX);
                     } else if (!strcmp(key, "height") && vpar) {
-                        vpar->height = num_val;
+                        FLV_SET_VALIDATED(vpar->height, num_val, 0, INT_MAX);
                     } else if (!strcmp(key, "datastream")) {
                         AVStream *st = create_stream(s, AVMEDIA_TYPE_SUBTITLE, 0);
                         if (!st)
@@ -791,14 +803,6 @@ static int amf_parse_object(AVFormatContext *s, AVStream *astream,
         }
 
         if (amf_type == AMF_DATA_TYPE_NUMBER && flv->meta_color_info_flag == FLV_COLOR_INFO_FLAG_PARSING) {
-#define FLV_SET_VALIDATED(dst, val, min, max)                                             \
-    do {                                                                                  \
-        if ((val) >= (min) && (val) <= (max))                                             \
-            (dst) = (val);                                                                \
-        else                                                                              \
-            av_log(s, AV_LOG_WARNING, "Ignoring out of range value (%g) for %s\n",        \
-                   (double)(val), key);                                                   \
-    } while (0)
             FLVMetaVideoColor *meta_video_color = &flv->meta_color_info;
             FLVMasteringMeta *mastering = &meta_video_color->mastering_meta;
             if (!strcmp(key, "colorPrimaries")) {
@@ -832,8 +836,8 @@ static int amf_parse_object(AVFormatContext *s, AVStream *astream,
             } else if (!strcmp(key, "minLuminance")) {
                 flv_set_mastering_value(s, &mastering->min_luminance, key, num_val, 0.0001, 5);
             }
-#undef FLV_SET_VALIDATED
         }
+#undef FLV_SET_VALIDATED
 
         if (amf_type == AMF_DATA_TYPE_OBJECT && s->nb_streams == 1 &&
            ((!apar && !strcmp(key, "audiocodecid")) ||
