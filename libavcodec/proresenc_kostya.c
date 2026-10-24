@@ -258,6 +258,7 @@ typedef struct ProresContext {
     int quant_sel;
 
     int frame_size_upper_bound;
+    int slice_size_upper_bound;
 
     int profile;
     const struct prores_profile *profile_info;
@@ -1005,11 +1006,8 @@ static int encode_frame(AVCodecContext *avctx, AVPacket *pkt,
     int frame_size, picture_size, slice_size;
     int pkt_size, ret;
     int max_slice_size = (ctx->frame_size_upper_bound - 200) / (ctx->pictures_per_frame * ctx->slices_per_picture + 1);
-    int slice_size_upper_bound = ctx->mbs_per_slice * (ctx->chroma_factor == CFACTOR_Y444 ? 768 : 512) * 8;
+    int slice_size_upper_bound = ctx->slice_size_upper_bound;
     uint8_t frame_flags;
-
-    if (ctx->alpha_bits)
-        slice_size_upper_bound += ctx->mbs_per_slice * 256 * (1 + ctx->alpha_bits + 1) + 7 >> 3;
 
     ctx->pic = pic;
     pkt_size = ctx->frame_size_upper_bound + slice_size_upper_bound;
@@ -1342,19 +1340,27 @@ FF_ENABLE_DEPRECATION_WARNINGS
             ctx->bits_per_mb += ls_chroma * 4;
     }
 
-    ctx->frame_size_upper_bound = (ctx->pictures_per_frame *
+    int64_t frame_size_upper_bound = (int64_t)(ctx->pictures_per_frame *
                                    ctx->slices_per_picture + 1) *
                                   (2 + 2 * ctx->num_planes +
                                    (mps * ctx->bits_per_mb) / 8)
                                   + 200;
+    ctx->slice_size_upper_bound = mps * (ctx->chroma_factor == CFACTOR_Y444 ? 768 : 512) * 8;
 
     if (ctx->alpha_bits) {
          // The alpha plane is run-coded and might exceed the bit budget.
-         ctx->frame_size_upper_bound += (ctx->pictures_per_frame *
-                                         ctx->slices_per_picture + 1) *
-         /* num pixels per slice */     (ctx->mbs_per_slice * 256 *
-         /* bits per pixel */            (1 + ctx->alpha_bits + 1) + 7 >> 3);
+         int alpha_slice_size = /* num pixels per slice */ mps * 256 *
+                                /* bits per pixel */       (1 + ctx->alpha_bits + 1) + 7 >> 3;
+         frame_size_upper_bound += (int64_t)(ctx->pictures_per_frame *
+                                             ctx->slices_per_picture + 1) * alpha_slice_size;
+         ctx->slice_size_upper_bound += alpha_slice_size;
     }
+
+    if (frame_size_upper_bound + ctx->slice_size_upper_bound + AV_INPUT_BUFFER_MIN_SIZE > INT_MAX) {
+        av_log(avctx, AV_LOG_ERROR, "Frame too large to encode\n");
+        return AVERROR(EINVAL);
+    }
+    ctx->frame_size_upper_bound = frame_size_upper_bound;
 
     avctx->codec_tag   = ctx->profile_info->tag;
 
