@@ -137,7 +137,10 @@ static int amf_frc_filter_config_output(AVFilterLink *outlink)
 
     AMF_FRC_ASSIGN_PROPERTY_INT64_CHECK(avctx, amf_filter, AMF_FRC_INDICATOR, frc_ctx->indicator);
 
-    AMF_FRC_ASSIGN_PROPERTY_INT64_CHECK(avctx, amf_filter, AMF_FRC_PROFILE, frc_ctx->profile);
+    AMF_FRC_ASSIGN_PROPERTY_INT64_CHECK(avctx, amf_filter, AMF_FRC_PROFILE,
+                                        frc_ctx->profile != -1   ? frc_ctx->profile  :
+                                        inlink->h >= 1440        ? FRC_PROFILE_SUPER :
+                                                                   FRC_PROFILE_HIGH);
 
     AMF_FRC_ASSIGN_PROPERTY_INT64_CHECK(avctx, amf_filter, AMF_FRC_MV_SEARCH_MODE, frc_ctx->mv_search_mode);
 
@@ -167,7 +170,9 @@ static const AVOption frc_amf_options[] = {
 
     { "indicator",      "Show FRC indicator square in the top left corner of the video.", OFFSET(indicator), AV_OPT_TYPE_BOOL, { .i64 = 0 }, 0, 1, .flags = FLAGS },
 
-    { "profile",        "Level of hierarchical motion search",  OFFSET(profile), AV_OPT_TYPE_INT, { .i64 = FRC_PROFILE_HIGH }, FRC_PROFILE_LOW, FRC_PROFILE_SUPER, FLAGS, "profile" },
+    { "profile",        "Level of hierarchical motion search",  OFFSET(profile), AV_OPT_TYPE_INT, { .i64 = FRC_PROFILE_HIGH }, -1, FRC_PROFILE_SUPER, FLAGS, "profile" },
+    { "auto",           "Select the profile from the input height: "
+                        "super for 1440 lines or more, high otherwise.",    0,  AV_OPT_TYPE_CONST, { .i64 = -1 },                  0, 0, FLAGS, "profile" },
     { "low",            "Less levels of hierarchical motion search. "
                         "Only recommended for extremely low resolutions.",  0,  AV_OPT_TYPE_CONST, { .i64 = FRC_PROFILE_LOW },    0, 0, FLAGS, "profile" },
     { "high",           "Recommended for any resolution up to 1440p.",      0,  AV_OPT_TYPE_CONST, { .i64 = FRC_PROFILE_HIGH },   0, 0, FLAGS, "profile" },

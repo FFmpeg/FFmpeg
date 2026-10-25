@@ -15086,6 +15086,10 @@ Boolean value: show FRC indicator square in the top left corner of the video
 @item profile
 Level of hierarchical motion search.
 @table @samp
+@item auto
+Select the profile from the input height: @samp{super} for 1440 lines or
+more, @samp{high} otherwise.
+
 @item low
 Less levels of hierarchical motion search.
 Only recommended for extremely low resolutions.
