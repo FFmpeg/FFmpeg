@@ -26,12 +26,14 @@
 #include "libavutil/mem.h"
 #include "libavutil/imgutils.h"
 #include "libavutil/pixdesc.h"
+#include "libavutil/stereo3d.h"
 #include "libavutil/time.h"
 
 #include "AMF/components/VideoDecoderUVD.h"
 #include "libavutil/hwcontext_amf.h"
 #include "libavutil/hwcontext_amf_internal.h"
 #include "scale_eval.h"
+#include "transpose.h"
 
 #if CONFIG_DXVA2
 #include <d3d9.h>
@@ -103,9 +105,81 @@ static AVRational amf_output_sar(AMFFilterContext *ctx, AVRational in_wh,
 
     if (ctx->reset_sar)
         return (AVRational){1, 1};
-    if (!sar.num || ctx->keep_ratio)
+    int quarter_turn = ctx->transpose == TRANSPOSE_CLOCK ||
+                       ctx->transpose == TRANSPOSE_CCLOCK;
+
+    if (!sar.num)
         return sar;
+    if (ctx->keep_ratio)
+        return quarter_turn ? av_inv_q(sar) : sar;
+    if (quarter_turn)
+        return av_div_q(av_div_q(out_hw, in_wh), sar);
     return av_mul_q(av_mul_q(out_hw, in_wh), sar);
+}
+
+static enum AVChromaLocation amf_transpose_chroma_location(enum AVChromaLocation loc,
+                                                    int transpose)
+{
+    int x, y;
+
+    if (av_chroma_location_enum_to_pos(&x, &y, loc) < 0)
+        return loc;
+    if (transpose == TRANSPOSE_CLOCK)
+        return av_chroma_location_pos_to_enum(256 - y, x);
+    if (transpose == TRANSPOSE_CCLOCK)
+        return av_chroma_location_pos_to_enum(y, 256 - x);
+    return av_chroma_location_pos_to_enum(256 - x, 256 - y);
+}
+
+static int amf_transpose_stereo3d(AVFrameSideData ***sd, int *nb_sd, int transpose,
+                                  int clear_h)
+{
+    AVFrameSideData *entry = NULL;
+    AVStereo3D *stereo;
+    int quarter_turn = transpose != TRANSPOSE_REVERSAL;
+    int spatial_packing, ret;
+
+    for (int i = 0; i < *nb_sd; i++)
+        if ((*sd)[i]->type == AV_FRAME_DATA_STEREO3D)
+            entry = (*sd)[i];
+    if (!entry)
+        return 0;
+    stereo = (AVStereo3D *)entry->data;
+    spatial_packing = stereo->type == AV_STEREO3D_SIDEBYSIDE ||
+                      stereo->type == AV_STEREO3D_TOPBOTTOM;
+    if (!spatial_packing) {
+        if (stereo->type != AV_STEREO3D_2D &&
+            stereo->type != AV_STEREO3D_FRAMESEQUENCE &&
+            stereo->type != AV_STEREO3D_UNSPEC) {
+            av_frame_side_data_remove(sd, nb_sd, AV_FRAME_DATA_STEREO3D);
+            return 0;
+        }
+        if (!stereo->horizontal_disparity_adjustment.num &&
+            !(clear_h && stereo->horizontal_field_of_view.num))
+            return 0;
+    }
+
+    ret = av_buffer_make_writable(&entry->buf);
+    if (ret < 0)
+        return ret;
+    entry->data = entry->buf->data;
+    stereo = (AVStereo3D *)entry->data;
+    if (spatial_packing) {
+        if (!quarter_turn ||
+            (transpose == TRANSPOSE_CLOCK) == (stereo->type == AV_STEREO3D_TOPBOTTOM))
+            stereo->flags ^= AV_STEREO3D_FLAG_INVERT;
+        if (quarter_turn)
+            stereo->type = stereo->type == AV_STEREO3D_SIDEBYSIDE ? AV_STEREO3D_TOPBOTTOM
+                                                                 : AV_STEREO3D_SIDEBYSIDE;
+    }
+    if (clear_h) {
+        stereo->horizontal_disparity_adjustment = (AVRational){ 0, 1 };
+        stereo->horizontal_field_of_view        = (AVRational){ 0, 1 };
+    } else if (stereo->horizontal_disparity_adjustment.num) {
+        stereo->horizontal_disparity_adjustment =
+            av_mul_q(stereo->horizontal_disparity_adjustment, (AVRational){ -1, 1 });
+    }
+    return 0;
 }
 
 static void amf_keep_ratio_rect(int in_w, int in_h, int out_w, int out_h, int subsampled,
@@ -170,6 +244,20 @@ static int amf_receive_surface(AVFilterContext *avctx, AMFComponent *component, 
     return 1;
 }
 
+static int amf_rotation_resamples(AMFFilterContext *ctx, AVFilterLink *inlink,
+                                  AVFilterLink *outlink, AVRational in_wh)
+{
+    const AVHWFramesContext *frames = (AVHWFramesContext *)ctx->hwframes_out_ref->data;
+    const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(amf_inlink_sw_format(inlink));
+    int quarter_turn = ctx->transpose != TRANSPOSE_REVERSAL;
+
+    return frames->sw_format != amf_inlink_sw_format(inlink) ||
+           (in_wh.num & ((1 << desc->log2_chroma_w) - 1)) ||
+           (in_wh.den & ((1 << desc->log2_chroma_h) - 1)) ||
+           outlink->w != (quarter_turn ? in_wh.den : in_wh.num) ||
+           outlink->h != (quarter_turn ? in_wh.num : in_wh.den);
+}
+
 static int amf_deliver_output(AVFilterContext *avctx)
 {
     AVFilterLink                 *inlink = avctx->inputs[0];
@@ -180,7 +268,7 @@ static int amf_deliver_output(AVFilterContext *avctx)
     enum AVColorSpace out_colorspace;
     enum AVColorRange out_color_range;
     int64_t pts;
-    int ret, count = 0;
+    int ret, last_row, h_cropped, count = 0;
 
     while ((ret = amf_receive_surface(avctx, ctx->component, &surface)) > 0) {
         AVRational in_wh = { inlink->w, inlink->h };
@@ -213,6 +301,12 @@ static int amf_deliver_output(AVFilterContext *avctx)
             return ret;
         }
         out->pts = pts;
+        last_row = inlink->h - 1;
+        h_cropped = 0;
+        if (ctx->apply_crop) {
+            last_row -= out->crop_bottom;
+            h_cropped = out->crop_left || out->crop_right;
+        }
         if (ctx->apply_crop &&
             (out->crop_left || out->crop_right || out->crop_top || out->crop_bottom)) {
             in_wh.num -= out->crop_left + out->crop_right;
@@ -243,9 +337,28 @@ static int amf_deliver_output(AVFilterContext *avctx)
         }
         out->sample_aspect_ratio = amf_output_sar(ctx, in_wh, outlink,
                                                 out->sample_aspect_ratio);
-        if (outlink->w != inlink->w || outlink->h != inlink->h)
+        if (ctx->transpose > 0 || outlink->w != inlink->w || outlink->h != inlink->h)
             av_frame_side_data_remove_by_props(&out->side_data, &out->nb_side_data,
                                                AV_SIDE_DATA_PROP_SIZE_DEPENDENT);
+        if (ctx->transpose > 0) {
+            ret = amf_transpose_stereo3d(&out->side_data, &out->nb_side_data, ctx->transpose,
+                                         ctx->transpose != TRANSPOSE_REVERSAL || h_cropped);
+            if (ret < 0) {
+                av_frame_free(&out);
+                return ret;
+            }
+            if (!amf_rotation_resamples(ctx, inlink, outlink, in_wh))
+                out->chroma_location = amf_transpose_chroma_location(out->chroma_location,
+                                                                     ctx->transpose);
+            else
+                out->chroma_location = AVCHROMA_LOC_UNSPECIFIED;
+            if (ctx->transpose != TRANSPOSE_REVERSAL) {
+                out->flags &= ~(AV_FRAME_FLAG_INTERLACED | AV_FRAME_FLAG_TOP_FIELD_FIRST);
+                if (out->repeat_pict == 1)
+                    out->repeat_pict = 0;
+            } else if ((out->flags & AV_FRAME_FLAG_INTERLACED) && (last_row & 1))
+                out->flags ^= AV_FRAME_FLAG_TOP_FIELD_FIRST;
+        }
         if (ctx->outputs_per_input > 1)
             out->duration /= ctx->outputs_per_input;
 
@@ -641,6 +754,9 @@ int amf_init_filter_config(AVFilterLink *outlink, enum AVPixelFormat *in_format)
     if (err < 0)
         return err;
 
+    if (ctx->transpose == TRANSPOSE_CLOCK || ctx->transpose == TRANSPOSE_CCLOCK)
+        FFSWAP(int, ctx->width, ctx->height);
+
     if (!ctx->pending) {
         ctx->pending = av_fifo_alloc2(1, sizeof(AVFrame*), AV_FIFO_FLAG_AUTO_GROW);
         if (!ctx->pending)
@@ -708,9 +824,15 @@ int amf_init_filter_config(AVFilterLink *outlink, enum AVPixelFormat *in_format)
 
     outlink->sample_aspect_ratio = amf_output_sar(ctx, (AVRational){ inlink->w, inlink->h },
                                                 outlink, inlink->sample_aspect_ratio);
-    if (outlink->w != inlink->w || outlink->h != inlink->h)
+    if (ctx->transpose > 0 || outlink->w != inlink->w || outlink->h != inlink->h)
         av_frame_side_data_remove_by_props(&outlink->side_data, &outlink->nb_side_data,
                                            AV_SIDE_DATA_PROP_SIZE_DEPENDENT);
+    if (ctx->transpose > 0) {
+        err = amf_transpose_stereo3d(&outlink->side_data, &outlink->nb_side_data,
+                                     ctx->transpose, 1);
+        if (err < 0)
+            return err;
+    }
 
     hwframes_out->width = outlink->w;
     hwframes_out->height = outlink->h;
@@ -1052,7 +1174,7 @@ int amf_avframe_to_amfsurface(AVFilterContext *avctx, const AVFrame *frame, AMFS
         const AVHWFramesContext *frames_out = (AVHWFramesContext *)ctx->hwframes_out_ref->data;
 
         if (frame->format == AV_PIX_FMT_AMF_SURFACE ||
-            ((frame->crop_left || frame->crop_top) &&
+            ((frame->crop_left || frame->crop_top) && ctx->transpose <= 0 &&
              crop_w == outlink->w && crop_h == outlink->h &&
              surface->pVtbl->GetFormat(surface) == av_av_to_amf_format(frames_out->sw_format))) {
             AMFSurface *cropped = NULL;

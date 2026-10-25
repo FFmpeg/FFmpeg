@@ -66,6 +66,7 @@ typedef struct AMFFilterContext {
     int force_original_aspect_ratio;
     int force_divisible_by;
     int reset_sar;
+    int transpose;
 
     AMFComponent        *component;
     AMFComponent        *pre_converter;

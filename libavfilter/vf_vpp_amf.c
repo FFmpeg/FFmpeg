@@ -31,8 +31,10 @@
 
 #include "AMF/components/VideoConverter.h"
 #include "vf_amf_common.h"
+#include "transpose.h"
 
 #include "avfilter.h"
+#include "formats.h"
 #include "scale_eval.h"
 #include "avfilter_internal.h"
 
@@ -43,6 +45,21 @@
 #if CONFIG_D3D11VA
 #include <d3d11.h>
 #endif
+
+static av_cold int vpp_amf_init(AVFilterContext *avctx)
+{
+    AMFFilterContext *ctx = avctx->priv;
+    int ret = amf_filter_init(avctx);
+
+    if (ret < 0)
+        return ret;
+    if (ctx->transpose != -1 && ctx->transpose != TRANSPOSE_CLOCK &&
+        ctx->transpose != TRANSPOSE_CCLOCK && ctx->transpose != TRANSPOSE_REVERSAL) {
+        av_log(avctx, AV_LOG_ERROR, "Only clock, cclock and reversal are supported for transpose.\n");
+        return AVERROR(EINVAL);
+    }
+    return 0;
+}
 
 static int amf_filter_query_formats(AVFilterContext *avctx)
 {
@@ -57,8 +74,18 @@ static int amf_filter_query_formats(AVFilterContext *avctx)
         AV_PIX_FMT_YUV420P,
         AV_PIX_FMT_NONE,
     };
+    AMFFilterContext *ctx = avctx->priv;
+    int ret;
 
-    return amf_setup_input_output_formats(avctx, input_pix_fmts);
+    ret = amf_setup_input_output_formats(avctx, input_pix_fmts);
+    if (ret < 0 || ctx->transpose < 0)
+        return ret;
+
+    ret = ff_formats_ref(ff_all_chroma_locations(), &avctx->inputs[0]->outcfg.chroma_locations);
+    if (ret < 0)
+        return ret;
+    return ff_formats_ref(ff_make_formats_list_singleton(AVCHROMA_LOC_UNSPECIFIED),
+                          &avctx->outputs[0]->incfg.chroma_locations);
 }
 
 static int amf_filter_config_output(AVFilterLink *outlink)
@@ -105,6 +132,14 @@ static int amf_filter_config_output(AVFilterLink *outlink)
 
     AMF_ASSIGN_PROPERTY_INT64(res, ctx->component, AMF_VIDEO_CONVERTER_SCALE, (amf_int32)ctx->scale_type);
     AMF_RETURN_IF_FALSE(avctx, res == AMF_OK, AVERROR_UNKNOWN, "AMFConverter-SetProperty() failed with error %d\n", res);
+
+    if (ctx->transpose >= 0) {
+        AMF_ASSIGN_PROPERTY_INT64(res, ctx->component, AMF_VIDEO_CONVERTER_ROTATE,
+                                  ctx->transpose == TRANSPOSE_CLOCK  ? AMF_VIDEO_CONVERTER_ROTATE_90  :
+                                  ctx->transpose == TRANSPOSE_CCLOCK ? AMF_VIDEO_CONVERTER_ROTATE_270 :
+                                                                       AMF_VIDEO_CONVERTER_ROTATE_180);
+        AMF_RETURN_IF_FALSE(avctx, res == AMF_OK, AVERROR(ENOSYS), "Rotation is not supported by the AMF runtime: %d\n", res);
+    }
 
     amf_color_profile = AMF_VIDEO_CONVERTER_COLOR_PROFILE_UNKNOWN;
 
@@ -306,6 +341,11 @@ static const AVOption vpp_amf_options[] = {
     { "compute",        "Compute",          0,  AV_OPT_TYPE_CONST, { .i64 = AMF_VIDEO_CONVERTER_ACCELERATION_COMPUTE }, 0, 0, FLAGS, "acceleration" },
     { "vpe",            "VPE preferred",    0,  AV_OPT_TYPE_CONST, { .i64 = AMF_VIDEO_CONVERTER_ACCELERATION_VPE_PREFERRED },  0, 0, FLAGS, "acceleration" },
 
+    { "transpose",      "Rotate the video",     OFFSET(transpose),   AV_OPT_TYPE_INT, { .i64 = -1 }, -1, TRANSPOSE_REVERSAL, FLAGS, "transpose" },
+    { "clock",          "Rotate clockwise",         0, AV_OPT_TYPE_CONST, { .i64 = TRANSPOSE_CLOCK },    0, 0, FLAGS, "transpose" },
+    { "cclock",         "Rotate counter-clockwise", 0, AV_OPT_TYPE_CONST, { .i64 = TRANSPOSE_CCLOCK },   0, 0, FLAGS, "transpose" },
+    { "reversal",       "Rotate by half-turn",      0, AV_OPT_TYPE_CONST, { .i64 = TRANSPOSE_REVERSAL }, 0, 0, FLAGS, "transpose" },
+
     { NULL },
 };
 
@@ -333,7 +373,7 @@ FFFilter ff_vf_vpp_amf = {
     .p.priv_class = &vpp_amf_class,
     .p.flags          = AVFILTER_FLAG_HWDEVICE,
     .priv_size = sizeof(AMFFilterContext),
-    .init          = amf_filter_init,
+    .init          = vpp_amf_init,
     .uninit        = amf_filter_uninit,
     .activate      = amf_filter_activate,
     FILTER_INPUTS(amf_filter_inputs),

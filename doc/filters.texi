@@ -26794,6 +26794,35 @@ Work the same as the identical @ref{scale} filter options.
 @item reset_sar
 Works the same as the identical @ref{scale} filter option.
 
+@item transpose
+Rotate the video. The output size given by @option{w} and @option{h} is the
+size before the rotation. Requires a runtime that supports rotation.
+Deinterlace before a quarter turn: it turns the fields into columns, and
+the output is then marked as progressive.
+The output link negotiates an unspecified chroma sample location. Individual
+frames can still carry the rotated location when no resampling is needed.
+Rotation updates side-by-side and top-and-bottom stereo packing. After
+alignment to the chroma grid, a crop must keep both views and leave their
+boundary at the midpoint of the cropped picture. When resizing packed stereo,
+choose dimensions that split both luma and chroma planes evenly between views.
+Stereo metadata for line-interleaved, column-interleaved, checkerboard and
+side-by-side quincunx packing is discarded.
+On individual frames, a quarter turn clears the horizontal disparity adjustment
+and horizontal field of view. A half-turn negates the adjustment and preserves
+the field of view unless the aligned crop removes columns, in which case it
+clears both. The stream-level stereo metadata of the output loses both values
+for every rotation, since the crop can differ between frames.
+@table @samp
+@item clock
+Rotate by 90 degrees clockwise.
+
+@item cclock
+Rotate by 90 degrees counterclockwise.
+
+@item reversal
+Rotate by 180 degrees.
+@end table
+
 @item in_color_range
 Override input color range.
 
