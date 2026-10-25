@@ -96,6 +96,19 @@ void amf_filter_uninit(AVFilterContext *avctx)
     av_buffer_unref(&ctx->hwframes_out_ref);
 }
 
+static AVRational amf_output_sar(AMFFilterContext *ctx, AVFilterLink *inlink,
+                                 AVFilterLink *outlink, AVRational sar)
+{
+    AVRational in_wh  = { inlink->w, inlink->h };
+    AVRational out_hw = { outlink->h, outlink->w };
+
+    if (ctx->reset_sar)
+        return (AVRational){1, 1};
+    if (!sar.num || ctx->keep_ratio)
+        return sar;
+    return av_mul_q(av_mul_q(out_hw, in_wh), sar);
+}
+
 static int amf_queue_props(AVFilterContext *avctx, const AVFrame *in)
 {
     AMFFilterContext *ctx = avctx->priv;
@@ -173,6 +186,8 @@ static int amf_deliver_output(AVFilterContext *avctx)
             return ret;
         }
         out->pts = pts;
+        out->sample_aspect_ratio = amf_output_sar(ctx, avctx->inputs[0], outlink,
+                                                  out->sample_aspect_ratio);
         if (ctx->outputs_per_input > 1)
             out->duration /= ctx->outputs_per_input;
 
@@ -582,12 +597,8 @@ int amf_init_filter_config(AVFilterLink *outlink, enum AVPixelFormat *in_format)
     outlink->w = ctx->width;
     outlink->h = ctx->height;
 
-    if (ctx->reset_sar)
-        outlink->sample_aspect_ratio = (AVRational){1, 1};
-    else if (inlink->sample_aspect_ratio.num) {
-        outlink->sample_aspect_ratio = av_mul_q((AVRational){outlink->h * inlink->w, outlink->w * inlink->h}, inlink->sample_aspect_ratio);
-    } else
-        outlink->sample_aspect_ratio = inlink->sample_aspect_ratio;
+    outlink->sample_aspect_ratio = amf_output_sar(ctx, inlink, outlink,
+                                                  inlink->sample_aspect_ratio);
 
     hwframes_out->width = outlink->w;
     hwframes_out->height = outlink->h;
