@@ -880,6 +880,16 @@ FATE_MOV_FFMPEG_FFPROBE_SAMPLES-$(call REMUX, MP4 MOV, MATROSKA_DEMUXER HEVC_DEC
                           += fate-mov-dovi-hvce-mkv-to-mp4
 fate-mov-dovi-hvce-mkv-to-mp4: CMD = transcode matroska $(TARGET_SAMPLES)/mkv/dovi-p7-hvce.mkv mp4 "-map 0 -c copy -strict unofficial" "-map 0 -c copy" "-show_entries stream_side_data_list -select_streams v"
 
+# The sample contains two S_VOBSUB tracks whose CodecPrivate the Matroska
+# demuxer passes through as extradata: the first carries a full 16-value
+# palette: line, the second a palette: line with a single value. The muxer
+# must only claim a palette when all 16 values were parsed; for the short
+# line it must not write a palette block at all, as the remaining entries
+# would be uninitialised stack data.
+FATE_MOV_FFMPEG_FFPROBE_SAMPLES-$(call REMUX, MP4 MOV, MATROSKA_DEMUXER) \
+                          += fate-mov-mp4-dvdsub-short-palette
+fate-mov-mp4-dvdsub-short-palette: CMD = transcode matroska $(TARGET_SAMPLES)/mkv/dvdsub-short-palette.mkv mp4 "-map 0 -c copy" "-map 0 -c copy" "-show_entries stream=index,codec_name,extradata_size,extradata_hash -show_data_hash CRC32"
+
 FATE_MOV_FFMPEG_SAMPLES-$(call REMUX, MP4 MOV, H264_PARSER) \
                           += fate-mov-mp4-multiple-stsd-muxing
 fate-mov-mp4-multiple-stsd-muxing: CMD = transcode mov $(TARGET_SAMPLES)/h264/extradata-reload-multi-stsd.mov mp4 "-c:v copy" "-c:v copy"

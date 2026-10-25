@@ -1,0 +1,24 @@
+0c3359d97381777140ff5209de3617c9 *tests/data/fate/mov-mp4-dvdsub-short-palette.mp4
+1293 tests/data/fate/mov-mp4-dvdsub-short-palette.mp4
+#extradata 0:      136, 0xbcae2175
+#extradata 1:       30, 0x8edc084b
+#tb 0: 1/1000
+#media_type 0: subtitle
+#codec_id 0: dvd_subtitle
+#tb 1: 1/1000
+#media_type 1: subtitle
+#codec_id 1: dvd_subtitle
+0,          0,          0,        0,       28, 0x054c0034, F=0x5
+1,          0,          0,        0,       28, 0x054c0034, F=0x5
+[STREAM]
+index=0
+codec_name=dvd_subtitle
+extradata_size=136
+extradata_hash=CRC32:c4ff34e3
+[/STREAM]
+[STREAM]
+index=1
+codec_name=dvd_subtitle
+extradata_size=30
+extradata_hash=CRC32:1a91d8f6
+[/STREAM]
