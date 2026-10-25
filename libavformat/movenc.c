@@ -9263,20 +9263,23 @@ static int mov_create_dvd_sub_decoder_specific_info(MOVTrack *track,
     while (cur && *cur) {
         if (strncmp("palette:", cur, 8) == 0) {
             int i, count;
+            uint32_t tmp[16];
             count = sscanf(cur + 8,
                 "%06"PRIx32", %06"PRIx32", %06"PRIx32", %06"PRIx32", "
                 "%06"PRIx32", %06"PRIx32", %06"PRIx32", %06"PRIx32", "
                 "%06"PRIx32", %06"PRIx32", %06"PRIx32", %06"PRIx32", "
                 "%06"PRIx32", %06"PRIx32", %06"PRIx32", %06"PRIx32"",
-                &palette[ 0], &palette[ 1], &palette[ 2], &palette[ 3],
-                &palette[ 4], &palette[ 5], &palette[ 6], &palette[ 7],
-                &palette[ 8], &palette[ 9], &palette[10], &palette[11],
-                &palette[12], &palette[13], &palette[14], &palette[15]);
+                &tmp[ 0], &tmp[ 1], &tmp[ 2], &tmp[ 3],
+                &tmp[ 4], &tmp[ 5], &tmp[ 6], &tmp[ 7],
+                &tmp[ 8], &tmp[ 9], &tmp[10], &tmp[11],
+                &tmp[12], &tmp[13], &tmp[14], &tmp[15]);
 
-            for (i = 0; i < count; i++) {
-                palette[i] = rgb_to_yuv(palette[i]);
+            if (count == 16) {
+                for (i = 0; i < count; i++) {
+                    palette[i] = rgb_to_yuv(tmp[i]);
+                }
+                have_palette = 1;
             }
-            have_palette = 1;
         } else if (!strncmp("size:", cur, 5)) {
             sscanf(cur + 5, "%dx%d", &width, &height);
             have_size = 1;
