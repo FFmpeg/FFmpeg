@@ -77,6 +77,11 @@ static int amf_filter_config_output(AVFilterLink *outlink)
     enum AVPixelFormat in_format;
     enum AMF_MEMORY_TYPE mem_type = AMF_MEMORY_UNKNOWN;
 
+    if (ctx->tonemapping == AMF_VIDEO_CONVERTER_TONEMAPPING_LINEAR) {
+        av_log(avctx, AV_LOG_ERROR, "tonemap=%d is not supported\n", ctx->tonemapping);
+        return AVERROR(EINVAL);
+    }
+
     ret = amf_init_filter_config(outlink, &in_format);
     if (ret < 0)
         return ret;
@@ -140,6 +145,11 @@ static int amf_filter_config_output(AVFilterLink *outlink)
 
     if (ctx->in_trc != AMF_COLOR_TRANSFER_CHARACTERISTIC_UNDEFINED) {
         AMF_ASSIGN_PROPERTY_INT64(res, ctx->component, AMF_VIDEO_CONVERTER_INPUT_TRANSFER_CHARACTERISTIC, ctx->in_trc);
+    }
+
+    if (ctx->tonemapping != AMF_VIDEO_CONVERTER_TONEMAPPING_UNDEFINED) {
+        AMF_ASSIGN_PROPERTY_INT64(res, ctx->component, AMF_VIDEO_CONVERTER_INPUT_TONEMAPPING, ctx->tonemapping);
+        AMF_RETURN_IF_FALSE(avctx, res == AMF_OK, AVERROR_UNKNOWN, "Failed to set tone mapping: %d\n", res);
     }
 
     sd = av_frame_side_data_get(inlink->side_data, inlink->nb_side_data,
@@ -278,6 +288,12 @@ static const AVOption vpp_amf_options[] = {
     { "smpte2084",      "SMPTE2084",                0,  AV_OPT_TYPE_CONST, { .i64 = AMF_COLOR_TRANSFER_CHARACTERISTIC_SMPTE2084 }, 0, 0, FLAGS, "trc" },
     { "smpte428",       "SMPTE428",                 0,  AV_OPT_TYPE_CONST, { .i64 = AMF_COLOR_TRANSFER_CHARACTERISTIC_SMPTE428 }, 0, 0, FLAGS, "trc" },
     { "arib-std-b67",   "ARIB_STD_B67",             0,  AV_OPT_TYPE_CONST, { .i64 = AMF_COLOR_TRANSFER_CHARACTERISTIC_ARIB_STD_B67 }, 0, 0, FLAGS, "trc" },
+
+    { "tonemap",        "Tone mapping of HDR input to SDR output",  OFFSET(tonemapping), AV_OPT_TYPE_INT, { .i64 = AMF_VIDEO_CONVERTER_TONEMAPPING_UNDEFINED }, AMF_VIDEO_CONVERTER_TONEMAPPING_UNDEFINED, AMF_VIDEO_CONVERTER_TONEMAPPING_REINHARD, FLAGS, "tonemap" },
+    { "copy",           "Copy without tone mapping",            0,  AV_OPT_TYPE_CONST, { .i64 = AMF_VIDEO_CONVERTER_TONEMAPPING_COPY },     0, 0, FLAGS, "tonemap" },
+    { "amd",            "AMD tone mapping",                     0,  AV_OPT_TYPE_CONST, { .i64 = AMF_VIDEO_CONVERTER_TONEMAPPING_AMD },      0, 0, FLAGS, "tonemap" },
+    { "gamma",          "Gamma",                                0,  AV_OPT_TYPE_CONST, { .i64 = AMF_VIDEO_CONVERTER_TONEMAPPING_GAMMA },    0, 0, FLAGS, "tonemap" },
+    { "reinhard",       "Reinhard",                             0,  AV_OPT_TYPE_CONST, { .i64 = AMF_VIDEO_CONVERTER_TONEMAPPING_REINHARD }, 0, 0, FLAGS, "tonemap" },
 
     { "force_original_aspect_ratio", "decrease or increase w/h if necessary to keep the original AR", OFFSET(force_original_aspect_ratio), AV_OPT_TYPE_INT, { .i64 = 0}, 0, SCALE_FORCE_OAR_NB-1, FLAGS, "force_oar" },
     { "disable",  NULL, 0, AV_OPT_TYPE_CONST, {.i64 = SCALE_FORCE_OAR_DISABLE  }, 0, 0, FLAGS, "force_oar" },

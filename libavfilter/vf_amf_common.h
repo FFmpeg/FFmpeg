@@ -47,6 +47,7 @@ typedef struct AMFFilterContext {
     int out_color_range;
     int out_primaries;
     int out_trc;
+    int tonemapping;
     int fill;
     int fill_color;
     int keep_ratio;

@@ -26905,6 +26905,23 @@ ARIB_STD_B67
 
 @end table
 
+@item tonemap
+Tone mapping applied when HDR input is converted to SDR output. By default the
+AMF runtime decides.
+@table @samp
+@item copy
+Copy without tone mapping.
+
+@item amd
+AMD tone mapping.
+
+@item gamma
+Gamma.
+
+@item reinhard
+Reinhard.
+@end table
+
 @item in_primaries
 Override input color primaries.
 
