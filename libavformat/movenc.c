@@ -1928,7 +1928,8 @@ static int mov_write_avid_tag(AVIOContext *pb, MOVTrack *track)
     int display_width = track->par->width;
     const uint8_t *extradata;
 
-    if (track->extradata[track->last_stsd_index] && track->extradata_size[track->last_stsd_index] > 0x29) {
+    /* the header fields read below go up to offset 0x2C */
+    if (track->extradata[track->last_stsd_index] && track->extradata_size[track->last_stsd_index] > 0x2C) {
         if (ff_dnxhd_parse_header_prefix(track->extradata[track->last_stsd_index]) != 0) {
             /* looks like a DNxHD bit stream */
             extradata = track->extradata[track->last_stsd_index];
