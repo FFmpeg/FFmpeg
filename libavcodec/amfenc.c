@@ -22,6 +22,7 @@
 #include "libavutil/imgutils.h"
 #include "libavutil/hwcontext.h"
 #include "libavutil/hwcontext_amf.h"
+#include "libavutil/hwcontext_amf_internal.h"
 #if CONFIG_D3D11VA
 #include "libavutil/hwcontext_d3d11va.h"
 #endif
@@ -453,6 +454,104 @@ static AMF_RESULT amf_release_attached_frame_ref(AMFEncoderContext *ctx, AMFBuff
     return res;
 }
 
+#if CONFIG_D3D11VA || CONFIG_DXVA2
+static void amf_copy_size(const AVFrame *frame, int *width, int *height)
+{
+    const AVHWFramesContext  *frames = (AVHWFramesContext *)frame->hw_frames_ctx->data;
+    const AVPixFmtDescriptor *desc   = av_pix_fmt_desc_get(frames->sw_format);
+
+    *width  = frame->width  & ~((1 << desc->log2_chroma_w) - 1);
+    *height = frame->height & ~((1 << desc->log2_chroma_h) - 1);
+}
+#endif
+
+#if CONFIG_D3D11VA
+static int amf_copy_d3d11_texture(AVCodecContext *avctx, const AVFrame *frame,
+                                  const D3D11_TEXTURE2D_DESC *desc, int index,
+                                  AMFSurface **surface)
+{
+    AMFEncoderContext      *ctx = avctx->priv_data;
+    AVHWDeviceContext      *hw_device_ctx = (AVHWDeviceContext*)ctx->device_ctx_ref->data;
+    AVAMFDeviceContext     *amf_device_ctx = (AVAMFDeviceContext *)hw_device_ctx->hwctx;
+    AVHWFramesContext      *frames = (AVHWFramesContext*)frame->hw_frames_ctx->data;
+    AVD3D11VADeviceContext *d3d11_hwctx = frames->device_ctx->hwctx;
+    ID3D11Texture2D        *texture = (ID3D11Texture2D*)frame->data[0];
+    ID3D11Resource         *dst;
+    D3D11_BOX               box;
+    AMFPlane               *plane;
+    AMF_RESULT              res;
+    int                     w, h;
+
+    res = AMF_IFACE_CALL(amf_device_ctx->context, AllocSurface, AMF_MEMORY_DX11,
+                         ctx->format, frame->width, frame->height, surface);
+    AMF_RETURN_IF_FALSE(ctx, res == AMF_OK, res == AMF_OUT_OF_MEMORY ? AVERROR(ENOMEM) : AVERROR_EXTERNAL,
+                        "AllocSurface() failed with error %d\n", res);
+
+    plane = AMF_IFACE_CALL(*surface, GetPlaneAt, 0);
+    if (!plane) {
+        AMF_IFACE_CALL(*surface, Release);
+        *surface = NULL;
+        av_log(avctx, AV_LOG_ERROR, "GetPlaneAt(0) returned NULL\n");
+        return AVERROR_EXTERNAL;
+    }
+
+    box.left   = 0;
+    box.top    = 0;
+    box.front  = 0;
+    amf_copy_size(frame, &w, &h);
+    box.right  = w;
+    box.bottom = h;
+    box.back   = 1;
+
+    dst = AMF_IFACE_CALL(plane, GetNative);
+
+    d3d11_hwctx->lock(d3d11_hwctx->lock_ctx);
+    d3d11_hwctx->device_context->lpVtbl->CopySubresourceRegion(d3d11_hwctx->device_context,
+        dst, 0, 0, 0, 0, (ID3D11Resource*)texture, index * desc->MipLevels, &box);
+    d3d11_hwctx->unlock(d3d11_hwctx->lock_ctx);
+    return 0;
+}
+#endif
+
+#if CONFIG_DXVA2
+static int amf_copy_dxva2_surface(AVCodecContext *avctx, const AVFrame *frame, AMFSurface **surface)
+{
+    AMFEncoderContext      *ctx = avctx->priv_data;
+    AVHWDeviceContext      *hw_device_ctx = (AVHWDeviceContext*)ctx->device_ctx_ref->data;
+    AVAMFDeviceContext     *amf_device_ctx = (AVAMFDeviceContext *)hw_device_ctx->hwctx;
+    IDirect3DSurface9      *src = (IDirect3DSurface9 *)frame->data[3];
+    RECT                    rect = { 0 };
+    IDirect3DDevice9       *device;
+    AMFPlane               *plane;
+    AMF_RESULT              res;
+    HRESULT                 hr;
+    int                     w, h;
+
+    res = AMF_IFACE_CALL(amf_device_ctx->context, AllocSurface, AMF_MEMORY_DX9,
+                         ctx->format, frame->width, frame->height, surface);
+    AMF_RETURN_IF_FALSE(ctx, res == AMF_OK, res == AMF_OUT_OF_MEMORY ? AVERROR(ENOMEM) : AVERROR_EXTERNAL,
+                        "AllocSurface() failed with error %d\n", res);
+
+    amf_copy_size(frame, &w, &h);
+    rect.right  = w;
+    rect.bottom = h;
+    plane = AMF_IFACE_CALL(*surface, GetPlaneAt, 0);
+    hr = plane ? IDirect3DSurface9_GetDevice(src, &device) : E_FAIL;
+    if (SUCCEEDED(hr)) {
+        hr = IDirect3DDevice9_StretchRect(device, src, &rect, (IDirect3DSurface9 *)AMF_IFACE_CALL(plane, GetNative),
+                                          &rect, D3DTEXF_NONE);
+        IDirect3DDevice9_Release(device);
+    }
+    if (FAILED(hr)) {
+        AMF_IFACE_CALL(*surface, Release);
+        *surface = NULL;
+        av_log(avctx, AV_LOG_ERROR, "Failed to copy the DXVA2 surface: %lx\n", (unsigned long)hr);
+        return AVERROR_EXTERNAL;
+    }
+    return 0;
+}
+#endif
+
 static int amf_submit_frame(AVCodecContext *avctx, AVFrame    *frame, AMFSurface **surface_resubmit)
 {
     AMFEncoderContext      *ctx = avctx->priv_data;
@@ -472,8 +571,21 @@ static int amf_submit_frame(AVCodecContext *avctx, AVFrame    *frame, AMFSurface
             static const GUID AMFTextureArrayIndexGUID = { 0x28115527, 0xe7c3, 0x4b66, { 0x99, 0xd3, 0x4f, 0x2a, 0xe6, 0xb4, 0x7f, 0xaf } };
             ID3D11Texture2D *texture = (ID3D11Texture2D*)frame->data[0]; // actual texture
             int index = (intptr_t)frame->data[1]; // index is a slice in texture array is - set to tell AMF which slice to use
+            AVHWFramesContext *frames;
                 av_assert0(frame->hw_frames_ctx       && avctx->hw_frames_ctx &&
                     frame->hw_frames_ctx->data == avctx->hw_frames_ctx->data);
+            frames = (AVHWFramesContext*)frame->hw_frames_ctx->data;
+            if (ctx->pa_enabled) {
+                D3D11_TEXTURE2D_DESC desc;
+                texture->lpVtbl->GetDesc(texture, &desc);
+                if (!(desc.BindFlags & D3D11_BIND_SHADER_RESOURCE) ||
+                    desc.ArraySize > 1 || frames->initial_pool_size) {
+                    ret = amf_copy_d3d11_texture(avctx, frame, &desc, index, &surface);
+                    if (ret < 0)
+                        return ret;
+                    break;
+                }
+            }
                 texture->lpVtbl->SetPrivateData(texture, &AMFTextureArrayIndexGUID, sizeof(index), &index);
                 res = amf_device_ctx->context->pVtbl->CreateSurfaceFromDX11Native(amf_device_ctx->context, texture, &surface, NULL); // wrap to AMF surface
             AMF_RETURN_IF_FALSE(ctx, res == AMF_OK, AVERROR(ENOMEM), "CreateSurfaceFromDX11Native() failed  with error %d\n", res);
@@ -485,6 +597,13 @@ static int amf_submit_frame(AVCodecContext *avctx, AVFrame    *frame, AMFSurface
     case AV_PIX_FMT_DXVA2_VLD:
         {
             IDirect3DSurface9 *texture = (IDirect3DSurface9 *)frame->data[3]; // actual texture
+            AVHWFramesContext *frames = frame->hw_frames_ctx ? (AVHWFramesContext*)frame->hw_frames_ctx->data : NULL;
+            if (ctx->pa_enabled && frames && frames->initial_pool_size) {
+                ret = amf_copy_dxva2_surface(avctx, frame, &surface);
+                if (ret < 0)
+                    return ret;
+                break;
+            }
                 res = amf_device_ctx->context->pVtbl->CreateSurfaceFromDX9Native(amf_device_ctx->context, texture, &surface, NULL); // wrap to AMF surface
             AMF_RETURN_IF_FALSE(ctx, res == AMF_OK, AVERROR(ENOMEM), "CreateSurfaceFromDX9Native() failed  with error %d\n", res);
                 hw_surface = 1;

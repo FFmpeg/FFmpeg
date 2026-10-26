@@ -54,6 +54,7 @@ typedef struct AMFEncoderContext {
 
     int                 hwsurfaces_in_queue;
     int                 hwsurfaces_in_queue_max;
+    int                 pa_enabled;
     int                 query_timeout_supported;
 
     // helpers to handle async calls

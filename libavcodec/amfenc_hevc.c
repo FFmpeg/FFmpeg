@@ -18,6 +18,7 @@
 
 #include "libavutil/avassert.h"
 #include "libavutil/hwcontext_amf.h"
+#include "libavutil/hwcontext_amf_internal.h"
 #include "libavutil/internal.h"
 #include "libavutil/mem.h"
 #include "libavutil/opt.h"
@@ -488,6 +489,9 @@ static av_cold int amf_encode_init_hevc(AVCodecContext *avctx)
     // init encoder
     res = ctx->encoder->pVtbl->Init(ctx->encoder, ctx->format, avctx->width, avctx->height);
     AMF_RETURN_IF_FALSE(ctx, res == AMF_OK, AVERROR_BUG, "encoder->Init() failed with error %d\n", res);
+
+    res = AMF_IFACE_CALL(ctx->encoder, GetProperty, AMF_VIDEO_ENCODER_HEVC_PRE_ANALYSIS_ENABLE, &var);
+    ctx->pa_enabled = res == AMF_OK && var.type == AMF_VARIANT_BOOL && var.boolValue;
 
     // init dynamic picture control params
     if (ctx->max_au_size != -1) {
