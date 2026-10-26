@@ -129,6 +129,11 @@ static int amf_init_encoder(AVCodecContext *avctx)
     ctx->format = av_av_to_amf_format(pix_fmt);
     AMF_RETURN_IF_FALSE(ctx, ctx->format != AMF_SURFACE_UNKNOWN, AVERROR(EINVAL),
                         "Format %s is not supported\n", av_get_pix_fmt_name(pix_fmt));
+    // TODO: pass YUV420P input to AMF again once GPUOpen-LibrariesAndSDKs/AMF#631
+    // is fixed: with pre-analysis, AMF's conversion of it to NV12 intermittently
+    // stalls or deadlocks the encoder.
+    if (avctx->pix_fmt == AV_PIX_FMT_YUV420P)
+        ctx->format = AMF_SURFACE_NV12;
 
     res = amf_device_ctx->factory->pVtbl->CreateComponent(amf_device_ctx->factory, amf_device_ctx->context, codec_id, &ctx->encoder);
     AMF_RETURN_IF_FALSE(ctx, res == AMF_OK, AVERROR_ENCODER_NOT_FOUND, "CreateComponent(%ls) failed with error %d\n", codec_id, res);
@@ -256,6 +261,22 @@ static int amf_copy_surface(AVCodecContext *avctx, const AVFrame *frame,
         plane = surface->pVtbl->GetPlaneAt(surface, i);
         dst_data[i] = plane->pVtbl->GetNative(plane);
         dst_linesize[i] = plane->pVtbl->GetHPitch(plane);
+    }
+    if (frame->format == AV_PIX_FMT_YUV420P && AMF_IFACE_CALL(surface, GetFormat) == AMF_SURFACE_NV12) {
+        const int chroma_width  = (avctx->width  + 1) >> 1;
+        const int chroma_height = (avctx->height + 1) >> 1;
+        av_image_copy_plane(dst_data[0], dst_linesize[0], frame->data[0], frame->linesize[0],
+                            avctx->width, avctx->height);
+        for (int64_t y = 0; y < chroma_height; y++) {
+            const uint8_t *u = frame->data[1] + y * frame->linesize[1];
+            const uint8_t *v = frame->data[2] + y * frame->linesize[2];
+            uint8_t *uv = dst_data[1] + y * dst_linesize[1];
+            for (int x = 0; x < chroma_width; x++) {
+                uv[2 * x]     = u[x];
+                uv[2 * x + 1] = v[x];
+            }
+        }
+        return 0;
     }
     av_image_copy2(dst_data, dst_linesize,
                    frame->data, frame->linesize, frame->format,
