@@ -336,7 +336,7 @@ static int amf_copy_buffer(AVCodecContext *avctx, AVPacket *pkt, AMFBuffer *buff
                         AVERROR_UNKNOWN, "timestamp_list is empty\n");
 
     // calc dts shift if max_b_frames > 0
-    if ((ctx->max_b_frames > 0 || ((ctx->pa_adaptive_mini_gop == 1) ? true : false)) && ctx->dts_delay == 0) {
+    if ((ctx->max_b_frames > 0 || (ctx->pa_enabled && ctx->pa_adaptive_mini_gop == 1)) && ctx->dts_delay == 0) {
         int64_t timestamp_last = AV_NOPTS_VALUE;
         size_t can_read = av_fifo_can_read(ctx->timestamp_list);
 
@@ -349,6 +349,47 @@ static int amf_copy_buffer(AVCodecContext *avctx, AVPacket *pkt, AMFBuffer *buff
         ctx->dts_delay = timestamp_last - timestamp;
     }
     pkt->dts = timestamp - ctx->dts_delay;
+    return 0;
+}
+
+int ff_amf_init_encoder_component(AVCodecContext *avctx, const wchar_t *pa_enable,
+                                  const wchar_t *adaptive_minigop,
+                                  void (*set_b_frames)(AVCodecContext *avctx,
+                                                       int adaptive_disabled))
+{
+    AMFEncoderContext *ctx = avctx->priv_data;
+    AMFVariantStruct   var = { 0 };
+    AMF_RESULT         res;
+
+    res = AMF_IFACE_CALL(ctx->encoder, Init, ctx->format, avctx->width, avctx->height);
+    if (res != AMF_OK && ctx->preanalysis == -1 &&
+        AMF_IFACE_CALL(ctx->encoder, GetProperty, pa_enable, &var) == AMF_OK &&
+        var.type == AMF_VARIANT_BOOL && var.boolValue) {
+        av_log(avctx, AV_LOG_WARNING, "Init() failed with error %d with pre-analysis, which the usage "
+               "enabled; retrying without it.\n", res);
+        res = AMF_IFACE_CALL(ctx->encoder, Terminate);
+        AMF_RETURN_IF_FALSE(ctx, res == AMF_OK, AVERROR_EXTERNAL,
+                            "encoder->Terminate() failed with error %d\n", res);
+        AMF_ASSIGN_PROPERTY_BOOL(res, ctx->encoder, pa_enable, false);
+        AMF_RETURN_IF_FALSE(ctx, res == AMF_OK, AVERROR_EXTERNAL,
+                            "Disabling pre-analysis failed with error %d\n", res);
+        if (set_b_frames) {
+            int adaptive_disabled = 0;
+            if (AMF_IFACE_CALL(ctx->encoder, HasProperty, adaptive_minigop)) {
+                adaptive_disabled = AMF_IFACE_CALL(ctx->encoder, GetProperty, adaptive_minigop, &var) == AMF_OK &&
+                                    var.type == AMF_VARIANT_BOOL && var.boolValue;
+                AMF_ASSIGN_PROPERTY_BOOL(res, ctx->encoder, adaptive_minigop, false);
+                AMF_RETURN_IF_FALSE(ctx, res == AMF_OK, AVERROR_EXTERNAL,
+                                    "Disabling adaptive mini-GOP failed with error %d\n", res);
+            }
+            set_b_frames(avctx, adaptive_disabled);
+        }
+        res = AMF_IFACE_CALL(ctx->encoder, Init, ctx->format, avctx->width, avctx->height);
+    }
+    AMF_RETURN_IF_FALSE(ctx, res == AMF_OK, AVERROR_BUG, "encoder->Init() failed with error %d\n", res);
+
+    res = AMF_IFACE_CALL(ctx->encoder, GetProperty, pa_enable, &var);
+    ctx->pa_enabled = res == AMF_OK && var.type == AMF_VARIANT_BOOL && var.boolValue;
     return 0;
 }
 

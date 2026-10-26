@@ -192,6 +192,74 @@ static const AVOption options[] = {
 
 };
 
+static void amf_av1_set_b_frames(AVCodecContext *avctx, int adaptive_disabled)
+{
+    AMFEncoderContext *ctx = avctx->priv_data;
+    AMFVariantStruct   is_adaptive_b_frames = { 0 };
+    AMFVariantStruct   var = { 0 };
+    AMF_RESULT         res;
+
+    res = AMF_IFACE_CALL(ctx->encoder, GetProperty, AMF_VIDEO_ENCODER_AV1_ADAPTIVE_MINIGOP, &is_adaptive_b_frames);
+    if (ctx->max_consecutive_b_frames != -1 || ctx->max_b_frames != -1 || is_adaptive_b_frames.boolValue == true) {
+
+        //Get the capability of encoder
+        AMFCaps *encoder_caps = NULL;
+        AMF_IFACE_CALL(ctx->encoder, GetCaps, &encoder_caps);
+        if (encoder_caps != NULL)
+        {
+            res = AMF_IFACE_CALL(encoder_caps, GetProperty, AMF_VIDEO_ENCODER_AV1_CAP_BFRAMES, &var);
+            if (res == AMF_OK) {
+
+                //encoder supports AV1 B-frame
+                if(var.boolValue == true){
+                    //adaptive b-frames is higher priority than max_b_frames
+                    if (is_adaptive_b_frames.boolValue == true)
+                    {
+                        //force AMF_VIDEO_ENCODER_AV1_MAX_CONSECUTIVE_BPICTURES to 3
+                        AMF_ASSIGN_PROPERTY_INT64(res, ctx->encoder, AMF_VIDEO_ENCODER_AV1_MAX_CONSECUTIVE_BPICTURES, 3);
+
+                        if(ctx->pa_lookahead_buffer_depth < 1)
+                        {
+                            //force AMF_PA_LOOKAHEAD_BUFFER_DEPTH to 1 if not set or smaller than 1
+                            AMF_ASSIGN_PROPERTY_INT64(res, ctx->encoder, AMF_PA_LOOKAHEAD_BUFFER_DEPTH, 1);
+                        }
+                    }
+                    else {
+                        if (ctx->max_b_frames != -1) {
+                            //in case user sets B-frames
+                            AMF_ASSIGN_PROPERTY_INT64(res, ctx->encoder, AMF_VIDEO_ENCODER_AV1_B_PIC_PATTERN, ctx->max_b_frames);
+                            if (res != AMF_OK) {
+                                res = AMF_IFACE_CALL(ctx->encoder, GetProperty, AMF_VIDEO_ENCODER_AV1_B_PIC_PATTERN, &var);
+                                av_log(ctx, AV_LOG_WARNING, "B-frames=%d is not supported by this GPU, switched to %d\n", ctx->max_b_frames, (int)var.int64Value);
+                                ctx->max_b_frames = (int)var.int64Value;
+                            }
+                            AMF_ASSIGN_PROPERTY_INT64(res, ctx->encoder, AMF_VIDEO_ENCODER_AV1_MAX_CONSECUTIVE_BPICTURES, ctx->max_b_frames);
+                        }
+                    }
+
+                }
+                //encoder doesn't support AV1 B-frame
+                else {
+                    av_log(ctx, AV_LOG_WARNING, "The current GPU in use does not support AV1 B-frame encoding, there will be no B-frame in bitstream.\n");
+                }
+            } else {
+                //Can't get the capability of encoder
+                av_log(ctx, AV_LOG_WARNING, "Unable to get AV1 B-frame capability.\n");
+                av_log(ctx, AV_LOG_WARNING, "There will be no B-frame in bitstream.\n");
+            }
+
+            AMF_IFACE_CALL(encoder_caps, Release);
+            encoder_caps = NULL;
+        }
+    }
+
+    if (adaptive_disabled && ctx->max_b_frames == -1) {
+        res = AMF_IFACE_CALL(ctx->encoder, GetProperty, AMF_VIDEO_ENCODER_AV1_B_PIC_PATTERN, &var);
+        if (res == AMF_OK)
+            AMF_ASSIGN_PROPERTY_INT64(res, ctx->encoder, AMF_VIDEO_ENCODER_AV1_MAX_CONSECUTIVE_BPICTURES, var.int64Value);
+    }
+}
+
 static av_cold int amf_encode_init_av1(AVCodecContext* avctx)
 {
     int                 ret = 0;
@@ -513,61 +581,7 @@ static av_cold int amf_encode_init_av1(AVCodecContext* avctx)
         }
     }
 
-    // B-Frames
-    AMFVariantStruct    is_adaptive_b_frames = { 0 };
-    res = ctx->encoder->pVtbl->GetProperty(ctx->encoder, AMF_VIDEO_ENCODER_AV1_ADAPTIVE_MINIGOP, &is_adaptive_b_frames);
-    if (ctx->max_consecutive_b_frames != -1 || ctx->max_b_frames != -1 || is_adaptive_b_frames.boolValue == true) {
-
-        //Get the capability of encoder
-        AMFCaps *encoder_caps = NULL;
-        ctx->encoder->pVtbl->GetCaps(ctx->encoder, &encoder_caps);
-        if (encoder_caps != NULL)
-        {
-            res = encoder_caps->pVtbl->GetProperty(encoder_caps, AMF_VIDEO_ENCODER_AV1_CAP_BFRAMES, &var);
-            if (res == AMF_OK) {
-
-                //encoder supports AV1 B-frame
-                if(var.boolValue == true){
-                    //adaptive b-frames is higher priority than max_b_frames
-                    if (is_adaptive_b_frames.boolValue == true)
-                    {
-                        //force AMF_VIDEO_ENCODER_AV1_MAX_CONSECUTIVE_BPICTURES to 3
-                        AMF_ASSIGN_PROPERTY_INT64(res, ctx->encoder, AMF_VIDEO_ENCODER_AV1_MAX_CONSECUTIVE_BPICTURES, 3);
-
-                        if(ctx->pa_lookahead_buffer_depth < 1)
-                        {
-                            //force AMF_PA_LOOKAHEAD_BUFFER_DEPTH to 1 if not set or smaller than 1
-                            AMF_ASSIGN_PROPERTY_INT64(res, ctx->encoder, AMF_PA_LOOKAHEAD_BUFFER_DEPTH, 1);
-                        }
-                    }
-                    else {
-                        if (ctx->max_b_frames != -1) {
-                            //in case user sets B-frames
-                            AMF_ASSIGN_PROPERTY_INT64(res, ctx->encoder, AMF_VIDEO_ENCODER_AV1_B_PIC_PATTERN, ctx->max_b_frames);
-                            if (res != AMF_OK) {
-                                res = ctx->encoder->pVtbl->GetProperty(ctx->encoder, AMF_VIDEO_ENCODER_AV1_B_PIC_PATTERN, &var);
-                                av_log(ctx, AV_LOG_WARNING, "B-frames=%d is not supported by this GPU, switched to %d\n", ctx->max_b_frames, (int)var.int64Value);
-                                ctx->max_b_frames = (int)var.int64Value;
-                            }
-                            AMF_ASSIGN_PROPERTY_INT64(res, ctx->encoder, AMF_VIDEO_ENCODER_AV1_MAX_CONSECUTIVE_BPICTURES, ctx->max_b_frames);
-                        }
-                    }
-
-                }
-                //encoder doesn't support AV1 B-frame
-                else {
-                    av_log(ctx, AV_LOG_WARNING, "The current GPU in use does not support AV1 B-frame encoding, there will be no B-frame in bitstream.\n");
-                }
-            } else {
-                //Can't get the capability of encoder
-                av_log(ctx, AV_LOG_WARNING, "Unable to get AV1 B-frame capability.\n");
-                av_log(ctx, AV_LOG_WARNING, "There will be no B-frame in bitstream.\n");
-            }
-
-            encoder_caps->pVtbl->Release(encoder_caps);
-            encoder_caps = NULL;
-        }
-    }
+    amf_av1_set_b_frames(avctx, 0);
 
     // Wait inside QueryOutput() if supported by the driver
     AMF_ASSIGN_PROPERTY_INT64(res, ctx->encoder, AMF_VIDEO_ENCODER_AV1_QUERY_TIMEOUT, 1);
@@ -577,11 +591,10 @@ static av_cold int amf_encode_init_av1(AVCodecContext* avctx)
     ff_amf_fit_async_depth(avctx, ctx);
 
     // init encoder
-    res = ctx->encoder->pVtbl->Init(ctx->encoder, ctx->format, avctx->width, avctx->height);
-    AMF_RETURN_IF_FALSE(ctx, res == AMF_OK, AVERROR_BUG, "encoder->Init() failed with error %d\n", res);
-
-    res = AMF_IFACE_CALL(ctx->encoder, GetProperty, AMF_VIDEO_ENCODER_AV1_PRE_ANALYSIS_ENABLE, &var);
-    ctx->pa_enabled = res == AMF_OK && var.type == AMF_VARIANT_BOOL && var.boolValue;
+    ret = ff_amf_init_encoder_component(avctx, AMF_VIDEO_ENCODER_AV1_PRE_ANALYSIS_ENABLE,
+                                        AMF_VIDEO_ENCODER_AV1_ADAPTIVE_MINIGOP, amf_av1_set_b_frames);
+    if (ret < 0)
+        return ret;
 
     // init dynamic picture control params
     if (ctx->min_qp_i != -1) {
