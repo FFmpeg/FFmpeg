@@ -2421,16 +2421,23 @@ static int dash_read_header(AVFormatContext *s)
     return 0;
 }
 
+static int representation_needed(const struct representation *pls)
+{
+    int needed = !pls->nb_assoc_stream;
+
+    for (int j = 0; j < pls->nb_assoc_stream; j++)
+        needed |= pls->assoc_stream[j]->discard < AVDISCARD_ALL;
+
+    return needed;
+}
+
 static void recheck_discard_flags(AVFormatContext *s, struct representation **p, int n)
 {
     int i, j;
 
     for (i = 0; i < n; i++) {
         struct representation *pls = p[i];
-        int needed = !pls->nb_assoc_stream;
-
-        for (int j = 0; j < pls->nb_assoc_stream; j++)
-            needed |= pls->assoc_stream[j]->discard < AVDISCARD_ALL;
+        int needed = representation_needed(pls);
 
         if (needed && !pls->ctx) {
             pls->cur_seg_offset = 0;
