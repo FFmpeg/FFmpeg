@@ -323,8 +323,8 @@ static void draw_sample_cline_rgba_scale(uint8_t *buf, int height, int linesize,
                                          int *prev_y,
                                          const uint8_t color[4], int h)
 {
-    const int start = (height - h) / 2;
-    const int end   = start + h;
+    const int start = (height - FFMIN(h, height)) / 2;
+    const int end   = start + FFMIN(h, height);
     uint8_t *bufk = buf + start * linesize;
     for (int k = start; k < end; k++, bufk += linesize) {
         bufk[0] += color[0];
@@ -339,8 +339,8 @@ static void draw_sample_cline_rgba_full(uint8_t *buf, int height, int linesize,
                                          const uint8_t color[4], int h)
 {
     uint32_t clr = AV_RN32(color);
-    const int start = (height - h) / 2;
-    const int end   = start + h;
+    const int start = (height - FFMIN(h, height)) / 2;
+    const int end   = start + FFMIN(h, height);
     uint8_t *bufk = buf + start * linesize;
     for (int k = start; k < end; k++, bufk += linesize)
         AV_WN32(bufk, clr);
@@ -391,8 +391,8 @@ static void draw_sample_cline_gray(uint8_t *buf, int height, int linesize,
                                    const uint8_t color[4], int h)
 {
     int k;
-    const int start = (height - h) / 2;
-    const int end   = start + h;
+    const int start = (height - FFMIN(h, height)) / 2;
+    const int end   = start + FFMIN(h, height);
     for (k = start; k < end; k++)
         buf[k * linesize] += color[0];
 }
