@@ -77,7 +77,7 @@ typedef struct ShowWavesContext {
     AVRational rate;
     char *colors;
     int buf_idx;
-    int16_t *buf_idy;    /* y coordinate of previous sample for each channel */
+    int *buf_idy;        /* y coordinate of previous sample for each channel */
     int16_t *history;
     int history_nb_samples;
     int history_index;
@@ -93,7 +93,7 @@ typedef struct ShowWavesContext {
 
     int (*get_h)(int16_t sample, int height);
     void (*draw_sample)(uint8_t *buf, int height, int linesize,
-                        int16_t *prev_y, const uint8_t color[4], int h);
+                        int *prev_y, const uint8_t color[4], int h);
 
     /* single picture */
     int single_pic;
@@ -218,7 +218,7 @@ static int get_cbrt_h2(int16_t sample, int height)
 }
 
 static void draw_sample_point_rgba_scale(uint8_t *buf, int height, int linesize,
-                                         int16_t *prev_y,
+                                         int *prev_y,
                                          const uint8_t color[4], int h)
 {
     if (h >= 0 && h < height) {
@@ -230,7 +230,7 @@ static void draw_sample_point_rgba_scale(uint8_t *buf, int height, int linesize,
 }
 
 static void draw_sample_point_rgba_full(uint8_t *buf, int height, int linesize,
-                                   int16_t *prev_y,
+                                   int *prev_y,
                                    const uint8_t color[4], int h)
 {
     uint32_t clr = AV_RN32(color);
@@ -239,14 +239,14 @@ static void draw_sample_point_rgba_full(uint8_t *buf, int height, int linesize,
 }
 
 static void draw_sample_line_rgba_scale(uint8_t *buf, int height, int linesize,
-                                        int16_t *prev_y,
+                                        int *prev_y,
                                         const uint8_t color[4], int h)
 {
     int start   = height/2;
     int end     = av_clip(h, 0, height-1);
     uint8_t *bufk;
     if (start > end)
-        FFSWAP(int16_t, start, end);
+        FFSWAP(int, start, end);
     bufk = buf + start * linesize;
     for (int k = start; k < end; k++, bufk += linesize) {
         bufk[0] += color[0];
@@ -257,7 +257,7 @@ static void draw_sample_line_rgba_scale(uint8_t *buf, int height, int linesize,
 }
 
 static void draw_sample_line_rgba_full(uint8_t *buf, int height, int linesize,
-                                       int16_t *prev_y,
+                                       int *prev_y,
                                        const uint8_t color[4], int h)
 {
     int start   = height/2;
@@ -265,14 +265,14 @@ static void draw_sample_line_rgba_full(uint8_t *buf, int height, int linesize,
     uint32_t clr = AV_RN32(color);
     uint8_t *bufk;
     if (start > end)
-        FFSWAP(int16_t, start, end);
+        FFSWAP(int, start, end);
     bufk = buf + start * linesize;
     for (int k = start; k < end; k++, bufk += linesize)
         AV_WN32(bufk, clr);
 }
 
 static void draw_sample_p2p_rgba_scale(uint8_t *buf, int height, int linesize,
-                                       int16_t *prev_y,
+                                       int *prev_y,
                                        const uint8_t color[4], int h)
 {
     if (h >= 0 && h < height) {
@@ -281,11 +281,11 @@ static void draw_sample_p2p_rgba_scale(uint8_t *buf, int height, int linesize,
         buf[h * linesize + 2] += color[2];
         buf[h * linesize + 3] += color[3];
         if (*prev_y && h != *prev_y) {
-            int start = *prev_y;
+            int start = av_clip(*prev_y, -1, height);
             uint8_t *bufk;
             int end = av_clip(h, 0, height-1);
             if (start > end)
-                FFSWAP(int16_t, start, end);
+                FFSWAP(int, start, end);
             bufk = buf + (start + 1) * linesize;
             for (int k = start + 1; k < end; k++, bufk += linesize) {
                 bufk[0] += color[0];
@@ -299,18 +299,18 @@ static void draw_sample_p2p_rgba_scale(uint8_t *buf, int height, int linesize,
 }
 
 static void draw_sample_p2p_rgba_full(uint8_t *buf, int height, int linesize,
-                                      int16_t *prev_y,
+                                      int *prev_y,
                                       const uint8_t color[4], int h)
 {
     uint32_t clr = AV_RN32(color);
     if (h >= 0 && h < height) {
         AV_WN32(buf + h * linesize, clr);
         if (*prev_y && h != *prev_y) {
-            int start = *prev_y;
+            int start = av_clip(*prev_y, -1, height);
             uint8_t *bufk;
             int end = av_clip(h, 0, height-1);
             if (start > end)
-                FFSWAP(int16_t, start, end);
+                FFSWAP(int, start, end);
             bufk = buf + (start + 1) * linesize;
             for (int k = start + 1; k < end; k++, bufk += linesize)
                 AV_WN32(bufk, clr);
@@ -320,7 +320,7 @@ static void draw_sample_p2p_rgba_full(uint8_t *buf, int height, int linesize,
 }
 
 static void draw_sample_cline_rgba_scale(uint8_t *buf, int height, int linesize,
-                                         int16_t *prev_y,
+                                         int *prev_y,
                                          const uint8_t color[4], int h)
 {
     const int start = (height - h) / 2;
@@ -335,7 +335,7 @@ static void draw_sample_cline_rgba_scale(uint8_t *buf, int height, int linesize,
 }
 
 static void draw_sample_cline_rgba_full(uint8_t *buf, int height, int linesize,
-                                         int16_t *prev_y,
+                                         int *prev_y,
                                          const uint8_t color[4], int h)
 {
     uint32_t clr = AV_RN32(color);
@@ -347,7 +347,7 @@ static void draw_sample_cline_rgba_full(uint8_t *buf, int height, int linesize,
 }
 
 static void draw_sample_point_gray(uint8_t *buf, int height, int linesize,
-                                   int16_t *prev_y,
+                                   int *prev_y,
                                    const uint8_t color[4], int h)
 {
     if (h >= 0 && h < height)
@@ -355,30 +355,30 @@ static void draw_sample_point_gray(uint8_t *buf, int height, int linesize,
 }
 
 static void draw_sample_line_gray(uint8_t *buf, int height, int linesize,
-                                  int16_t *prev_y,
+                                  int *prev_y,
                                   const uint8_t color[4], int h)
 {
     int k;
     int start   = height/2;
     int end     = av_clip(h, 0, height-1);
     if (start > end)
-        FFSWAP(int16_t, start, end);
+        FFSWAP(int, start, end);
     for (k = start; k < end; k++)
         buf[k * linesize] += color[0];
 }
 
 static void draw_sample_p2p_gray(uint8_t *buf, int height, int linesize,
-                                 int16_t *prev_y,
+                                 int *prev_y,
                                  const uint8_t color[4], int h)
 {
     int k;
     if (h >= 0 && h < height) {
         buf[h * linesize] += color[0];
         if (*prev_y && h != *prev_y) {
-            int start = *prev_y;
+            int start = av_clip(*prev_y, -1, height);
             int end = av_clip(h, 0, height-1);
             if (start > end)
-                FFSWAP(int16_t, start, end);
+                FFSWAP(int, start, end);
             for (k = start + 1; k < end; k++)
                 buf[k * linesize] += color[0];
         }
@@ -387,7 +387,7 @@ static void draw_sample_p2p_gray(uint8_t *buf, int height, int linesize,
 }
 
 static void draw_sample_cline_gray(uint8_t *buf, int height, int linesize,
-                                   int16_t *prev_y,
+                                   int *prev_y,
                                    const uint8_t color[4], int h)
 {
     int k;
@@ -711,7 +711,7 @@ static int showwaves_filter_frame(AVFilterLink *inlink, AVFrame *insamples)
     const AVRational i_n = av_inv_q(showwaves->n);
     const AVRational u_q = av_make_q(1, 1);
     const AVRational z_q = av_make_q(0, 1);
-    int16_t *buf_idy = showwaves->buf_idy;
+    int *buf_idy = showwaves->buf_idy;
     int idx = showwaves->history_index;
     int buf_idx = showwaves->buf_idx;
     const uint8_t *fg = showwaves->fg;
