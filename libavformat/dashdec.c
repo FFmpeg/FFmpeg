@@ -125,6 +125,7 @@ struct representation {
     uint32_t init_sec_buf_read_offset;
     int64_t cur_timestamp;
     int is_restart_needed;
+    int eof;
 };
 
 typedef struct DASHContext {
@@ -2035,6 +2036,7 @@ static void close_demux_for_component(struct representation *pls)
     memset(&pls->pb, 0x00, sizeof(pls->pb));
     pls->ctx->pb = NULL;
     avformat_close_input(&pls->ctx);
+    pls->eof = 0;
 }
 
 static int reopen_demux_for_component(AVFormatContext *s, struct representation *pls)
@@ -2461,7 +2463,7 @@ static int dash_read_packet(AVFormatContext *s, AVPacket *pkt)
 
     for (i = 0; i < c->n_videos; i++) {
         rep = c->videos[i];
-        if (!rep->ctx)
+        if (!rep->ctx || rep->eof)
             continue;
         if (!cur || rep->cur_timestamp < mints) {
             cur = rep;
@@ -2470,7 +2472,7 @@ static int dash_read_packet(AVFormatContext *s, AVPacket *pkt)
     }
     for (i = 0; i < c->n_audios; i++) {
         rep = c->audios[i];
-        if (!rep->ctx)
+        if (!rep->ctx || rep->eof)
             continue;
         if (!cur || rep->cur_timestamp < mints) {
             cur = rep;
@@ -2480,7 +2482,7 @@ static int dash_read_packet(AVFormatContext *s, AVPacket *pkt)
 
     for (i = 0; i < c->n_subtitles; i++) {
         rep = c->subtitles[i];
-        if (!rep->ctx)
+        if (!rep->ctx || rep->eof)
             continue;
         if (!cur || rep->cur_timestamp < mints) {
             cur = rep;
@@ -2506,12 +2508,8 @@ static int dash_read_packet(AVFormatContext *s, AVPacket *pkt)
             ff_format_io_close(cur->parent, &cur->input);
             ret = reopen_demux_for_component(s, cur);
         } else if (ret == AVERROR_EOF) {
-            close_demux_for_component(cur);
-            ff_format_io_close(cur->parent, &cur->input);
+            cur->eof = 1;
             av_log(s, AV_LOG_DEBUG, "EOF on stream_index %d\n", cur->stream_index);
-            // prevent recheck_discard_flags() from re-enabling the component
-            for (int i = 0; i < cur->nb_assoc_stream; i++)
-                cur->assoc_stream[i]->discard = AVDISCARD_ALL;
             return FFERROR_REDO;
         }
     }
@@ -2543,6 +2541,7 @@ static int dash_seek(AVFormatContext *s, struct representation *pls, int64_t see
     if (pls->n_fragments == 1) {
         pls->cur_timestamp = 0;
         pls->cur_seg_offset = 0;
+        pls->eof = 0;
         if (dry_run)
             return 0;
         ff_read_frame_flush(pls->ctx);
