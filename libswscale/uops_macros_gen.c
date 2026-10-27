@@ -200,7 +200,7 @@ static int register_flags(SwsContext *ctx, const SwsOpList *ops, SwsUOpFlags fla
     if (!uops)
         return AVERROR(ENOMEM);
 
-    int ret = ff_sws_ops_translate(ctx, ops, flags, uops);
+    int ret = ff_sws_ops_translate(ctx, ops, flags | SWS_UOP_FLAG_NO_DATA, uops);
     if (ret < 0)
         goto fail;
 
