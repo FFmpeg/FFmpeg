@@ -57,5 +57,45 @@ fate-dash-seek-zero: CMD = framecrc -codec_whitelist mp3 -ss 0 -i $(TARGET_PATH)
 fate-dash-seek-reference: CMD = framecrc -codec_whitelist mp3 -i $(TARGET_PATH)/tests/data/dash_seek.mpd -c copy
 fate-dash-seek-reference: REF = $(SRC_PATH)/tests/ref/fate/dash-seek-zero
 
+tests/data/dash_mixed_0.mp4: DASH_MIXED_FLAGS = -movflags +dash+global_sidx
+tests/data/dash_mixed_1.mp4: DASH_MIXED_FLAGS = -t 1.2 -movflags +dash
+tests/data/dash_mixed_0.mp4 tests/data/dash_mixed_1.mp4: TAG = GEN
+tests/data/dash_mixed_0.mp4 tests/data/dash_mixed_1.mp4: ffmpeg$(PROGSSUF)$(EXESUF) | tests/data
+	$(M)$(TARGET_EXEC) $(TARGET_PATH)/$< -nostdin -loglevel error -y \
+	-filter_complex "testsrc2=size=128x72:rate=25:duration=3" \
+	-c:v mpeg4 -g 18 -threads 1 -idct simple -dct fastint -bitexact \
+	$(DASH_MIXED_FLAGS) $(TARGET_PATH)/$@
+
+tests/data/dash_mixed.mpd: TAG = GEN
+tests/data/dash_mixed.mpd: tests/data/dash_mixed_0.mp4 tests/data/dash_mixed_1.mp4 tests/data/dash_seek.mpd | tests/data
+	$(M)printf '%s\n' \
+	'<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" profiles="urn:mpeg:dash:profile:full:2011" type="static" mediaPresentationDuration="PT3S" minBufferTime="PT1S"><Period>' \
+	'<AdaptationSet mimeType="video/mp4"><Representation id="0" bandwidth="400000"><BaseURL>dash_mixed_0.mp4</BaseURL></Representation></AdaptationSet>' \
+	'<AdaptationSet mimeType="video/mp4"><Representation id="1" bandwidth="400000"><BaseURL>dash_mixed_1.mp4</BaseURL></Representation></AdaptationSet>' \
+	'<AdaptationSet mimeType="audio/mp4"><Representation id="2" bandwidth="8000"><SegmentList timescale="1000" duration="1000" startNumber="1">' \
+	'<Initialization sourceURL="dash_seek_init.mp4"/><SegmentURL media="dash_seek_1.m4s"/><SegmentURL media="dash_seek_2.m4s"/><SegmentURL media="dash_seek_3.m4s"/>' \
+	'</SegmentList></Representation></AdaptationSet>' \
+	'<AdaptationSet mimeType="audio/mp4"><Representation id="3" bandwidth="8000"><SegmentTemplate timescale="1000" initialization="dash_seek_init.mp4" media="dash_seek_$$Number$$.m4s">' \
+	'<SegmentTimeline><S t="0" d="1000" r="2"/></SegmentTimeline></SegmentTemplate></Representation></AdaptationSet>' \
+	'</Period></MPD>' > $@
+
+DASH_VIDEO_COMPONENTS = TESTSRC2_FILTER MPEG4_ENCODER MP4_MUXER DASH_DEMUXER MOV_DEMUXER FILE_PROTOCOL
+DASH_MIXED_COMPONENTS = $(DASH_VIDEO_COMPONENTS) SINE_FILTER LAVFI_INDEV PCM_S16LE_DECODER MP2FIXED_ENCODER DASH_MUXER MPEG4_DECODER
+FATE_DASHENC_LAVFI-$(call ALLYES, $(DASH_MIXED_COMPONENTS) FRAMECRC_MUXER PIPE_PROTOCOL) += fate-dash-mixed-seek fate-dash-mixed-loop
+fate-dash-mixed-seek fate-dash-mixed-loop: tests/data/dash_mixed.mpd
+fate-dash-mixed-seek: CMD = framecrc -ss 2.5 -i $(TARGET_PATH)/tests/data/dash_mixed.mpd -map 0 -c copy
+fate-dash-mixed-loop: CMD = framecrc -stream_loop 1 -i $(TARGET_PATH)/tests/data/dash_mixed.mpd -map 0:1 -map 0:2 -t 3.5 -c copy
+
+tests/data/dash_single.mpd: TAG = GEN
+tests/data/dash_single.mpd: ffmpeg$(PROGSSUF)$(EXESUF) | tests/data
+	$(M)$(TARGET_EXEC) $(TARGET_PATH)/$< -nostdin -loglevel error \
+	-filter_complex "sine=sample_rate=16000:duration=3" \
+	-c:a mp2fixed -b:a 8k -bitexact -f dash -seg_duration 1 -single_file 1 $(TARGET_PATH)/$@
+
+FATE_DASHENC_LAVFI-$(call ALLYES, SINE_FILTER MP2FIXED_ENCODER DASH_MUXER MP4_MUXER DASH_DEMUXER MOV_DEMUXER FILE_PROTOCOL FRAMECRC_MUXER PIPE_PROTOCOL) += fate-dash-single-file
+fate-dash-single-file: tests/data/dash_single.mpd
+fate-dash-single-file: CMD = framecrc -i $(TARGET_PATH)/tests/data/dash_single.mpd -c copy
+fate-dash-single-file: REF = $(SRC_PATH)/tests/ref/fate/dash-seek-zero
+
 FATE_FFMPEG += $(FATE_DASHENC_LAVFI-yes)
 fate-dashenc: $(FATE_DASHENC_LAVFI-yes)
