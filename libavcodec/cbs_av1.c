@@ -1207,7 +1207,7 @@ static int cbs_av1_write_obu(CodedBitstreamContext *ctx,
     flush_put_bits(pbc);
     av_assert0(data_pos <= start_pos);
 
-    if (8 * obu->obu_size > put_bits_left(pbc))
+    if (obu->obu_size > put_bits_left(pbc) / 8)
         return AVERROR(ENOSPC);
 
     if (obu->obu_size > 0) {
