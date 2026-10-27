@@ -959,6 +959,7 @@ static int parse_manifest_representation(AVFormatContext *s, const char *url,
         }
     }
     rep->parent = s;
+    rep->first_seq_no = 1;
     representation_segmenttemplate_node = find_child_node_by_name(representation_node, "SegmentTemplate");
     representation_baseurl_node = find_child_node_by_name(representation_node, "BaseURL");
     representation_segmentlist_node = find_child_node_by_name(representation_node, "SegmentList");
