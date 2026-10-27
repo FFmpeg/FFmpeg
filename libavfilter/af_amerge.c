@@ -93,16 +93,16 @@ static int query_formats(AVFilterContext *ctx)
             av_log(ctx, AV_LOG_INFO, "Using \"%s\" for input %d\n", buf, i + 1);
         }
         s->in[i].nb_ch = inlayout[i]->nb_channels;
+        if (s->in[i].nb_ch > SWR_CH_MAX - nb_ch) {
+            av_log(ctx, AV_LOG_ERROR, "Too many channels (max %d)\n", SWR_CH_MAX);
+            return AVERROR(EINVAL);
+        }
         for (int j = 0; j < s->in[i].nb_ch; j++) {
             enum AVChannel id = av_channel_layout_channel_from_index(inlayout[i], j);
             if (id >= 0 && id < 64)
                 outmask |= (1ULL << id);
         }
         nb_ch += s->in[i].nb_ch;
-    }
-    if (nb_ch > SWR_CH_MAX) {
-        av_log(ctx, AV_LOG_ERROR, "Too many channels (max %d)\n", SWR_CH_MAX);
-        return AVERROR(EINVAL);
     }
     if (av_popcount64(outmask) != nb_ch) {
         av_log(ctx, AV_LOG_WARNING,
