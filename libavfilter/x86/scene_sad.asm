@@ -28,7 +28,7 @@ SECTION .text
 
 
 %macro SAD_INIT 0
-cglobal scene_sad, 6, 7, 2, src1, stride1, src2, stride2, width, end, x
+cglobal scene_sad, 6, 7, 3, src1, stride1, src2, stride2, width, end, x
     add     src1q, widthq
     add     src2q, widthq
     neg    widthq
@@ -42,7 +42,9 @@ cglobal scene_sad, 6, 7, 2, src1, stride1, src2, stride2, width, end, x
 
     .loop:
         movu            m0, [src1q + xq]
-        psadbw          m0, [src2q + xq]
+        ; PSADBW requires an aligned memory operand.
+        movu            m2, [src2q + xq]
+        psadbw          m0, m2
         paddq           m1, m0
         add             xq, mmsize
     jl .loop
