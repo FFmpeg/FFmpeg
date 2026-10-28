@@ -1938,10 +1938,18 @@ static int update_init_section(struct representation *pls)
     return 0;
 }
 
+static int is_whole_file(const struct representation *pls)
+{
+    return pls->cur_seg && !pls->init_sec_data_len &&
+           !pls->cur_seg->url_offset && pls->cur_seg->size < 0;
+}
+
 static int64_t seek_data(void *opaque, int64_t offset, int whence)
 {
     struct representation *v = opaque;
-    if (v->n_fragments && !v->init_sec_data_len) {
+    /* Avoid seeking for non-whole files, where an "offset" does not correspond
+     * to a position in the input. AVIO sets 0 position at "offset" of the input. */
+    if (is_whole_file(v)) {
         return avio_seek(v->input, offset, whence);
     }
 
