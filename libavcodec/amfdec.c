@@ -578,6 +578,8 @@ static int amf_amfsurface_to_avframe(AVCodecContext *avctx, AMFSurface* surface,
         format_amf = surface->pVtbl->GetFormat(surface);
         avctx->sw_pix_fmt = av_amf_to_av_format(format_amf);
         frame->hw_frames_ctx = av_buffer_ref(avctx->hw_frames_ctx);
+        if (!frame->hw_frames_ctx)
+            return AVERROR(ENOMEM);
     } else {
         ret = surface->pVtbl->Convert(surface, AMF_MEMORY_HOST);
         AMF_RETURN_IF_FALSE(avctx, ret == AMF_OK, AVERROR_UNKNOWN, "Convert(amf::AMF_MEMORY_HOST) failed with error %d\n", ret);
@@ -618,19 +620,23 @@ static int amf_amfsurface_to_avframe(AVCodecContext *avctx, AMFSurface* surface,
     return 0;
 }
 
-static AMF_RESULT amf_receive_frame(AVCodecContext *avctx, AVFrame *frame)
+static int amf_receive_frame(AVCodecContext *avctx, AVFrame *frame)
 {
     AMFDecoderContext *ctx = avctx->priv_data;
-    AMF_RESULT          ret = AMF_OK;
+    AMF_RESULT          res;
     AMFSurface          *surface = NULL;
     AMFData             *data_out = NULL;
+    int                 ret;
 
-    ret = ctx->decoder->pVtbl->QueryOutput(ctx->decoder, &data_out);
-    if (ret != AMF_OK && ret != AMF_REPEAT) {
-        return ret;
+    res = ctx->decoder->pVtbl->QueryOutput(ctx->decoder, &data_out);
+    if (res != AMF_OK && res != AMF_REPEAT) {
+        if (res == AMF_EOF)
+            return AVERROR_EOF;
+        av_log(avctx, AV_LOG_ERROR, "Unknown result from QueryOutput %d\n", res);
+        return AVERROR_EXTERNAL;
     }
     if (data_out == NULL) {
-        return AMF_REPEAT;
+        return AVERROR(EAGAIN);
     }
 
     if (data_out) {
@@ -641,14 +647,13 @@ static AMF_RESULT amf_receive_frame(AVCodecContext *avctx, AVFrame *frame)
     }
 
     ret = amf_amfsurface_to_avframe(avctx, surface, frame);
-    AMF_GOTO_FAIL_IF_FALSE(avctx, ret >= 0, AMF_FAIL, "Failed to convert AMFSurface to AVFrame = %d\n", ret);
-    return AMF_OK;
-fail:
+    if (ret >= 0)
+        return 0;
+    av_log(avctx, AV_LOG_ERROR, "Failed to convert AMFSurface to AVFrame = %d\n", ret);
 
-    if (surface) {
+    if (surface && !frame->buf[0])
         surface->pVtbl->Release(surface);
-        surface = NULL;
-    }
+    av_frame_unref(frame);
     return ret;
 }
 
@@ -701,6 +706,7 @@ static int amf_decode_frame(AVCodecContext *avctx, struct AVFrame *frame)
     AMFBuffer           *buf;
     AMF_RESULT          res;
     int                 got_frame = 0;
+    int                 err;
     AVPacket            *avpkt = ctx->in_pkt;
 
     if (!ctx->decoder)
@@ -755,13 +761,10 @@ static int amf_decode_frame(AVCodecContext *avctx, struct AVFrame *frame)
         }
     }
 
-    res = amf_receive_frame(avctx, frame);
-    if (res == AMF_OK)
+    err = amf_receive_frame(avctx, frame);
+    if (err == 0) {
         got_frame = 1;
-    else if (res == AMF_REPEAT)
-        // decoder has no output yet
-        res = AMF_OK;
-    else if (res == AMF_EOF) {
+    } else if (err == AVERROR_EOF) {
         // drain is complete
         ctx->drain = 0;
         if(ctx->resolution_changed){
@@ -791,8 +794,8 @@ static int amf_decode_frame(AVCodecContext *avctx, struct AVFrame *frame)
                 return ret;
         } else
             return AVERROR_EOF;
-    } else {
-        av_log(avctx, AV_LOG_ERROR, "Unknown result from QueryOutput %d\n", res);
+    } else if (err != AVERROR(EAGAIN)) {
+        return err;
     }
     return got_frame ? 0 : AVERROR(EAGAIN);
 }
