@@ -124,7 +124,6 @@ struct representation {
     uint32_t init_sec_data_len;
     uint32_t init_sec_buf_read_offset;
     int64_t cur_timestamp;
-    int is_restart_needed;
     int eof;
 };
 
@@ -2021,14 +2020,6 @@ restart:
         goto end;
     }
     ret = read_from_url(v, v->cur_seg, buf, buf_size);
-    if (ret > 0)
-        goto end;
-
-    if (c->is_live || v->cur_seq_no < v->last_seq_no) {
-        if (!v->is_restart_needed)
-            v->cur_seq_no++;
-        v->is_restart_needed = 1;
-    }
 
 end:
     return ret;
@@ -2106,6 +2097,8 @@ static int reopen_demux_for_component(AVFormatContext *s, struct representation 
         goto fail;
     }
 
+    if (!c->is_live && pls->n_fragments == 1 && is_whole_file(pls))
+        pls->pb.pub.seekable = pls->input->seekable;
     pls->ctx->pb = &pls->pb.pub;
     pls->ctx->io_open  = nested_io_open;
 
@@ -2523,10 +2516,11 @@ static int dash_read_packet(AVFormatContext *s, AVPacket *pkt)
             pkt->stream_index += cur->stream_index;
             return 0;
         }
-        if (cur->is_restart_needed) {
+        if ((ret == AVERROR_EOF || cur->pb.pub.eof_reached) &&
+            (c->is_live || cur->cur_seq_no < cur->last_seq_no)) {
+            cur->cur_seq_no++;
             cur->cur_seg_offset = 0;
             cur->init_sec_buf_read_offset = 0;
-            cur->is_restart_needed = 0;
             ff_format_io_close(cur->parent, &cur->input);
             ret = reopen_demux_for_component(s, cur);
         } else if (ret == AVERROR_EOF) {
@@ -2616,7 +2610,6 @@ set_seq_num:
     pls->cur_timestamp = 0;
     pls->cur_seg_offset = 0;
     pls->init_sec_buf_read_offset = 0;
-    pls->is_restart_needed = 0;
     ret = dry_run ? 0 : reopen_demux_for_component(s, pls);
 
     return ret;
