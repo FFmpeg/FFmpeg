@@ -287,6 +287,7 @@ static av_cold void uninit(AVFilterContext *ctx)
     AudioBitScopeContext *s = ctx->priv;
 
     av_frame_free(&s->outpicref);
+    av_freep(&s->fg);
 }
 
 static const AVFilterPad inputs[] = {
