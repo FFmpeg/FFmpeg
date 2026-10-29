@@ -3023,6 +3023,8 @@ static void recheck_discard_flags(AVFormatContext *s)
             pls->needed = 1;
             pls->cur_seq_no = select_cur_seq_no(c, pls);
             reset_reading(pls);
+            for (int j = 0; j < pls->n_main_streams; j++)
+                ff_read_frame_flush_stream(s, pls->main_streams[j]);
             if (c->cur_timestamp != AV_NOPTS_VALUE) {
                 /* catch up */
                 pls->seek_timestamp = av_sat_add64(c->cur_timestamp,
