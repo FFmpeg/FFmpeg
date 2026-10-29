@@ -2984,6 +2984,36 @@ static int hls_read_header(AVFormatContext *s)
     return 0;
 }
 
+static void reset_reading(struct playlist *pls)
+{
+    AVIOContext *const pb = &pls->pb.pub;
+
+    ff_format_io_close(pls->parent, &pls->input);
+    pls->input_read_done = 0;
+    pls->first_read_seq_no = -1;
+    ff_format_io_close(pls->parent, &pls->input_next);
+    pls->input_next_requested = 0;
+    av_packet_unref(pls->pkt);
+    pb->eof_reached = 0;
+    /* Clear any buffered data */
+    pb->buf_end = pb->buf_ptr = pb->buffer;
+    /* Reset the pos, to let the mpegts/mov demuxer know we've seeked. */
+    pb->pos = 0;
+    /* Flush the packet queue of the subdemuxer. */
+    if (pls->ctx) {
+        ff_read_frame_flush(pls->ctx);
+        for (int i = 0; i < (int)pls->ctx->nb_streams; i++)
+            ffstream(pls->ctx->streams[i])->pts_wrap_reference = AV_NOPTS_VALUE;
+    }
+    if (pls->is_subtitle) {
+        avformat_close_input(&pls->ctx);
+        free_subtitle_cues(pls);
+    }
+
+    /* Reset the init segment so it's re-fetched and served appropriately */
+    pls->cur_init_section = NULL;
+}
+
 static int recheck_discard_flags(AVFormatContext *s, int first)
 {
     HLSContext *c = s->priv_data;
@@ -3435,33 +3465,9 @@ static int hls_read_seek(AVFormatContext *s, int stream_index,
         ffstream(s->streams[i])->pts_wrap_reference = AV_NOPTS_VALUE;
 
     for (i = 0; i < c->n_playlists; i++) {
-        /* Reset reading */
         struct playlist *pls = c->playlists[i];
-        AVIOContext *const pb = &pls->pb.pub;
-        ff_format_io_close(pls->parent, &pls->input);
-        pls->input_read_done = 0;
-        pls->first_read_seq_no = -1;
-        ff_format_io_close(pls->parent, &pls->input_next);
-        pls->input_next_requested = 0;
-        av_packet_unref(pls->pkt);
-        pb->eof_reached = 0;
-        /* Clear any buffered data */
-        pb->buf_end = pb->buf_ptr = pb->buffer;
-        /* Reset the pos, to let the mpegts/mov demuxer know we've seeked. */
-        pb->pos = 0;
-        /* Flush the packet queue of the subdemuxer. */
-        if (pls->ctx) {
-            ff_read_frame_flush(pls->ctx);
-            for (j = 0; j < (int)pls->ctx->nb_streams; j++)
-                ffstream(pls->ctx->streams[j])->pts_wrap_reference = AV_NOPTS_VALUE;
-        }
-        if (pls->is_subtitle) {
-            avformat_close_input(&pls->ctx);
-            free_subtitle_cues(pls);
-        }
 
-        /* Reset the init segment so it's re-fetched and served appropriately */
-        pls->cur_init_section = NULL;
+        reset_reading(pls);
 
         /* The discard in hls_read_packet compares this playlist's packet DTS
          * against seek_timestamp, but seek_timestamp is on c->first_timestamp's
