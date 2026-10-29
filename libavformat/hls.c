@@ -2771,10 +2771,10 @@ static int hls_read_header(AVFormatContext *s)
         }
     }
 
-    for (i = 0; i < c->n_variants; i++) {
-        if (c->variants[i]->playlists[0]->n_segments == 0) {
-            av_log(s, AV_LOG_WARNING, "Empty segment [%s]\n", c->variants[i]->playlists[0]->url);
-            c->variants[i]->playlists[0]->broken = 1;
+    for (i = 0; i < c->n_playlists; i++) {
+        if (c->playlists[i]->n_segments == 0) {
+            av_log(s, AV_LOG_WARNING, "Empty segment [%s]\n", c->playlists[i]->url);
+            c->playlists[i]->broken = 1;
         }
     }
 
