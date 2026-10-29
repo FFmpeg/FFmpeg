@@ -195,8 +195,7 @@ struct playlist {
 
     /* Media Initialization Sections (EXT-X-MAP) associated with this
      * playlist, if any. */
-    int n_init_sections;
-    struct segment **init_sections;
+    struct AVTreeNode *init_sections;
     int is_subtitle; /* Indicates if it's a subtitle playlist */
 
     /* Some HLS streams repeat the current timed-ID3 metadata at every segment
@@ -311,16 +310,17 @@ static void free_segment_list(struct playlist *pls)
     pls->n_segments = 0;
 }
 
-static void free_init_section_list(struct playlist *pls)
+static void free_init_section(struct segment *sec)
 {
-    int i;
-    for (i = 0; i < pls->n_init_sections; i++) {
-        av_freep(&pls->init_sections[i]->key);
-        av_freep(&pls->init_sections[i]->url);
-        av_freep(&pls->init_sections[i]);
-    }
-    av_freep(&pls->init_sections);
-    pls->n_init_sections = 0;
+    av_free(sec->key);
+    av_free(sec->url);
+    av_free(sec);
+}
+
+static int free_init_section_entry(void *opaque, void *elem)
+{
+    free_init_section(elem);
+    return 0;
 }
 
 static void free_cue_list(AVPacket ***cues, int *n_cues)
@@ -346,7 +346,8 @@ static void free_playlist_list(HLSContext *c)
     for (i = 0; i < c->n_playlists; i++) {
         struct playlist *pls = c->playlists[i];
         free_segment_list(pls);
-        free_init_section_list(pls);
+        av_tree_enumerate(pls->init_sections, NULL, NULL, free_init_section_entry);
+        av_tree_destroy(pls->init_sections);
         free_subtitle_cues(pls);
         av_freep(&pls->main_streams);
         av_freep(&pls->renditions);
@@ -544,8 +545,29 @@ struct init_section_info {
     char byterange[32];
 };
 
-static struct segment *new_init_section(struct playlist *pls,
-                                        struct init_section_info *info,
+static int cmp_init_section(const void *a, const void *b)
+{
+    const struct segment *sa = a, *sb = b;
+    int cmp = strcmp(sa->url, sb->url);
+
+    if (cmp)
+        return cmp;
+    if (sa->url_offset != sb->url_offset)
+        return FFDIFFSIGN(sa->url_offset, sb->url_offset);
+    if (sa->size != sb->size)
+        return FFDIFFSIGN(sa->size, sb->size);
+    if (sa->key_type != sb->key_type)
+        return FFDIFFSIGN(sa->key_type, sb->key_type);
+    if (sa->key_type == KEY_NONE)
+        return 0;
+    cmp = strcmp(sa->key, sb->key);
+    /* SAMPLE-AES sections are read in the clear, so only AES-128 uses the IV. */
+    if (cmp || sa->key_type != KEY_AES_128)
+        return cmp;
+    return memcmp(sa->iv, sb->iv, sizeof(sa->iv));
+}
+
+static struct segment *new_init_section(struct init_section_info *info,
                                         const char *url_base)
 {
     struct segment *sec;
@@ -587,8 +609,6 @@ static struct segment *new_init_section(struct playlist *pls,
         /* the entire file is the init section */
         sec->size = -1;
     }
-
-    dynarray_add(&pls->init_sections, &pls->n_init_sections, sec);
 
     return sec;
 }
@@ -1149,37 +1169,52 @@ static int parse_playlist(HLSContext *c, const char *url,
                 pls->type = PLS_TYPE_VOD;
         } else if (av_strstart(line, "#EXT-X-MAP:", &ptr)) {
             struct init_section_info info = {{0}};
+            struct segment *sec;
             ret = ensure_playlist(c, &pls, url);
             if (ret < 0)
                 goto fail;
             ff_parse_key_value(ptr, handle_init_section_args, &info);
-            cur_init_section = new_init_section(pls, &info, url);
-            if (!cur_init_section) {
+            sec = new_init_section(&info, url);
+            if (!sec) {
                 ret = AVERROR(ENOMEM);
                 goto fail;
             }
-            cur_init_section->key_type = key_type;
+            sec->key_type = key_type;
             if (has_iv) {
-                memcpy(cur_init_section->iv, iv, sizeof(iv));
+                memcpy(sec->iv, iv, sizeof(iv));
             } else {
                 int64_t seq = pls->start_seq_no + pls->n_segments;
-                memset(cur_init_section->iv, 0, sizeof(cur_init_section->iv));
-                AV_WB64(cur_init_section->iv + 8, seq);
+                memset(sec->iv, 0, sizeof(sec->iv));
+                AV_WB64(sec->iv + 8, seq);
             }
 
             if (key_type != KEY_NONE) {
                 ff_make_absolute_url(tmp_str, sizeof(tmp_str), url, key);
                 if (!tmp_str[0]) {
+                    free_init_section(sec);
                     ret = AVERROR_INVALIDDATA;
                     goto fail;
                 }
-                cur_init_section->key = av_strdup(tmp_str);
-                if (!cur_init_section->key) {
+                sec->key = av_strdup(tmp_str);
+                if (!sec->key) {
+                    free_init_section(sec);
                     ret = AVERROR(ENOMEM);
                     goto fail;
                 }
+            }
+
+            cur_init_section = av_tree_find(pls->init_sections, sec, cmp_init_section, NULL);
+            if (cur_init_section) {
+                free_init_section(sec);
             } else {
-                cur_init_section->key = NULL;
+                struct AVTreeNode *node = av_tree_node_alloc();
+                if (!node) {
+                    free_init_section(sec);
+                    ret = AVERROR(ENOMEM);
+                    goto fail;
+                }
+                av_tree_insert(&pls->init_sections, sec, cmp_init_section, &node);
+                cur_init_section = sec;
             }
 
         } else if (av_strstart(line, "#EXT-X-START:", &ptr)) {
