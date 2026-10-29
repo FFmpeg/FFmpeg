@@ -222,7 +222,7 @@ struct rendition {
 };
 
 struct variant {
-    int bandwidth;
+    uint64_t bandwidth;
 
     /* every variant contains at least the main Media Playlist in index 0 */
     int n_playlists;
@@ -467,7 +467,7 @@ fail:
 }
 
 struct variant_info {
-    char bandwidth[20];
+    char bandwidth[21];
     /* variant group ids: */
     char audio[MAX_FIELD_LEN];
     char video[MAX_FIELD_LEN];
@@ -489,7 +489,8 @@ static struct variant *new_variant(HLSContext *c, struct variant_info *info,
         return NULL;
 
     if (info) {
-        var->bandwidth = atoi(info->bandwidth);
+        if (av_isdigit(info->bandwidth[0]))
+            var->bandwidth = strtoull(info->bandwidth, NULL, 10);
         strcpy(var->audio_group, info->audio);
         strcpy(var->video_group, info->video);
         strcpy(var->subtitles_group, info->subtitles);
@@ -2569,11 +2570,20 @@ static int64_t select_cur_seq_no(HLSContext *c, struct playlist *pls)
     return pls->start_seq_no;
 }
 
+static void set_variant_bitrate(AVDictionary **metadata, uint64_t bandwidth)
+{
+    char value[21];
+
+    snprintf(value, sizeof(value), "%"PRIu64, bandwidth);
+    av_dict_set(metadata, "variant_bitrate", value, 0);
+}
+
 static void add_stream_to_programs(AVFormatContext *s, struct playlist *pls, AVStream *stream)
 {
     HLSContext *c = s->priv_data;
     int i, j;
-    int bandwidth = -1;
+    const struct variant *first = NULL;
+    int same_bandwidth = 1;
 
     for (i = 0; i < c->n_variants; i++) {
         struct variant *v = c->variants[i];
@@ -2584,15 +2594,15 @@ static void add_stream_to_programs(AVFormatContext *s, struct playlist *pls, AVS
 
             av_program_add_stream_index(s, i, stream->index);
 
-            if (bandwidth == -1)
-                bandwidth = v->bandwidth;
-            else if (bandwidth != v->bandwidth)
-                bandwidth = -2; /* stream in multiple variants with different bandwidths */
+            if (!first)
+                first = v;
+            else if (first->bandwidth != v->bandwidth)
+                same_bandwidth = 0;
         }
     }
 
-    if (bandwidth >= 0)
-        av_dict_set_int(&stream->metadata, "variant_bitrate", bandwidth, 0);
+    if (first && same_bandwidth)
+        set_variant_bitrate(&stream->metadata, first->bandwidth);
 }
 
 static int set_stream_info_from_input_stream(AVStream *st, struct playlist *pls, AVStream *ist)
@@ -2804,7 +2814,7 @@ static int hls_read_header(AVFormatContext *s)
         program = av_new_program(s, i);
         if (!program)
             return AVERROR(ENOMEM);
-        av_dict_set_int(&program->metadata, "variant_bitrate", v->bandwidth, 0);
+        set_variant_bitrate(&program->metadata, v->bandwidth);
     }
 
     /* Select the starting segments */
