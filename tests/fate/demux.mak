@@ -315,7 +315,7 @@ fate-hls-shared-renditions-demux: CMD = ffprobe_demux $(TARGET_PATH)/tests/data/
 tests/data/hls-start-master.m3u8: TAG = GEN
 tests/data/hls-start-master.m3u8: ffmpeg$(PROGSSUF)$(EXESUF) | tests/data
 	$(M)$(TARGET_EXEC) $(TARGET_PATH)/$< -nostdin \
-        -f lavfi -i "aevalsrc=0:s=16000:d=0.576" -c:a mp2fixed -flags +bitexact -muxdelay 0 -muxpreload 0 \
+        -filter_complex "aevalsrc=0:s=16000:d=0.576" -c:a mp2fixed -flags +bitexact -muxdelay 0 -muxpreload 0 \
         -f hls -hls_time 0.144 -hls_list_size 0 -hls_flags omit_endlist \
         -hls_segment_filename $(TARGET_PATH)/tests/data/hls-start-%d.ts \
         $(TARGET_PATH)/tests/data/hls-start-rendition.m3u8 2>/dev/null
@@ -329,7 +329,7 @@ FATE_HLS_START = fate-hls-start-master-demux  \
                  fate-hls-start-media-demux   \
                  fate-hls-start-endlist-demux
 
-FATE_HLS_START-$(call FILTERDEMDECENCMUX, AEVALSRC ARESAMPLE, HLS MPEGTS, MP2 MP3FLOAT PCM_F64LE, MP2FIXED, HLS MPEGTS, LAVFI_INDEV MPEGAUDIO_PARSER) += $(FATE_HLS_START)
+FATE_HLS_START-$(call FILTERDEMDECENCMUX, AEVALSRC ARESAMPLE, HLS MPEGTS, MP2 MP3FLOAT, MP2FIXED, HLS MPEGTS, MPEGAUDIO_PARSER) += $(FATE_HLS_START)
 FATE_FFMPEG_FFPROBE += $(FATE_HLS_START-yes)
 $(FATE_HLS_START): tests/data/hls-start-master.m3u8
 fate-hls-start-master-demux: CMD = ffprobe_demux $(TARGET_PATH)/tests/data/hls-start-master.m3u8 -prefer_x_start 1 -max_reload 1
