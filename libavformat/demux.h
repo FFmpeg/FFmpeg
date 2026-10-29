@@ -245,6 +245,12 @@ int ff_read_packet(AVFormatContext *s, AVPacket *pkt);
 void ff_read_frame_flush(AVFormatContext *s);
 
 /**
+ * Reset the read state of one stream as ff_read_frame_flush() does for all
+ * of them, without flushing the packet queue.
+ */
+void ff_read_frame_flush_stream(AVFormatContext *s, AVStream *st);
+
+/**
  * Perform a binary search using av_index_search_timestamp() and
  * FFInputFormat.read_timestamp().
  *

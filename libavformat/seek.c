@@ -854,36 +854,39 @@ FF_ENABLE_DEPRECATION_WARNINGS
     return ret;
 }
 
+void ff_read_frame_flush_stream(AVFormatContext *s, AVStream *st)
+{
+    FFStream *const sti = ffstream(st);
+
+    if (sti->parser) {
+        av_parser_close(sti->parser);
+        sti->parser = NULL;
+    }
+    sti->last_IP_pts = AV_NOPTS_VALUE;
+    sti->last_dts_for_order_check = AV_NOPTS_VALUE;
+    if (sti->first_dts == AV_NOPTS_VALUE)
+        sti->cur_dts = RELATIVE_TS_BASE;
+    else
+        /* We set the current DTS to an unspecified origin. */
+        sti->cur_dts = AV_NOPTS_VALUE;
+
+    sti->probe_packets = s->max_probe_packets;
+
+    for (int j = 0; j < MAX_REORDER_DELAY + 1; j++)
+        sti->pts_buffer[j] = AV_NOPTS_VALUE;
+
+    sti->skip_samples = 0;
+    sti->seek_discard = 0;
+}
+
 /** Flush the frame reader. */
 void ff_read_frame_flush(AVFormatContext *s)
 {
     ff_flush_packet_queue(s);
 
     /* Reset read state for each stream. */
-    for (unsigned i = 0; i < s->nb_streams; i++) {
-        AVStream *const st  = s->streams[i];
-        FFStream *const sti = ffstream(st);
-
-        if (sti->parser) {
-            av_parser_close(sti->parser);
-            sti->parser = NULL;
-        }
-        sti->last_IP_pts = AV_NOPTS_VALUE;
-        sti->last_dts_for_order_check = AV_NOPTS_VALUE;
-        if (sti->first_dts == AV_NOPTS_VALUE)
-            sti->cur_dts = RELATIVE_TS_BASE;
-        else
-            /* We set the current DTS to an unspecified origin. */
-            sti->cur_dts = AV_NOPTS_VALUE;
-
-        sti->probe_packets = s->max_probe_packets;
-
-        for (int j = 0; j < MAX_REORDER_DELAY + 1; j++)
-            sti->pts_buffer[j] = AV_NOPTS_VALUE;
-
-        sti->skip_samples = 0;
-        sti->seek_discard = 0;
-    }
+    for (unsigned i = 0; i < s->nb_streams; i++)
+        ff_read_frame_flush_stream(s, s->streams[i]);
 }
 
 int avformat_flush(AVFormatContext *s)
