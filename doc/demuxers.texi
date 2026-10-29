@@ -620,7 +620,8 @@ Enabled by default.
 
 @item http_multiple
 Use multiple HTTP connections for downloading HTTP segments.
-Enabled by default for HTTP/1.1 servers.
+Enabled by default for unencrypted segments on HTTP/1.1 servers.
+Set to 1 to also prefetch AES-128 segments whose key is already cached.
 
 @item http_seekable
 Use HTTP partial requests for downloading HTTP segments.

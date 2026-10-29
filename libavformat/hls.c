@@ -287,6 +287,7 @@ typedef struct HLSContext {
     int max_reload;
     int http_persistent;
     int http_multiple;
+    int prefetch_aes128;
     int http_seekable;
     int seg_max_retry;
     AVIOContext *playlist_pb;
@@ -2049,8 +2050,14 @@ restart:
     }
 
     seg = next_segment(v);
+    /* A segment with another key is not opened ahead of time. Fetching the
+     * key would delay the current segment and replace the key its packets
+     * are decrypted with when it is SAMPLE-AES. */
     if (c->http_multiple == 1 && !v->input_next_requested &&
-        seg && seg->key_type == KEY_NONE && av_strstart(seg->url, "http", NULL) &&
+        seg && (seg->key_type == KEY_NONE ||
+                (seg->key_type == KEY_AES_128 && c->prefetch_aes128 &&
+                 !strcmp(seg->key, v->key_url))) &&
+        av_strstart(seg->url, "http", NULL) &&
         !segment_continues(current_segment(v), seg, v->input_end)) {
         ret = open_input(c, v, seg, &v->input_next, &v->input_next_end);
         if (ret < 0) {
@@ -2692,6 +2699,7 @@ static int hls_read_header(AVFormatContext *s)
     c->ctx                = s;
     c->interrupt_callback = &s->interrupt_callback;
 
+    c->prefetch_aes128 = c->http_multiple == 1;
     c->first_packet = 1;
     c->first_timestamp = AV_NOPTS_VALUE;
     c->first_timestamp_pls = NULL;
