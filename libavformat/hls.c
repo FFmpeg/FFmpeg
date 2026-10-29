@@ -607,7 +607,7 @@ static void handle_init_section_args(void *context, const char *key,
 }
 
 struct start_info {
-    char time_offset[MAX_FIELD_LEN];
+    char time_offset[MAX_URL_SIZE];
 };
 
 static void handle_start_args(void *context, const char *key,
