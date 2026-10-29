@@ -76,11 +76,18 @@ static const AVOption crypto_options[] = {
     { NULL }
 };
 
+static void *crypto_child_next(void *obj, void *prev)
+{
+    CryptoContext *c = obj;
+    return prev ? NULL : c->hd;
+}
+
 static const AVClass crypto_class = {
     .class_name     = "crypto",
     .item_name      = av_default_item_name,
     .option         = crypto_options,
     .version        = LIBAVUTIL_VERSION_INT,
+    .child_next     = crypto_child_next,
 };
 
 static int set_aes_arg(URLContext *h, uint8_t **buf, int *buf_len,
