@@ -79,6 +79,7 @@ typedef struct CropContext {
     int  w;             ///< width of the cropped area
     int  h;             ///< height of the cropped area
     int in_w, in_h;     ///< input size the cropped area was computed for
+    int margin_w, margin_h; ///< part of the input size already cropped off, for hardware frames
 
     AVRational out_sar; ///< output sample aspect ratio
     int keep_aspect;    ///< keep display aspect ratio when cropping
@@ -134,10 +135,12 @@ static int config_crop_area(AVFilterLink *link)
     int ret;
     const char *expr;
     double res;
+    int in_w = link->w - s->margin_w;
+    int in_h = link->h - s->margin_h;
 
-    s->var_values[VAR_IN_W]  = s->var_values[VAR_IW] = ctx->inputs[0]->w;
-    s->var_values[VAR_IN_H]  = s->var_values[VAR_IH] = ctx->inputs[0]->h;
-    s->var_values[VAR_A]     = (float) link->w / link->h;
+    s->var_values[VAR_IN_W]  = s->var_values[VAR_IW] = in_w;
+    s->var_values[VAR_IN_H]  = s->var_values[VAR_IH] = in_h;
+    s->var_values[VAR_A]     = (float) in_w / in_h;
     s->var_values[VAR_SAR]   = link->sample_aspect_ratio.num ? av_q2d(link->sample_aspect_ratio) : 1;
     s->var_values[VAR_DAR]   = s->var_values[VAR_A] * s->var_values[VAR_SAR];
     s->var_values[VAR_HSUB]  = 1<<pix_desc->log2_chroma_w;
@@ -189,18 +192,18 @@ static int config_crop_area(AVFilterLink *link)
 
     if (s->keep_aspect) {
         AVRational dar = av_mul_q(link->sample_aspect_ratio,
-                                  (AVRational){ link->w, link->h });
+                                  (AVRational){ in_w, in_h });
         av_reduce(&s->out_sar.num, &s->out_sar.den,
                   (int64_t)dar.num * s->h, (int64_t)dar.den * s->w, INT_MAX);
     } else
         s->out_sar = link->sample_aspect_ratio;
 
     av_log(ctx, AV_LOG_VERBOSE, "w:%d h:%d sar:%d/%d -> w:%d h:%d sar:%d/%d\n",
-           link->w, link->h, link->sample_aspect_ratio.num, link->sample_aspect_ratio.den,
+           in_w, in_h, link->sample_aspect_ratio.num, link->sample_aspect_ratio.den,
            s->w, s->h, s->out_sar.num, s->out_sar.den);
 
     if (s->w <= 0 || s->h <= 0 ||
-        s->w > link->w || s->h > link->h) {
+        s->w > in_w || s->h > in_h) {
         av_log(ctx, AV_LOG_ERROR,
                "Invalid too big or non positive size for width '%d' or height '%d'\n",
                s->w, s->h);
@@ -208,8 +211,8 @@ static int config_crop_area(AVFilterLink *link)
     }
 
     /* set default, required in the case the first computed value for x/y is NAN */
-    s->x = (link->w - s->w) / 2;
-    s->y = (link->h - s->h) / 2;
+    s->x = (in_w - s->w) / 2;
+    s->y = (in_h - s->h) / 2;
     if (!s->exact) {
         s->x &= ~((1 << s->hsub) - 1);
         s->y &= ~((1 << s->vsub) - 1);
@@ -274,11 +277,20 @@ static int filter_frame(AVFilterLink *link, AVFrame *frame)
     AVFilterContext *ctx = link->dst;
     CropContext *s = ctx->priv;
     const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(link->format);
+    int margin_w = 0, margin_h = 0;
     int i, ret;
 
-    if (frame->width != s->in_w || frame->height != s->in_h) {
+    if (desc->flags & AV_PIX_FMT_FLAG_HWACCEL) {
+        margin_w = frame->crop_left + frame->crop_right;
+        margin_h = frame->crop_top  + frame->crop_bottom;
+    }
+
+    if (frame->width != s->in_w || frame->height != s->in_h ||
+        margin_w != s->margin_w || margin_h != s->margin_h) {
         link->w = frame->width;
         link->h = frame->height;
+        s->margin_w = margin_w;
+        s->margin_h = margin_h;
         if ((ret = config_crop_area(link)) < 0 ||
             (ret = config_output(ctx->outputs[0])) < 0) {
             s->in_w = -1;
@@ -302,10 +314,10 @@ static int filter_frame(AVFilterLink *link, AVFrame *frame)
         s->x = 0;
     if (s->y < 0)
         s->y = 0;
-    if ((unsigned)s->x + (unsigned)s->w > link->w)
-        s->x = link->w - s->w;
-    if ((unsigned)s->y + (unsigned)s->h > link->h)
-        s->y = link->h - s->h;
+    if ((unsigned)s->x + (unsigned)s->w > frame->width - margin_w)
+        s->x = frame->width - margin_w - s->w;
+    if ((unsigned)s->y + (unsigned)s->h > frame->height - margin_h)
+        s->y = frame->height - margin_h - s->h;
     if (!s->exact) {
         s->x &= ~((1 << s->hsub) - 1);
         s->y &= ~((1 << s->vsub) - 1);
@@ -318,8 +330,8 @@ static int filter_frame(AVFilterLink *link, AVFrame *frame)
     if (desc->flags & AV_PIX_FMT_FLAG_HWACCEL) {
         frame->crop_top   += s->y;
         frame->crop_left  += s->x;
-        frame->crop_bottom = frame->height - frame->crop_top - frame->crop_bottom - s->h;
-        frame->crop_right  = frame->width  - frame->crop_left - frame->crop_right - s->w;
+        frame->crop_bottom = frame->height - frame->crop_top - s->h;
+        frame->crop_right  = frame->width  - frame->crop_left - s->w;
     } else {
         frame->width  = s->w;
         frame->height = s->h;

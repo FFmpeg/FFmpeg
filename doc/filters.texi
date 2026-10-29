@@ -10853,12 +10853,12 @@ It accepts the following parameters:
 @item w, out_w
 The width of the output video. It defaults to @code{iw}.
 This expression is evaluated during the filter configuration, when the
-@samp{w} or @samp{out_w} command is sent, or when the input frame size changes.
+@samp{w} or @samp{out_w} command is sent, or when the input size changes.
 
 @item h, out_h
 The height of the output video. It defaults to @code{ih}.
 This expression is evaluated during the filter configuration, when the
-@samp{h} or @samp{out_h} command is sent, or when the input frame size changes.
+@samp{h} or @samp{out_h} command is sent, or when the input size changes.
 
 @item x
 The horizontal position, in the input video, of the left edge of the output
@@ -10892,7 +10892,9 @@ each new frame.
 
 @item in_w
 @item in_h
-The input width and height.
+The input width and height. For a hardware frame that is already cropped,
+they are the size of the visible part, and @var{x} and @var{y} are
+relative to it. A command uses the visible size of the last frame.
 
 @item iw
 @item ih
