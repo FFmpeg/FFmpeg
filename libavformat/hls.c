@@ -2001,12 +2001,13 @@ restart:
         if (ret)
             return ret;
 
-        if (c->http_multiple == 1 && v->input_next_requested) {
+        if (c->http_multiple == 1 && v->input_next_requested && v->input_next) {
             FFSWAP(AVIOContext *, v->input, v->input_next);
             FFSWAP(int64_t, v->input_end, v->input_next_end);
             v->input_next_requested = 0;
             ret = 0;
         } else {
+            v->input_next_requested = 0;
             ret = open_input(c, v, seg, &v->input, &v->input_end);
         }
         if (ret < 0) {
@@ -2054,9 +2055,10 @@ restart:
             av_log(v->parent, AV_LOG_WARNING, "Failed to open segment %"PRId64" of playlist %d\n",
                    v->cur_seq_no + 1,
                    v->index);
-        } else {
-            v->input_next_requested = 1;
+            ff_format_io_close(v->parent, &v->input_next);
         }
+        /* After a failure the segment is opened when it is reached. */
+        v->input_next_requested = 1;
     }
 
     if (v->init_sec_buf_read_offset < v->init_sec_data_len) {
