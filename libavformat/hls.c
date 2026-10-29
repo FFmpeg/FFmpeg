@@ -1170,13 +1170,11 @@ static int parse_playlist(HLSContext *c, const char *url,
             if (key_type != KEY_NONE) {
                 ff_make_absolute_url(tmp_str, sizeof(tmp_str), url, key);
                 if (!tmp_str[0]) {
-                    av_free(cur_init_section);
                     ret = AVERROR_INVALIDDATA;
                     goto fail;
                 }
                 cur_init_section->key = av_strdup(tmp_str);
                 if (!cur_init_section->key) {
-                    av_free(cur_init_section);
                     ret = AVERROR(ENOMEM);
                     goto fail;
                 }
