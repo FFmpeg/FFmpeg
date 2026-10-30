@@ -10272,7 +10272,12 @@ static int mov_write_trailer(AVFormatContext *s)
         MOVTrack *trk = &mov->tracks[i];
         if (trk->par->codec_id == AV_CODEC_ID_MOV_TEXT &&
             !trk->last_sample_is_subtitle_end) {
-            if ((res = mov_write_subtitle_end_packet(s, i, trk->track_duration)) < 0)
+            int64_t end = trk->start_dts != AV_NOPTS_VALUE
+                ? av_sat_add64(trk->start_dts, trk->track_duration)
+                : trk->track_duration;
+            if (trk->dts_shift != AV_NOPTS_VALUE)
+                end = av_sat_sub64(end, trk->dts_shift);
+            if ((res = mov_write_subtitle_end_packet(s, i, end)) < 0)
                 return res;
             trk->last_sample_is_subtitle_end = 1;
         }
