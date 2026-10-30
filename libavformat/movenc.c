@@ -8652,17 +8652,55 @@ static int mov_write_packet(AVFormatContext *s, AVPacket *pkt)
          *
          * 3) See mov_write_trailer for how the final end sample is
          * handled.
+         *
+         * 4) Split long empty intervals before check_pkt's signed duration
+         * limit when the next packet belongs to this subtitle track. Adding
+         * intermediate samples for another track can alter fragment timing.
          */
         for (i = 0; i < mov->nb_tracks; i++) {
             MOVTrack *trk = &mov->tracks[i];
-            int ret;
+            int64_t dts, end;
+            int ret, end_written = 0;
 
-            if (trk->par->codec_id == AV_CODEC_ID_MOV_TEXT &&
-                trk->track_duration < pkt->dts &&
-                (trk->entry == 0 || !trk->last_sample_is_subtitle_end)) {
-                ret = mov_write_subtitle_end_packet(s, i, trk->track_duration);
+            if (trk->par->codec_id != AV_CODEC_ID_MOV_TEXT ||
+                pkt->dts == AV_NOPTS_VALUE)
+                continue;
+
+            dts = av_rescale_q(pkt->dts, s->streams[pkt->stream_index]->time_base,
+                               (AVRational){1, trk->timescale});
+            if (trk->dts_shift != AV_NOPTS_VALUE)
+                dts = av_sat_add64(dts, trk->dts_shift);
+            end = trk->start_dts != AV_NOPTS_VALUE
+                ? av_sat_add64(trk->start_dts, trk->track_duration) : 0;
+            while (end < dts) {
+                int64_t previous_end = end;
+                int splitting = 0;
+
+                if (!end_written &&
+                    (trk->entry == 0 || !trk->last_sample_is_subtitle_end)) {
+                    if (trk->start_dts != AV_NOPTS_VALUE)
+                        end = av_sat_add64(trk->start_dts, trk->track_duration);
+                } else if (pkt->stream_index == trk->st->index &&
+                           av_sat_sub64(dts, end) >= INT_MAX) {
+                    end += INT_MAX - 1;
+                    splitting = 1;
+                } else {
+                    break;
+                }
+
+                ret = mov_write_subtitle_end_packet(s, i,
+                    trk->dts_shift != AV_NOPTS_VALUE ? av_sat_sub64(end, trk->dts_shift) : end);
                 if (ret < 0) return ret;
                 trk->last_sample_is_subtitle_end = 1;
+                end_written = 1;
+                if (trk->start_dts != AV_NOPTS_VALUE)
+                    end = av_sat_add64(trk->start_dts, trk->track_duration);
+                if (splitting && end <= previous_end) {
+                    av_log(s, AV_LOG_ERROR,
+                           "Subtitle gap splitting did not advance DTS in stream %d\n",
+                           trk->st->index);
+                    return AVERROR_INVALIDDATA;
+                }
             }
         }
 

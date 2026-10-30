@@ -1,0 +1,6 @@
+59a30b7d625030283cdf6ec37b6b7571 *tests/data/fate/mov-subtitle-audio-fragment.mp4
+6256016 tests/data/fate/mov-subtitle-audio-fragment.mp4
+packet|pts=103056000|dts=103056000|duration=48000
+packet|pts=103104000|dts=103104000|duration=48000
+packet|pts=103152000|dts=103152000|duration=48000
+packet|pts=103200000|dts=103200000|duration=48000

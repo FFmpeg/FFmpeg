@@ -1,0 +1,21 @@
+503e1bb7fa4544a776da5eeb40b638dc *tests/data/fate/mov-subtitle-long-gap.mp4
+824 tests/data/fate/mov-subtitle-long-gap.mp4
+#extradata 0:       48, 0xbffd09ab
+#tb 0: 1/1000000
+#media_type 0: subtitle
+#codec_id 0: mov_text
+0,          0,          0,  1000000,        2, 0x00000000
+0,    1000000,    1000000,  1000000,       11, 0x1124036e
+0,    2000000,    2000000, 2147483646,        2, 0x00000000
+0, 2149483646, 2149483646, 2147483646,        2, 0x00000000
+0, 4296967292, 4296967292, 2147483646,        2, 0x00000000
+0, 6444450938, 6444450938, 755549062,        2, 0x00000000
+0, 7200000000, 7200000000,  1000000,       12, 0x14da03c3
+packet|pts=0|dts=0|duration=1000000
+packet|pts=1000000|dts=1000000|duration=1000000
+packet|pts=2000000|dts=2000000|duration=2147483646
+packet|pts=2149483646|dts=2149483646|duration=2147483646
+packet|pts=4296967292|dts=4296967292|duration=2147483646
+packet|pts=6444450938|dts=6444450938|duration=755549062
+packet|pts=7200000000|dts=7200000000|duration=1000000
+stream|index=0|codec_name=mov_text|time_base=1/1000000|start_time=0.000000|duration_ts=7201000000|duration=7201.000000

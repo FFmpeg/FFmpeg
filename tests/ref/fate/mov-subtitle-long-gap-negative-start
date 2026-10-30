@@ -1,0 +1,8 @@
+1bfcedb7c78fdb639b674342d7ce4dd7 *tests/data/fate/mov-subtitle-long-gap-negative-start.mp4
+818 tests/data/fate/mov-subtitle-long-gap-negative-start.mp4
+packet|pts=0|dts=0
+packet|pts=2147483646|dts=2147483646
+packet|pts=4294967292|dts=4294967292
+packet|pts=6442450938|dts=6442450938
+packet|pts=7198000000|dts=7198000000
+stream|index=0|codec_name=mov_text|time_base=1/1000000|start_time=0.000000|duration_ts=7200000000|duration=7200.000000
