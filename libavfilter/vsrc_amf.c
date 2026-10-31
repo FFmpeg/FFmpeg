@@ -107,11 +107,27 @@ static void amf_restore_timer_precision(AMFGrabContext *ctx)
 
 static void amf_release_surface(void *opaque, uint8_t *data)
 {
-    if(!!data){
-        AMFInterface *surface = (AMFInterface*)(data);
-        if (surface && surface->pVtbl)
-            surface->pVtbl->Release(surface);
+    AMFInterface *surface = (AMFInterface*)data;
+    AVBufferRef *device_ref = opaque;
+
+    if (surface && surface->pVtbl)
+        surface->pVtbl->Release(surface);
+    av_buffer_unref(&device_ref);
+}
+
+static int amf_wrap_surface(AMFGrabContext *ctx, AVFrame *frame, AMFSurface *surface, int flags)
+{
+    AVBufferRef *device_ref = av_buffer_ref(ctx->device_ctx_ref);
+
+    if (!device_ref)
+        return AVERROR(ENOMEM);
+    frame->buf[0] = av_buffer_create((uint8_t *)surface, sizeof(surface),
+                                     amf_release_surface, device_ref, flags);
+    if (!frame->buf[0]) {
+        av_buffer_unref(&device_ref);
+        return AVERROR(ENOMEM);
     }
+    return 0;
 }
 
 static av_cold void amf_uninit(AVFilterContext *avctx)
@@ -345,14 +361,13 @@ static int amf_capture_frame(AVFilterLink *outlink)
     if (fl->hw_frames_ctx) {
         frame->format =  AV_PIX_FMT_AMF_SURFACE;
         frame->data[0] = (uint8_t*)surface;
-        frame->buf[0] = av_buffer_create((uint8_t*)surface, sizeof(surface),
-                                         amf_release_surface, NULL, 0);
-        frame->hw_frames_ctx = av_buffer_ref(fl->hw_frames_ctx);
-        if (!frame->buf[0]) {
+        ret = amf_wrap_surface(ctx, frame, surface, 0);
+        if (ret < 0) {
             av_frame_free(&frame);
             surface->pVtbl->Release(surface);
-            return AVERROR(ENOMEM);
+            return ret;
         }
+        frame->hw_frames_ctx = av_buffer_ref(fl->hw_frames_ctx);
     } else {
         ret = surface->pVtbl->Convert(surface, AMF_MEMORY_HOST);
         AMF_RETURN_IF_FALSE(avctx, ret == AMF_OK, AVERROR_UNKNOWN, "Convert(amf::AMF_MEMORY_HOST) failed with error %d\n", ret);
@@ -363,10 +378,12 @@ static int amf_capture_frame(AVFilterLink *outlink)
             frame->linesize[i] = plane->pVtbl->GetHPitch(plane);
         }
 
-        frame->buf[0] = av_buffer_create((uint8_t *)surface, sizeof(surface),
-                                         amf_release_surface, (void*)avctx,
-                                         AV_BUFFER_FLAG_READONLY);
-        AMF_RETURN_IF_FALSE(avctx, !!frame->buf[0], AVERROR(ENOMEM), "av_buffer_create for amf surface failed.");
+        ret = amf_wrap_surface(ctx, frame, surface, AV_BUFFER_FLAG_READONLY);
+        if (ret < 0) {
+            surface->pVtbl->Release(surface);
+            av_frame_free(&frame);
+            return ret;
+        }
 
         format_amf = surface->pVtbl->GetFormat(surface);
         frame->format = av_amf_to_av_format(format_amf);
