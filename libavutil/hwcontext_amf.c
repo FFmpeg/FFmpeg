@@ -440,16 +440,19 @@ static int amf_transfer_get_formats(AVHWFramesContext *ctx,
 
 static void amf_free_amfsurface(void *opaque, uint8_t *data)
 {
+    AVBufferRef *device_ref = opaque;
     if(!!data){
         AMFSurface *surface = (AMFSurface*)(data);
         surface->pVtbl->Release(surface);
     }
+    av_buffer_unref(&device_ref);
 }
 
 static int amf_transfer_data_to(AVHWFramesContext *ctx, AVFrame *dst,
                                  const AVFrame *src)
 {
     AMFSurface* surface = (AMFSurface*)dst->data[0];
+    AVBufferRef *device_ref = NULL;
     AMFPlane *plane;
     uint8_t  *dst_data[4];
     int       dst_linesize[4];
@@ -468,12 +471,19 @@ static int amf_transfer_data_to(AVHWFramesContext *ctx, AVFrame *dst,
         AMF_SURFACE_FORMAT  format = av_av_to_amf_format(ctx->sw_format);
         res = amf_device_ctx->context->pVtbl->AllocSurface(amf_device_ctx->context, AMF_MEMORY_HOST, format, dst->width, dst->height, &surface);
         AMF_RETURN_IF_FALSE(ctx, res == AMF_OK, AVERROR(ENOMEM), "AllocSurface() failed  with error %d\n", res);
+        device_ref = av_buffer_ref(ctx->device_ref);
+        if (device_ref)
+            dst->buf[1] = av_buffer_create((uint8_t *)surface, sizeof(surface),
+                                           amf_free_amfsurface,
+                                           device_ref,
+                                           AV_BUFFER_FLAG_READONLY);
+        if (!dst->buf[1]) {
+            av_buffer_unref(&device_ref);
+            surface->pVtbl->Release(surface);
+            av_log(ctx, AV_LOG_ERROR, "av_buffer_create for amf surface failed.\n");
+            return AVERROR(ENOMEM);
+        }
         dst->data[0] = (uint8_t *)surface;
-        dst->buf[1] = av_buffer_create((uint8_t *)surface, sizeof(surface),
-                                            amf_free_amfsurface,
-                                            NULL,
-                                            AV_BUFFER_FLAG_READONLY);
-    AMF_RETURN_IF_FALSE(ctx, !!dst->buf[1], AVERROR(ENOMEM), "av_buffer_create for amf surface failed.");
     }
 
     planes = (int)surface->pVtbl->GetPlanesCount(surface);
