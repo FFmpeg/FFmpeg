@@ -641,9 +641,13 @@ static int amf_receive_frame(AVCodecContext *avctx, AVFrame *frame)
 
     if (data_out) {
         AMFGuid guid = IID_AMFSurface();
-        data_out->pVtbl->QueryInterface(data_out, &guid, (void**)&surface); // query for buffer interface
+        res = data_out->pVtbl->QueryInterface(data_out, &guid, (void**)&surface);
         data_out->pVtbl->Release(data_out);
         data_out = NULL;
+        if (res != AMF_OK) {
+            av_log(avctx, AV_LOG_ERROR, "QueryInterface(AMFSurface) failed with error %d\n", res);
+            return AVERROR_EXTERNAL;
+        }
     }
 
     ret = amf_amfsurface_to_avframe(avctx, surface, frame);
