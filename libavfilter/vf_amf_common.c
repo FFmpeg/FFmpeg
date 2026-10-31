@@ -947,7 +947,23 @@ int amf_init_filter_config(AVFilterLink *outlink, enum AVPixelFormat *in_format)
 void amf_free_amfsurface(void *opaque, uint8_t *data)
 {
     AMFSurface *surface = (AMFSurface*)data;
+    AVBufferRef *device_ref = opaque;
     surface->pVtbl->Release(surface);
+    av_buffer_unref(&device_ref);
+}
+
+static AVBufferRef *amf_wrap_surface(AMFFilterContext *ctx, AMFSurface *surface)
+{
+    AVBufferRef *device_ref = av_buffer_ref(ctx->amf_device_ref);
+    AVBufferRef *buf;
+
+    if (!device_ref)
+        return NULL;
+    buf = av_buffer_create((uint8_t *)surface, sizeof(surface), amf_free_amfsurface,
+                           device_ref, AV_BUFFER_FLAG_READONLY);
+    if (!buf)
+        av_buffer_unref(&device_ref);
+    return buf;
 }
 
 AVFrame *amf_amfsurface_to_avframe(AVFilterContext *avctx, AMFSurface* pSurface)
@@ -969,10 +985,7 @@ AVFrame *amf_amfsurface_to_avframe(AVFilterContext *avctx, AMFSurface* pSurface)
                 goto fail;
             }
             frame->data[0] = (uint8_t *)pSurface;
-            frame->buf[1] = av_buffer_create((uint8_t *)pSurface, sizeof(AMFSurface),
-                                            amf_free_amfsurface,
-                                            (void*)avctx,
-                                            AV_BUFFER_FLAG_READONLY);
+            frame->buf[1] = amf_wrap_surface(ctx, pSurface);
             if (!frame->buf[1])
                 goto fail;
         } else { // FIXME: add processing of other hw formats
@@ -990,11 +1003,9 @@ AVFrame *amf_amfsurface_to_avframe(AVFilterContext *avctx, AMFSurface* pSurface)
                 frame->data[0] = plane0->pVtbl->GetNative(plane0);
                 frame->data[1] = (uint8_t*)(intptr_t)0;
 
-                frame->buf[0] = av_buffer_create(NULL,
-                                        0,
-                                        amf_free_amfsurface,
-                                        pSurface,
-                                        AV_BUFFER_FLAG_READONLY);
+                frame->buf[0] = amf_wrap_surface(ctx, pSurface);
+                if (!frame->buf[0])
+                    goto fail;
             }
             break;
     #endif
@@ -1004,11 +1015,9 @@ AVFrame *amf_amfsurface_to_avframe(AVFilterContext *avctx, AMFSurface* pSurface)
                 AMFPlane *plane0 = pSurface->pVtbl->GetPlaneAt(pSurface, 0);
                 frame->data[3] = plane0->pVtbl->GetNative(plane0);
 
-                frame->buf[0] = av_buffer_create(NULL,
-                                        0,
-                                        amf_free_amfsurface,
-                                        pSurface,
-                                        AV_BUFFER_FLAG_READONLY);
+                frame->buf[0] = amf_wrap_surface(ctx, pSurface);
+                if (!frame->buf[0])
+                    goto fail;
             }
             break;
     #endif
