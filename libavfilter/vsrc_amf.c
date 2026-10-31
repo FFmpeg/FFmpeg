@@ -362,15 +362,20 @@ static int amf_capture_frame(AVFilterLink *outlink)
         frame->format =  AV_PIX_FMT_AMF_SURFACE;
         frame->data[0] = (uint8_t*)surface;
         ret = amf_wrap_surface(ctx, frame, surface, 0);
-        if (ret < 0) {
-            av_frame_free(&frame);
-            surface->pVtbl->Release(surface);
-            return ret;
-        }
+        if (ret < 0)
+            goto fail;
         frame->hw_frames_ctx = av_buffer_ref(fl->hw_frames_ctx);
+        if (!frame->hw_frames_ctx) {
+            ret = AVERROR(ENOMEM);
+            goto fail;
+        }
     } else {
-        ret = surface->pVtbl->Convert(surface, AMF_MEMORY_HOST);
-        AMF_RETURN_IF_FALSE(avctx, ret == AMF_OK, AVERROR_UNKNOWN, "Convert(amf::AMF_MEMORY_HOST) failed with error %d\n", ret);
+        res = surface->pVtbl->Convert(surface, AMF_MEMORY_HOST);
+        if (res != AMF_OK) {
+            av_log(avctx, AV_LOG_ERROR, "Convert(amf::AMF_MEMORY_HOST) failed with error %d\n", res);
+            ret = AVERROR_EXTERNAL;
+            goto fail;
+        }
 
         for (i = 0; i < surface->pVtbl->GetPlanesCount(surface); i++) {
             plane = surface->pVtbl->GetPlaneAt(surface, i);
@@ -379,17 +384,20 @@ static int amf_capture_frame(AVFilterLink *outlink)
         }
 
         ret = amf_wrap_surface(ctx, frame, surface, AV_BUFFER_FLAG_READONLY);
-        if (ret < 0) {
-            surface->pVtbl->Release(surface);
-            av_frame_free(&frame);
-            return ret;
-        }
+        if (ret < 0)
+            goto fail;
 
         format_amf = surface->pVtbl->GetFormat(surface);
         frame->format = av_amf_to_av_format(format_amf);
     }
 
     return ff_filter_frame(outlink, frame);
+
+fail:
+    if (!frame->buf[0])
+        surface->pVtbl->Release(surface);
+    av_frame_free(&frame);
+    return ret;
 }
 
 static const AVFilterPad amf_outputs[] = {
