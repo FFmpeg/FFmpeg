@@ -352,6 +352,7 @@ static void check_idct_add8(void)
 
             memset(nnzc, 0, 15 * 8);
             memset(coef_full, 0, 48 * 16 * SIZEOF_COEF);
+            memset(dst_full, 0, 16 * 32 * 2);
             for (j = 1; j < 3; j++) {
                 for (k = 0; k < (format == 1 ? 4 : 8); k++) {
                     uint8_t src[8 * 8 * 2];
