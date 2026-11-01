@@ -1795,10 +1795,10 @@ exit_loop:
     }
 
     if (s->color_type == PNG_COLOR_TYPE_PALETTE && avctx->codec_id == AV_CODEC_ID_APNG) {
-        for (int y = 0; y < s->height; y++) {
+        for (int y = s->y_offset; y < s->y_offset + s->cur_h; y++) {
             uint8_t *row = &p->data[0][p->linesize[0] * y];
 
-            for (int x = s->width - 1; x >= 0; x--) {
+            for (int x = s->x_offset + s->cur_w - 1; x >= s->x_offset; x--) {
                 const uint8_t idx = row[x];
 
                 row[4*x+2] =  s->palette[idx]        & 0xFF;
@@ -1813,26 +1813,27 @@ exit_loop:
     if (s->has_trns && s->color_type != PNG_COLOR_TYPE_PALETTE) {
         size_t byte_depth = s->bit_depth > 8 ? 2 : 1;
         size_t raw_bpp = s->bpp - byte_depth;
+        ptrdiff_t end = s->x_offset + s->cur_w;
         ptrdiff_t x, y;
 
         av_assert0(s->bit_depth > 1);
 
-        for (y = 0; y < s->height; ++y) {
+        for (y = s->y_offset; y < s->y_offset + s->cur_h; ++y) {
             uint8_t *row = &p->data[0][p->linesize[0] * y];
 
             if (s->bpp == 2 && byte_depth == 1) {
-                uint8_t *pixel = &row[2 * s->width - 1];
-                uint8_t *rowp  = &row[1 * s->width - 1];
+                uint8_t *pixel = &row[2 * end - 1];
+                uint8_t *rowp  = &row[1 * end - 1];
                 int tcolor = s->transparent_color_be[0];
-                for (x = s->width; x > 0; --x) {
+                for (x = s->cur_w; x > 0; --x) {
                     *pixel-- = *rowp == tcolor ? 0 : 0xff;
                     *pixel-- = *rowp--;
                 }
             } else if (s->bpp == 4 && byte_depth == 1) {
-                uint8_t *pixel = &row[4 * s->width - 1];
-                uint8_t *rowp  = &row[3 * s->width - 1];
+                uint8_t *pixel = &row[4 * end - 1];
+                uint8_t *rowp  = &row[3 * end - 1];
                 int tcolor = AV_RL24(s->transparent_color_be);
-                for (x = s->width; x > 0; --x) {
+                for (x = s->cur_w; x > 0; --x) {
                     *pixel-- = AV_RL24(rowp-2) == tcolor ? 0 : 0xff;
                     *pixel-- = *rowp--;
                     *pixel-- = *rowp--;
@@ -1840,7 +1841,7 @@ exit_loop:
                 }
             } else {
                 /* since we're updating in-place, we have to go from right to left */
-                for (x = s->width; x > 0; --x) {
+                for (x = end; x > s->x_offset; --x) {
                     uint8_t *pixel = &row[s->bpp * (x - 1)];
                     memmove(pixel, &row[raw_bpp * (x - 1)], raw_bpp);
 
