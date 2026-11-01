@@ -312,6 +312,20 @@ Read raw Dynamic Resolution Adaptation audio (GB/T 22726-2008) and DRA+
 starts mid-frame or contains damaged frames, use @code{-f dra}. A
 @file{.dra} extension also helps identify raw audio.
 
+@section dss, ds2
+
+Olympus, Philips and Grundig DSS and DS2 dictation demuxers.
+
+@subsection Options
+
+@table @option
+
+@item password
+Password of an encrypted DS2 file, at most 16 bytes. An encrypted file
+cannot be read without it.
+
+@end table
+
 @section dv
 
 When copying a DVCPRO50 recording whose second stereo pair starts late,

@@ -22,11 +22,13 @@
 #include "libavutil/channel_layout.h"
 #include "libavutil/intreadwrite.h"
 #include "libavutil/mem.h"
+#include "libavutil/opt.h"
 
 #include "avformat.h"
 #include "demux.h"
 #include "internal.h"
 #include "avio_internal.h"
+#include "ds2crypto.h"
 #include "dss_metadata.h"
 
 #define DSS_HEAD_OFFSET_AUTHOR        0xc
@@ -54,6 +56,7 @@
 static const uint8_t frame_size[4] = { 24, 20, 4, 1 };
 
 typedef struct DSSDemuxContext {
+    AVClass *class;
     unsigned int audio_codec;
     int swap;
     int64_t block_pos;      /* offset of the current audio block header */
@@ -64,6 +67,10 @@ typedef struct DSSDemuxContext {
     int64_t frames_read;    /* index of the next frame */
 
     int dss_header_size;
+
+    AVIOContext *pb;        /* s->pb, or decrypt_pb in an encrypted DS2 file */
+    AVIOContext *decrypt_pb;
+    char *password;
 } DSSDemuxContext;
 
 /* Frames that start in an audio block: byte 2 when it is not 0, otherwise
@@ -106,9 +113,11 @@ static int dss_probe(const AVProbeData *p)
         return AVPROBE_SCORE_MAX;
 
     /* DS2 files in SP, variable rate SP or LP mode carry exactly the DSS
-     * payload; only the header is bigger. */
+     * payload; only the header is bigger. The block headers of an encrypted
+     * DS2 file are in the clear. */
     if (p->buf[0] &&
-        p->buf[1] == 'd' && p->buf[2] == 's' && p->buf[3] == '2') {
+        ((p->buf[1] == 'd' && p->buf[2] == 's' && p->buf[3] == '2') ||
+         AV_RL32(p->buf) == DS2_ENCRYPTED_MAGIC)) {
         format = dss_probe_format(p->buf, p->buf_size,
                                   dss_ds2_header_size(p->buf, p->buf_size));
         if (format == DSS_ACODEC_DSS_SP || format == DSS_ACODEC_DSS_SP_VR ||
@@ -176,7 +185,7 @@ static int dss_read_packet(AVFormatContext *s, AVPacket *pkt);
 static int dss_rewind(AVFormatContext *s)
 {
     DSSDemuxContext *ctx = s->priv_data;
-    int64_t ret = avio_seek(s->pb, ctx->dss_header_size, SEEK_SET);
+    int64_t ret = avio_seek(ctx->pb, ctx->dss_header_size, SEEK_SET);
 
     if (ret < 0)
         return (int)ret;
@@ -197,7 +206,8 @@ static int dss_rewind(AVFormatContext *s)
  * frames are counted by reading them all. */
 static int64_t dss_count_frames(AVFormatContext *s)
 {
-    AVIOContext *pb = s->pb;
+    DSSDemuxContext *ctx = s->priv_data;
+    AVIOContext *pb = ctx->pb;
     int64_t frames = 0;
     int ret;
     AVPacket *pkt;
@@ -228,7 +238,7 @@ static int64_t dss_count_frames(AVFormatContext *s)
 static int dss_first_format(AVFormatContext *s)
 {
     DSSDemuxContext *ctx = s->priv_data;
-    AVIOContext *pb = s->pb;
+    AVIOContext *pb = ctx->pb;
     uint8_t header[DSS_AUDIO_BLOCK_HEADER_SIZE];
     int64_t pos = ctx->dss_header_size, end = INT64_MAX;
     int ret;
@@ -263,6 +273,7 @@ static int dss_read_header(AVFormatContext *s)
     AVStream *st;
     uint8_t buf[DSS_BLOCK_SIZE + 4];
     int64_t frames;
+    unsigned int magic;
     int ret, version, is_ds2, format;
 
     st = avformat_new_stream(s, NULL);
@@ -272,10 +283,20 @@ static int dss_read_header(AVFormatContext *s)
     ret = avio_read(pb, buf, sizeof(buf));
     if (ret < 4)
         return ret < 0 ? ret : AVERROR_INVALIDDATA;
+    magic   = AV_RL32(buf);
     version = buf[0];
-    is_ds2  = buf[3] == '2';
+    is_ds2  = magic >> 24 == '2' || magic == DS2_ENCRYPTED_MAGIC;
     ctx->dss_header_size = is_ds2 ? dss_ds2_header_size(buf, ret)
                                   : version * DSS_BLOCK_SIZE;
+
+    ctx->pb = s->pb;
+    if (magic == DS2_ENCRYPTED_MAGIC) {
+        ret = ff_ds2_decrypt_open(s, ctx->password, ctx->dss_header_size,
+                                  &ctx->decrypt_pb);
+        if (ret < 0)
+            return ret;
+        ctx->pb = ctx->decrypt_pb;
+    }
 
     /* A DS2 header can leave the recording date zeroed, which does not
      * parse. The audio does not depend on these fields, so in a DS2 file a
@@ -370,7 +391,7 @@ static int dss_seek_to(AVIOContext *pb, int64_t pos)
 static int dss_seek_block(AVFormatContext *s, int64_t pos)
 {
     DSSDemuxContext *ctx = s->priv_data;
-    AVIOContext *pb = s->pb;
+    AVIOContext *pb = ctx->pb;
     int64_t keep = FFMAX(pos - DSS_BLOCK_KEEP_BEFORE, ctx->dss_header_size);
     int ret;
 
@@ -390,7 +411,7 @@ static int dss_seek_block(AVFormatContext *s, int64_t pos)
 static int dss_read_payload(AVFormatContext *s, uint8_t *buf, int size)
 {
     DSSDemuxContext *ctx = s->priv_data;
-    AVIOContext *pb = s->pb;
+    AVIOContext *pb = ctx->pb;
     int ret;
 
     while (size > 0) {
@@ -432,7 +453,7 @@ static int dss_read_payload(AVFormatContext *s, uint8_t *buf, int size)
 static int dss_next_block(AVFormatContext *s)
 {
     DSSDemuxContext *ctx = s->priv_data;
-    AVIOContext *pb = s->pb;
+    AVIOContext *pb = ctx->pb;
     uint8_t header[DSS_AUDIO_BLOCK_HEADER_SIZE];
     int64_t block_pos = ctx->block_pos;
     int cont, ret;
@@ -496,7 +517,7 @@ fail:
 static int64_t dss_frame_pos(AVFormatContext *s)
 {
     DSSDemuxContext *ctx = s->priv_data;
-    int64_t pos = avio_tell(s->pb);
+    int64_t pos = avio_tell(ctx->pb);
     int64_t off = (pos - ctx->dss_header_size) % DSS_BLOCK_SIZE;
 
     if (off < DSS_AUDIO_BLOCK_HEADER_SIZE)
@@ -696,8 +717,8 @@ static int dss_read_seek(AVFormatContext *s, int stream_index,
     av_packet_free(&pkt);
 
     if (ret < 0) {
-        if (s->pb->error < 0 && s->pb->error != AVERROR_EOF)
-            ret = s->pb->error;
+        if (ctx->pb->error < 0 && ctx->pb->error != AVERROR_EOF)
+            ret = ctx->pb->error;
         else if ((ret == AVERROR_EOF || ret == AVERROR_INVALIDDATA) &&
                  ctx->seek_pkt->size) {
             ctx->seek_end = ret;
@@ -714,15 +735,33 @@ static int dss_read_close(AVFormatContext *s)
     DSSDemuxContext *ctx = s->priv_data;
 
     av_packet_free(&ctx->seek_pkt);
+    ff_ds2_decrypt_close(&ctx->decrypt_pb);
     return 0;
 }
+
+#define OFFSET(x) offsetof(DSSDemuxContext, x)
+#define DEC AV_OPT_FLAG_DECODING_PARAM
+static const AVOption dss_options[] = {
+    { "password", "Decryption password for encrypted DS2 (max 16 bytes)",
+      OFFSET(password), AV_OPT_TYPE_STRING, { .str = NULL }, 0, 0, DEC },
+    { NULL },
+};
+
+static const AVClass dss_demuxer_class = {
+    .class_name = "dss demuxer",
+    .item_name  = av_default_item_name,
+    .option     = dss_options,
+    .version    = LIBAVUTIL_VERSION_INT,
+};
 
 const FFInputFormat ff_dss_demuxer = {
     .p.name         = "dss",
     .p.long_name    = NULL_IF_CONFIG_SMALL("Digital Speech Standard (DSS)"),
     .p.extensions   = "dss",
     .p.flags        = AVFMT_NO_BYTE_SEEK,
+    .p.priv_class   = &dss_demuxer_class,
     .priv_data_size = sizeof(DSSDemuxContext),
+    .flags_internal = FF_INFMT_FLAG_INIT_CLEANUP,
     .read_probe     = dss_probe,
     .read_header    = dss_read_header,
     .read_packet    = dss_read_next_packet,
