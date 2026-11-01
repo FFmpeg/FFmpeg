@@ -47,10 +47,12 @@
 #define DS2_FORMAT_SP_VR 1 /* variable rate SP, read by the DSS demuxer */
 #define DS2_FORMAT_LP 2 /* Long Play (G.723.1), read by the DSS demuxer */
 #define DS2_FORMAT_QP 6 /* Quality Play, 16000 Hz */
+#define DS2_FORMAT_QP7 7 /* QP with 12-byte noise frames, 16000 Hz */
 
 #define DS2_QP_FRAME_SIZE 56         /* 448 bits = 56 bytes */
 #define DS2_QP_SAMPLES_PER_FRAME 256 /* 64 samples * 4 subframes */
 #define DS2_QP_SAMPLE_RATE 16000
+#define DS2_QP7_NOISE_FRAME_SIZE 12
 
 /* Metadata offsets (same layout as DSS) */
 #define DS2_HEAD_OFFSET_AUTHOR 0xc
@@ -63,11 +65,12 @@
 
 typedef struct DS2DemuxContext {
     int header_size;      /* in bytes, from ds2_header_size() */
-    int format_type;      /* block format byte, DS2_FORMAT_QP */
+    int format_type;      /* block format byte, DS2_FORMAT_QP or DS2_FORMAT_QP7 */
     int counter;          /* bytes remaining in current block payload */
-    int total_frames;     /* total frame count from block headers */
-    int frames_read;      /* frames read so far */
+    int64_t total_frames; /* total frame count from block headers */
+    int64_t frames_read;  /* frames read so far */
     int resync_drop;      /* QP: partial frame orphaned at a re-sync block */
+    int frame_size;       /* QP: size of the frame being read */
     int blk_frames;       /* frames still to start in the current block */
 } DS2DemuxContext;
 
@@ -169,29 +172,39 @@ static int ds2_read_metadata_string(AVFormatContext *s, unsigned int offset,
 }
 
 /*
+ * Payload offset of the first frame that starts in a block, past the tail of
+ * a frame carried over from the previous block.
+ */
+static int ds2_block_anchor(const uint8_t *hdr) {
+    return av_clip(2 * hdr[1] + 2 * (hdr[0] >> 7) - DS2_AUDIO_BLOCK_HEADER_SIZE,
+                   0, DS2_BLOCK_PAYLOAD_SIZE);
+}
+
+/*
  * Frames that start in the part of a block a cut file still holds, from the
  * block's header and payload, size bytes of them. Only frames whose first
  * byte is there count; the reader returns the last one zero-filled.
  */
 static int ds2_partial_block_frames(const uint8_t *buf, int size) {
     int frame_count = ds2_block_frames(buf), n = 0;
-    int off = DS2_AUDIO_BLOCK_HEADER_SIZE +
-              av_clip(2 * buf[1] + 2 * (buf[0] >> 7) -
-                      DS2_AUDIO_BLOCK_HEADER_SIZE, 0, DS2_BLOCK_PAYLOAD_SIZE);
+    int off = DS2_AUDIO_BLOCK_HEADER_SIZE + ds2_block_anchor(buf);
 
     while (n < frame_count && off < size) {
         n++;
-        off += DS2_QP_FRAME_SIZE;
+        if (buf[4] == DS2_FORMAT_QP7 && off + 1 < size && !(buf[off + 1] & 0x80))
+            off += DS2_QP7_NOISE_FRAME_SIZE;
+        else
+            off += DS2_QP_FRAME_SIZE;
     }
     return n;
 }
 
-static int ds2_count_total_frames(AVFormatContext *s) {
+static int64_t ds2_count_total_frames(AVFormatContext *s) {
     AVIOContext *pb = s->pb;
     int header_size = ((DS2DemuxContext *)s->priv_data)->header_size;
-    int64_t size = avio_size(pb);
+    int64_t size = avio_size(pb), total = 0;
     uint8_t hdr[DS2_AUDIO_BLOCK_HEADER_SIZE], buf[DS2_BLOCK_SIZE];
-    int blocks, i, tail, total = 0;
+    int blocks, i, tail;
 
     if (!(pb->seekable & AVIO_SEEKABLE_NORMAL))
         return 0;
@@ -219,7 +232,7 @@ static int ds2_load_block(AVFormatContext *s, int in_frame_offset) {
     DS2DemuxContext *ctx = s->priv_data;
     AVIOContext *pb = s->pb;
     uint8_t hdr[DS2_AUDIO_BLOCK_HEADER_SIZE];
-    int ret, frame_count, cont_size, blk_swap, anchor, aligned;
+    int ret, frame_count, anchor, aligned;
 
     if (ctx->total_frames > 0 && ctx->frames_read >= ctx->total_frames)
         return AVERROR_EOF;
@@ -228,28 +241,26 @@ static int ds2_load_block(AVFormatContext *s, int in_frame_offset) {
     if (ret != DS2_AUDIO_BLOCK_HEADER_SIZE)
         return ret < 0 ? ret : AVERROR_EOF;
 
-    blk_swap    = hdr[0] >> 7;
     frame_count = ds2_block_frames(hdr);
-    cont_size   = FFMAX(0, 2 * hdr[1] + 2 * blk_swap - DS2_AUDIO_BLOCK_HEADER_SIZE);
+    anchor      = ds2_block_anchor(hdr);
 
     ctx->blk_frames  = frame_count;
 
     if (frame_count == 0) {
-        ctx->counter = cont_size;
+        ctx->counter = anchor;
     } else {
         /*
-         * QP frames re-anchor at payload offset 2*byte1 - 6 at every block
-         * (blk_swap == 0 in QP, so this equals cont_size). On gap-free audio the
-         * anchor coincides with the straddle carried from the previous block, so a
-         * flat concatenation is correct. At a segment boundary the recorder emits
-         * a re-sync block whose anchor jumps: the leading bytes are an orphaned
-         * straddle tail, the partial frame in flight is stale, and framing must
-         * restart at the anchor. frame_count over-counts on these blocks (observed
-         * 19), so there the block end is the limit.
+         * QP frames re-anchor at payload offset 2*byte1 - 6 at every block (the
+         * swap bit is 0 in QP). On gap-free audio the anchor coincides with the
+         * straddle carried from the previous block, so a flat concatenation is
+         * correct. At a segment boundary the recorder emits a re-sync block whose
+         * anchor jumps: the leading bytes are an orphaned straddle tail, the
+         * partial frame in flight is stale, and framing must restart at the anchor.
+         * frame_count over-counts on these blocks (observed 19), so there the block
+         * end is the limit.
          */
-        anchor  = FFMIN(cont_size, DS2_BLOCK_PAYLOAD_SIZE);
         aligned = (!in_frame_offset && !anchor) ||
-                  (in_frame_offset && in_frame_offset + anchor == DS2_QP_FRAME_SIZE);
+                  (in_frame_offset && in_frame_offset + anchor == ctx->frame_size);
         if (!aligned) {
             ctx->resync_drop = 1;
             if (anchor > 0 && avio_skip(pb, anchor) < 0)
@@ -317,10 +328,10 @@ static int ds2_read_header(AVFormatContext *s) {
     if (ret < 0)
         av_log(s, AV_LOG_WARNING, "Failed to read comment metadata\n");
 
-    ret = ds2_count_total_frames(s);
-    if (ret < 0)
-        return ret;
-    ctx->total_frames = ret;
+    ret64 = ds2_count_total_frames(s);
+    if (ret64 < 0)
+        return (int)ret64;
+    ctx->total_frames = ret64;
 
     if ((ret64 = avio_seek(pb, ctx->header_size, SEEK_SET)) < 0)
         return (int)ret64;
@@ -341,7 +352,8 @@ static int ds2_read_header(AVFormatContext *s) {
         ctx->format_type == DS2_FORMAT_LP) {
         av_log(s, AV_LOG_ERROR, "DS2 SP and LP files are read by the dss demuxer\n");
         return AVERROR_INVALIDDATA;
-    } else if (ctx->format_type == DS2_FORMAT_QP) {
+    } else if (ctx->format_type == DS2_FORMAT_QP ||
+               ctx->format_type == DS2_FORMAT_QP7) {
         st->codecpar->sample_rate = DS2_QP_SAMPLE_RATE;
         samples_per_frame = DS2_QP_SAMPLES_PER_FRAME;
     } else {
@@ -397,24 +409,35 @@ static int ds2_qp_read_packet(AVFormatContext *s, AVPacket *pkt) {
         return ret;
 
     pkt->duration = DS2_QP_SAMPLES_PER_FRAME;
+    pkt->pts = ctx->frames_read * DS2_QP_SAMPLES_PER_FRAME;
     pkt->stream_index = 0;
 
     /*
-     * QP frames are 56 bytes in a continuous bitstream across blocks.
-     * Frames can span block boundaries, so we read in pieces if needed.
+     * Frames are 56 bytes, or 12 for a QP7 noise frame, in a continuous
+     * bitstream across blocks. Frames can span block boundaries, so we read
+     * in pieces if needed.
      */
-    while (offset < DS2_QP_FRAME_SIZE) {
-        int to_read = FFMIN(DS2_QP_FRAME_SIZE - offset, ctx->counter);
+    ctx->frame_size = DS2_QP_FRAME_SIZE;
+    while (offset < ctx->frame_size) {
+        int to_read = FFMIN(ctx->frame_size - offset, ctx->counter);
         if (to_read <= 0) {
             ret = ds2_next_block(s, offset);
             if (ret == AVERROR_EOF && offset > 0 && !ctx->resync_drop)
                 goto truncated;
             if (ret < 0)
                 return ret;
-            if (ctx->resync_drop)
+            if (ctx->resync_drop) {
                 offset = 0;
-            to_read = FFMIN(DS2_QP_FRAME_SIZE - offset, ctx->counter);
+                ctx->frame_size = DS2_QP_FRAME_SIZE;
+            }
+            to_read = FFMIN(ctx->frame_size - offset, ctx->counter);
+            if (to_read <= 0)
+                continue;
         }
+
+        /* QP7: the type bit in the first 16-bit word gives the frame size */
+        if (ctx->format_type == DS2_FORMAT_QP7 && !offset)
+            to_read = FFMIN(to_read, 2);
 
         if (!offset)
             pkt->pos = avio_tell(s->pb);
@@ -429,11 +452,17 @@ static int ds2_qp_read_packet(AVFormatContext *s, AVPacket *pkt) {
             goto truncated;
         }
 
-        if (!offset)
+        if (!offset) {
             ctx->blk_frames--;
+            if (ctx->format_type == DS2_FORMAT_QP7 && !(pkt->data[1] & 0x80))
+                ctx->frame_size = DS2_QP7_NOISE_FRAME_SIZE;
+        }
         offset += to_read;
         ctx->counter -= to_read;
     }
+
+    if (ctx->frame_size != DS2_QP_FRAME_SIZE)
+        av_shrink_packet(pkt, ctx->frame_size);
 
     ctx->frames_read++;
     return 0;
@@ -441,7 +470,9 @@ static int ds2_qp_read_packet(AVFormatContext *s, AVPacket *pkt) {
 truncated:
     /* The file ends inside a frame its block still counts. Return that
      * frame, with the missing bytes zeroed. */
-    memset(pkt->data + offset, 0, DS2_QP_FRAME_SIZE - offset);
+    memset(pkt->data + offset, 0, ctx->frame_size - offset);
+    if (ctx->frame_size != DS2_QP_FRAME_SIZE)
+        av_shrink_packet(pkt, ctx->frame_size);
     ctx->counter = 0;
     ctx->frames_read++;
     return 0;
@@ -450,23 +481,51 @@ truncated:
 static int ds2_read_seek(AVFormatContext *s, int stream_index,
                          int64_t timestamp, int flags) {
     DS2DemuxContext *ctx = s->priv_data;
-    int64_t ret, seekto;
+    int64_t ret, seekto, target = timestamp / DS2_QP_SAMPLES_PER_FRAME, frames = 0;
+    int64_t last = -1, last_frames = 0;
+    uint8_t header[DS2_AUDIO_BLOCK_HEADER_SIZE];
+    int frame_count;
 
-    seekto = timestamp / DS2_QP_SAMPLES_PER_FRAME * DS2_QP_FRAME_SIZE /
-             DS2_BLOCK_PAYLOAD_SIZE * DS2_BLOCK_SIZE;
+    if (target < 0)
+        target = 0;
 
-    if (seekto < 0)
-        seekto = 0;
-
-    seekto += ctx->header_size;
-
-    ret = avio_seek(s->pb, seekto, SEEK_SET);
-    if (ret < 0)
-        return ret;
+    /*
+     * Find the block in which the target frame starts, or past the end the last
+     * block that holds frames. A QP frame has a fixed size, so no more frames
+     * can start in a block than fit after its anchor; a re-sync block states
+     * more than that. QP7 frame sizes vary, so the stated count is all there is.
+     */
+    for (seekto = ctx->header_size; ; seekto += DS2_BLOCK_SIZE) {
+        ret = avio_seek(s->pb, seekto, SEEK_SET);
+        if (ret >= 0)
+            ret = avio_read(s->pb, header, DS2_AUDIO_BLOCK_HEADER_SIZE);
+        if (ret != DS2_AUDIO_BLOCK_HEADER_SIZE) {
+            if (last < 0)
+                return ret < 0 ? ret : AVERROR_EOF;
+            seekto = last;
+            frames = last_frames;
+            break;
+        }
+        frame_count = ds2_block_frames(header);
+        if (ctx->format_type == DS2_FORMAT_QP)
+            frame_count = FFMIN(frame_count,
+                                (DS2_BLOCK_PAYLOAD_SIZE - ds2_block_anchor(header) +
+                                 DS2_QP_FRAME_SIZE - 1) / DS2_QP_FRAME_SIZE);
+        if (frames + frame_count > target)
+            break;
+        if (frame_count) {
+            last        = seekto;
+            last_frames = frames;
+        }
+        frames += frame_count;
+    }
 
     /* The next read loads this block and starts at its anchor, skipping the
      * tail of a frame that began in the previous block. */
-    ctx->frames_read = timestamp / DS2_QP_SAMPLES_PER_FRAME;
+    ret = avio_seek(s->pb, seekto, SEEK_SET);
+    if (ret < 0)
+        return ret;
+    ctx->frames_read = frames;
     ctx->counter     = 0;
     ctx->blk_frames  = 0;
 
@@ -477,6 +536,7 @@ const FFInputFormat ff_ds2_demuxer = {
     .p.name = "ds2",
     .p.long_name = NULL_IF_CONFIG_SMALL("Digital Speech Standard Pro (DS2)"),
     .p.extensions = "ds2",
+    .p.flags = AVFMT_NO_BYTE_SEEK,
     .priv_data_size = sizeof(DS2DemuxContext),
     .read_probe = ds2_probe,
     .read_header = ds2_read_header,
