@@ -63,6 +63,9 @@
                          1 << DS2_FORMAT_LP | 1 << DS2_FORMAT_LP_ALT)
 #define DS2_FORMATS_KNOWN (DS2_FORMATS_DSS | 1 << DS2_FORMAT_QP | \
                            1 << DS2_FORMAT_QP7)
+#define DS2_FORMATS_SHORT (1 << DS2_FORMAT_SP_VR | 1 << DS2_FORMAT_LP | \
+                           1 << DS2_FORMAT_LP_ALT | 1 << DS2_FORMAT_QP7)
+#define DS2_BLOCK_MAX_FRAMES 13
 
 #define DS2_FORMAT_SCAN_BLOCKS 64
 
@@ -118,23 +121,35 @@ static int ds2_header_copy_blocks(const uint8_t *hdr) {
 /*
  * Frames that start in a block: byte 2, or byte 5 when byte 2 is 0 or 0xff,
  * and none when that is 0xff. A recorder writes the second form where it
- * pauses or stops, and those frames are audio like any other.
+ * pauses or stops, and those frames are audio like any other. A block that
+ * states more than 13 holds none, which drops the DS-2600's splice blocks
+ * that state 19, except where the block's format counts, 0xff in byte 3,
+ * and is variable rate SP, LP or QP7, whose frames can be short enough for
+ * more to start in a block.
  */
 static int ds2_block_frames(const uint8_t *hdr) {
     int n = hdr[2] && hdr[2] != 0xff ? hdr[2] : hdr[5];
 
-    return n == 0xff ? 0 : n;
+    if (n == 0xff || (n > DS2_BLOCK_MAX_FRAMES &&
+                      !(hdr[3] == 0xff && hdr[4] < 8 &&
+                        DS2_FORMATS_SHORT & 1 << hdr[4])))
+        return 0;
+    return n;
 }
 
 static int ds2_format_known(const uint8_t *hdr) {
     return hdr[3] == 0xff && hdr[4] < 8 && DS2_FORMATS_KNOWN & 1 << hdr[4];
 }
 
+/* A block without frames keeps its byte 4, so that a block the frame limit
+ * empties does not take a format that would let it hold frames. */
 static void ds2_block_format(int *format, uint8_t *hdr) {
+    if (!ds2_block_frames(hdr))
+        return;
     if (!ds2_format_known(hdr)) {
         if (*format >= 0)
             hdr[4] = *format;
-    } else if (ds2_block_frames(hdr)) {
+    } else {
         *format = hdr[4];
     }
 }
@@ -215,8 +230,9 @@ static int ds2_block_qp_frames(const DS2DemuxContext *ctx,
 /*
  * Frames that start in a block, from its header and the size bytes of it the
  * file holds, as the reader takes them: from the anchor on, up to the stated
- * count and while they start in the block. A re-sync block states more than
- * that. In QP7 the type bit gives each frame's size. In a cut file only frames
+ * count and while they start in the block. So a block whose count does not
+ * fit stops at the block end. A QP block that states more than 13 holds
+ * none. In QP7 the type bit gives each frame's size. In a cut file only frames
  * whose first byte is there count; the reader returns the last one
  * zero-filled. *need is set to the bytes the last frame of a whole block takes
  * from the blocks after it.
@@ -419,8 +435,8 @@ static int ds2_load_block(AVFormatContext *s, int in_frame_offset) {
          * correct. At a segment boundary the recorder emits a re-sync block whose
          * anchor jumps: the leading bytes are an orphaned straddle tail, the
          * partial frame in flight is stale, and framing must restart at the anchor.
-         * frame_count over-counts on these blocks (observed 19), so there the block
-         * end is the limit.
+         * A block whose count does not fit stops at the block end. A QP block
+         * that states more than 13 holds none.
          */
         aligned = (!in_frame_offset && !anchor) ||
                   (in_frame_offset && in_frame_offset + anchor == ctx->frame_size);
