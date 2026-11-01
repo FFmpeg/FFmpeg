@@ -104,13 +104,14 @@ static int dss_probe(const AVProbeData *p)
         || AV_RL32(p->buf) == MKTAG(0x3, 'd', 's', 's'))
         return AVPROBE_SCORE_MAX;
 
-    /* DS2 files in SP or LP mode carry exactly the DSS payload; only the
-     * header is bigger. */
+    /* DS2 files in SP, variable rate SP or LP mode carry exactly the DSS
+     * payload; only the header is bigger. */
     if (p->buf[0] &&
         p->buf[1] == 'd' && p->buf[2] == 's' && p->buf[3] == '2') {
         format = dss_probe_format(p->buf, p->buf_size,
                                   dss_ds2_header_size(p->buf, p->buf_size));
-        if (format == DSS_ACODEC_DSS_SP || format == DSS_ACODEC_G723_1)
+        if (format == DSS_ACODEC_DSS_SP || format == DSS_ACODEC_DSS_SP_VR ||
+            format == DSS_ACODEC_G723_1)
             return AVPROBE_SCORE_MAX;
     }
 
