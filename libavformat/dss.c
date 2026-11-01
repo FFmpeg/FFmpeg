@@ -71,6 +71,11 @@ typedef struct DSSDemuxContext {
     AVIOContext *pb;        /* s->pb, or decrypt_pb in an encrypted DS2 file */
     AVIOContext *decrypt_pb;
     char *password;
+
+    enum DS2ExtractMode extract;
+    DS2Annotations annotations;
+    int64_t frames_out;     /* frames returned so far */
+    int skipped;            /* frames were left out since the last returned */
 } DSSDemuxContext;
 
 /* Frames that start in an audio block: byte 2 when it is not 0, otherwise
@@ -81,6 +86,11 @@ static int dss_block_frames(const uint8_t *header)
     if (header[2] || header[5] == 0xff)
         return header[2];
     return header[5];
+}
+
+static int dss_frame_samples(const DSSDemuxContext *ctx)
+{
+    return ctx->audio_codec == DSS_ACODEC_G723_1 ? 240 : 264;
 }
 
 /* Header size of a DS2 file from the first byte, in 512-byte blocks. Philips
@@ -193,6 +203,8 @@ static int dss_rewind(AVFormatContext *s)
     ctx->swap        = 0;
     ctx->frames_left = 0;
     ctx->frames_read = 0;
+    ctx->frames_out  = 0;
+    ctx->skipped     = 0;
     ctx->dss_sp_swap_byte = -1;
     /* dss_next_block steps forward first, so start one block short. */
     ctx->block_pos   = ctx->dss_header_size - DSS_BLOCK_SIZE;
@@ -246,9 +258,9 @@ static int dss_first_format(AVFormatContext *s)
     if (!(pb->seekable & AVIO_SEEKABLE_NORMAL)) {
         end = pos + FFMAX(FFMIN(s->probesize, INT_MAX / 2),
                           DSS_FORMAT_SCAN_BLOCKS * DSS_BLOCK_SIZE);
-        if (avio_seek(pb, pos, SEEK_SET) < 0)
+        if (avio_seek(pb, 0, SEEK_SET) < 0)
             return DSS_ACODEC_DSS_SP;
-        if ((ret = ffio_ensure_seekback(pb, end - pos)) < 0)
+        if ((ret = ffio_ensure_seekback(pb, end)) < 0)
             return ret;
     }
 
@@ -357,12 +369,23 @@ static int dss_read_header(AVFormatContext *s)
 
     avpriv_set_pts_info(st, 64, 1, st->codecpar->sample_rate);
 
+    if (is_ds2) {
+        ret = ff_dss_read_ds2_annotations(s, ctx->dss_header_size,
+                                          dss_frame_samples(ctx) * 1000 /
+                                          st->codecpar->sample_rate,
+                                          &ctx->annotations);
+        if (ret < 0)
+            return ret;
+    }
+    if (ctx->extract == DS2_EXTRACT_ANNOTATIONS && !ctx->annotations.nb)
+        av_log(s, AV_LOG_WARNING, "No annotations to extract\n");
+
     frames = dss_count_frames(s);
     if (frames < 0)
         return (int)frames;
     if (frames > 0) {
         st->nb_frames = frames;
-        st->duration  = frames * (ctx->audio_codec == DSS_ACODEC_G723_1 ? 240 : 264);
+        st->duration  = frames * dss_frame_samples(ctx);
     }
 
     return dss_rewind(s);
@@ -650,7 +673,7 @@ static int dss_723_1_read_packet(AVFormatContext *s, AVPacket *pkt)
     return 0;
 }
 
-static int dss_read_packet(AVFormatContext *s, AVPacket *pkt)
+static int dss_read_frame(AVFormatContext *s, AVPacket *pkt)
 {
     DSSDemuxContext *ctx = s->priv_data;
 
@@ -658,6 +681,33 @@ static int dss_read_packet(AVFormatContext *s, AVPacket *pkt)
         return dss_sp_read_packet(s, pkt);
     else
         return dss_723_1_read_packet(s, pkt);
+}
+
+/* Return the next frame that the extract option keeps. The first one after
+ * frames left out tells the decoder to start afresh. */
+static int dss_read_packet(AVFormatContext *s, AVPacket *pkt)
+{
+    DSSDemuxContext *ctx = s->priv_data;
+    int ret;
+
+    for (;;) {
+        ret = dss_read_frame(s, pkt);
+        if (ret < 0)
+            return ret;
+        if (ff_dss_ds2_frame_included(&ctx->annotations, ctx->extract,
+                                      ctx->frames_read - 1))
+            break;
+        av_packet_unref(pkt);
+        ctx->skipped = 1;
+    }
+
+    if (ctx->extract != DS2_EXTRACT_ALL)
+        pkt->pts = ctx->frames_out++ * dss_frame_samples(ctx);
+    if (ctx->skipped) {
+        ctx->skipped = 0;
+        pkt->flags |= AV_PKT_FLAG_DECODER_RESET;
+    }
+    return 0;
 }
 
 /* Return the frame a seek stopped at, and if the read ended after it, what
@@ -744,6 +794,16 @@ static int dss_read_close(AVFormatContext *s)
 static const AVOption dss_options[] = {
     { "password", "Decryption password for encrypted DS2 (max 16 bytes)",
       OFFSET(password), AV_OPT_TYPE_STRING, { .str = NULL }, 0, 0, DEC },
+    { "extract", "select DS2 recording content to demux",
+      OFFSET(extract), AV_OPT_TYPE_INT,
+      { .i64 = DS2_EXTRACT_ALL }, DS2_EXTRACT_ALL, DS2_EXTRACT_ANNOTATIONS,
+      DEC, .unit = "extract" },
+    { "all", "full recording in original order", 0, AV_OPT_TYPE_CONST,
+      { .i64 = DS2_EXTRACT_ALL }, 0, 0, DEC, .unit = "extract" },
+    { "main", "main dictation only (skip annotations)", 0, AV_OPT_TYPE_CONST,
+      { .i64 = DS2_EXTRACT_MAIN }, 0, 0, DEC, .unit = "extract" },
+    { "annotations", "annotation segments only", 0, AV_OPT_TYPE_CONST,
+      { .i64 = DS2_EXTRACT_ANNOTATIONS }, 0, 0, DEC, .unit = "extract" },
     { NULL },
 };
 

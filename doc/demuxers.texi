@@ -324,6 +324,18 @@ Olympus, Philips and Grundig DSS and DS2 dictation demuxers.
 Password of an encrypted DS2 file, at most 16 bytes. An encrypted file
 cannot be read without it.
 
+@item extract
+Select which part of a DS2 recording to read. Annotations are spoken
+comments recorded into the main dictation. Possible values:
+@table @samp
+@item all
+The whole recording, with the annotations in place. This is the default.
+@item main
+The main dictation only, without the annotations.
+@item annotations
+The annotations only.
+@end table
+
 @end table
 
 @section dv
