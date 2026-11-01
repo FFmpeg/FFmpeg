@@ -994,6 +994,9 @@ static int g723_1_decode_frame(AVCodecContext *avctx, AVFrame *frame,
     int16_t *out;
     int i, j, ret;
 
+    if (avpkt->flags & AV_PKT_FLAG_DECODER_RESET)
+        g723_1_reset(avctx);
+
     if (buf_size < frame_size[dec_mode] * channels) {
         if (buf_size)
             av_log(avctx, AV_LOG_WARNING,

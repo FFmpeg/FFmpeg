@@ -532,9 +532,12 @@ static inline int decode_simple_internal(AVCodecContext *avctx, AVFrame *frame, 
     if (consumed >= pkt->size || ret < 0) {
         av_packet_unref(pkt);
     } else {
-        /* A shrinking packet bounds the work of receiving skipped frames. */
-        if (consumed > 0)
+        /* A shrinking packet bounds the work of receiving skipped frames.
+         * A decoder reset applies only before the first frame in the packet. */
+        if (consumed > 0) {
             *discarded_samples = 0;
+            pkt->flags &= ~AV_PKT_FLAG_DECODER_RESET;
+        }
         pkt->data                += consumed;
         pkt->size                -= consumed;
         pkt->pts                  = AV_NOPTS_VALUE;
