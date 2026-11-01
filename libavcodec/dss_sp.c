@@ -1,6 +1,6 @@
 /*
  * Digital Speech Standard - Standard Play mode (DSS SP) audio decoder.
- * Copyright (C) 2014 Oleksij Rempel <linux@rempel-privat.de>
+ * Copyright (c) 2026 Guillain d'Erceville <guillain@poulpe.us>
  *
  * This file is part of FFmpeg.
  *
@@ -19,818 +19,523 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+/*
+ * DSS SP decoder, for the SP and variable rate SP recordings of Olympus,
+ * Philips and Grundig dictation devices, in .dss and .ds2 files.
+ *
+ * It is a CELP coder operating at a native 12 kHz sampling rate: each 41-byte
+ * (328-bit) frame yields 288 samples (4 subframes x 72 samples).  Each frame
+ * carries 14 reflection-coefficient indices (a lattice synthesis filter of
+ * order 14), four differential pitch lags packed into a single 24-bit field,
+ * and, per subframe, an adaptive (pitch) gain, a 31-bit fixed-codebook index
+ * enumerating 7 pulses via cumulative binomial tables, a fixed-codebook gain
+ * and 7 pulse signs.  Excitation = adaptive (pitch repeat x gain) + fixed
+ * (7 signed pulses); an order-14 lattice synthesis filter and a de-emphasis
+ * filter (y[n] = x[n] + 0.1*y[n-1]) follow.
+ *
+ * Grundig devices resample this 12 kHz signal to 16 kHz with a 3:4 polyphase
+ * FIR for playback; that resampling is a device post-process and is
+ * intentionally left to libswresample -- this decoder emits the codec's native
+ * 12 kHz rate.
+ *
+ * The decoder uses f64 arithmetic and floor(x + 0.5) rounding. The output
+ * must not change by a single bit, so keep both.
+ */
+
+#include <math.h>
+#include <string.h>
+
 #include "libavutil/channel_layout.h"
-#include "libavutil/common.h"
-#include "libavutil/mem_internal.h"
 
 #include "avcodec.h"
 #include "codec_internal.h"
 #include "decode.h"
 #include "get_bits.h"
 
-#define SUBFRAMES 4
-#define PULSE_MAX 8
-
-#define DSS_SP_FRAME_SIZE        42
-#define DSS_SP_SAMPLE_COUNT     (66 * SUBFRAMES)
-#define DSS_SP_FORMULA(a, b, c) ((int)((((a) * (1 << 15)) + (b) * (unsigned)(c)) + 0x4000) >> 15)
+#define DSS_SP_FRAME_BYTES   41
+#define DSS_SP_SHORT_BYTES   9
+#define DSS_SP_SUBFRAMES     4
+#define DSS_SP_SUBLEN        72
+#define DSS_SP_SAMPLES       (DSS_SP_SUBFRAMES * DSS_SP_SUBLEN) /* 288 */
+#define DSS_SP_ORDER         14
+#define DSS_SP_HIST          187
 
 /* audio format in the file header, given by the demuxer as extradata */
 #define DSS_ACODEC_DSS_SP_VR 0x1 /* SP mode, variable rate */
 
-typedef struct DssSpSubframe {
-    int16_t gain;
-    int32_t combined_pulse_pos;
-    int16_t pulse_pos[7];
-    int16_t pulse_val[7];
-} DssSpSubframe;
+/* de-emphasis pole (y[n] = x[n] - DEEMPH_POLE*y[n-1], DEEMPH_POLE = -0.1) */
+#define DSS_SP_DEEMPH_POLE  (-0.1)
 
-typedef struct DssSpFrame {
-    int16_t filter_idx[14];
-    int16_t sf_adaptive_gain[SUBFRAMES];
-    int16_t pitch_lag[SUBFRAMES];
-    struct DssSpSubframe sf[SUBFRAMES];
-} DssSpFrame;
+static const double dss_sp_lpc0[448] = {
+    -0x1.fe33e3fffffffp-1, -0x1.fd2bce0000002p-1, -0x1.fc0b47fffffffp-1, -0x1.fad7340000001p-1,
+    -0x1.f955420000000p-1, -0x1.f7602c0000001p-1, -0x1.f4f8520000000p-1, -0x1.f225ddfffffffp-1,
+    -0x1.eec499fffffffp-1, -0x1.ea96d80000000p-1, -0x1.e5a15dfffffffp-1, -0x1.e00fe20000000p-1,
+    -0x1.d96c340000000p-1, -0x1.d1d46e0000000p-1, -0x1.c900540000001p-1, -0x1.be6e720000001p-1,
+    -0x1.b0674c0000000p-1, -0x1.9d1da20000001p-1, -0x1.8166adfffffffp-1, -0x1.5f06020000000p-1,
+    -0x1.2fa5680000000p-1, -0x1.f824780000001p-2, -0x1.7dd0bdfffffffp-2, -0x1.e6704e0000001p-3,
+    -0x1.6245940000000p-4, 0x1.c6b3600000001p-5, 0x1.98fd860000002p-3, 0x1.5fe3de0000000p-2,
+    0x1.f58e500000001p-2, 0x1.3bf1160000000p-1, 0x1.8317660000000p-1, 0x1.b75ee80000001p-1,
+    -0x1.adbc03fffffffp-1, -0x1.7ef4940000000p-1, -0x1.428fdc0000000p-1, -0x1.1160ce0000000p-1,
+    -0x1.bb586c0000001p-2, -0x1.60660ffffffffp-2, -0x1.0721380000000p-2, -0x1.5da9ec0000000p-3,
+    -0x1.78a905fffffffp-4, -0x1.37ef600000001p-6, 0x1.abd243fffffffp-5, 0x1.e4f033fffffffp-4,
+    0x1.6d455e0000001p-3, 0x1.e5e583ffffffep-3, 0x1.3059120000000p-2, 0x1.6a41ddfffffffp-2,
+    0x1.a1a15dfffffffp-2, 0x1.d1ba7c0000000p-2, 0x1.00a9420000000p-1, 0x1.17b15a0000000p-1,
+    0x1.2cc92e0000000p-1, 0x1.41a6760000000p-1, 0x1.54adb00000000p-1, 0x1.6776540000000p-1,
+    0x1.7936a40000000p-1, 0x1.8a84b00000000p-1, 0x1.9a8d720000000p-1, 0x1.aa8fb9fffffffp-1,
+    0x1.bb1c680000000p-1, 0x1.c904380000000p-1, 0x1.d69727fffffffp-1, 0x1.e73ab80000000p-1,
+    -0x1.b2ccd80000000p-1, -0x1.7a40860000000p-1, -0x1.473bca0000000p-1, -0x1.15d36c0000000p-1,
+    -0x1.cfd8c60000000p-2, -0x1.723dadfffffffp-2, -0x1.1b4c320000000p-2, -0x1.8989b60000002p-3,
+    -0x1.c985d40000000p-4, -0x1.c733640000000p-6, 0x1.df9df60000000p-5, 0x1.3a0d120000000p-3,
+    0x1.00f64ffffffffp-2, 0x1.6c05720000000p-2, 0x1.d773300000000p-2, 0x1.1fdbec0000000p-1,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    -0x1.0b9e800000000p-1, -0x1.76369c0000000p-2, -0x1.026c2e0000000p-2, -0x1.402ef80000000p-3,
+    -0x1.1efb400000000p-4, 0x1.6e5ad40000000p-8, 0x1.38ef380000000p-4, 0x1.26303e0000000p-3,
+    0x1.a8dc940000000p-3, 0x1.1784760000000p-2, 0x1.592859fffffffp-2, 0x1.9db65c0000000p-2,
+    0x1.e53cadfffffffp-2, 0x1.1d21580000000p-1, 0x1.49eb520000000p-1, 0x1.8344080000001p-1,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    -0x1.50d3e60000000p-1, -0x1.0e00b20000000p-1, -0x1.be732e0000000p-2, -0x1.6bde6c0000000p-2,
+    -0x1.219eb1fffffffp-2, -0x1.baf243fffffffp-3, -0x1.34acd20000000p-3, -0x1.61e7f80000000p-4,
+    -0x1.5943d80000000p-6, 0x1.5fa2d60000000p-5, 0x1.ba0d460000002p-4, 0x1.6591280000000p-3,
+    0x1.fbc9b40000001p-3, 0x1.4daa180000000p-2, 0x1.acc45c0000001p-2, 0x1.150dec0000000p-1,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    -0x1.d5b16c0000001p-2, -0x1.4444da0000001p-2, -0x1.b7a37fffffffep-3, -0x1.0e74520000000p-3,
+    -0x1.dae0a60000000p-5, 0x1.6c48ee0000003p-7, 0x1.333b200000000p-4, 0x1.161b8c0000000p-3,
+    0x1.9160b7fffffffp-3, 0x1.05ae860000001p-2, 0x1.44301e0000000p-2, 0x1.86307bfffffffp-2,
+    0x1.cbccd40000000p-2, 0x1.09921e0000000p-1, 0x1.32a9620000000p-1, 0x1.66a9260000000p-1,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    -0x1.f8d7ec0000000p-2, -0x1.824ee9ffffffep-2, -0x1.2f0cabfffffffp-2, -0x1.d23ea7ffffffep-3,
+    -0x1.489fcc0000001p-3, -0x1.a3e7380000003p-4, -0x1.82b8480000000p-5, 0x1.b575800000000p-8,
+    0x1.df0c5c0000000p-5, 0x1.c1d8000000004p-4, 0x1.4b3277ffffffep-3, 0x1.b51bd80000001p-3,
+    0x1.1818480000001p-2, 0x1.5ece51fffffffp-2, 0x1.aca1100000001p-2, 0x1.0957740000000p-1,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    -0x1.ccad4bfffffffp-2, -0x1.33bec80000000p-2, -0x1.b08d040000002p-3, -0x1.228367fffffffp-3,
+    -0x1.5a2dc40000000p-4, -0x1.0a5ba60000000p-5, 0x1.f2b7adffffffdp-7, 0x1.046bfe0000000p-4,
+    0x1.c61c3a0000001p-4, 0x1.4636da0000000p-3, 0x1.ac942bfffffffp-3, 0x1.0c23fa0000001p-2,
+    0x1.455159fffffffp-2, 0x1.8bfde80000000p-2, 0x1.e648b40000000p-2, 0x1.3a14900000000p-1,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    -0x1.5ad96e0000001p-2, -0x1.b667480000001p-3, -0x1.e1d3a7ffffffcp-4, -0x1.00391a0000000p-5,
+    0x1.a3eae00000000p-5, 0x1.1bf95dfffffffp-3, 0x1.e7f4d80000001p-3, 0x1.74e2380000000p-2,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    -0x1.1b22fe0000000p-2, -0x1.1da4e7fffffffp-3, -0x1.594e49fffffffp-5, 0x1.62ae2e0000000p-5,
+    0x1.f84de40000005p-4, 0x1.a484380000001p-3, 0x1.3449c40000000p-2, 0x1.ba24940000000p-2,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    -0x1.85109dfffffffp-2, -0x1.f3158dfffffffp-3, -0x1.1f432a0000000p-3, -0x1.b169ce0000000p-5,
+    0x1.e08677fffffffp-6, 0x1.c5a8400000003p-4, 0x1.ad0d7e0000001p-3, 0x1.5c2e480000000p-2,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    -0x1.71b4620000000p-2, -0x1.ceb98fffffffdp-3, -0x1.f53cf80000000p-4, -0x1.120f460000001p-5,
+    0x1.9180cc0000000p-5, 0x1.0c2dda0000000p-3, 0x1.cd9895fffffffp-3, 0x1.66cdf40000000p-2,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    -0x1.a2e261fffffffp-2, -0x1.210c4e0000000p-2, -0x1.76aa7ffffffffp-3, -0x1.9e0345fffffffp-4,
+    -0x1.bd0fc20000000p-6, 0x1.8e7fdffffffffp-5, 0x1.17051a0000001p-3, 0x1.003039fffffffp-2,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    -0x1.5f382c0000001p-2, -0x1.c33f480000001p-3, -0x1.f8f1d60000002p-4, -0x1.5f82460000001p-5,
+    0x1.e576b5fffffffp-6, 0x1.9f2f040000001p-4, 0x1.776017fffffffp-3, 0x1.2f0731fffffffp-2,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+    0x0.0p+0, 0x0.0p+0, 0x0.0p+0, 0x0.0p+0,
+};
+
+static const double dss_sp_pitch_gain[32] = {
+    0x1.9800000000000p-5, 0x1.ce00000000000p-4, 0x1.6800000000000p-3, 0x1.e800000000000p-3,
+    0x1.3480000000000p-2, 0x1.7500000000000p-2, 0x1.b580000000000p-2, 0x1.f600000000000p-2,
+    0x1.1b40000000000p-1, 0x1.3b40000000000p-1, 0x1.5b80000000000p-1, 0x1.7bc0000000000p-1,
+    0x1.9c00000000000p-1, 0x1.bc40000000000p-1, 0x1.dc40000000000p-1, 0x1.fc80000000000p-1,
+    0x1.0e60000000000p+0, 0x1.1e80000000000p+0, 0x1.2ea0000000000p+0, 0x1.3ec0000000000p+0,
+    0x1.4ec0000000000p+0, 0x1.5ee0000000000p+0, 0x1.6f00000000000p+0, 0x1.7f20000000000p+0,
+    0x1.8f40000000000p+0, 0x1.9f60000000000p+0, 0x1.af60000000000p+0, 0x1.bf80000000000p+0,
+    0x1.cfa0000000000p+0, 0x1.dfc0000000000p+0, 0x1.efe0000000000p+0, 0x1.0000000000000p+1,
+};
+
+static const double dss_sp_fcb_lead[64] = {
+    0x0.0p+0, 0x1.0000000000000p+2, 0x1.0000000000000p+3, 0x1.a000000000000p+3,
+    0x1.1000000000000p+4, 0x1.6000000000000p+4, 0x1.a000000000000p+4, 0x1.f000000000000p+4,
+    0x1.1800000000000p+5, 0x1.4000000000000p+5, 0x1.6000000000000p+5, 0x1.8000000000000p+5,
+    0x1.a800000000000p+5, 0x1.d000000000000p+5, 0x1.f800000000000p+5, 0x1.1400000000000p+6,
+    0x1.3000000000000p+6, 0x1.4c00000000000p+6, 0x1.6c00000000000p+6, 0x1.8c00000000000p+6,
+    0x1.b400000000000p+6, 0x1.dc00000000000p+6, 0x1.0400000000000p+7, 0x1.1c00000000000p+7,
+    0x1.3600000000000p+7, 0x1.5400000000000p+7, 0x1.7200000000000p+7, 0x1.9600000000000p+7,
+    0x1.bc00000000000p+7, 0x1.e400000000000p+7, 0x1.0900000000000p+8, 0x1.2200000000000p+8,
+    0x1.3d00000000000p+8, 0x1.5a00000000000p+8, 0x1.7a00000000000p+8, 0x1.9e00000000000p+8,
+    0x1.c400000000000p+8, 0x1.ee00000000000p+8, 0x1.0e00000000000p+9, 0x1.2780000000000p+9,
+    0x1.4300000000000p+9, 0x1.6100000000000p+9, 0x1.8180000000000p+9, 0x1.a580000000000p+9,
+    0x1.cd00000000000p+9, 0x1.f780000000000p+9, 0x1.1340000000000p+10, 0x1.2d00000000000p+10,
+    0x1.4900000000000p+10, 0x1.6780000000000p+10, 0x1.8900000000000p+10, 0x1.adc0000000000p+10,
+    0x1.d5c0000000000p+10, 0x1.00a0000000000p+11, 0x1.1880000000000p+11, 0x1.32a0000000000p+11,
+    0x1.4f40000000000p+11, 0x1.6e60000000000p+11, 0x1.9080000000000p+11, 0x1.b5c0000000000p+11,
+    0x1.de80000000000p+11, 0x1.0580000000000p+12, 0x1.1de0000000000p+12, 0x1.3880000000000p+12,
+};
+
+static const double dss_sp_pulse_amp[8] = {
+    -0x1.e738000000000p-1, -0x1.5c04000000000p-1, -0x1.a1a0000000000p-2, -0x1.1670000000000p-3,
+    0x1.1670000000000p-3, 0x1.a1a0000000000p-2, 0x1.5c04000000000p-1, 0x1.e738000000000p-1,
+};
+
+static const int32_t dss_sp_cum[576] = {
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+    12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
+    24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35,
+    36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47,
+    48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59,
+    60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71,
+    0, 0, 1, 3, 6, 10, 15, 21, 28, 36, 45, 55,
+    66, 78, 91, 105, 120, 136, 153, 171, 190, 210, 231, 253,
+    276, 300, 325, 351, 378, 406, 435, 465, 496, 528, 561, 595,
+    630, 666, 703, 741, 780, 820, 861, 903, 946, 990, 1035, 1081,
+    1128, 1176, 1225, 1275, 1326, 1378, 1431, 1485, 1540, 1596, 1653, 1711,
+    1770, 1830, 1891, 1953, 2016, 2080, 2145, 2211, 2278, 2346, 2415, 2485,
+    0, 0, 0, 1, 4, 10, 20, 35, 56, 84, 120, 165,
+    220, 286, 364, 455, 560, 680, 816, 969, 1140, 1330, 1540, 1771,
+    2024, 2300, 2600, 2925, 3276, 3654, 4060, 4495, 4960, 5456, 5984, 6545,
+    7140, 7770, 8436, 9139, 9880, 10660, 11480, 12341, 13244, 14190, 15180, 16215,
+    17296, 18424, 19600, 20825, 22100, 23426, 24804, 26235, 27720, 29260, 30856, 32509,
+    34220, 35990, 37820, 39711, 41664, 43680, 45760, 47905, 50116, 52394, 54740, 57155,
+    0, 0, 0, 0, 1, 5, 15, 35, 70, 126, 210, 330,
+    495, 715, 1001, 1365, 1820, 2380, 3060, 3876, 4845, 5985, 7315, 8855,
+    10626, 12650, 14950, 17550, 20475, 23751, 27405, 31465, 35960, 40920, 46376, 52360,
+    58905, 66045, 73815, 82251, 91390, 101270, 111930, 123410, 135751, 148995, 163185, 178365,
+    194580, 211876, 230300, 249900, 270725, 292825, 316251, 341055, 367290, 395010, 424270, 455126,
+    487635, 521855, 557845, 595665, 635376, 677040, 720720, 766480, 814385, 864501, 916895, 971635,
+    0, 0, 0, 0, 0, 1, 6, 21, 56, 126, 252, 462,
+    792, 1287, 2002, 3003, 4368, 6188, 8568, 11628, 15504, 20349, 26334, 33649,
+    42504, 53130, 65780, 80730, 98280, 118755, 142506, 169911, 201376, 237336, 278256, 324632,
+    376992, 435897, 501942, 575757, 658008, 749398, 850668, 962598, 1086008, 1221759, 1370754, 1533939,
+    1712304, 1906884, 2118760, 2349060, 2598960, 2869685, 3162510, 3478761, 3819816, 4187106, 4582116, 5006386,
+    5461512, 5949147, 6471002, 7028847, 7624512, 8259888, 8936928, 9657648, 10424128, 11238513, 12103014, 13019909,
+    0, 0, 0, 0, 0, 0, 1, 7, 28, 84, 210, 462,
+    924, 1716, 3003, 5005, 8008, 12376, 18564, 27132, 38760, 54264, 74613, 100947,
+    134596, 177100, 230230, 296010, 376740, 475020, 593775, 736281, 906192, 1107568, 1344904, 1623160,
+    1947792, 2324784, 2760681, 3262623, 3838380, 4496388, 5245786, 6096454, 7059052, 8145060, 9366819, 10737573,
+    12271512, 13983816, 15890700, 18009460, 20358520, 22957480, 25827165, 28989675, 32468436, 36288252, 40475358, 45057474,
+    50063860, 55525372, 61474519, 67945521, 74974368, 82598880, 90858768, 99795696, 109453344, 119877472, 131115985, 143218999,
+    0, 0, 0, 0, 0, 0, 0, 1, 8, 36, 120, 330,
+    792, 1716, 3432, 6435, 11440, 19448, 31824, 50388, 77520, 116280, 170544, 245157,
+    346104, 480700, 657800, 888030, 1184040, 1560780, 2035800, 2629575, 3365856, 4272048, 5379616, 6724520,
+    8347680, 10295472, 12620256, 15380937, 18643560, 22481940, 26978328, 32224114, 38320568, 45379620, 53524680, 62891499,
+    73629072, 85900584, 99884400, 115775100, 133784560, 154143080, 177100560, 202927725, 231917400, 264385836, 300674088, 341149446,
+    386206920, 436270780, 491796152, 553270671, 621216192, 696190560, 778789440, 869648208, 969443904, 1078897248, 1198774720, 1329890705,
+};
+
+static const uint8_t dss_sp_widths[DSS_SP_ORDER] = {
+    5, 5, 4, 4, 4, 4, 4, 4, 3, 3, 3, 3, 3, 3,
+};
+
+/* Variable rate SP last reflection coefficient, 2-bit index */
+static const double dss_sp_vr_refl13[4] = {
+    -0x1.fe5eb80000000p-3, -0x1.2e71f00000000p-4,
+     0x1.f33c9e0000001p-5,  0x1.a30cf00000000p-3,
+};
+
+/* In 1/32768 */
+static const uint16_t dss_sp_vr_noise_gain[32] = {
+      0,   5,  10,  15,  21,  28,  35,  42,  50,  59,  69,  79,  90, 102,
+    115, 129, 144, 160, 178, 197, 218, 240, 264, 290, 318, 348, 381, 417,
+    455, 496, 541, 589,
+};
 
 typedef struct DssSpContext {
-    AVCodecContext *avctx;
-    int32_t excitation[288 + 6];
-    int32_t history[187];
-    DssSpFrame fparam;
-    int32_t working_buffer[SUBFRAMES][72];
-    int32_t audio_buf[15];
-    int32_t err_buf1[15];
-    int32_t lpc_filter[14];
-    int32_t filter[15];
-    int32_t vector_buf[72];
-    int noise_state;
-    int32_t err_buf2[15];
-
-    int pulse_dec_mode;
-
     int variable_rate;
-    int noise_frame;
-    uint16_t noise_seed;
-
-    DECLARE_ALIGNED(16, uint8_t, bits)[DSS_SP_FRAME_SIZE +
-                                       AV_INPUT_BUFFER_PADDING_SIZE];
+    uint16_t seed;
+    double hist[DSS_SP_HIST + 1]; /* excitation history; base read index 187 */
+    double syn[16];                /* lattice b-state (order 14, +slack)      */
+    double deemph;                 /* de-emphasis memory                      */
 } DssSpContext;
-
-/*
- * Used for the coding/decoding of the pulse positions for the MP-MLQ codebook.
- */
-static const uint32_t dss_sp_combinatorial_table[PULSE_MAX][72] = {
-    {       0,         0,         0,          0,          0,          0,
-            0,         0,         0,          0,          0,          0,
-            0,         0,         0,          0,          0,          0,
-            0,         0,         0,          0,          0,          0,
-            0,         0,         0,          0,          0,          0,
-            0,         0,         0,          0,          0,          0,
-            0,         0,         0,          0,          0,          0,
-            0,         0,         0,          0,          0,          0,
-            0,         0,         0,          0,          0,          0,
-            0,         0,         0,          0,          0,          0,
-            0,         0,         0,          0,          0,          0,
-            0,         0,         0,          0,          0,          0 },
-    {       0,         1,         2,          3,          4,          5,
-            6,         7,         8,          9,         10,         11,
-           12,        13,        14,         15,         16,         17,
-           18,        19,        20,         21,         22,         23,
-           24,        25,        26,         27,         28,         29,
-           30,        31,        32,         33,         34,         35,
-           36,        37,        38,         39,         40,         41,
-           42,        43,        44,         45,         46,         47,
-           48,        49,        50,         51,         52,         53,
-           54,        55,        56,         57,         58,         59,
-           60,        61,        62,         63,         64,         65,
-           66,        67,        68,         69,         70,         71 },
-    {       0,         0,         1,          3,          6,         10,
-           15,        21,        28,         36,         45,         55,
-           66,        78,        91,        105,        120,        136,
-          153,       171,       190,        210,        231,        253,
-          276,       300,       325,        351,        378,        406,
-          435,       465,       496,        528,        561,        595,
-          630,       666,       703,        741,        780,        820,
-          861,       903,       946,        990,       1035,       1081,
-         1128,      1176,      1225,       1275,       1326,       1378,
-         1431,      1485,      1540,       1596,       1653,       1711,
-         1770,      1830,      1891,       1953,       2016,       2080,
-         2145,      2211,      2278,       2346,       2415,       2485 },
-    {       0,         0,         0,          1,          4,         10,
-           20,        35,        56,         84,        120,        165,
-          220,       286,       364,        455,        560,        680,
-          816,       969,      1140,       1330,       1540,       1771,
-         2024,      2300,      2600,       2925,       3276,       3654,
-         4060,      4495,      4960,       5456,       5984,       6545,
-         7140,      7770,      8436,       9139,       9880,      10660,
-        11480,     12341,     13244,      14190,      15180,      16215,
-        17296,     18424,     19600,      20825,      22100,      23426,
-        24804,     26235,     27720,      29260,      30856,      32509,
-        34220,     35990,     37820,      39711,      41664,      43680,
-        45760,     47905,     50116,      52394,      54740,      57155 },
-    {       0,         0,         0,          0,          1,          5,
-           15,        35,        70,        126,        210,        330,
-          495,       715,      1001,       1365,       1820,       2380,
-         3060,      3876,      4845,       5985,       7315,       8855,
-        10626,     12650,     14950,      17550,      20475,      23751,
-        27405,     31465,     35960,      40920,      46376,      52360,
-        58905,     66045,     73815,      82251,      91390,     101270,
-       111930,    123410,    135751,     148995,     163185,     178365,
-       194580,    211876,    230300,     249900,     270725,     292825,
-       316251,    341055,    367290,     395010,     424270,     455126,
-       487635,    521855,    557845,     595665,     635376,     677040,
-       720720,    766480,    814385,     864501,     916895,     971635 },
-    {       0,         0,         0,          0,          0,          1,
-            6,        21,        56,        126,        252,        462,
-          792,      1287,      2002,       3003,       4368,       6188,
-         8568,     11628,     15504,      20349,      26334,      33649,
-        42504,     53130,     65780,      80730,      98280,     118755,
-       142506,    169911,    201376,     237336,     278256,     324632,
-       376992,    435897,    501942,     575757,     658008,     749398,
-       850668,    962598,   1086008,    1221759,    1370754,    1533939,
-      1712304,   1906884,   2118760,    2349060,    2598960,    2869685,
-      3162510,   3478761,   3819816,    4187106,    4582116,    5006386,
-      5461512,   5949147,   6471002,    7028847,    7624512,    8259888,
-      8936928,   9657648,  10424128,   11238513,   12103014,   13019909 },
-    {       0,         0,         0,          0,          0,          0,
-            1,         7,        28,         84,        210,        462,
-          924,      1716,      3003,       5005,       8008,      12376,
-        18564,     27132,     38760,      54264,      74613,     100947,
-       134596,    177100,    230230,     296010,     376740,     475020,
-       593775,    736281,    906192,    1107568,    1344904,    1623160,
-      1947792,   2324784,   2760681,    3262623,    3838380,    4496388,
-      5245786,   6096454,   7059052,    8145060,    9366819,   10737573,
-     12271512,  13983816,  15890700,   18009460,   20358520,   22957480,
-     25827165,  28989675,  32468436,   36288252,   40475358,   45057474,
-     50063860,  55525372,  61474519,   67945521,   74974368,   82598880,
-     90858768,  99795696, 109453344,  119877472,  131115985,  143218999 },
-    {       0,         0,         0,          0,          0,          0,
-            0,         1,         8,         36,        120,        330,
-          792,      1716,      3432,       6435,      11440,      19448,
-        31824,     50388,     77520,     116280,     170544,     245157,
-       346104,    480700,    657800,     888030,    1184040,    1560780,
-      2035800,   2629575,   3365856,    4272048,    5379616,    6724520,
-      8347680,  10295472,  12620256,   15380937,   18643560,   22481940,
-     26978328,  32224114,  38320568,   45379620,   53524680,   62891499,
-     73629072,  85900584,  99884400,  115775100,  133784560,  154143080,
-    177100560, 202927725, 231917400,  264385836,  300674088,  341149446,
-    386206920, 436270780, 491796152,  553270671,  621216192,  696190560,
-    778789440, 869648208, 969443904, 1078897248, 1198774720, 1329890705 },
-};
-
-static const int16_t dss_sp_filter_cb[14][32] = {
-    { -32653, -32587, -32515, -32438, -32341, -32216, -32062, -31881,
-      -31665, -31398, -31080, -30724, -30299, -29813, -29248, -28572,
-      -27674, -26439, -24666, -22466, -19433, -16133, -12218,  -7783,
-       -2834,   1819,   6544,  11260,  16050,  20220,  24774,  28120 },
-
-    { -27503, -24509, -20644, -17496, -14187, -11277,  -8420,  -5595,
-       -3013,   -624,   1711,   3880,   5844,   7774,   9739,  11592,
-       13364,  14903,  16426,  17900,  19250,  20586,  21803,  23006,
-       24142,  25249,  26275,  27300,  28359,  29249,  30118,  31183 },
-
-    { -27827, -24208, -20943, -17781, -14843, -11848,  -9066,  -6297,
-       -3660,   -910,   1918,   5025,   8223,  11649,  15086,  18423,
-           0,      0,      0,      0,      0,      0,      0,      0,
-           0,      0,      0,      0,      0,      0,      0,      0 },
-
-    { -17128, -11975,  -8270,  -5123,  -2296,    183,   2503,   4707,
-        6798,   8945,  11045,  13239,  15528,  18248,  21115,  24785,
-           0,      0,      0,      0,      0,      0,      0,      0,
-           0,      0,      0,      0,      0,      0,      0,      0 },
-
-    { -21557, -17280, -14286, -11644,  -9268,  -7087,  -4939,  -2831,
-        -691,   1407,   3536,   5721,   8125,  10677,  13721,  17731,
-           0,      0,      0,      0,      0,      0,      0,      0,
-           0,      0,      0,      0,      0,      0,      0,      0 },
-
-    { -15030, -10377,  -7034,  -4327,  -1900,    364,   2458,   4450,
-        6422,   8374,  10374,  12486,  14714,  16997,  19626,  22954,
-           0,      0,      0,      0,      0,      0,      0,      0,
-           0,      0,      0,      0,      0,      0,      0,      0 },
-
-    { -16155, -12362,  -9698,  -7460,  -5258,  -3359,  -1547,    219,
-        1916,   3599,   5299,   6994,   8963,  11226,  13716,  16982,
-           0,      0,      0,      0,      0,      0,      0,      0,
-           0,      0,      0,      0,      0,      0,      0,      0 },
-
-    { -14742,  -9848,  -6921,  -4648,  -2769,  -1065,    499,   2083,
-        3633,   5219,   6857,   8580,  10410,  12672,  15561,  20101,
-           0,      0,      0,      0,      0,      0,      0,      0,
-           0,      0,      0,      0,      0,      0,      0,      0 },
-
-    { -11099,  -7014,  -3855,  -1025,   1680,   4544,   7807,  11932,
-           0,      0,      0,      0,      0,      0,      0,      0,
-           0,      0,      0,      0,      0,      0,      0,      0,
-           0,      0,      0,      0,      0,      0,      0,      0 },
-
-    {  -9060,  -4570,  -1381,   1419,   4034,   6728,   9865,  14149,
-           0,      0,      0,      0,      0,      0,      0,      0,
-           0,      0,      0,      0,      0,      0,      0,      0,
-           0,      0,      0,      0,      0,      0,      0,      0 },
-
-    { -12450,  -7985,  -4596,  -1734,    961,   3629,   6865,  11142,
-           0,      0,      0,      0,      0,      0,      0,      0,
-           0,      0,      0,      0,      0,      0,      0,      0,
-           0,      0,      0,      0,      0,      0,      0,      0 },
-
-    { -11831,  -7404,  -4010,  -1096,   1606,   4291,   7386,  11482,
-           0,      0,      0,      0,      0,      0,      0,      0,
-           0,      0,      0,      0,      0,      0,      0,      0,
-           0,      0,      0,      0,      0,      0,      0,      0 },
-
-    { -13404,  -9250,  -5995,  -3312,   -890,   1594,   4464,   8198,
-           0,      0,      0,      0,      0,      0,      0,      0,
-           0,      0,      0,      0,      0,      0,      0,      0,
-           0,      0,      0,      0,      0,      0,      0,      0 },
-
-    { -11239,  -7220,  -4040,  -1406,    971,   3321,   6006,   9697,
-           0,      0,      0,      0,      0,      0,      0,      0,
-           0,      0,      0,      0,      0,      0,      0,      0,
-           0,      0,      0,      0,      0,      0,      0,      0 },
-};
-
-static const uint16_t  dss_sp_fixed_cb_gain[64] = {
-       0,    4,    8,   13,   17,   22,   26,   31,
-      35,   40,   44,   48,   53,   58,   63,   69,
-      76,   83,   91,   99,  109,  119,  130,  142,
-     155,  170,  185,  203,  222,  242,  265,  290,
-     317,  346,  378,  414,  452,  494,  540,  591,
-     646,  706,  771,  843,  922, 1007, 1101, 1204,
-    1316, 1438, 1572, 1719, 1879, 2053, 2244, 2453,
-    2682, 2931, 3204, 3502, 3828, 4184, 4574, 5000,
-};
-
-static const int16_t  dss_sp_pulse_val[8] = {
-    -31182, -22273, -13364, -4455, 4455, 13364, 22273, 31182
-};
-
-static const uint16_t binary_decreasing_array[] = {
-    32767, 16384, 8192, 4096, 2048, 1024, 512, 256,
-    128, 64, 32, 16, 8, 4, 2,
-};
-
-static const uint16_t dss_sp_unc_decreasing_array[] = {
-    32767, 26214, 20972, 16777, 13422, 10737, 8590, 6872,
-    5498, 4398, 3518, 2815, 2252, 1801, 1441,
-};
-
-static const uint16_t dss_sp_adaptive_gain[] = {
-     102,  231,  360,  488,  617,  746,  875, 1004,
-    1133, 1261, 1390, 1519, 1648, 1777, 1905, 2034,
-    2163, 2292, 2421, 2550, 2678, 2807, 2936, 3065,
-    3194, 3323, 3451, 3580, 3709, 3838, 3967, 4096,
-};
-
-static const int16_t dss_sp_vr_filter_cb13[4] = {
-    -8166, -2419, 1997, 6705,
-};
-
-static const uint8_t dss_sp_noise_gain[32] = {
-     0,  1,  2,  3,  4,  5,  6,  7,  8,  9, 10, 11, 12, 13, 14, 15,
-    16, 17, 18, 20, 22, 24, 26, 28, 30, 34, 40, 46, 52, 60, 72, 84,
-};
-
-static const int32_t dss_sp_sinc[67] = {
-      262,   293,   323,   348,   356,   336,   269,   139,
-      -67,  -358,  -733, -1178, -1668, -2162, -2607, -2940,
-    -3090, -2986, -2562, -1760,  -541,  1110,  3187,  5651,
-     8435, 11446, 14568, 17670, 20611, 23251, 25460, 27125,
-    28160, 28512, 28160,
-    27125, 25460, 23251, 20611, 17670, 14568, 11446,  8435,
-     5651,  3187,  1110,  -541, -1760, -2562, -2986, -3090,
-    -2940, -2607, -2162, -1668, -1178,  -733,  -358,   -67,
-      139,   269,   336,   356,   348,   323,   293,   262,
-};
 
 /* Bring the context back to what a newly opened decoder starts with. */
 static void dss_sp_reset(AVCodecContext *avctx)
 {
     DssSpContext *p = avctx->priv_data;
+    int variable_rate = p->variable_rate;
 
     memset(p, 0, sizeof(*p));
-    p->pulse_dec_mode = 1;
-    p->avctx          = avctx;
-    p->variable_rate  = avctx->extradata_size >= 1 && avctx->extradata[0] == DSS_ACODEC_DSS_SP_VR;
+    p->variable_rate = variable_rate;
 }
 
 static av_cold int dss_sp_decode_init(AVCodecContext *avctx)
 {
-    avctx->sample_fmt     = AV_SAMPLE_FMT_S16;
-    /* The codec synthesises at 12000 Hz and dss_sp_update_state resamples by
-     * 11/12 -- 288 samples in, 264 out -- so a frame is exactly 24 ms and the
-     * output rate is 12000 * 11 / 12 = 11000 Hz. Declaring 11025 plays every
-     * DSS SP file 0.23% fast, which is a three second drift over a 23 minute
-     * recording. The 264 samples per frame already in this decoder only add up
-     * to 24 ms at 11000 Hz. */
-    avctx->sample_rate    = 11000;
+    DssSpContext *p = avctx->priv_data;
+
     av_channel_layout_uninit(&avctx->ch_layout);
     avctx->ch_layout      = (AVChannelLayout)AV_CHANNEL_LAYOUT_MONO;
+    avctx->sample_fmt     = AV_SAMPLE_FMT_S16;
+    if (!avctx->sample_rate)
+        avctx->sample_rate = 12000;
 
     dss_sp_reset(avctx);
-
+    p->variable_rate = avctx->extradata_size >= 1 && avctx->extradata[0] == DSS_ACODEC_DSS_SP_VR;
     return 0;
 }
 
-static void dss_sp_unpack_coeffs(DssSpContext *p, const uint8_t *src)
+/* Build a voiced subframe excitation: adaptive (pitch) part + 7 fixed pulses. */
+static void dss_sp_build_voiced(DssSpContext *p, double *out, int lag,
+                                 int gain_idx, uint32_t fixed31,
+                                 const int *pulse)
 {
-    GetBitContext gb;
-    DssSpFrame *fparam = &p->fparam;
-    int i;
-    int subframe_idx;
-    uint32_t combined_pitch;
-    uint32_t tmp;
-    uint32_t pitch_lag;
+    int i, j, k, sv, col, hi;
+    int64_t row, val;
+    int pos[7];
+    double lead;
+    double g = dss_sp_pitch_gain[gain_idx];
 
-    for (i = 0; i < DSS_SP_FRAME_SIZE; i += 2) {
-        p->bits[i]     = src[i + 1];
-        p->bits[i + 1] = src[i];
+    /* adaptive codebook: periodic repetition of the excitation history */
+    j = 0; sv = 1;
+    while (j < DSS_SP_SUBLEN) {
+        hi = sv * lag;
+        while (j < hi && j < DSS_SP_SUBLEN) {
+            out[j] = p->hist[DSS_SP_HIST + (j - sv * lag)] * g;
+            j++;
+        }
+        sv++;
     }
 
-    init_get_bits(&gb, p->bits, DSS_SP_FRAME_SIZE * 8);
+    /* fixed codebook: decode 7 pulse positions from the 31-bit index via the
+     * cumulative binomial table (base-151/.. enumeration). */
+    val = fixed31;
+    if (val > 0x57cddec7)
+        val = 0x57cddec7;
+    col = 0x47; row = 0x1f8;
+    for (k = 0; k < 7; k++) {
+        while (val < (int64_t)dss_sp_cum[col + row])
+            col--;
+        pos[k] = col;
+        val   -= dss_sp_cum[col + row];
+        row   -= 0x48;
+    }
 
-    /* Variable rate frames start with a type bit; a 0 marks a short frame
-     * that carries only the filter and four noise gains. */
-    p->noise_frame = p->variable_rate && !get_bits1(&gb);
+    lead = dss_sp_fcb_lead[pulse[0]];
+    for (k = 0; k < 7; k++)
+        out[pos[k]] += dss_sp_pulse_amp[pulse[1 + k]] * lead;
 
-    for (i = 0; i < 2; i++)
-        fparam->filter_idx[i] = get_bits(&gb, 5);
-    for (; i < 8; i++)
-        fparam->filter_idx[i] = get_bits(&gb, 4);
-    for (; i < 13; i++)
-        fparam->filter_idx[i] = get_bits(&gb, 3);
-    fparam->filter_idx[13] = get_bits(&gb, p->variable_rate ? 2 : 3);
+    /* shift history and append this subframe's excitation */
+    for (i = 0; i < 115; i++)
+        p->hist[i] = p->hist[i + 72];
+    for (i = 0; i < 72; i++)
+        p->hist[115 + i] = out[i];
+}
 
-    if (p->noise_frame) {
-        for (subframe_idx = 0; subframe_idx < 4; subframe_idx++)
-            fparam->sf_adaptive_gain[subframe_idx] = get_bits(&gb, 5);
+/* Order-14 lattice synthesis filter. */
+static void dss_sp_lattice(DssSpContext *p, double *out,
+                            const double *exc, const double *refl)
+{
+    int n, m;
+    double *b = p->syn;
+
+    for (n = 0; n < DSS_SP_SUBLEN; n++) {
+        double f = exc[n] - refl[DSS_SP_ORDER - 1] * b[DSS_SP_ORDER - 1];
+        for (m = DSS_SP_ORDER - 2; m >= 0; m--) {
+            f      = f - refl[m] * b[m];
+            b[m + 1] = refl[m] * f + b[m];
+        }
+        b[0]   = f;
+        out[n] = f;
+    }
+}
+
+/* De-emphasis + rounding/clamping to int16. */
+static void dss_sp_deemph(DssSpContext *p, int16_t *out, const double *synth,
+                           int n)
+{
+    int i;
+    double prev = p->deemph;
+
+    for (i = 0; i < n; i++) {
+        double y = synth[i] - prev * DSS_SP_DEEMPH_POLE;
+        prev = y;
+        if (y <= 32767.5) {
+            if (y >= -32767.5)
+                out[i] = (int16_t)floor(y + 0.5);
+            else
+                out[i] = -32767;
+        } else {
+            out[i] = 32767;
+        }
+    }
+    p->deemph = prev;
+}
+
+/* The noise stays out of the excitation history. */
+static void dss_sp_decode_noise_frame(DssSpContext *p, int16_t *out,
+                                       GetBitContext *gb, const double *refl)
+{
+    const uint16_t *tab = dss_sp_vr_noise_gain;
+    double synth[DSS_SP_SAMPLES];
+    int gains[DSS_SP_SUBFRAMES];
+    int i, sf;
+
+    for (sf = 0; sf < DSS_SP_SUBFRAMES; sf++)
+        gains[sf] = get_bits(gb, 5);
+
+    for (sf = 0; sf < DSS_SP_SUBFRAMES; sf++) {
+        double exc[DSS_SP_SUBLEN];
+
+        for (i = 0; i < DSS_SP_SUBLEN; i++) {
+            p->seed = p->seed * 0x209 + 0x103;
+            exc[i]  = (int16_t)p->seed * tab[gains[sf]] * M_SQRT2 / 32768.0;
+        }
+        dss_sp_lattice(p, synth + sf * DSS_SP_SUBLEN, exc, refl);
+    }
+
+    dss_sp_deemph(p, out, synth, DSS_SP_SAMPLES);
+}
+
+static void dss_sp_decode_one_frame(DssSpContext *p, int16_t *out,
+                                     GetBitContext *gb, int noise)
+{
+    int i, sf;
+    int lsf[DSS_SP_ORDER];
+    double refl[DSS_SP_ORDER];
+    double synth[DSS_SP_SAMPLES];
+    int gains[DSS_SP_SUBFRAMES];
+    uint32_t fixed31[DSS_SP_SUBFRAMES];
+    int pulses[DSS_SP_SUBFRAMES][8];
+    int pit[DSS_SP_SUBFRAMES];
+    int prev_lag;
+    uint32_t v;
+
+    /* 14 reflection-coefficient indices. */
+    for (i = 0; i < DSS_SP_ORDER - 1; i++)
+        lsf[i] = get_bits(gb, dss_sp_widths[i]);
+    lsf[i] = get_bits(gb, p->variable_rate ? 2 : dss_sp_widths[i]);
+
+    for (i = 0; i < DSS_SP_ORDER - 1; i++)
+        refl[i] = dss_sp_lpc0[lsf[i] + 32 * i];
+    refl[i] = p->variable_rate ? dss_sp_vr_refl13[lsf[i]] :
+                                 dss_sp_lpc0[lsf[i] + 32 * i];
+
+    if (noise) {
+        dss_sp_decode_noise_frame(p, out, gb, refl);
         return;
     }
 
-    for (subframe_idx = 0; subframe_idx < 4; subframe_idx++) {
-        fparam->sf_adaptive_gain[subframe_idx] = get_bits(&gb, 5);
-
-        fparam->sf[subframe_idx].combined_pulse_pos = get_bits_long(&gb, 31);
-
-        fparam->sf[subframe_idx].gain = get_bits(&gb, 6);
-
-        for (i = 0; i < 7; i++)
-            fparam->sf[subframe_idx].pulse_val[i] = get_bits(&gb, 3);
+    for (sf = 0; sf < DSS_SP_SUBFRAMES; sf++) {
+        gains[sf]     = get_bits(gb, 5);
+        fixed31[sf]   = get_bits_long(gb, 31);
+        pulses[sf][0] = get_bits(gb, 6);
+        for (i = 1; i < 8; i++)
+            pulses[sf][i] = get_bits(gb, 3);
     }
 
-    for (subframe_idx = 0; subframe_idx < 4; subframe_idx++) {
-        unsigned int C72_binomials[PULSE_MAX] = {
-            72, 2556, 59640, 1028790, 13991544, 156238908, 1473109704,
-            3379081753
-        };
-        unsigned int combined_pulse_pos =
-            fparam->sf[subframe_idx].combined_pulse_pos;
-        int index = 6;
+    /* 24-bit field -> 4 differential pitch lags (base 151 then base 48). */
+    v = get_bits_long(gb, 24);
+    pit[0] = v % 0x97; v /= 0x97;
+    for (i = 1; i < 4; i++) {
+        pit[i] = v % 0x30; v /= 0x30;
+    }
 
-        if (combined_pulse_pos < C72_binomials[PULSE_MAX - 1]) {
-            if (p->pulse_dec_mode) {
-                int pulse, pulse_idx;
-                pulse              = PULSE_MAX - 1;
-                pulse_idx          = 71;
-                combined_pulse_pos =
-                    fparam->sf[subframe_idx].combined_pulse_pos;
+    prev_lag = 0;
+    for (sf = 0; sf < DSS_SP_SUBFRAMES; sf++) {
+        double exc[DSS_SP_SUBLEN];
+        int lag;
 
-                /* this part seems to be close to g723.1 gen_fcb_excitation()
-                 * RATE_6300 */
-
-                /* TODO: what is 7? size of subframe? */
-                for (i = 0; i < 7; i++) {
-                    for (;
-                         combined_pulse_pos <
-                         dss_sp_combinatorial_table[pulse][pulse_idx];
-                         --pulse_idx)
-                        ;
-                    combined_pulse_pos -=
-                        dss_sp_combinatorial_table[pulse][pulse_idx];
-                    pulse--;
-                    fparam->sf[subframe_idx].pulse_pos[i] = pulse_idx;
-                }
-            }
+        if (sf == 0) {
+            lag = pit[0] + 0x24;
+        } else if (prev_lag < 0xa3) {
+            int base = prev_lag - 0x17;
+            if (base < 0x24)
+                base = 0x24;
+            lag = pit[sf] + base;
         } else {
-            p->pulse_dec_mode = 0;
-
-            /* why do we need this? */
-            fparam->sf[subframe_idx].pulse_pos[6] = 0;
-
-            for (i = 71; i >= 0; i--) {
-                if (C72_binomials[index] <= combined_pulse_pos) {
-                    combined_pulse_pos -= C72_binomials[index];
-
-                    fparam->sf[subframe_idx].pulse_pos[6 - index] = i;
-
-                    if (!index)
-                        break;
-                    --index;
-                }
-                --C72_binomials[0];
-                if (index) {
-                    int a;
-                    for (a = 0; a < index; a++)
-                        C72_binomials[a + 1] -= C72_binomials[a];
-                }
-            }
+            lag = pit[sf] + 0x8b;
         }
+        prev_lag = lag;
+
+        dss_sp_build_voiced(p, exc, lag, gains[sf], fixed31[sf], pulses[sf]);
+        dss_sp_lattice(p, synth + sf * DSS_SP_SUBLEN, exc, refl);
     }
 
-    combined_pitch = get_bits(&gb, 24);
-
-    fparam->pitch_lag[0] = (combined_pitch % 151) + 36;
-
-    combined_pitch /= 151;
-
-    for (i = 1; i < SUBFRAMES - 1; i++) {
-        fparam->pitch_lag[i] = combined_pitch % 48;
-        combined_pitch      /= 48;
-    }
-    if (combined_pitch > 47) {
-        av_log (p->avctx, AV_LOG_WARNING, "combined_pitch was too large\n");
-        combined_pitch = 0;
-    }
-    fparam->pitch_lag[i] = combined_pitch;
-
-    pitch_lag = fparam->pitch_lag[0];
-    for (i = 1; i < SUBFRAMES; i++) {
-        if (pitch_lag > 162) {
-            fparam->pitch_lag[i] += 162 - 23;
-        } else {
-            tmp = pitch_lag - 23;
-            if (tmp < 36)
-                tmp = 36;
-            fparam->pitch_lag[i] += tmp;
-        }
-        pitch_lag = fparam->pitch_lag[i];
-    }
-}
-
-static void dss_sp_unpack_filter(DssSpContext *p)
-{
-    int i;
-
-    for (i = 0; i < 14; i++)
-        p->lpc_filter[i] = dss_sp_filter_cb[i][p->fparam.filter_idx[i]];
-    if (p->variable_rate)
-        p->lpc_filter[13] = dss_sp_vr_filter_cb13[p->fparam.filter_idx[13]];
-}
-
-static void dss_sp_convert_coeffs(int32_t *lpc_filter, int32_t *coeffs)
-{
-    int a, a_plus, i;
-
-    coeffs[0] = 0x2000;
-    for (a = 0; a < 14; a++) {
-        a_plus         = a + 1;
-        coeffs[a_plus] = lpc_filter[a] >> 2;
-        if (a_plus / 2 >= 1) {
-            for (i = 1; i <= a_plus / 2; i++) {
-                int coeff_1, coeff_2, tmp;
-
-                coeff_1 = coeffs[i];
-                coeff_2 = coeffs[a_plus - i];
-
-                tmp = DSS_SP_FORMULA(coeff_1, lpc_filter[a], coeff_2);
-                coeffs[i] = av_clip_int16(tmp);
-
-                tmp = DSS_SP_FORMULA(coeff_2, lpc_filter[a], coeff_1);
-                coeffs[a_plus - i] = av_clip_int16(tmp);
-            }
-        }
-    }
-}
-
-static void dss_sp_add_pulses(int32_t *vector_buf,
-                              const struct DssSpSubframe *sf)
-{
-    int i;
-
-    for (i = 0; i < 7; i++)
-        vector_buf[sf->pulse_pos[i]] += (dss_sp_fixed_cb_gain[sf->gain] *
-                                         dss_sp_pulse_val[sf->pulse_val[i]] +
-                                         0x4000) >> 15;
-}
-
-static void dss_sp_gen_noise(DssSpContext *p, int32_t *vector, int gain)
-{
-    int i;
-
-    for (i = 0; i < 72; i++) {
-        p->noise_seed = p->noise_seed * 0x209 + 0x103;
-        vector[i]     = (int16_t)p->noise_seed * gain >> 14;
-    }
-}
-
-static void dss_sp_gen_exc(int32_t *vector, int32_t *prev_exc,
-                           int pitch_lag, int gain)
-{
-    int i;
-
-    /* do we actually need this check? we can use just [a3 - i % a3]
-     * for both cases */
-    if (pitch_lag < 72)
-        for (i = 0; i < 72; i++)
-            vector[i] = prev_exc[pitch_lag - i % pitch_lag];
-    else
-        for (i = 0; i < 72; i++)
-            vector[i] = prev_exc[pitch_lag - i];
-
-    for (i = 0; i < 72; i++) {
-        int tmp = gain * vector[i] >> 11;
-        vector[i] = av_clip_int16(tmp);
-    }
-}
-
-static void dss_sp_scale_vector(int32_t *vec, int bits, int size)
-{
-    int i;
-
-    if (bits < 0)
-        for (i = 0; i < size; i++)
-            vec[i] = vec[i] >> -bits;
-    else
-        for (i = 0; i < size; i++)
-            vec[i] = vec[i] * (1 << bits);
-}
-
-static void dss_sp_update_buf(int32_t *hist, int32_t *vector)
-{
-    int i;
-
-    for (i = 114; i > 0; i--)
-        vector[i + 72] = vector[i];
-
-    for (i = 0; i < 72; i++)
-        vector[72 - i] = hist[i];
-}
-
-static void dss_sp_shift_sq_sub(const int32_t *filter_buf,
-                                int32_t *error_buf, int32_t *dst)
-{
-    int a;
-
-    for (a = 0; a < 72; a++) {
-        int i, tmp;
-
-        tmp = dst[a] * filter_buf[0];
-
-        for (i = 14; i > 0; i--)
-            tmp -= error_buf[i] * (unsigned)filter_buf[i];
-
-        for (i = 14; i > 0; i--)
-            error_buf[i] = error_buf[i - 1];
-
-        tmp = (int)(tmp + 4096U) >> 13;
-
-        error_buf[1] = tmp;
-
-        dst[a] = av_clip_int16(tmp);
-    }
-}
-
-static void dss_sp_shift_sq_add(const int32_t *filter_buf, int32_t *audio_buf,
-                                int32_t *dst)
-{
-    int a;
-
-    for (a = 0; a < 72; a++) {
-        int i, tmp = 0;
-
-        audio_buf[0] = dst[a];
-
-        for (i = 14; i >= 0; i--)
-            tmp += audio_buf[i] * filter_buf[i];
-
-        for (i = 14; i > 0; i--)
-            audio_buf[i] = audio_buf[i - 1];
-
-        tmp = (tmp + 4096) >> 13;
-
-        dst[a] = av_clip_int16(tmp);
-    }
-}
-
-static void dss_sp_vec_mult(const int32_t *src, int32_t *dst,
-                            const int16_t *mult)
-{
-    int i;
-
-    dst[0] = src[0];
-
-    for (i = 1; i < 15; i++)
-        dst[i] = (src[i] * mult[i] + 0x4000) >> 15;
-}
-
-static int dss_sp_get_normalize_bits(int32_t *vector_buf, int16_t size)
-{
-    unsigned int val;
-    int max_val;
-    int i;
-
-    val = 1;
-    for (i = 0; i < size; i++)
-        val |= FFABS(vector_buf[i]);
-
-    for (max_val = 0; val <= 0x4000; ++max_val)
-        val *= 2;
-    return max_val;
-}
-
-static int dss_sp_vector_sum(DssSpContext *p, int size)
-{
-    int i, sum = 0;
-    for (i = 0; i < size; i++)
-        sum += FFABS(p->vector_buf[i]);
-    return sum;
-}
-
-static void dss_sp_sf_synthesis(DssSpContext *p, int32_t lpc_filter,
-                                int32_t *dst, int size)
-{
-    int32_t tmp_buf[15];
-    int32_t noise[72];
-    int bias, vsum_2 = 0, vsum_1 = 0, v36, normalize_bits;
-    int i, tmp;
-
-    if (size > 0) {
-        vsum_1 = dss_sp_vector_sum(p, size);
-
-        if (vsum_1 > 0xFFFFF)
-            vsum_1 = 0xFFFFF;
-    }
-
-    normalize_bits = dss_sp_get_normalize_bits(p->vector_buf, size);
-
-    dss_sp_scale_vector(p->vector_buf, normalize_bits - 3, size);
-    dss_sp_scale_vector(p->audio_buf, normalize_bits, 15);
-    dss_sp_scale_vector(p->err_buf1, normalize_bits, 15);
-
-    v36 = p->err_buf1[1];
-
-    dss_sp_vec_mult(p->filter, tmp_buf, binary_decreasing_array);
-    dss_sp_shift_sq_add(tmp_buf, p->audio_buf, p->vector_buf);
-
-    dss_sp_vec_mult(p->filter, tmp_buf, dss_sp_unc_decreasing_array);
-    dss_sp_shift_sq_sub(tmp_buf, p->err_buf1, p->vector_buf);
-
-    /* lpc_filter can be negative */
-    lpc_filter = lpc_filter >> 1;
-    if (lpc_filter >= 0)
-        lpc_filter = 0;
-
-    if (size > 1) {
-        for (i = size - 1; i > 0; i--) {
-            tmp = DSS_SP_FORMULA(p->vector_buf[i], lpc_filter,
-                                 p->vector_buf[i - 1]);
-            p->vector_buf[i] = av_clip_int16(tmp);
-        }
-    }
-
-    tmp              = DSS_SP_FORMULA(p->vector_buf[0], lpc_filter, v36);
-    p->vector_buf[0] = av_clip_int16(tmp);
-
-    dss_sp_scale_vector(p->vector_buf, -normalize_bits, size);
-    dss_sp_scale_vector(p->audio_buf, -normalize_bits, 15);
-    dss_sp_scale_vector(p->err_buf1, -normalize_bits, 15);
-
-    if (size > 0)
-        vsum_2 = dss_sp_vector_sum(p, size);
-
-    if (vsum_2 >= 0x40)
-        tmp = (vsum_1 << 11) / vsum_2;
-    else
-        tmp = 1;
-
-    bias     = 409 * tmp >> 15 << 15;
-    tmp      = (bias + 32358 * p->noise_state) >> 15;
-    noise[0] = av_clip_int16(tmp);
-
-    for (i = 1; i < size; i++) {
-        tmp      = (bias + 32358 * noise[i - 1]) >> 15;
-        noise[i] = av_clip_int16(tmp);
-    }
-
-    p->noise_state = noise[size - 1];
-    for (i = 0; i < size; i++) {
-        tmp    = (p->vector_buf[i] * noise[i]) >> 11;
-        dst[i] = av_clip_int16(tmp);
-    }
-}
-
-static void dss_sp_update_state(DssSpContext *p, int32_t *dst)
-{
-    int i, offset = 6, counter = 0, a = 0;
-
-    for (i = 0; i < 6; i++)
-        p->excitation[i] = p->excitation[288 + i];
-
-    for (i = 0; i < 72 * SUBFRAMES; i++)
-        p->excitation[6 + i] = dst[i];
-
-    do {
-        int tmp = 0;
-
-        for (i = 0; i < 6; i++)
-            tmp += p->excitation[offset--] * dss_sp_sinc[a + i * 11];
-
-        offset += 7;
-
-        tmp >>= 15;
-        dst[counter] = av_clip_int16(tmp);
-
-        counter++;
-
-        a = (a + 1) % 11;
-        if (!a)
-            offset++;
-    } while (offset < FF_ARRAY_ELEMS(p->excitation));
-}
-
-static void dss_sp_32to16bit(int16_t *dst, int32_t *src, int size)
-{
-    int i;
-
-    for (i = 0; i < size; i++)
-        dst[i] = av_clip_int16(src[i]);
-}
-
-static int dss_sp_decode_one_frame(DssSpContext *p,
-                                   int16_t *abuf_dst, const uint8_t *abuf_src)
-{
-    int i, j;
-
-    dss_sp_unpack_coeffs(p, abuf_src);
-
-    dss_sp_unpack_filter(p);
-
-    dss_sp_convert_coeffs(p->lpc_filter, p->filter);
-
-    for (j = 0; j < SUBFRAMES; j++) {
-        if (p->noise_frame) {
-            dss_sp_gen_noise(p, p->vector_buf,
-                             dss_sp_noise_gain[p->fparam.sf_adaptive_gain[j]]);
-        } else {
-            dss_sp_gen_exc(p->vector_buf, p->history,
-                           p->fparam.pitch_lag[j],
-                           dss_sp_adaptive_gain[p->fparam.sf_adaptive_gain[j]]);
-
-            dss_sp_add_pulses(p->vector_buf, &p->fparam.sf[j]);
-
-            dss_sp_update_buf(p->vector_buf, p->history);
-
-            for (i = 0; i < 72; i++)
-                p->vector_buf[i] = p->history[72 - i];
-        }
-
-        dss_sp_shift_sq_sub(p->filter,
-                            p->err_buf2, p->vector_buf);
-
-        dss_sp_sf_synthesis(p, p->lpc_filter[0],
-                            &p->working_buffer[j][0], 72);
-    }
-
-    dss_sp_update_state(p, &p->working_buffer[0][0]);
-
-    dss_sp_32to16bit(abuf_dst,
-                     &p->working_buffer[0][0], 264);
-    return 0;
+    dss_sp_deemph(p, out, synth, DSS_SP_SAMPLES);
 }
 
 static int dss_sp_decode_frame(AVCodecContext *avctx, AVFrame *frame,
-                               int *got_frame_ptr, AVPacket *avpkt)
+                                   int *got_frame_ptr, AVPacket *avpkt)
 {
-    DssSpContext *p    = avctx->priv_data;
-    const uint8_t *buf = avpkt->data;
-    int buf_size       = avpkt->size;
-
+    DssSpContext *p = avctx->priv_data;
+    GetBitContext gb;
     int16_t *out;
-    int ret;
+    int ret, noise, size = DSS_SP_FRAME_BYTES;
 
     if (avpkt->flags & AV_PKT_FLAG_DECODER_RESET)
         dss_sp_reset(avctx);
 
-    if (buf_size < DSS_SP_FRAME_SIZE) {
-        if (buf_size)
+    /* In variable rate SP a clear first bit marks a short frame. */
+    noise = p->variable_rate && avpkt->size && !(avpkt->data[0] & 0x80);
+    if (noise)
+        size = DSS_SP_SHORT_BYTES;
+
+    if (avpkt->size < size) {
+        if (avpkt->size)
             av_log(avctx, AV_LOG_WARNING,
                    "Expected %d bytes, got %d - skipping packet.\n",
-                   DSS_SP_FRAME_SIZE, buf_size);
+                   size, avpkt->size);
         *got_frame_ptr = 0;
         return AVERROR_INVALIDDATA;
     }
 
-    frame->nb_samples = DSS_SP_SAMPLE_COUNT;
+    if ((ret = init_get_bits8(&gb, avpkt->data, size)) < 0)
+        return ret;
+    if (p->variable_rate)
+        skip_bits1(&gb);
+
+    frame->nb_samples = DSS_SP_SAMPLES;
     if ((ret = ff_get_buffer(avctx, frame, 0)) < 0)
         return ret;
 
     out = (int16_t *)frame->data[0];
-
-    dss_sp_decode_one_frame(p, out, buf);
+    dss_sp_decode_one_frame(p, out, &gb, noise);
 
     *got_frame_ptr = 1;
-
-    return DSS_SP_FRAME_SIZE;
+    return size;
 }
 
 const FFCodec ff_dss_sp_decoder = {

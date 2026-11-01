@@ -2,6 +2,11 @@ The last version increases of all libraries were on 2026-06-23.
 
 API changes, most recent first:
 
+2026-12-xx - xxxxxxxxxx - lavc 63.35.100 - codec_id.h
+  AV_CODEC_ID_DSS_SP now decodes native 12000 Hz audio from MSB-first
+  41-byte SP frames or 9-byte variable-rate SP noise frames. For
+  variable-rate SP, set the first extradata byte to 1.
+
 2026-12-xx - xxxxxxxxxx - lavc 63.34.100 - packet.h
   Add AV_PKT_FLAG_DECODER_RESET.
 

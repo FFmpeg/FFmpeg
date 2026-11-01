@@ -19,6 +19,8 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#include <string.h>
+
 #include "libavutil/channel_layout.h"
 #include "libavutil/intreadwrite.h"
 #include "libavutil/mem.h"
@@ -43,12 +45,19 @@
 #define DSS_ACODEC_G723_1             0x2    /* LP mode */
 #define DSS_ACODEC_G723_1_ALT         0x4    /* LP mode */
 
+/* Native CELP codec at 12 kHz, 41-byte (328-bit) frames packed as a
+ * continuous bitstream across 512-byte audio blocks. */
+#define DSS_GRUNDIG_FRAME_SIZE        41
+#define DSS_GRUNDIG_FRAME_BITS        328
+#define DSS_GRUNDIG_SAMPLE_RATE       12000
+#define DSS_GRUNDIG_SAMPLES_PER_FRAME 288
+
 #define DSS_HEAD_OFFSET_COMMENT       0x31e
 #define DSS_COMMENT_SIZE              64
 
 #define DSS_BLOCK_SIZE                512
 #define DSS_AUDIO_BLOCK_HEADER_SIZE   6
-#define DSS_BLOCK_KEEP_BEFORE         2
+#define DSS_BLOCK_KEEP_BEFORE         6
 #define DSS_FORMAT_SCAN_BLOCKS        64
 #define DSS_FRAME_SIZE                42
 #define DSS_SP_SHORT_FRAME_SIZE       9
@@ -67,6 +76,12 @@ typedef struct DSSDemuxContext {
     int64_t frames_read;    /* index of the next frame */
 
     int dss_header_size;
+
+    /* Grundig variant: the frames run through the block payloads as one bit
+     * stream of little-endian 16-bit words, read MSB first. */
+    int      grundig;
+    unsigned grundig_word;  /* payload word being read */
+    int      grundig_bits;  /* bits of it still to read */
 
     AVIOContext *pb;        /* s->pb, or decrypt_pb in an encrypted DS2 file */
     AVIOContext *decrypt_pb;
@@ -101,6 +116,8 @@ static int dss_format_known(const uint8_t *header)
 
 static int dss_frame_samples(const DSSDemuxContext *ctx)
 {
+    if (ctx->grundig)
+        return DSS_GRUNDIG_SAMPLES_PER_FRAME;
     return ctx->audio_codec == DSS_ACODEC_G723_1 ? 240 : 264;
 }
 
@@ -380,15 +397,13 @@ static int dss_read_header(AVFormatContext *s)
 
     if (ctx->audio_codec == DSS_ACODEC_DSS_SP ||
         ctx->audio_codec == DSS_ACODEC_DSS_SP_VR) {
+        ctx->grundig = 1;
         st->codecpar->codec_id    = AV_CODEC_ID_DSS_SP;
+        st->codecpar->sample_rate = DSS_GRUNDIG_SAMPLE_RATE;
         /* The decoder reads the format to tell variable rate SP apart. */
         if ((ret = ff_alloc_extradata(st->codecpar, 1)) < 0)
             return ret;
         st->codecpar->extradata[0] = ctx->audio_codec;
-        /* See libavcodec/dss_sp.c: the decoder runs at 12000 Hz and
-         * decimates 11:12, so the output rate is 11000 Hz, not 11025. This
-         * also sets the packet time base just below. */
-        st->codecpar->sample_rate = 11000;
     } else if (format == DSS_ACODEC_G723_1 ||
                format == DSS_ACODEC_G723_1_ALT) {
         ctx->audio_codec = DSS_ACODEC_G723_1;
@@ -713,11 +728,135 @@ static int dss_723_1_read_packet(AVFormatContext *s, AVPacket *pkt)
     return 0;
 }
 
+/* Move to the next audio block that has frames, and set the bit reader to the
+ * first of them. Byte 1 of the block header is its offset from the start of
+ * the block in 16-bit words, and the top 4 bits of byte 0 the bit in that
+ * word. An offset into the block header is taken as 0, as dss_next_block()
+ * takes it. */
+static int dss_grundig_next_block(AVFormatContext *s)
+{
+    DSSDemuxContext *ctx = s->priv_data;
+    AVIOContext *pb = ctx->pb;
+    uint8_t header[DSS_AUDIO_BLOCK_HEADER_SIZE], word[2];
+    int64_t at, block_pos = ctx->block_pos;
+    int64_t frames_read = ctx->frames_read;
+    int start, copy, ret;
+
+    for (;;) {
+        ctx->block_pos += DSS_BLOCK_SIZE;
+        if ((ret = dss_seek_block(s, ctx->block_pos)) < 0)
+            goto fail;
+        ret = avio_read(pb, header, DSS_AUDIO_BLOCK_HEADER_SIZE);
+        if (ret < 0 && ret != AVERROR_EOF)
+            goto fail;
+        if (ret != DSS_AUDIO_BLOCK_HEADER_SIZE) {
+            ret = pb->error < 0 ? pb->error : AVERROR_EOF;
+            goto fail;
+        }
+        if ((copy = dss_header_copy_blocks(header))) {
+            ctx->block_pos += (copy - 1) * DSS_BLOCK_SIZE;
+            continue;
+        }
+
+        ctx->frames_left = dss_block_frames(header);
+        if (!ctx->frames_left)
+            continue;
+
+        start = (header[1] - DSS_AUDIO_BLOCK_HEADER_SIZE / 2) * 16 +
+                (header[0] >> 4);
+        if (start < 0 && header[0] & 0x80) {
+            at = ctx->block_pos - (15 - start) / 16 * 2;
+            if (at >= ctx->dss_header_size + DSS_AUDIO_BLOCK_HEADER_SIZE) {
+                if (avio_seek(pb, at, SEEK_SET) < 0 ||
+                    ffio_read_size(pb, word, 2) < 0) {
+                    ret = AVERROR_EOF;
+                    goto fail;
+                }
+                ctx->grundig_word = AV_RL16(word);
+                ctx->grundig_bits = (15 - start) % 16 + 1;
+                return 0;
+            }
+            while (start < 0 && ctx->frames_left) {
+                start += DSS_GRUNDIG_FRAME_BITS;
+                ctx->frames_left--;
+                ctx->frames_read++;
+            }
+            if (!ctx->frames_left)
+                continue;
+        }
+        if (start < 0)
+            start = 0;
+        if (avio_seek(pb, ctx->block_pos + DSS_AUDIO_BLOCK_HEADER_SIZE +
+                      start / 16 * 2, SEEK_SET) < 0 ||
+            ffio_read_size(pb, word, 2) < 0) {
+            ret = pb->error < 0 ? pb->error : AVERROR_EOF;
+            goto fail;
+        }
+        ctx->grundig_word = AV_RL16(word);
+        ctx->grundig_bits = 16 - start % 16;
+        return 0;
+    }
+
+fail:
+    ctx->block_pos   = block_pos;
+    ctx->frames_read = frames_read;
+    ctx->frames_left = 0;
+    return ret;
+}
+
+static int dss_grundig_read_packet(AVFormatContext *s, AVPacket *pkt)
+{
+    DSSDemuxContext *ctx = s->priv_data;
+    uint8_t word[2];
+    int64_t pos;
+    int i, ret, bits = DSS_GRUNDIG_FRAME_BITS;
+
+    if (ctx->frames_left <= 0) {
+        ret = dss_grundig_next_block(s);
+        if (ret < 0)
+            return ret;
+    }
+    /* The offset of the word that holds the first bit of the frame. */
+    pos = ctx->grundig_bits ? avio_tell(ctx->pb) - 2 : dss_frame_pos(s);
+
+    if ((ret = av_new_packet(pkt, DSS_GRUNDIG_FRAME_SIZE)) < 0)
+        return ret;
+    memset(pkt->data, 0, DSS_GRUNDIG_FRAME_SIZE);
+
+    for (i = 0; i < bits; i++) {
+        if (!ctx->grundig_bits) {
+            if ((ret = dss_read_payload(s, word, 2)) < 0)
+                return ret;
+            ctx->grundig_word = AV_RL16(word);
+            ctx->grundig_bits = 16;
+        }
+        ctx->grundig_bits--;
+        if ((ctx->grundig_word >> ctx->grundig_bits) & 1)
+            pkt->data[i >> 3] |= 0x80 >> (i & 7);
+        else if (!i && ctx->audio_codec == DSS_ACODEC_DSS_SP_VR)
+            bits = 72;
+    }
+    if (bits != DSS_GRUNDIG_FRAME_BITS)
+        av_shrink_packet(pkt, bits / 8);
+
+    ctx->frames_left--;
+
+    pkt->stream_index = 0;
+    pkt->pts          = ctx->frames_read++ * DSS_GRUNDIG_SAMPLES_PER_FRAME;
+    pkt->duration     = DSS_GRUNDIG_SAMPLES_PER_FRAME;
+    pkt->pos          = pos;
+    pkt->flags       |= AV_PKT_FLAG_KEY;
+
+    return 0;
+}
+
 static int dss_read_frame(AVFormatContext *s, AVPacket *pkt)
 {
     DSSDemuxContext *ctx = s->priv_data;
 
-    if (ctx->audio_codec != DSS_ACODEC_G723_1)
+    if (ctx->grundig)
+        return dss_grundig_read_packet(s, pkt);
+    else if (ctx->audio_codec != DSS_ACODEC_G723_1)
         return dss_sp_read_packet(s, pkt);
     else
         return dss_723_1_read_packet(s, pkt);

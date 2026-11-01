@@ -19,6 +19,7 @@ version <next>:
 - DSF muxer
 - DRA parser, raw demuxer and MPEG-TS muxing and demuxing
 - Olympus DS2 demuxer and decoder
+- Grundig DSS SP support; the DSS SP decoder now decodes at 12000 Hz
 
 version 9.1:
 - ASTC image encoding and decoding via libastcenc, with .astc and KTX 1.0 muxers and demuxers

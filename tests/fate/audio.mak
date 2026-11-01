@@ -42,8 +42,17 @@ fate-dss-format1-start-time: CMD = probe -read_intervals %+\#1 -show_packets -sh
 FATE_SAMPLES_AUDIO-$(call FRAMECRC, DSS, DSS_SP) += fate-dss-format1-format-sp
 fate-dss-format1-format-sp: CMD = framecrc -i $(TARGET_SAMPLES)/dss/olympus-format1-format-sp.dss
 
+FATE_SAMPLES_AUDIO-$(call FRAMECRC, DSS, DSS_SP) += fate-dss-format1-hdr6
+fate-dss-format1-hdr6: CMD = framecrc -i $(TARGET_SAMPLES)/dss/olympus-format1-hdr6.dss
+
 FATE_SAMPLES_AUDIO-$(call FRAMECRC, DSS, DSS_SP) += fate-dss-format1-header-copy
 fate-dss-format1-header-copy: CMD = framecrc -i $(TARGET_SAMPLES)/dss/olympus-format1-header-copy.dss
+
+FATE_SAMPLES_AUDIO-$(call FRAMECRC, DSS, DSS_SP) += fate-dss-format1-noswap
+fate-dss-format1-noswap: CMD = framecrc -i $(TARGET_SAMPLES)/dss/olympus-format1-noswap.dss
+
+FATE_SAMPLES_AUDIO-$(call FRAMECRC, DSS, DSS_SP) += fate-dss-format1-noswap-prev
+fate-dss-format1-noswap-prev: CMD = framecrc -i $(TARGET_SAMPLES)/dss/olympus-format1-noswap-prev.dss
 
 FATE_SAMPLES_AUDIO-$(call FRAMECRC, DSS, G723_1, ARESAMPLE_FILTER) += fate-dss-lp
 fate-dss-lp: CMD = framecrc -i $(TARGET_SAMPLES)/dss/lp.dss -frames 30 -af aresample
@@ -75,6 +84,20 @@ fate-dss-format1-noswap-prev-empty60: CMD = framecrc -i $(TARGET_SAMPLES)/dss/ol
 FATE_SAMPLES_AUDIO-$(call FRAMECRC, DSS, DSS_SP, PIPE_PROTOCOL) += fate-dss-format1-noswap-prev-empty60-pipe
 fate-dss-format1-noswap-prev-empty60-pipe: CMD = cat $(SAMPLES)/dss/olympus-format1-noswap-prev-empty60.dss | framecrc -blocksize 7 -i pipe:0
 fate-dss-format1-noswap-prev-empty60-pipe: REF = $(SRC_PATH)/tests/ref/fate/dss-format1-noswap-prev-empty60
+
+FATE_SAMPLES_AUDIO-$(call FRAMECRC, DSS, DSS_SP) += fate-dss-format1-hdr6-empty52
+fate-dss-format1-hdr6-empty52: CMD = framecrc -i $(TARGET_SAMPLES)/dss/olympus-format1-hdr6-empty52.dss
+
+FATE_SAMPLES_AUDIO-$(call FRAMECRC, DSS, DSS_SP, PIPE_PROTOCOL) += fate-dss-format1-hdr6-empty52-pipe
+fate-dss-format1-hdr6-empty52-pipe: CMD = cat $(SAMPLES)/dss/olympus-format1-hdr6-empty52.dss | framecrc -blocksize 7 -i pipe:0
+fate-dss-format1-hdr6-empty52-pipe: REF = $(SRC_PATH)/tests/ref/fate/dss-format1-hdr6-empty52
+
+FATE_SAMPLES_AUDIO-$(call FRAMECRC, DSS, DSS_SP) += fate-dss-format1-noswap-prev4-empty62
+fate-dss-format1-noswap-prev4-empty62: CMD = framecrc -i $(TARGET_SAMPLES)/dss/olympus-format1-noswap-prev4-empty62.dss
+
+FATE_SAMPLES_AUDIO-$(call FRAMECRC, DSS, DSS_SP, PIPE_PROTOCOL) += fate-dss-format1-noswap-prev4-empty62-pipe
+fate-dss-format1-noswap-prev4-empty62-pipe: CMD = cat $(SAMPLES)/dss/olympus-format1-noswap-prev4-empty62.dss | framecrc -blocksize 7 -i pipe:0
+fate-dss-format1-noswap-prev4-empty62-pipe: REF = $(SRC_PATH)/tests/ref/fate/dss-format1-noswap-prev4-empty62
 
 FATE_SAMPLES_AUDIO-$(call FRAMECRC, DSS, DSS_SP) += fate-dss-sp-empty-lp
 fate-dss-sp-empty-lp: CMD = framecrc -i $(TARGET_SAMPLES)/dss/olympus-sp-empty-lp.dss
