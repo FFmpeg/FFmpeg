@@ -150,7 +150,7 @@ static void copy_CTB(uint8_t *dst, const uint8_t *src, int width, int height,
 {
     int i, j;
 
-    if (((intptr_t)dst | (intptr_t)src | stride_dst | stride_src) & 15) {
+    if (((intptr_t)dst | (intptr_t)src | stride_dst | stride_src) & 15 || width < 16) {
         for (i = 0; i < height; i++) {
             for (j = 0; j < width - 7; j+=8)
                 AV_COPY64U(dst+j, src+j);
@@ -170,8 +170,10 @@ static void copy_CTB(uint8_t *dst, const uint8_t *src, int width, int height,
         }
     } else {
         for (i = 0; i < height; i++) {
-            for (j = 0; j < width; j+=16)
+            for (j = 0; j < width - 15; j+=16)
                 AV_COPY128(dst+j, src+j);
+            if (width & 15)
+                AV_COPY128U(dst + width - 16, src + width - 16);
             dst += stride_dst;
             src += stride_src;
         }
