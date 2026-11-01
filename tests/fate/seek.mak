@@ -194,6 +194,7 @@ FATE_SEEK_EXTRA-$(CONFIG_WAV_DEMUXER)       += fate-seek-bad-avg-byterate
 FATE_SEEK_EXTRA-$(CONFIG_SACD_DEMUXER)      += fate-seek-sacd
 FATE_SEEK_EXTRA-$(CONFIG_DSS_DEMUXER)       += fate-seek-dss-sp
 FATE_SEEK_EXTRA-$(CONFIG_DS2_DEMUXER)       += fate-seek-ds2-qp
+FATE_SEEK_EXTRA-$(CONFIG_DSS_DEMUXER)       += fate-seek-ds2-sp-qp-resync
 
 fate-seek-av1-annexb: CMD = run libavformat/tests/seek$(EXESUF) $(TARGET_SAMPLES)/av1/annexb.obu
 fate-seek-extra-mp3:  CMD = run libavformat/tests/seek$(EXESUF) $(TARGET_SAMPLES)/gapless/gapless.mp3 -fastseek 1
@@ -208,6 +209,7 @@ fate-seek-mkv-best-fit-ts:   CMD = run libavformat/tests/seek$(EXESUF) $(TARGET_
 fate-seek-sacd: CMD = run libavformat/tests/seek$(EXESUF) $(TARGET_SAMPLES)/sacd/2ch-dsd_5ch-dst.iso -duration 2
 fate-seek-dss-sp:     CMD = run libavformat/tests/seek$(EXESUF) $(TARGET_SAMPLES)/dss/sp.dss -duration 10
 fate-seek-ds2-qp:     CMD = run libavformat/tests/seek$(EXESUF) $(TARGET_SAMPLES)/ds2/olympus-qp-tags.ds2 -duration 10
+fate-seek-ds2-sp-qp-resync: CMD = run libavformat/tests/seek$(EXESUF) $(TARGET_SAMPLES)/ds2/olympus-sp-qp-resync.ds2 -duration 7
 
 # A master playlist with separate audio and video media playlists with different DTS.
 tests/data/hls-seek.m3u8: ffmpeg$(PROGSSUF)$(EXESUF) | tests/data
