@@ -335,6 +335,8 @@ The main dictation only, without the annotations.
 @item annotations
 The annotations only.
 @end table
+Extraction of the main dictation or annotations is not supported for
+recordings that change between SP, variable-rate SP, LP and QP.
 
 @end table
 
