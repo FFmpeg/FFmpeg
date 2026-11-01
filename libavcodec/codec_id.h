@@ -568,6 +568,7 @@ enum AVCodecID {
     AV_CODEC_ID_APPLE_APAC,
     AV_CODEC_ID_DRA,
     AV_CODEC_ID_DS2,
+    AV_CODEC_ID_DSS_MIXED,
 
     /* subtitle codecs */
     AV_CODEC_ID_FIRST_SUBTITLE = 0x17000,          ///< A dummy ID pointing at the start of subtitle codecs.
