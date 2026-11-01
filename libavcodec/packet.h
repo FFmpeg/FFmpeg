@@ -683,6 +683,13 @@ typedef struct AVPacket {
  * may end without this flag when the input does not mark it.
  */
 #define AV_PKT_FLAG_EOS        0x0020
+/**
+ * Decode this packet as a newly opened decoder would, without the state that
+ * earlier packets left. A demuxer sets this on the first packet after a part
+ * of the stream it skipped. Decoders that keep no state from packet to packet
+ * ignore it.
+ */
+#define AV_PKT_FLAG_DECODER_RESET 0x0040
 
 enum AVSideDataParamChangeFlags {
     AV_SIDE_DATA_PARAM_CHANGE_SAMPLE_RATE    = 0x0004,
