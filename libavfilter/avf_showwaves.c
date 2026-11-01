@@ -408,6 +408,12 @@ static int config_output(AVFilterLink *outlink)
     uint8_t x;
     int ch;
 
+    if (showwaves->split_channels && showwaves->h < nb_channels) {
+        av_log(ctx, AV_LOG_ERROR,
+               "Image height must be at least the number of channels with split_channels\n");
+        return AVERROR(EINVAL);
+    }
+
     showwaves->q = av_make_q(0, 1);
     showwaves->c = av_make_q(0, 1);
 
