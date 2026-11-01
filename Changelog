@@ -18,6 +18,7 @@ version <next>:
 - DSD planar (dsd_lsbf_planar, dsd_msbf_planar) encoders
 - DSF muxer
 - DRA parser, raw demuxer and MPEG-TS muxing and demuxing
+- Olympus DS2 demuxer and decoder
 
 version 9.1:
 - ASTC image encoding and decoding via libastcenc, with .astc and KTX 1.0 muxers and demuxers
