@@ -665,8 +665,8 @@ static AMF_RESULT amf_update_buffer_properties(AVCodecContext *avctx, AMFBuffer*
 {
     AMF_RESULT          res;
 
-    AMF_RETURN_IF_FALSE(avctx, buffer != NULL, AMF_INVALID_ARG, "update_buffer_properties() - buffer not passed in");
-    AMF_RETURN_IF_FALSE(avctx, pkt != NULL, AMF_INVALID_ARG, "update_buffer_properties() - packet not passed in");
+    AMF_RETURN_IF_FALSE(avctx, buffer != NULL, AMF_INVALID_ARG, "update_buffer_properties() - buffer not passed in\n");
+    AMF_RETURN_IF_FALSE(avctx, pkt != NULL, AMF_INVALID_ARG, "update_buffer_properties() - packet not passed in\n");
     buffer->pVtbl->SetPts(buffer, pkt->pts);
     buffer->pVtbl->SetDuration(buffer, pkt->duration);
     AMF_ASSIGN_PROPERTY_INT64(res, buffer, L"FFMPEG:dts", pkt->dts);
@@ -685,17 +685,17 @@ static AMF_RESULT amf_buffer_from_packet(AVCodecContext *avctx, const AVPacket* 
     AMF_RESULT          err;
     AMFBuffer           *buf = NULL;
 
-    AMF_RETURN_IF_FALSE(ctxt, pkt != NULL, AMF_INVALID_ARG, "amf_buffer_from_packet() - packet not passed in");
-    AMF_RETURN_IF_FALSE(ctxt, buffer != NULL, AMF_INVALID_ARG, "amf_buffer_from_packet() - buffer pointer not passed in");
+    AMF_RETURN_IF_FALSE(avctx, pkt != NULL, AMF_INVALID_ARG, "amf_buffer_from_packet() - packet not passed in\n");
+    AMF_RETURN_IF_FALSE(avctx, buffer != NULL, AMF_INVALID_ARG, "amf_buffer_from_packet() - buffer pointer not passed in\n");
 
     err = ctxt->pVtbl->AllocBuffer(ctxt, AMF_MEMORY_HOST, pkt->size + AV_INPUT_BUFFER_PADDING_SIZE, buffer);
-    AMF_RETURN_IF_FALSE(ctxt, err == AMF_OK, err, "amf_buffer_from_packet() -   failed");
+    AMF_RETURN_IF_FALSE(avctx, err == AMF_OK, err, "amf_buffer_from_packet() -   failed\n");
     buf = *buffer;
     err = buf->pVtbl->SetSize(buf, pkt->size);
-    AMF_RETURN_IF_FALSE(ctxt, err == AMF_OK, err, "amf_buffer_from_packet() - SetSize failed");
+    AMF_RETURN_IF_FALSE(avctx, err == AMF_OK, err, "amf_buffer_from_packet() - SetSize failed\n");
     // get the memory location and check the buffer was indeed allocated
     mem = buf->pVtbl->GetNative(buf);
-    AMF_RETURN_IF_FALSE(ctxt, mem != NULL, AMF_INVALID_POINTER, "amf_buffer_from_packet() - GetNative failed");
+    AMF_RETURN_IF_FALSE(avctx, mem != NULL, AMF_INVALID_POINTER, "amf_buffer_from_packet() - GetNative failed\n");
 
     // copy the packet memory and clear data padding
     memcpy(mem, pkt->data, pkt->size);
@@ -736,8 +736,15 @@ static int amf_decode_frame(AVCodecContext *avctx, struct AVFrame *frame)
 
     if(!ctx->drain){
         // submit frame
+        buf = NULL;
         res = amf_buffer_from_packet(avctx, avpkt, &buf);
-        AMF_RETURN_IF_FALSE(avctx, res == AMF_OK, 0, "Cannot convert AVPacket to AMFbuffer");
+        if (res != AMF_OK) {
+            if (buf)
+                buf->pVtbl->Release(buf);
+            av_log(avctx, AV_LOG_ERROR,
+                   "Cannot convert AVPacket to AMFbuffer: %d\n", res);
+            return res == AMF_OUT_OF_MEMORY ? AVERROR(ENOMEM) : AVERROR_EXTERNAL;
+        }
         do{
             res = ctx->decoder->pVtbl->SubmitInput(ctx->decoder, (AMFData*) buf);
             if(res == AMF_DECODER_NO_FREE_SURFACES)
