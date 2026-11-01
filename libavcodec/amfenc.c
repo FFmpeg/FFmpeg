@@ -155,6 +155,12 @@ int av_cold ff_amf_encode_close(AVCodecContext *avctx)
         ctx->encoder = NULL;
     }
 
+    for (int i = 0; i < ctx->nb_attached_frames; i++)
+        av_frame_free(&ctx->attached_frames[i]);
+    av_freep(&ctx->attached_frames);
+    ctx->nb_attached_frames = 0;
+    ctx->hwsurfaces_in_queue = 0;
+
     av_buffer_unref(&ctx->device_ctx_ref);
     av_fifo_freep2(&ctx->timestamp_list);
 
@@ -494,23 +500,43 @@ static AMF_RESULT amf_set_property_buffer(AMFSurface *object, const wchar_t *nam
 
 static AMF_RESULT amf_store_attached_frame_ref(AMFEncoderContext *ctx, const AVFrame *frame, AMFSurface *surface)
 {
-    AMF_RESULT res = AMF_FAIL;
+    AMF_RESULT res = AMF_OUT_OF_MEMORY;
     int64_t data;
-    AVFrame *frame_ref = av_frame_clone(frame);
+    AVFrame **attached;
+    AVFrame *frame_ref;
+
+    attached = av_fast_realloc(ctx->attached_frames, &ctx->attached_frames_size,
+                               (ctx->nb_attached_frames + 1) * sizeof(*attached));
+    if (!attached)
+        return AMF_OUT_OF_MEMORY;
+    ctx->attached_frames = attached;
+
+    frame_ref = av_frame_clone(frame);
     if (frame_ref) {
         memcpy(&data, &frame_ref, sizeof(frame_ref)); // store pointer in 8 bytes
         AMF_ASSIGN_PROPERTY_INT64(res, surface, ctx->av_frame_property_name, data);
+        if (res == AMF_OK)
+            ctx->attached_frames[ctx->nb_attached_frames++] = frame_ref;
+        else
+            av_frame_free(&frame_ref);
     }
     return res;
 }
 
-static AMF_RESULT amf_release_attached_frame_ref(AMFEncoderContext *ctx, AMFBuffer *buffer)
+static AMF_RESULT amf_release_attached_frame_ref(AMFEncoderContext *ctx, AMFData *data)
 {
     AMFVariantStruct var = {0};
-    AMF_RESULT res = buffer->pVtbl->GetProperty(buffer, ctx->av_frame_property_name, &var);
+    AMF_RESULT res = AMF_IFACE_CALL(data, GetProperty, ctx->av_frame_property_name, &var);
     if(res == AMF_OK && var.int64Value){
         AVFrame *frame_ref;
+        int i;
         memcpy(&frame_ref, &var.int64Value, sizeof(frame_ref));
+        for (i = 0; i < ctx->nb_attached_frames; i++)
+            if (ctx->attached_frames[i] == frame_ref)
+                break;
+        if (i == ctx->nb_attached_frames)
+            return AMF_NOT_FOUND;
+        ctx->attached_frames[i] = ctx->attached_frames[--ctx->nb_attached_frames];
         av_frame_free(&frame_ref);
     }
     return res;
@@ -614,6 +640,13 @@ static int amf_copy_dxva2_surface(AVCodecContext *avctx, const AVFrame *frame, A
 }
 #endif
 
+static void amf_discard_input_surface(AMFEncoderContext *ctx, AMFSurface *surface)
+{
+    if (amf_release_attached_frame_ref(ctx, (AMFData *)surface) == AMF_OK)
+        ctx->hwsurfaces_in_queue--;
+    AMF_IFACE_CALL(surface, Release);
+}
+
 static int amf_submit_frame(AVCodecContext *avctx, AVFrame    *frame, AMFSurface **surface_resubmit)
 {
     AMFEncoderContext      *ctx = avctx->priv_data;
@@ -688,7 +721,12 @@ static int amf_submit_frame(AVCodecContext *avctx, AVFrame    *frame, AMFSurface
         break;
     }
     if (hw_surface) {
-        amf_store_attached_frame_ref(ctx, frame, surface);
+        res = amf_store_attached_frame_ref(ctx, frame, surface);
+        if (res != AMF_OK) {
+            av_log(ctx, AV_LOG_ERROR, "Failed to attach the input frame to its surface: %d\n", res);
+            AMF_IFACE_CALL(surface, Release);
+            return res == AMF_OUT_OF_MEMORY ? AVERROR(ENOMEM) : AVERROR_UNKNOWN;
+        }
         ctx->hwsurfaces_in_queue++;
         // input HW surfaces can be vertically aligned by 16; tell AMF the real size
         surface->pVtbl->SetCrop(surface, 0, 0, frame->width, frame->height);
@@ -709,7 +747,12 @@ static int amf_submit_frame(AVCodecContext *avctx, AVFrame    *frame, AMFSurface
                     AMF_ASSIGN_PROPERTY_INTERFACE(res, ctx->encoder, AMF_VIDEO_ENCODER_AV1_INPUT_HDR_METADATA, hdrmeta_buffer); break;
                 }
                 res = amf_set_property_buffer(surface, L"av_frame_hdrmeta", hdrmeta_buffer);
-                AMF_RETURN_IF_FALSE(ctx, res == AMF_OK, AVERROR_UNKNOWN, "SetProperty failed for \"av_frame_hdrmeta\" with error %d\n", res);
+                if (res != AMF_OK) {
+                    av_log(ctx, AV_LOG_ERROR, "SetProperty failed for \"av_frame_hdrmeta\" with error %d\n", res);
+                    AMF_IFACE_CALL(hdrmeta_buffer, Release);
+                    ret = AVERROR_UNKNOWN;
+                    goto fail;
+                }
             }
             hdrmeta_buffer->pVtbl->Release(hdrmeta_buffer);
         }
@@ -783,8 +826,12 @@ static int amf_submit_frame(AVCodecContext *avctx, AVFrame    *frame, AMFSurface
         //store surface for later submission
         *surface_resubmit = surface;
     } else {
+        if (res != AMF_OK && res != AMF_NEED_MORE_INPUT) {
+            av_log(ctx, AV_LOG_ERROR, "SubmitInput() failed with error %d\n", res);
+            ret = AVERROR_UNKNOWN;
+            goto fail;
+        }
         surface->pVtbl->Release(surface);
-        AMF_RETURN_IF_FALSE(ctx, res == AMF_OK, AVERROR_UNKNOWN, "SubmitInput() failed with error %d\n", res);
             ctx->submitted_frame++;
         ret = av_fifo_write(ctx->timestamp_list, &frame->pts, 1);
             if (ret < 0)
@@ -793,6 +840,10 @@ static int amf_submit_frame(AVCodecContext *avctx, AVFrame    *frame, AMFSurface
             return AVERROR(EAGAIN); // too soon to poll or wait
     }
     return 0;
+
+fail:
+    amf_discard_input_surface(ctx, surface);
+    return ret;
 }
 
 static int amf_submit_frame_locked(AVCodecContext *avctx, AVFrame *frame, AMFSurface **surface_resubmit)
@@ -820,7 +871,7 @@ static AMF_RESULT amf_query_output(AVCodecContext *avctx, AMFBuffer **buffer)
         AMFGuid guid = IID_AMFBuffer();
         data->pVtbl->QueryInterface(data, &guid, (void**)buffer); // query for buffer interface
         data->pVtbl->Release(data);
-        if (amf_release_attached_frame_ref(ctx, *buffer) == AMF_OK)
+        if (amf_release_attached_frame_ref(ctx, (AMFData *)*buffer) == AMF_OK)
             ctx->hwsurfaces_in_queue--;
         ctx->encoded_frame++;
     }
@@ -938,16 +989,23 @@ int ff_amf_receive_packet(AVCodecContext *avctx, AVPacket *avpkt)
                 amf_query_output(avctx, &buffer);
                 if (buffer != NULL) {
                     ret = av_fifo_write(ctx->output_list, &buffer, 1);
-                    if (ret < 0)
+                    if (ret < 0) {
+                        AMF_IFACE_CALL(buffer, Release);
+                        amf_discard_input_surface(ctx, surface);
                         return ret;
+                    }
                 }
             } while(res == AMF_INPUT_FULL);
 
+            if (res != AMF_OK && res != AMF_NEED_MORE_INPUT) {
+                amf_discard_input_surface(ctx, surface);
+                av_log(avctx, AV_LOG_ERROR, "SubmitInput() failed with error %d\n", res);
+                return AVERROR_UNKNOWN;
+            }
             surface->pVtbl->Release(surface);
             if (res == AMF_INPUT_FULL) {
                 av_log(avctx, AV_LOG_WARNING, "Data acquired but delayed SubmitInput returned AMF_INPUT_FULL- should not happen\n");
             } else {
-                AMF_RETURN_IF_FALSE(ctx, res == AMF_OK, AVERROR_UNKNOWN, "SubmitInput() failed with error %d\n", res);
 
                 ret = av_fifo_write(ctx->timestamp_list, &pts, 1);
 
