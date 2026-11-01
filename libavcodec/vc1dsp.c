@@ -732,8 +732,8 @@ PUT_VC1_MSPEL(2, 3)
 PUT_VC1_MSPEL(3, 3)
 
 #define chroma_mc(a) \
-    ((A * src[a] + B * src[a + 1] + \
-      C * src[stride + a] + D * src[stride + a + 1] + 32 - 4) >> 6)
+    ((A * src[a] + B * src[a + dx] + \
+      C * src[dy + a] + D * src[dy + a + dx] + 32 - 4) >> 6)
 static void put_no_rnd_vc1_chroma_mc8_c(uint8_t *dst /* align 8 */,
                                         const uint8_t *src /* align 1 */,
                                         ptrdiff_t stride, int h, int x, int y)
@@ -742,6 +742,7 @@ static void put_no_rnd_vc1_chroma_mc8_c(uint8_t *dst /* align 8 */,
     const int B =     (x) * (8 - y);
     const int C = (8 - x) *     (y);
     const int D =     (x) *     (y);
+    const ptrdiff_t dx = x ? 1 : 0, dy = y ? stride : 0;
     int i;
 
     av_assert2(x < 8 && y < 8 && x >= 0 && y >= 0);
@@ -767,6 +768,7 @@ static void put_no_rnd_vc1_chroma_mc4_c(uint8_t *dst, const uint8_t *src,
     const int B =     (x) * (8 - y);
     const int C = (8 - x) *     (y);
     const int D =     (x) *     (y);
+    const ptrdiff_t dx = x ? 1 : 0, dy = y ? stride : 0;
     int i;
 
     av_assert2(x < 8 && y < 8 && x >= 0 && y >= 0);
@@ -790,6 +792,7 @@ static void avg_no_rnd_vc1_chroma_mc8_c(uint8_t *dst /* align 8 */,
     const int B =     (x) * (8 - y);
     const int C = (8 - x) *     (y);
     const int D =     (x) *     (y);
+    const ptrdiff_t dx = x ? 1 : 0, dy = y ? stride : 0;
     int i;
 
     av_assert2(x < 8 && y < 8 && x >= 0 && y >= 0);
@@ -816,6 +819,7 @@ static void avg_no_rnd_vc1_chroma_mc4_c(uint8_t *dst /* align 8 */,
     const int B = (    x) * (8 - y);
     const int C = (8 - x) * (    y);
     const int D = (    x) * (    y);
+    const ptrdiff_t dx = x ? 1 : 0, dy = y ? stride : 0;
     int i;
 
     av_assert2(x < 8 && y < 8 && x >= 0 && y >= 0);
