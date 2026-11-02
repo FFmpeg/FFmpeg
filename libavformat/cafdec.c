@@ -140,7 +140,7 @@ static int read_kuki_chunk(AVFormatContext *s, int64_t size)
         /* The magic cookie format for AAC is an mp4 esds atom.
            The lavc AAC decoder requires the data from the codec specific
            description as extradata input. */
-        int strt, skip;
+        int64_t strt, skip;
 
         strt = avio_tell(pb);
         ff_mov_read_esds(s, pb);
