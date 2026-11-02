@@ -194,7 +194,9 @@ Codecs:
   dnxhd*                                Baptiste Coudurier
   dolby_e*                              foo86
   dpcm.c                                Mike Melanson
-  dss_sp.c                              Oleksij Rempel
+  ds2.c                                 Guillain d'Erceville, Patrick Domack
+  dss_mixed.c                           Guillain d'Erceville, Patrick Domack
+  dss_sp.c                              Oleksij Rempel, Guillain d'Erceville, Patrick Domack
   dv.c                                  Roman Shaposhnik
   dvbsubdec.c                           Anshul Maheshwari
   dxv.*, dxvenc.*                       Emma Worley
@@ -419,7 +421,9 @@ Muxers/Demuxers:
   dashenc.c                             Karthick Jeyapal
   daud.c                                Reimar Doeffinger
   dfpwmdec.c                            Jack Bruienne
+  ds2.c, ds2crypto.*                    Guillain d'Erceville, Patrick Domack
   dss.c                                 Oleksij Rempel
+  dss_metadata.*                        Guillain d'Erceville, Patrick Domack
   dtsdec.c                              foo86
   dv.c                                  Roman Shaposhnik
   dvdvideodec.c                     [2] Marth64
