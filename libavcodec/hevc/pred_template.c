@@ -206,9 +206,9 @@ do {                                  \
             for (i = 0; i < max; i += 2)
                 cand_up_right |= (MVF(x_right_pu + i, y_top_pu).pred_flag == PF_INTRA);
         }
-        memset(left, 128, 2 * MAX_TB_SIZE*sizeof(pixel));
-        memset(top , 128, 2 * MAX_TB_SIZE*sizeof(pixel));
-        top[-1] = 128;
+        EXTEND(left, 1 << (BIT_DEPTH - 1), 2 * MAX_TB_SIZE);
+        EXTEND(top , 1 << (BIT_DEPTH - 1), 2 * MAX_TB_SIZE);
+        top[-1] = 1 << (BIT_DEPTH - 1);
     }
     if (cand_up_left) {
         left[-1] = POS(-1, -1);
