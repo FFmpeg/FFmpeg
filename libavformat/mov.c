@@ -4798,6 +4798,12 @@ static void mov_fix_index(MOVContext *mov, AVStream *st)
         av_log(mov->fc, AV_LOG_DEBUG, "Processing st: %d, edit list %"PRId64" - media time: %"PRId64", duration: %"PRId64"\n",
                st->index, edit_list_index, edit_list_media_time, edit_list_duration);
         edit_list_index++;
+        // The last edit may have a zero duration, which stands for the
+        // accumulated duration of all samples (ISO/IEC 14496-12:2026 8.6.6.1).
+        // Specified for fragmented movies, but files flattened from them keep it.
+        if (!msc->elst_data[edit_list_index - 1].duration &&
+            edit_list_media_time >= 0 && edit_list_index == msc->elst_count)
+            edit_list_duration = av_clip64(msc->track_end, 0, INT64_MAX - edit_list_media_time);
         edit_list_dts_counter = edit_list_dts_entry_end;
         edit_list_dts_entry_end = av_sat_add64(edit_list_dts_entry_end, edit_list_duration);
         if (edit_list_dts_entry_end == INT64_MAX) {
