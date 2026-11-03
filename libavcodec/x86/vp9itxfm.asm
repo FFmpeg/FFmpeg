@@ -240,7 +240,7 @@ cglobal vp9_iwht_iwht_4x4_add, 3, 3, 7, dst, stride, block, eob
     psraw               m0, 4
     psraw               m1, 4
 %endif
-    VP9_STORE_2X         0,  1,  6,  7,  4
+    VP9_STORE_2X_NARROW  0,  1,  6,  7,  4
     lea               dstq, [dstq+2*strideq]
 %if cpuflag(ssse3)
     pmulhrsw            m2, m5
@@ -251,11 +251,11 @@ cglobal vp9_iwht_iwht_4x4_add, 3, 3, 7, dst, stride, block, eob
     psraw               m2, 4
     psraw               m3, 4
 %endif
-    VP9_STORE_2X         2,  3,  6,  7,  4
+    VP9_STORE_2X_NARROW  2,  3,  6,  7,  4
 %endmacro
 
-INIT_MMX ssse3
-cglobal vp9_idct_idct_4x4_add, 4, 4, 0, dst, stride, block, eob
+INIT_XMM ssse3
+cglobal vp9_idct_idct_4x4_add, 4, 4, 6, dst, stride, block, eob
 
     cmp eobd, 4 ; 2x2 or smaller
     jg .idctfull
@@ -267,50 +267,59 @@ cglobal vp9_idct_idct_4x4_add, 4, 4, 0, dst, stride, block, eob
     mova                m5, [pw_11585x2]
     pmulhrsw            m0, m5
     pmulhrsw            m0, m5
-    pshufw              m0, m0, 0
+    pshuflw             m0, m0, 0
     pxor                m4, m4
-    movh          [blockq], m4
+    movd          [blockq], m4
     pmulhrsw            m0, [pw_2048]       ; (x*2048 + (1<<14))>>15 <=> (x+8)>>4
-    VP9_STORE_2X         0,  0,  6,  7,  4
+    VP9_STORE_2X_NARROW  0,  0,  1,  2,  4
     lea               dstq, [dstq+2*strideq]
-    VP9_STORE_2X         0,  0,  6,  7,  4
+    VP9_STORE_2X_NARROW  0,  0,  1,  2,  4
     RET
 
 ; faster path for when only top left 2x2 block is set
 .idct2x2:
+%if WIN64
+    WIN64_SPILL_XMM      8
+%endif
     movd                m0, [blockq+0]
     movd                m1, [blockq+8]
     mova                m5, [pw_11585x2]
     mova                m6, [pw_6270x2]
     mova                m7, [pw_15137x2]
     VP9_IDCT4_2x2_1D
-    ; partial 2x4 transpose
+    ; partial 2x4 transpose. The SBUTTERFLY dq form zeroes the second
+    ; pair under XMM: punpckhdq reads the (zero) high halves. The
+    ; low-half result holds both pairs, so move the upper pair down
+    ; with movhlps (its preserved high half is already zero here).
     punpcklwd           m0, m1
     punpcklwd           m2, m3
-    SBUTTERFLY          dq, 0, 2, 1
-    SWAP                1, 2
+    punpckldq           m0, m2
+    movhlps             m1, m0
     VP9_IDCT4_2x2_1D
-    pxor                m4, m4  ; used for the block reset, and VP9_STORE_2X
-    movh       [blockq+ 0], m4
-    movh       [blockq+ 8], m4
+    pxor                m4, m4  ; used for the block reset, and VP9_STORE_2X_NARROW
+    movd       [blockq+ 0], m4
+    movd       [blockq+ 8], m4
     VP9_IDCT4_WRITEOUT
     RET
 
 .idctfull: ; generic full 4x4 idct/idct
-    mova                m0, [blockq+ 0]
-    mova                m1, [blockq+ 8]
-    mova                m2, [blockq+16]
-    mova                m3, [blockq+24]
+%if WIN64
+    WIN64_SPILL_XMM      8
+%endif
+    movq                m0, [blockq+ 0]
+    movq                m1, [blockq+ 8]
+    movq                m2, [blockq+16]
+    movq                m3, [blockq+24]
     mova                m6, [pw_11585x2]
     mova                m7, [pd_8192]       ; rounding
     VP9_IDCT4_1D
-    TRANSPOSE4x4W  0, 1, 2, 3, 4
+    TRANSPOSE4x4W_NARROW 0, 1, 2, 3, 4
     VP9_IDCT4_1D
-    pxor                m4, m4  ; used for the block reset, and VP9_STORE_2X
-    mova       [blockq+ 0], m4
-    mova       [blockq+ 8], m4
-    mova       [blockq+16], m4
-    mova       [blockq+24], m4
+    pxor                m4, m4  ; used for the block reset, and VP9_STORE_2X_NARROW
+    movq       [blockq+ 0], m4
+    movq       [blockq+ 8], m4
+    movq       [blockq+16], m4
+    movq       [blockq+24], m4
     VP9_IDCT4_WRITEOUT
     RET
 
@@ -340,7 +349,7 @@ INIT_MMX cpuname
     VP9_%2_1D
     TRANSPOSE4x4W  0, 1, 2, 3, 4
     VP9_%4_1D
-    pxor                m4, m4  ; used for the block reset, and VP9_STORE_2X
+    pxor                m4, m4  ; used for the block reset, and VP9_STORE_2X_NARROW
     mova       [blockq+ 0], m4
     mova       [blockq+ 8], m4
     mova       [blockq+16], m4
