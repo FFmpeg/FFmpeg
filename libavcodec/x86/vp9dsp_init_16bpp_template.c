@@ -121,7 +121,7 @@ lpf_mix2_wrappers_set(BPC, avx)
 
 decl_ipred_fns(tm, BPC, sse2, sse2);
 
-decl_itxfm_func(iwht, iwht, 4, BPC, mmxext);
+decl_itxfm_func(iwht, iwht, 4, BPC, sse2);
 #if BPC == 10
 decl_itxfm_funcs(4, BPC, ssse3);
 decl_itxfm_funcs(16, BPC, avx512icl);
@@ -179,17 +179,14 @@ av_cold void INIT_FUNC(VP9DSPContext *dsp, int bitexact)
     init_itx_func(idx, DCT_ADST,  iadst, idct,  size, bpp, opt); \
     init_itx_func(idx, ADST_ADST, iadst, iadst, size, bpp, opt); \
 
-    if (EXTERNAL_MMXEXT(cpu_flags)) {
-        if (!bitexact) {
-            init_itx_func_one(4 /* lossless */, iwht, iwht, 4, BPC, mmxext);
-        }
-    }
-
     if (EXTERNAL_SSE2(cpu_flags)) {
         init_subpel3(0, put, BPC, sse2);
         init_subpel3(1, avg, BPC, sse2);
         init_lpf_funcs(BPC, sse2);
         init_ipred_funcs(tm, TM_VP8, BPC, sse2);
+        if (!bitexact) {
+            init_itx_func_one(4 /* lossless */, iwht, iwht, 4, BPC, sse2);
+        }
 #if BPC == 10
         if (!bitexact) {
             init_itx_func(TX_4X4, ADST_DCT,  idct,  iadst, 4, 10, sse2);
