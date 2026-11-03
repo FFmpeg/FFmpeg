@@ -970,7 +970,7 @@ SECTION .text
 %endif
     LPF_LOAD            m1, [P2]
     FILTER_INIT         m4, m5, m6, m7, [P2], %4, 6,             m3,  m1             ; [p2]
-    mova                m1, [Q2]
+    LPF_LOAD            m1, [Q2]
     FILTER_UPDATE       m4, m5, m6, m7, [P1], %4, 0, 1, 2, 5, 3, m3,  "", rq1, "", 1 ; [p1] -p3 -p2 +p1 +q1
     FILTER_UPDATE       m4, m5, m6, m7, [P0], %4, 0, 2, 3, 6, 3, m3,  "", m1         ; [p0] -p3 -p1 +p0 +q2
     FILTER_UPDATE       m4, m5, m6, m7, [Q0], %4, 0, 3, 4, 7, 3, m3,  "", rq3, "", 1 ; [q0] -p3 -p0 +q0 +q3
@@ -1375,7 +1375,7 @@ LPF_16_VH_ALL_OPTS 88, 256, 128, 16
 
 INIT_XMM sse2
 LOOPFILTER v, 4,   0,  0, 0
+LOOPFILTER v, 8, 256,  0, 0
 INIT_MMX mmxext
 LOOPFILTER h, 4,   0, 64, 0
-LOOPFILTER v, 8, 128,  0, 8
 LOOPFILTER h, 8, 128, 64, 8
