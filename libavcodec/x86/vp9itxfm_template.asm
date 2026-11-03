@@ -83,13 +83,25 @@
     VP9_IDCT4_1D_FINALIZE
 %endmacro
 
+; Four inputs and outputs in the low halves of m0-m3.
 %macro VP9_IADST4_1D 0
+%if mmsize == 8
     movq2dq           xmm0, m0
     movq2dq           xmm1, m1
     movq2dq           xmm2, m2
     movq2dq           xmm3, m3
 %if cpuflag(ssse3)
+    ; Under INIT_XMM the m registers alias the xmm registers below, so
+    ; the MMX-only shortcut of accumulating out2 in m3 would clobber
+    ; the row data. Accumulate it in xmm7 instead: unused by the ssse3
+    ; path here, and dead for the callers once this pass runs. The
+    ; subtraction is done up front, while row 2 is still in xmm2.
+%if mmsize == 8
     paddw               m3, m0
+%else
+    paddw             xmm7, xmm3, xmm0
+    psubw             xmm7, xmm7, xmm2
+%endif
 %endif
     punpcklwd         xmm0, xmm1
     punpcklwd         xmm2, xmm3
@@ -105,7 +117,9 @@
 %endif
     pmaddwd           xmm2, [pw_m5283_m15212]
 %if cpuflag(ssse3)
+%if mmsize == 8
     psubw               m3, m2
+%endif
 %else
     paddd             xmm6, xmm7
 %endif
@@ -122,7 +136,11 @@
     psrad             xmm0, 14
     psrad             xmm4, 14
 %if cpuflag(ssse3)
+%if mmsize == 8
     pmulhrsw            m3, [pw_13377x2]        ; out2
+%else
+    pmulhrsw          xmm7, [pw_13377x2]        ; out2
+%endif
 %else
     psrad             xmm6, 14
 %endif
@@ -138,7 +156,62 @@
 %if notcpuflag(ssse3)
     movdq2q             m3, xmm6                ; out2
 %endif
+%else
+    ; Keep the out2 precursor separate from the row inputs.
+%if cpuflag(ssse3)
+    paddw               m7, m3, m0
+    psubw               m7, m7, m2
+%endif
+    punpcklwd           m0, m1
+    punpcklwd           m2, m3
+    pmaddwd             m1, m0, [pw_5283_13377]
+    pmaddwd             m4, m0, [pw_9929_13377]
+%if notcpuflag(ssse3)
+    pmaddwd             m6, m0, [pw_13377_0]
+%endif
+    pmaddwd             m0, [pw_15212_m13377]
+    pmaddwd             m3, m2, [pw_15212_9929]
+%if notcpuflag(ssse3)
+    pmaddwd             m7, m2, [pw_m13377_13377]
+%endif
+    pmaddwd             m2, [pw_m5283_m15212]
+%if notcpuflag(ssse3)
+    paddd               m6, m7
+%endif
+    paddd               m0, m2
+    paddd               m3, m5
+    paddd               m2, m5
+%if notcpuflag(ssse3)
+    paddd               m6, m5
+%endif
+    paddd               m1, m3
+    paddd               m0, m3
+    paddd               m4, m2
+    psrad               m1, 14
+    psrad               m0, 14
+    psrad               m4, 14
+%if cpuflag(ssse3)
+    pmulhrsw            m7, [pw_13377x2]        ; out2
+%else
+    psrad               m6, 14
+%endif
+    packssdw            m0, m0
+    packssdw            m1, m1
+    packssdw            m4, m4
+%if notcpuflag(ssse3)
+    packssdw            m6, m6
+%endif
+    ; Rename the output registers in place.
+    SWAP                 0, 1, 4, 3
+%if cpuflag(ssse3)
+    SWAP                 2, 7
+%else
+    SWAP                 2, 6
+%endif
+%endif
+%if mmsize == 8
     SWAP                 0, 1, 2, 3
+%endif
 %endmacro
 
 ; Transpose a 4x4 block of words in the low halves of four XMM registers.
@@ -150,4 +223,27 @@
     punpckhdq           m%3, m%5, m%2           ; [col2|col3]
     movhlps             m%2, m%1                ; col1
     movhlps             m%4, m%3                ; col3
+%endmacro
+
+; The IDCT and IADST passes take their rounding constant in m7 and m5,
+; respectively. The IADST clobbers m7 and the IDCT clobbers m5.
+%macro VP9_IADST4_2D 2 ; first pass, second pass
+%if cpuflag(ssse3)
+%ifnidn %1%2, IADST4IADST4
+    mova                m6, [pw_11585x2]
+%endif
+%endif
+%ifidn %1, IDCT4
+    mova                m7, [pd_8192]
+%else
+    mova                m5, [pd_8192]
+%endif
+    VP9_%1_1D
+    TRANSPOSE4x4W_NARROW 0, 1, 2, 3, 4
+%ifidn %2, IDCT4
+    mova                m7, m5
+%elifidn %1, IDCT4
+    mova                m5, [pd_8192]
+%endif
+    VP9_%2_1D
 %endmacro

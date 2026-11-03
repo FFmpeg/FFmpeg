@@ -142,16 +142,9 @@ SECTION .text
     punpcklbw          m%4, m%5
     paddw              m%3, m%1
     paddw              m%4, m%2
-%if mmsize == 16
     packuswb           m%3, m%4
     movh              [%6], m%3
     movhps    [%6+strideq], m%3
-%else
-    packuswb           m%3, m%5
-    packuswb           m%4, m%5
-    movh              [%6], m%3
-    movh      [%6+strideq], m%4
-%endif
 %endmacro
 
 ; Narrow form for 4-wide rows: each row is loaded, processed and stored
@@ -328,32 +321,18 @@ cglobal vp9_idct_idct_4x4_add, 4, 4, 6, dst, stride, block, eob
 ;-------------------------------------------------------------------------------------------
 
 %macro IADST4_FN 5
-INIT_MMX %5
-cglobal vp9_%1_%3_4x4_add, 3, 3, 0, dst, stride, block, eob
-%if WIN64 && notcpuflag(ssse3)
-INIT_XMM cpuname
-    WIN64_SPILL_XMM 8
-INIT_MMX cpuname
-%endif
-    movdqa            xmm5, [pd_8192]
-    mova                m0, [blockq+ 0]
-    mova                m1, [blockq+ 8]
-    mova                m2, [blockq+16]
-    mova                m3, [blockq+24]
-%if cpuflag(ssse3)
-    mova                m6, [pw_11585x2]
-%endif
-%ifnidn %1%3, iadstiadst
-    movdq2q             m7, xmm5
-%endif
-    VP9_%2_1D
-    TRANSPOSE4x4W  0, 1, 2, 3, 4
-    VP9_%4_1D
+INIT_XMM %5
+cglobal vp9_%1_%3_4x4_add, 3, 3, 8, dst, stride, block, eob
+    movq                m0, [blockq+ 0]
+    movq                m1, [blockq+ 8]
+    movq                m2, [blockq+16]
+    movq                m3, [blockq+24]
+    VP9_IADST4_2D        %2, %4
     pxor                m4, m4  ; used for the block reset, and VP9_STORE_2X_NARROW
-    mova       [blockq+ 0], m4
-    mova       [blockq+ 8], m4
-    mova       [blockq+16], m4
-    mova       [blockq+24], m4
+    movq       [blockq+ 0], m4
+    movq       [blockq+ 8], m4
+    movq       [blockq+16], m4
+    movq       [blockq+24], m4
     VP9_IDCT4_WRITEOUT
     RET
 %endmacro
