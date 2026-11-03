@@ -403,6 +403,8 @@ static int read_header(AVFormatContext *s)
 
         switch (tag) {
         case MKBETAG('d','a','t','a'):
+            if (size < 4 && size != -1)
+                return AVERROR_INVALIDDATA;
             avio_skip(pb, 4); /* edit count */
             caf->data_start = avio_tell(pb);
             caf->data_size  = size < 0 ? -1 : size - 4;
