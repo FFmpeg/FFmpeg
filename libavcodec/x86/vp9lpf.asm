@@ -482,7 +482,6 @@ SECTION .text
 %define Q1 rsp +  5*mmsize + %1
 %define Q2 rsp +  6*mmsize + %1
 %define Q3 rsp +  7*mmsize + %1
-%if mmsize == 16
 %define P7 rsp +  8*mmsize + %1
 %define P6 rsp +  9*mmsize + %1
 %define P5 rsp + 10*mmsize + %1
@@ -491,7 +490,6 @@ SECTION .text
 %define Q5 rsp + 13*mmsize + %1
 %define Q6 rsp + 14*mmsize + %1
 %define Q7 rsp + 15*mmsize + %1
-%endif
 %endmacro
 
 ; ..............AB -> AAAAAAAABBBBBBBB
@@ -526,17 +524,12 @@ SECTION .text
 %define LPF_STORE mova
 %assign LPF_MFOLD 1
 %assign LPF_NARROW 0
-; MMX registers hold exactly the eight live bytes with no dead high
-; half, so the packed narrow sequences below do not apply to them;
-; MMX keeps the legacy full-width code throughout the series.
 %if (%2 == 4 || %2 == 8)
-%if cpuflag(sse2)
 %assign LPF_NARROW 1
 %ifidn %1, v
 %define LPF_LOAD movq
 %define LPF_STORE movh
 %assign LPF_MFOLD 0
-%endif
 %endif
 %endif
 %endmacro
@@ -558,17 +551,47 @@ SECTION .text
     movx                    m3, [P4]
     movx                    m4, [P3]
     movx                    m5, [P2]
-%if (ARCH_X86_64 && mmsize == 16) || %2 > 16
+%if ARCH_X86_64 || %2 != 16
     movx                    m6, [P1]
 %endif
     movx                    m7, [P0]
-%ifdef m8
 %if %2 <= 8
-    pxor                    m8, m8
-    pxor                   m10, m10
-    pxor                   m12, m12
-    pxor                   m14, m14
+    ; Transpose one 8x8 block, producing two columns per register.
+    punpcklbw        m0,  m1
+    punpcklbw        m2,  m3
+    punpcklbw        m4,  m5
+    punpcklbw        m6,  m7
+    TRANSPOSE4x4W     0, 2, 4, 6, 1
+    DEFINE_TRANSPOSED_P7_TO_Q7
+%ifdef m8
+    ; Split the packed pairs into m4..m11 for LPF_MASKS.
+    pshufd           m5, m0, q3232
+    pshufd           m7, m2, q3232
+    pshufd           m9, m4, q3232
+    pshufd          m11, m6, q3232
+    SWAP              8, 4, 0
+    SWAP             10, 6, 2
+    mova           [P3], m4
+    mova           [P2], m5
+    mova           [Q2], m10
+    mova           [Q3], m11
 %else
+    ; Use full-width stores for forwarding to the later operand loads.
+    mova           [P3], m0
+    psrldq           m0, 8
+    mova           [P2], m0
+    mova           [P1], m2
+    psrldq           m2, 8
+    mova           [P0], m2
+    mova           [Q0], m4
+    psrldq           m4, 8
+    mova           [Q1], m4
+    mova           [Q2], m6
+    psrldq           m6, 8
+    mova           [Q3], m6
+%endif
+%else
+%ifdef m8
     movx                    m8, [Q0]
     movx                    m9, [Q1]
     movx                   m10, [Q2]
@@ -577,7 +600,6 @@ SECTION .text
     movx                   m13, [Q5]
     movx                   m14, [Q6]
     movx                   m15, [Q7]
-%endif
     DEFINE_TRANSPOSED_P7_TO_Q7
 %if %2 == 16
     TRANSPOSE16x16B 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, [rsp]
@@ -591,12 +613,10 @@ SECTION .text
     punpcklbw        m2,  m3
     punpcklbw        m4,  m5
     punpcklbw        m6,  m7
-%if %2 > 16
     punpcklbw        m8,  m9
     punpcklbw       m10, m11
     punpcklbw       m12, m13
     punpcklbw       m14, m15
-%endif
     TRANSPOSE8x8W     0, 2, 4, 6, 8, 10, 12, 14, 15
     SWAP              0,  4
     SWAP              2,  5
@@ -659,7 +679,7 @@ SECTION .text
     movhps        [Q5], m6
     movhps        [Q7], m7
     DEFINE_TRANSPOSED_P7_TO_Q7
-%elif %2 > 16 ; %2 == 44/48/84/88
+%else ; %2 == 44/48/84/88
     punpcklbw        m0, m1
     punpcklbw        m2, m3
     punpcklbw        m4, m5
@@ -686,52 +706,21 @@ SECTION .text
     mova           [Q1],  m5
     mova           [Q2],  m7
     mova           [Q3],  m3
-%else ; %2 == 4 || %2 == 8
-    SBUTTERFLY       bw, 0, 1, 6
-    SBUTTERFLY       bw, 2, 3, 6
-    SBUTTERFLY       bw, 4, 5, 6
-%if mmsize == 8
-    mova [rsp+4*mmsize], m5
-%endif
-    movx             m6, [P1]
-    SBUTTERFLY       bw, 6, 7, 5
-    DEFINE_TRANSPOSED_P7_TO_Q7
-    TRANSPOSE4x4W     0, 2, 4, 6, 5
-%if mmsize == 8
-    mova           [P3], m0
-    mova           [P2], m2
-    mova           [P1], m4
-    mova           [P0], m6
-    mova             m5, [rsp+4*mmsize]
-    TRANSPOSE4x4W     1, 3, 5, 7, 0
-    mova           [Q0], m1
-    mova           [Q1], m3
-    mova           [Q2], m5
-    mova           [Q3], m7
-%else
-; The 8-byte row loads leave the high halves zero, so the odd registers
-; of the byte butterflies above are zero and TRANSPOSE4x4W already
-; produced all eight columns, packed two per register. Spill each
-; register twice, shifted, rather than running a second (all-zero)
-; transpose and splitting the pairs afterwards: the stores stay mmsize
-; wide, so the operand loads below forward from them, and only the low
-; half of each slot is ever read back.
-    mova           [P3], m0
-    psrldq           m0, 8
-    mova           [P2], m0
-    mova           [P1], m2
-    psrldq           m2, 8
-    mova           [P0], m2
-    mova           [Q0], m4
-    psrldq           m4, 8
-    mova           [Q1], m4
-    mova           [Q2], m6
-    psrldq           m6, 8
-    mova           [Q3], m6
-%endif
 %endif ; %2
 %endif ; x86-32/64
+%endif ; %2 <= 8
 %endif ; %1 == h
+%endmacro
+
+; Only the low eight byte lanes are used in the single-block filters.
+%macro LPF_SPLATB_REG 3
+%if LPF_NARROW && !cpuflag(ssse3)
+    movd                %1, %2d
+    punpcklbw           %1, %1
+    pshuflw             %1, %1, 0
+%else
+    SPLATB_REG          %1, %2, %3
+%endif
 %endmacro
 
 ; Compute the masks that select which filter each pixel gets:
@@ -750,8 +739,8 @@ SECTION .text
 %if cpuflag(ssse3)
     pxor                m0, m0
 %endif
-    SPLATB_REG          m2, I, m0                       ; I I I I ...
-    SPLATB_REG          m3, E, m0                       ; E E E E ...
+    LPF_SPLATB_REG      m2, I, m0                       ; I I I I ...
+    LPF_SPLATB_REG      m3, E, m0                       ; E E E E ...
 %else
 %if cpuflag(ssse3)
     mova                m0, [mask_mix]
@@ -831,7 +820,7 @@ SECTION .text
 %if cpuflag(ssse3)
     pxor                m5, m5
 %endif
-    SPLATB_REG          m7, H, m5                       ; H H H H ...
+    LPF_SPLATB_REG      m7, H, m5                       ; H H H H ...
 %else
     movd                m7, Hd
     SPLATB_MIX          m7
@@ -866,7 +855,7 @@ SECTION .text
 %if cpuflag(ssse3)
     pxor                m5, m5
 %endif
-    SPLATB_REG          m7, H, m5                       ; H H H H ...
+    LPF_SPLATB_REG      m7, H, m5                       ; H H H H ...
 %endif
     pxor                m4, m0
     pxor                m7, m0
@@ -1098,8 +1087,8 @@ SECTION .text
 %endmacro
 
 ; Write the filtered columns back. Vertical filters have already stored
-; through LPF_STORE and do nothing here; horizontal ones transpose the
-; stack slots back into the frame.
+; through LPF_STORE and do nothing here. Horizontal widths 4 and 44
+; transpose directly from registers; other horizontal widths read stack slots.
 ;
 ; Width 16 transposes a full 16x16 block. Widths 4 and 44 write four
 ; bytes per row. Widths 8, 48, 84 and 88 write eight bytes per row.
@@ -1190,10 +1179,16 @@ SECTION .text
     SWAP 0, 6   ; m0 = p1
     SWAP 3, 7   ; m3 = q1
     DEFINE_REAL_P7_TO_Q7 2
+%if %2 == 4
+    punpcklbw   m0, m1
+    punpcklbw   m2, m3
+    SBUTTERFLY  wd, 0, 2, 4
+%else
     SBUTTERFLY  bw, 0, 1, 4
     SBUTTERFLY  bw, 2, 3, 4
     SBUTTERFLY  wd, 0, 2, 4
     SBUTTERFLY  wd, 1, 3, 4
+%endif
     movd  [P7], m0
     movd  [P3], m2
 %if %2 != 4
@@ -1242,6 +1237,29 @@ SECTION .text
     movd  [Q3], m1
     movd  [Q7], m3
 %endif
+%elif %2 == 8
+    ; Interleave the low eight bytes of the columns into pairs first.
+    mova        m0, [P3]
+    punpcklbw   m0, [P2]
+    mova        m2, [P1]
+    punpcklbw   m2, [P0]
+    mova        m4, [Q0]
+    punpcklbw   m4, [Q1]
+    mova        m6, [Q2]
+    punpcklbw   m6, [Q3]
+    SBUTTERFLY  wd, 0, 2, 1
+    SBUTTERFLY  wd, 4, 6, 1
+    SBUTTERFLY  dq, 0, 4, 1
+    SBUTTERFLY  dq, 2, 6, 1
+    DEFINE_REAL_P7_TO_Q7
+    movh      [P7], m0
+    movhps    [P6], m0
+    movh      [P5], m4
+    movhps    [P4], m4
+    movh      [P3], m2
+    movhps    [P2], m2
+    movh      [P1], m6
+    movhps    [P0], m6
 %else
     ; the following code do a transpose of 8 full lines to 16 half
     ; lines (high part). It is inlined to avoid the need of a staging area
@@ -1284,19 +1302,14 @@ SECTION .text
     SBUTTERFLY  wd,  5,  7, 2
     SBUTTERFLY  dq,  0,  4, 2
     SBUTTERFLY  dq,  1,  5, 2
-%if mmsize == 16
     movh      [Q0], m1
     movhps    [Q1], m1
-%else
-    mova      [P3], m1
-%endif
     mova        m2, [rsp+mmsize*6]
     SBUTTERFLY  dq,  2,  6, 1
     SBUTTERFLY  dq,  3,  7, 1
 %endif
     SWAP         3, 6
     SWAP         1, 4
-%if mmsize == 16
     movh      [P7], m0
     movhps    [P6], m0
     movh      [P5], m1
@@ -1315,20 +1328,11 @@ SECTION .text
     movhps    [Q5], m6
     movh      [Q6], m7
     movhps    [Q7], m7
-%else
-    mova      [P7], m0
-    mova      [P6], m1
-    mova      [P5], m2
-    mova      [P4], m3
-    mova      [P2], m5
-    mova      [P1], m6
-    mova      [P0], m7
-%endif
 %endif
 %endif
 %endmacro
 
-%macro LOOPFILTER 5 ; %1=v/h %2=size1 %3+%4=stack, %5=mmx/32bit stack only
+%macro LOOPFILTER 5 ; %1=v/h %2=size1 %3+%4=stack, %5=32-bit stack only
 ; Number of pixels along the edge this filter covers. This is the
 ; second field of the symbol name. The single-block widths 4 and 8 cover
 ; 8 pixels; the 16-wide filter and the mix2 widths, which are two blocks
@@ -1339,7 +1343,7 @@ SECTION .text
 %define LPF_NPX 16
 %endif
 %assign %%ext 0
-%if ARCH_X86_32 || mmsize == 8
+%if ARCH_X86_32
 %assign %%ext %5
 %endif
     LPF_CONFIG %1, %2
@@ -1365,11 +1369,7 @@ cglobal vp9_loop_filter_%1_%2_ %+ LPF_NPX, 2, 6, 16, %3 + %4 + %%ext, dst, strid
 
 %ifidn %1, h
 %if %2 != 16
-%if mmsize == 16
 %define movx movh
-%else
-%define movx mova
-%endif
     lea                   dstq, [dstq + 4*strideq - 4]
 %else
 %define movx movu
@@ -1378,8 +1378,14 @@ cglobal vp9_loop_filter_%1_%2_ %+ LPF_NPX, 2, 6, 16, %3 + %4 + %%ext, dst, strid
 %else
     lea                   dstq, [dstq + 4*mstrideq]
 %endif
-    ; FIXME we shouldn't need two dts registers if mmsize == 8
+; dst2q covers the Q-side rows below the edge (Q1..Q7). Only the
+; vertical filters and the wide horizontal filters read them; the
+; narrow horizontal filters address all 8 rows through dstq.
+%ifidn %1, v
     lea                  dst2q, [dstq + 8*strideq]
+%elif (%2 != 4) && (%2 != 8)
+    lea                  dst2q, [dstq + 8*strideq]
+%endif
 
     DEFINE_REAL_P7_TO_Q7
 
@@ -1415,5 +1421,4 @@ INIT_XMM sse2
 LOOPFILTER v, 4,   0,   0, 0
 LOOPFILTER v, 8, 256,   0, 0
 LOOPFILTER h, 4,   0, 128, 0
-INIT_MMX mmxext
-LOOPFILTER h, 8, 128, 64, 8
+LOOPFILTER h, 8, 256, 128, 0
