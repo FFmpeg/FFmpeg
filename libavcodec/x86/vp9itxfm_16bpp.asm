@@ -117,9 +117,7 @@ times 576 db 8
 SECTION .text
 
 ; Only used by the 4x4 functions below, whose rows are 4 pixels wide:
-; load and store 8 bytes, not 16. mova and movq are the same
-; instruction under INIT_MMX, so this is also unchanged for the
-; still-MMX users until they convert.
+; load and store 8 bytes, not 16.
 %macro VP9_STORE_2X 6-7 dstq ; reg1, reg2, tmp1, tmp2, min, max, dst
     movq               m%3, [%7]
     movq               m%4, [%7+strideq]
@@ -291,31 +289,20 @@ cglobal vp9_idct_idct_4x4_add_10, 4, 4, 6, dst, stride, block, eob
     RET
 
 %macro IADST4_FN 4
-cglobal vp9_%1_%3_4x4_add_10, 3, 3, 0, dst, stride, block, eob
-%if WIN64 && notcpuflag(ssse3)
-INIT_XMM cpuname
-    WIN64_SPILL_XMM 8
-INIT_MMX cpuname
-%endif
-    movdqa            xmm5, [pd_8192]
-    mova                m0, [blockq+0*16+0]
-    mova                m1, [blockq+1*16+0]
-    packssdw            m0, [blockq+0*16+8]
-    packssdw            m1, [blockq+1*16+8]
-    mova                m2, [blockq+2*16+0]
-    mova                m3, [blockq+3*16+0]
-    packssdw            m2, [blockq+2*16+8]
-    packssdw            m3, [blockq+3*16+8]
+cglobal vp9_%1_%3_4x4_add_10, 3, 3, 8, dst, stride, block, eob
+    ; Pack each row's four dwords with a full 16-byte load against a
+    ; zeroed register, as in the iwht/idct conversions above.
+    pxor                m4, m4
+    mova                m0, [blockq+0*16]
+    mova                m1, [blockq+1*16]
+    mova                m2, [blockq+2*16]
+    mova                m3, [blockq+3*16]
+    packssdw            m0, m4
+    packssdw            m1, m4
+    packssdw            m2, m4
+    packssdw            m3, m4
 
-%if cpuflag(ssse3)
-    mova                m6, [pw_11585x2]
-%endif
-%ifnidn %1%3, iadstiadst
-    movdq2q             m7, xmm5
-%endif
-    VP9_%2_1D
-    TRANSPOSE4x4W  0, 1, 2, 3, 4
-    VP9_%4_1D
+    VP9_IADST4_2D        %2, %4
 
     pxor                m4, m4
     ZERO_BLOCK      blockq, 16, 4, m4
@@ -323,12 +310,12 @@ INIT_MMX cpuname
     RET
 %endmacro
 
-INIT_MMX sse2
+INIT_XMM sse2
 IADST4_FN idct,  IDCT4,  iadst, IADST4
 IADST4_FN iadst, IADST4, idct,  IDCT4
 IADST4_FN iadst, IADST4, iadst, IADST4
 
-INIT_MMX ssse3
+INIT_XMM ssse3
 IADST4_FN idct,  IDCT4,  iadst, IADST4
 IADST4_FN iadst, IADST4, idct,  IDCT4
 IADST4_FN iadst, IADST4, iadst, IADST4

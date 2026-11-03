@@ -85,78 +85,6 @@
 
 ; Four inputs and outputs in the low halves of m0-m3.
 %macro VP9_IADST4_1D 0
-%if mmsize == 8
-    movq2dq           xmm0, m0
-    movq2dq           xmm1, m1
-    movq2dq           xmm2, m2
-    movq2dq           xmm3, m3
-%if cpuflag(ssse3)
-    ; Under INIT_XMM the m registers alias the xmm registers below, so
-    ; the MMX-only shortcut of accumulating out2 in m3 would clobber
-    ; the row data. Accumulate it in xmm7 instead: unused by the ssse3
-    ; path here, and dead for the callers once this pass runs. The
-    ; subtraction is done up front, while row 2 is still in xmm2.
-%if mmsize == 8
-    paddw               m3, m0
-%else
-    paddw             xmm7, xmm3, xmm0
-    psubw             xmm7, xmm7, xmm2
-%endif
-%endif
-    punpcklwd         xmm0, xmm1
-    punpcklwd         xmm2, xmm3
-    pmaddwd           xmm1, xmm0, [pw_5283_13377]
-    pmaddwd           xmm4, xmm0, [pw_9929_13377]
-%if notcpuflag(ssse3)
-    pmaddwd           xmm6, xmm0, [pw_13377_0]
-%endif
-    pmaddwd           xmm0, [pw_15212_m13377]
-    pmaddwd           xmm3, xmm2, [pw_15212_9929]
-%if notcpuflag(ssse3)
-    pmaddwd           xmm7, xmm2, [pw_m13377_13377]
-%endif
-    pmaddwd           xmm2, [pw_m5283_m15212]
-%if cpuflag(ssse3)
-%if mmsize == 8
-    psubw               m3, m2
-%endif
-%else
-    paddd             xmm6, xmm7
-%endif
-    paddd             xmm0, xmm2
-    paddd             xmm3, xmm5
-    paddd             xmm2, xmm5
-%if notcpuflag(ssse3)
-    paddd             xmm6, xmm5
-%endif
-    paddd             xmm1, xmm3
-    paddd             xmm0, xmm3
-    paddd             xmm4, xmm2
-    psrad             xmm1, 14
-    psrad             xmm0, 14
-    psrad             xmm4, 14
-%if cpuflag(ssse3)
-%if mmsize == 8
-    pmulhrsw            m3, [pw_13377x2]        ; out2
-%else
-    pmulhrsw          xmm7, [pw_13377x2]        ; out2
-%endif
-%else
-    psrad             xmm6, 14
-%endif
-    packssdw          xmm0, xmm0
-    packssdw          xmm1, xmm1
-    packssdw          xmm4, xmm4
-%if notcpuflag(ssse3)
-    packssdw          xmm6, xmm6
-%endif
-    movdq2q             m0, xmm0                ; out3
-    movdq2q             m1, xmm1                ; out0
-    movdq2q             m2, xmm4                ; out1
-%if notcpuflag(ssse3)
-    movdq2q             m3, xmm6                ; out2
-%endif
-%else
     ; Keep the out2 precursor separate from the row inputs.
 %if cpuflag(ssse3)
     paddw               m7, m3, m0
@@ -207,10 +135,6 @@
     SWAP                 2, 7
 %else
     SWAP                 2, 6
-%endif
-%endif
-%if mmsize == 8
-    SWAP                 0, 1, 2, 3
 %endif
 %endmacro
 
