@@ -831,6 +831,10 @@ static int tak_decode_frame(AVCodecContext *avctx, void *data,
 
                     ch_mask |= 1 << nbit;
                 }
+                if (ch_mask != (1 << avctx->channels) - 1) {
+                    avpriv_request_sample(avctx, "Channel list not covering all channels");
+                    return AVERROR_PATCHWELCOME;
+                }
             } else {
                 chan = avctx->channels;
                 for (i = 0; i < chan; i++) {
