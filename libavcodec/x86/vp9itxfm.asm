@@ -154,6 +154,23 @@ SECTION .text
 %endif
 %endmacro
 
+; Narrow form for 4-wide rows: each row is loaded, processed and stored
+; on its own with 4-byte accesses, so no row is ever read or written
+; twice and no high half is ever observed. The result registers only
+; need valid low halves.
+%macro VP9_STORE_2X_NARROW 5 ; reg1, reg2, tmp1, tmp2, zero
+    movd               m%3, [dstq]
+    movd               m%4, [dstq+strideq]
+    punpcklbw          m%3, m%5
+    punpcklbw          m%4, m%5
+    paddw              m%3, m%1
+    paddw              m%4, m%2
+    packuswb           m%3, m%5
+    packuswb           m%4, m%5
+    movd          [dstq], m%3
+    movd  [dstq+strideq], m%4
+%endmacro
+
 %macro ZERO_BLOCK 4 ; mem, stride, nnzcpl, zero_reg
 %assign %%y 0
 %rep %3
@@ -170,26 +187,31 @@ SECTION .text
 ; void vp9_iwht_iwht_4x4_add_<opt>(uint8_t *dst, ptrdiff_t stride, int16_t *block, int eob);
 ;-------------------------------------------------------------------------------------------
 
-INIT_MMX mmx
-cglobal vp9_iwht_iwht_4x4_add, 3, 3, 0, dst, stride, block, eob
-    mova                m0, [blockq+0*8]
-    mova                m1, [blockq+1*8]
-    mova                m2, [blockq+2*8]
-    mova                m3, [blockq+3*8]
+INIT_XMM sse2
+cglobal vp9_iwht_iwht_4x4_add, 3, 3, 7, dst, stride, block, eob
+    movq                m0, [blockq+0*8]
+    movq                m1, [blockq+1*8]
+    movq                m2, [blockq+2*8]
+    movq                m3, [blockq+3*8]
     psraw               m0, 2
     psraw               m1, 2
     psraw               m2, 2
     psraw               m3, 2
 
     VP9_IWHT4_1D
-    TRANSPOSE4x4W        0, 1, 2, 3, 4
+    TRANSPOSE4x4W_NARROW 0, 1, 2, 3, 4
     VP9_IWHT4_1D
 
     pxor                m4, m4
-    VP9_STORE_2X         0, 1, 5, 6, 4
+    VP9_STORE_2X_NARROW  0, 1, 5, 6, 4
     lea               dstq, [dstq+strideq*2]
-    VP9_STORE_2X         2, 3, 5, 6, 4
-    ZERO_BLOCK      blockq, 8, 4, m4
+    VP9_STORE_2X_NARROW  2, 3, 5, 6, 4
+    ; ZERO_BLOCK would emit no stores with 16-byte registers here: each
+    ; row is only 8 bytes, so zero the four rows explicitly.
+    movq            [blockq+ 0], m4
+    movq            [blockq+ 8], m4
+    movq            [blockq+16], m4
+    movq            [blockq+24], m4
     RET
 
 ;-------------------------------------------------------------------------------------------

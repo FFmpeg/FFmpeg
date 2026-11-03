@@ -140,3 +140,14 @@
 %endif
     SWAP                 0, 1, 2, 3
 %endmacro
+
+; Transpose a 4x4 block of words in the low halves of four XMM registers.
+; The high halves of the outputs are unspecified.
+%macro TRANSPOSE4x4W_NARROW 5 ; a, b, c, d, tmp
+    punpcklwd           m%5, m%1, m%2           ; [r0|r1] interleaved
+    punpcklwd           m%2, m%3, m%4           ; [r2|r3] interleaved
+    punpckldq           m%1, m%5, m%2           ; [col0|col1]
+    punpckhdq           m%3, m%5, m%2           ; [col2|col3]
+    movhlps             m%2, m%1                ; col1
+    movhlps             m%4, m%3                ; col3
+%endmacro
