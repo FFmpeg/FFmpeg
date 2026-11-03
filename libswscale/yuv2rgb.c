@@ -79,6 +79,10 @@ const int *sws_getCoefficients(int colorspace)
     Y              = src[2 * i + 1];                \
     dst[2 * i + 1] = r[Y] + g[Y] + b[Y];
 
+#define PUTRGB_ODD(dst, src, i)                     \
+    Y              = src[2 * i];                    \
+    dst[2 * i]     = r[Y] + g[Y] + b[Y];
+
 #define PUTRGB24(dst, src, i)                       \
     Y              = src[2 * i];                    \
     dst[6 * i + 0] = r[Y];                          \
@@ -88,6 +92,12 @@ const int *sws_getCoefficients(int colorspace)
     dst[6 * i + 3] = r[Y];                          \
     dst[6 * i + 4] = g[Y];                          \
     dst[6 * i + 5] = b[Y];
+
+#define PUTRGB24_ODD(dst, src, i)                   \
+    Y              = src[2 * i];                    \
+    dst[6 * i + 0] = r[Y];                          \
+    dst[6 * i + 1] = g[Y];                          \
+    dst[6 * i + 2] = b[Y];
 
 #define PUTBGR24(dst, src, i)                       \
     Y              = src[2 * i];                    \
@@ -99,11 +109,21 @@ const int *sws_getCoefficients(int colorspace)
     dst[6 * i + 4] = g[Y];                          \
     dst[6 * i + 5] = r[Y];
 
+#define PUTBGR24_ODD(dst, src, i)                   \
+    Y              = src[2 * i];                    \
+    dst[6 * i + 0] = b[Y];                          \
+    dst[6 * i + 1] = g[Y];                          \
+    dst[6 * i + 2] = r[Y];
+
 #define PUTRGBA(dst, ysrc, asrc, i, s)                                  \
     Y              = ysrc[2 * i];                                       \
     dst[2 * i]     = r[Y] + g[Y] + b[Y] + ((uint32_t)(asrc[2 * i])     << s);   \
     Y              = ysrc[2 * i + 1];                                   \
     dst[2 * i + 1] = r[Y] + g[Y] + b[Y] + ((uint32_t)(asrc[2 * i + 1]) << s);
+
+#define PUTRGBA_ODD(dst, ysrc, asrc, i, s)                              \
+    Y              = ysrc[2 * i];                                       \
+    dst[2 * i]     = r[Y] + g[Y] + b[Y] + ((uint32_t)(asrc[2 * i])     << s);
 
 #define PUTRGB48(dst, src, i)                       \
     Y                = src[ 2 * i];                 \
@@ -115,6 +135,12 @@ const int *sws_getCoefficients(int colorspace)
     dst[12 * i +  8] = dst[12 * i +  9] = g[Y];     \
     dst[12 * i + 10] = dst[12 * i + 11] = b[Y];
 
+#define PUTRGB48_ODD(dst, src, i)                   \
+    Y                = src[ 2 * i];                 \
+    dst[12 * i +  0] = dst[12 * i +  1] = r[Y];     \
+    dst[12 * i +  2] = dst[12 * i +  3] = g[Y];     \
+    dst[12 * i +  4] = dst[12 * i +  5] = b[Y];
+
 #define PUTBGR48(dst, src, i)                       \
     Y                = src[2 * i];                  \
     dst[12 * i +  0] = dst[12 * i +  1] = b[Y];     \
@@ -124,6 +150,12 @@ const int *sws_getCoefficients(int colorspace)
     dst[12 * i +  6] = dst[12 * i +  7] = b[Y];     \
     dst[12 * i +  8] = dst[12 * i +  9] = g[Y];     \
     dst[12 * i + 10] = dst[12 * i + 11] = r[Y];
+
+#define PUTBGR48_ODD(dst, src, i)                   \
+    Y                = src[2 * i];                  \
+    dst[12 * i +  0] = dst[12 * i +  1] = b[Y];     \
+    dst[12 * i +  2] = dst[12 * i +  3] = g[Y];     \
+    dst[12 * i +  4] = dst[12 * i +  5] = r[Y];
 
 #define YUV2RGBFUNC(func_name, dst_type, alpha)                             \
     static int func_name(SwsContext *c, const uint8_t *src[],               \
@@ -201,6 +233,10 @@ ENDYUV2RGBLINE(48, 1)
     LOADCHROMA(0);
     PUTRGB48(dst_1, py_1, 0);
     PUTRGB48(dst_2, py_2, 0);
+ENDYUV2RGBLINE(48, 2)
+    LOADCHROMA(0);
+    PUTRGB48_ODD(dst_1, py_1, 0);
+    PUTRGB48_ODD(dst_2, py_2, 0);
 ENDYUV2RGBFUNC()
 
 YUV2RGBFUNC(yuv2rgb_c_bgr48, uint8_t, 0)
@@ -231,6 +267,10 @@ ENDYUV2RGBLINE(48, 1)
     LOADCHROMA(0);
     PUTBGR48(dst_1, py_1, 0);
     PUTBGR48(dst_2, py_2, 0);
+ENDYUV2RGBLINE(48, 2)
+    LOADCHROMA(0);
+    PUTBGR48_ODD(dst_1, py_1, 0);
+    PUTBGR48_ODD(dst_2, py_2, 0);
 ENDYUV2RGBFUNC()
 
 YUV2RGBFUNC(yuv2rgb_c_32, uint32_t, 0)
@@ -261,6 +301,10 @@ ENDYUV2RGBLINE(8, 1)
     LOADCHROMA(0);
     PUTRGB(dst_1, py_1, 0);
     PUTRGB(dst_2, py_2, 0);
+ENDYUV2RGBLINE(8, 2)
+    LOADCHROMA(0);
+    PUTRGB_ODD(dst_1, py_1, 0);
+    PUTRGB_ODD(dst_2, py_2, 0);
 ENDYUV2RGBFUNC()
 
 #if HAVE_BIGENDIAN
@@ -299,6 +343,12 @@ ENDYUV2RGBLINE(8, 1)
     LOADCHROMA(0);
     PUTRGBA(dst_1, py_1, pa_1, 0, 24);
     PUTRGBA(dst_2, py_2, pa_2, 0, 24);
+    pa_1 += 2;
+    pa_2 += 2;
+ENDYUV2RGBLINE(8, 2)
+    LOADCHROMA(0);
+    PUTRGBA_ODD(dst_1, py_1, pa_1, 0, 24);
+    PUTRGBA_ODD(dst_2, py_2, pa_2, 0, 24);
 ENDYUV2RGBFUNC()
 
 #if HAVE_BIGENDIAN
@@ -337,6 +387,12 @@ ENDYUV2RGBLINE(8, 1)
     LOADCHROMA(0);
     PUTRGBA(dst_1, py_1, pa_1, 0, 0);
     PUTRGBA(dst_2, py_2, pa_2, 0, 0);
+    pa_1 += 2;
+    pa_2 += 2;
+ENDYUV2RGBLINE(8, 2)
+    LOADCHROMA(0);
+    PUTRGBA_ODD(dst_1, py_1, pa_1, 0, 0);
+    PUTRGBA_ODD(dst_2, py_2, pa_2, 0, 0);
 ENDYUV2RGBFUNC()
 
 YUV2RGBFUNC(yuv2rgb_c_24_rgb, uint8_t, 0)
@@ -367,6 +423,10 @@ ENDYUV2RGBLINE(24, 1)
     LOADCHROMA(0);
     PUTRGB24(dst_1, py_1, 0);
     PUTRGB24(dst_2, py_2, 0);
+ENDYUV2RGBLINE(24, 2)
+    LOADCHROMA(0);
+    PUTRGB24_ODD(dst_1, py_1, 0);
+    PUTRGB24_ODD(dst_2, py_2, 0);
 ENDYUV2RGBFUNC()
 
 // only trivial mods from yuv2rgb_c_24_rgb
@@ -398,6 +458,10 @@ ENDYUV2RGBLINE(24, 1)
     LOADCHROMA(0);
     PUTBGR24(dst_1, py_1, 0);
     PUTBGR24(dst_2, py_2, 0);
+ENDYUV2RGBLINE(24, 2)
+    LOADCHROMA(0);
+    PUTBGR24_ODD(dst_1, py_1, 0);
+    PUTBGR24_ODD(dst_2, py_2, 0);
 ENDYUV2RGBFUNC()
 
 YUV2RGBFUNC(yuv2rgb_c_16_ordered_dither, uint16_t, 0)
@@ -414,6 +478,12 @@ YUV2RGBFUNC(yuv2rgb_c_16_ordered_dither, uint16_t, 0)
     dst[2 * i + 1] = r[Y + d16[1 + o]] +            \
                      g[Y + e16[1 + o]] +            \
                      b[Y + f16[1 + o]];
+
+#define PUTRGB16_ODD(dst, src, i, o)                \
+    Y              = src[2 * i];                    \
+    dst[2 * i]     = r[Y + d16[0 + o]] +            \
+                     g[Y + e16[0 + o]] +            \
+                     b[Y + f16[0 + o]];
     LOADCHROMA(0);
     PUTRGB16(dst_1, py_1, 0, 0);
     PUTRGB16(dst_2, py_2, 0, 0 + 8);
@@ -449,6 +519,14 @@ ENDYUV2RGBLINE(8, 1)
     LOADCHROMA(0);
     PUTRGB16(dst_1, py_1, 0, 0);
     PUTRGB16(dst_2, py_2, 0, 0 + 8);
+ENDYUV2RGBLINE(8, 2)
+    const uint8_t *d16 = ff_dither_2x2_8[y & 1];
+    const uint8_t *e16 = ff_dither_2x2_4[y & 1];
+    const uint8_t *f16 = ff_dither_2x2_8[(y & 1)^1];
+
+    LOADCHROMA(0);
+    PUTRGB16_ODD(dst_1, py_1, 0, (c->dstW & 6));
+    PUTRGB16_ODD(dst_2, py_2, 0, (c->dstW & 6) + 8);
 ENDYUV2RGBFUNC()
 
 YUV2RGBFUNC(yuv2rgb_c_15_ordered_dither, uint16_t, 0)
@@ -464,6 +542,12 @@ YUV2RGBFUNC(yuv2rgb_c_15_ordered_dither, uint16_t, 0)
     dst[2 * i + 1] = r[Y + d16[1 + o]] +            \
                      g[Y + d16[0 + o]] +            \
                      b[Y + e16[1 + o]];
+
+#define PUTRGB15_ODD(dst, src, i, o)                \
+    Y              = src[2 * i];                    \
+    dst[2 * i]     = r[Y + d16[0 + o]] +            \
+                     g[Y + d16[1 + o]] +            \
+                     b[Y + e16[0 + o]];
     LOADCHROMA(0);
     PUTRGB15(dst_1, py_1, 0, 0);
     PUTRGB15(dst_2, py_2, 0, 0 + 8);
@@ -497,6 +581,13 @@ ENDYUV2RGBLINE(8, 1)
     LOADCHROMA(0);
     PUTRGB15(dst_1, py_1, 0, 0);
     PUTRGB15(dst_2, py_2, 0, 0 + 8);
+ENDYUV2RGBLINE(8, 2)
+    const uint8_t *d16 = ff_dither_2x2_8[y & 1];
+    const uint8_t *e16 = ff_dither_2x2_8[(y & 1)^1];
+
+    LOADCHROMA(0);
+    PUTRGB15_ODD(dst_1, py_1, 0, (c->dstW & 6));
+    PUTRGB15_ODD(dst_2, py_2, 0, (c->dstW & 6) + 8);
 ENDYUV2RGBFUNC()
 
 // r, g, b, dst_1, dst_2
@@ -512,6 +603,12 @@ YUV2RGBFUNC(yuv2rgb_c_12_ordered_dither, uint16_t, 0)
     dst[2 * i + 1] = r[Y + d16[1 + o]] +            \
                      g[Y + d16[1 + o]] +            \
                      b[Y + d16[1 + o]];
+
+#define PUTRGB12_ODD(dst, src, i, o)                \
+    Y              = src[2 * i];                    \
+    dst[2 * i]     = r[Y + d16[0 + o]] +            \
+                     g[Y + d16[0 + o]] +            \
+                     b[Y + d16[0 + o]];
 
     LOADCHROMA(0);
     PUTRGB12(dst_1, py_1, 0, 0);
@@ -544,6 +641,12 @@ ENDYUV2RGBLINE(8, 1)
     LOADCHROMA(0);
     PUTRGB12(dst_1, py_1, 0, 0);
     PUTRGB12(dst_2, py_2, 0, 0 + 8);
+ENDYUV2RGBLINE(8, 2)
+    const uint8_t *d16 = ff_dither_4x4_16[y & 3];
+
+    LOADCHROMA(0);
+    PUTRGB12_ODD(dst_1, py_1, 0, (c->dstW & 6));
+    PUTRGB12_ODD(dst_2, py_2, 0, (c->dstW & 6) + 8);
 ENDYUV2RGBFUNC()
 
 // r, g, b, dst_1, dst_2
@@ -560,6 +663,12 @@ YUV2RGBFUNC(yuv2rgb_c_8_ordered_dither, uint8_t, 0)
     dst[2 * i + 1] = r[Y + d32[1 + o]] +            \
                      g[Y + d32[1 + o]] +            \
                      b[Y + d64[1 + o]];
+
+#define PUTRGB8_ODD(dst, src, i, o)                 \
+    Y              = src[2 * i];                    \
+    dst[2 * i]     = r[Y + d32[0 + o]] +            \
+                     g[Y + d32[0 + o]] +            \
+                     b[Y + d64[0 + o]];
 
     LOADCHROMA(0);
     PUTRGB8(dst_1, py_1, 0, 0);
@@ -595,6 +704,13 @@ ENDYUV2RGBLINE(8, 1)
     PUTRGB8(dst_1, py_1, 0, 0);
     PUTRGB8(dst_2, py_2, 0, 0 + 8);
 
+ENDYUV2RGBLINE(8, 2)
+    const uint8_t *d32 = ff_dither_8x8_32[yd & 7];
+    const uint8_t *d64 = ff_dither_8x8_73[yd & 7];
+    LOADCHROMA(0);
+    PUTRGB8_ODD(dst_1, py_1, 0, (c->dstW & 6));
+    PUTRGB8_ODD(dst_2, py_2, 0, (c->dstW & 6) + 8);
+
 ENDYUV2RGBFUNC()
 
 
@@ -613,6 +729,13 @@ YUV2RGBFUNC(yuv2rgb_c_4_ordered_dither, uint8_t, 0)
               g[Y +  d64[1 + o]] +                  \
               b[Y + d128[1 + o]]) << 4;             \
     dst[i] = acc;
+
+#define PUTRGB4D_ODD(dst, src, i, o)                \
+    Y      = src[2 * i];                            \
+    acc    = r[Y + d128[0 + o]] +                   \
+             g[Y +  d64[0 + o]] +                   \
+             b[Y + d128[0 + o]];                    \
+    dst[i] = acc << 4;
 
     LOADCHROMA(0);
     PUTRGB4D(dst_1, py_1, 0, 0);
@@ -649,6 +772,13 @@ ENDYUV2RGBLINE(4, 1)
     LOADCHROMA(0);
     PUTRGB4D(dst_1, py_1, 0, 0);
     PUTRGB4D(dst_2, py_2, 0, 0 + 8);
+ENDYUV2RGBLINE(4, 2)
+    const uint8_t * d64 = ff_dither_8x8_73[yd & 7];
+    const uint8_t *d128 = ff_dither_8x8_220[yd & 7];
+    int acc;
+    LOADCHROMA(0);
+    PUTRGB4D_ODD(dst_1, py_1, 0, (c->dstW & 6));
+    PUTRGB4D_ODD(dst_2, py_2, 0, (c->dstW & 6) + 8);
 ENDYUV2RGBFUNC()
 
 YUV2RGBFUNC(yuv2rgb_c_4b_ordered_dither, uint8_t, 0)
@@ -664,6 +794,12 @@ YUV2RGBFUNC(yuv2rgb_c_4b_ordered_dither, uint8_t, 0)
     dst[2 * i + 1] = r[Y + d128[1 + o]] +           \
                      g[Y +  d64[1 + o]] +           \
                      b[Y + d128[1 + o]];
+
+#define PUTRGB4DB_ODD(dst, src, i, o)               \
+    Y              = src[2 * i];                    \
+    dst[2 * i]     = r[Y + d128[0 + o]] +           \
+                     g[Y +  d64[0 + o]] +           \
+                     b[Y + d128[0 + o]];
 
     LOADCHROMA(0);
     PUTRGB4DB(dst_1, py_1, 0, 0);
@@ -696,6 +832,12 @@ ENDYUV2RGBLINE(8, 1)
     LOADCHROMA(0);
     PUTRGB4DB(dst_1, py_1, 0, 0);
     PUTRGB4DB(dst_2, py_2, 0, 0 + 8);
+ENDYUV2RGBLINE(8, 2)
+    const uint8_t *d64  = ff_dither_8x8_73[yd & 7];
+    const uint8_t *d128 = ff_dither_8x8_220[yd & 7];
+    LOADCHROMA(0);
+    PUTRGB4DB_ODD(dst_1, py_1, 0, (c->dstW & 6));
+    PUTRGB4DB_ODD(dst_2, py_2, 0, (c->dstW & 6) + 8);
 ENDYUV2RGBFUNC()
 
 YUV2RGBFUNC(yuv2rgb_c_1_ordered_dither, uint8_t, 0)
