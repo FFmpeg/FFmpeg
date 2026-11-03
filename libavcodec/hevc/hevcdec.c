@@ -3711,8 +3711,13 @@ static int hls_slice_data_wpp(HEVCContext *s, const H2645NAL *nal)
     if (pps->entropy_coding_sync_enabled_flag)
         s->avctx->execute2(s->avctx, hls_decode_entry_wpp, s->local_ctx, ret, s->sh.num_entry_point_offsets + 1);
 
-    for (int i = 0; i <= s->sh.num_entry_point_offsets; i++)
+    for (int i = 0; i <= s->sh.num_entry_point_offsets; i++) {
+        if (ret[i] < 0) {
+            res = ret[i];
+            break;
+        }
         res += ret[i];
+    }
 
     av_free(ret);
     return res;
