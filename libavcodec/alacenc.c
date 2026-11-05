@@ -343,9 +343,10 @@ static void alac_entropy_coder(AlacEncodeContext *s, int ch)
         history += x * s->rc.history_mult -
                    ((history * s->rc.history_mult) >> 9);
 
-        sign_modifier = 0;
-        if (x > 0xFFFF)
+        /* the reference encoder tests the coded value, x - sign_modifier */
+        if (x - sign_modifier > 0xFFFF)
             history = 0xFFFF;
+        sign_modifier = 0;
 
         if (history < 128 && i < s->frame_size) {
             unsigned int block_size = 0;

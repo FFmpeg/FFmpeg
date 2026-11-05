@@ -121,7 +121,7 @@ static int rice_decompress(ALACContext *alac, int32_t *output_buffer,
 
     for (i = 0; i < nb_samples; i++) {
         int k;
-        unsigned int x;
+        unsigned int x, coded;
 
         if (get_bits_left(gb) <= 0)
             return AVERROR_INVALIDDATA;
@@ -129,13 +129,14 @@ static int rice_decompress(ALACContext *alac, int32_t *output_buffer,
         /* calculate rice param and decode next value */
         k = av_log2((history >> 9) + 3);
         k = FFMIN(k, alac->rice_limit);
-        x = decode_scalar(gb, k, bps);
-        x += sign_modifier;
+        coded = decode_scalar(gb, k, bps);
+        x = coded + sign_modifier;
         sign_modifier = 0;
         output_buffer[i] = (x >> 1) ^ -(x & 1);
 
-        /* update the history */
-        if (x > 0xffff)
+        /* update the history; the reference decoder tests the coded value,
+         * before the zero-run modifier is added */
+        if (coded > 0xffff)
             history = 0xffff;
         else
             history +=         x * rice_history_mult -
