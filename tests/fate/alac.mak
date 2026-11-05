@@ -24,3 +24,24 @@ FATE_ALAC-$(call ENCDEC, ALAC, MOV, ARESAMPLE_FILTER PIPE_PROTOCOL) += $(FATE_AL
 
 FATE_SAMPLES_FFMPEG += $(FATE_ALAC-yes)
 fate-alac: $(FATE_ALAC-yes)
+
+# The step produces a coded residual of 0xffff after a zero run. Check the
+# encoded bitstream as well as the decoded PCM: a round trip alone also passes
+# when the encoder and decoder both clamp the Rice history incorrectly.
+ALAC_RICE_DEPS = LAVFI_INDEV AEVALSRC_FILTER ATRIM_FILTER AFORMAT_FILTER \
+                 ARESAMPLE_FILTER FRAMECRC_MUXER PIPE_PROTOCOL
+ALAC_RICE_ENDIAN = $(if $(HAVE_BIGENDIAN),BE,LE)
+FATE_ALAC_RICE-$(call ENCDEC, ALAC, MOV, $(ALAC_RICE_DEPS) PCM_S16$(ALAC_RICE_ENDIAN)_DECODER \
+                                        PCM_S16LE_ENCODER) += fate-alac-rice-history-16
+FATE_ALAC_RICE-$(call ENCDEC, ALAC, MOV, $(ALAC_RICE_DEPS) PCM_S32$(ALAC_RICE_ENDIAN)_DECODER \
+                                        PCM_S24LE_ENCODER) += fate-alac-rice-history-24
+fate-alac-rice-history-16: SAMPLE_FMT = s16p
+fate-alac-rice-history-24: SAMPLE_FMT = s32p
+fate-alac-rice-history-16: PCM_CODEC = pcm_s16le
+fate-alac-rice-history-24: PCM_CODEC = pcm_s24le
+$(FATE_ALAC_RICE-yes): CMD = transcode lavfi \
+    "aevalsrc=if(lt(n\,6080)\,-0.5\,0.5)|0:s=44100,atrim=end_sample=12288,aformat=sample_fmts=$(SAMPLE_FMT)" \
+    mov "-af aresample -c:a alac" "-af aresample -c:a $(PCM_CODEC)"
+$(FATE_ALAC_RICE-yes): CMP = diff
+FATE_FFMPEG += $(FATE_ALAC_RICE-yes)
+fate-alac: $(FATE_ALAC_RICE-yes)

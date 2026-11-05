@@ -1,0 +1,10 @@
+8ef33b04ed72e9bdbc68e773c03f7e2b *tests/data/fate/alac-rice-history-24.mov
+25732 tests/data/fate/alac-rice-history-24.mov
+#tb 0: 1/44100
+#media_type 0: audio
+#codec_id 0: pcm_s24le
+#sample_rate 0: 44100
+#channel_layout_name 0: stereo
+0,          0,          0,     4096,    24576, 0xc2a300b4
+0,       4096,       4096,     4096,    24576, 0xa6a5e069
+0,       8192,       8192,     4096,    24576, 0x40e1003c
