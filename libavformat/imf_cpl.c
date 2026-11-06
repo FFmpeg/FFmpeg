@@ -273,6 +273,10 @@ static int fill_base_resource(xmlNodePtr resource_elem, FFIMFBaseResource *resou
         av_log(NULL, AV_LOG_ERROR, "Invalid IntrinsicDuration element found in a Resource\n");
         return ret;
     }
+    if (resource->entry_point > resource->duration) {
+        av_log(NULL, AV_LOG_ERROR, "EntryPoint is beyond the IntrinsicDuration of a Resource\n");
+        return AVERROR_INVALIDDATA;
+    }
     resource->duration -= resource->entry_point;
 
     /* read SourceDuration */
