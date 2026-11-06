@@ -122,6 +122,10 @@ AVFILTER_DEFINE_CLASS(mandelbrot);
 static av_cold int init(AVFilterContext *ctx)
 {
     MBContext *s = ctx->priv;
+    int ret = av_image_check_size(s->w, s->h, 0, ctx);
+
+    if (ret < 0)
+        return ret;
 
     s->bailout *= s->bailout;
 
@@ -166,9 +170,6 @@ static int config_props(AVFilterLink *inlink)
 {
     AVFilterContext *ctx = inlink->src;
     MBContext *s = ctx->priv;
-
-    if (av_image_check_size(s->w, s->h, 0, ctx) < 0)
-        return AVERROR(EINVAL);
 
     inlink->w = s->w;
     inlink->h = s->h;
