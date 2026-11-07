@@ -1345,7 +1345,7 @@ static void get_frame_pointers(const AVFrame *frame, uint8_t *data[4],
 
     /* Take only every second line */
     for (int i = 0; i < 4; i++)
-        linesize[i] <<= 1;
+        linesize[i] *= 2;
 }
 
 /* Subset of av_frame_ref() that only references (video) data buffers */
