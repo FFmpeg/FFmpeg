@@ -962,7 +962,14 @@ finish:
     if (ret < 0 || decoder->unsafe_output)
         return ret;
 
-    return av_frame_make_writable(frame);
+    /* The copy has the frames context size */
+    int width  = frame->width;
+    int height = frame->height;
+
+    ret = av_frame_make_writable(frame);
+    frame->width  = width;
+    frame->height = height;
+    return ret;
 }
 
 int ff_nvdec_start_frame(AVCodecContext *avctx, AVFrame *frame)
