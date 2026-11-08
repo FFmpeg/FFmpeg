@@ -35,7 +35,7 @@ void ff_dss_trim_string(char *s, int size);
  * Export the author, start and end time, comment and named fields of a DS2
  * file header. Fields that are blank or do not parse are left out.
  */
-int ff_dss_read_ds2_metadata(AVFormatContext *s);
+int ff_dss_read_ds2_metadata(AVFormatContext *s, int header_size);
 
 #define DS2_MAX_ANNOTATIONS 32
 

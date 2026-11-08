@@ -583,6 +583,12 @@ FATE_SAMPLES_AUDIO_FFPROBE-$(call DEMDEC, WAV, WMAV2, FILE_PROTOCOL) += fate-flc
 fate-flcl1905: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -show_frames -show_packets -print_format compact $(TARGET_SAMPLES)/wav/FLCL_Ending_My-short.wav
 
 FATE_SAMPLES_AUDIO += $(FATE_SAMPLES_AUDIO-yes)
+FATE_SAMPLES_AUDIO_FFPROBE-$(CONFIG_DS2_DEMUXER) += fate-ds2-qp-hdr1-tags
+fate-ds2-qp-hdr1-tags: CMD = probetags $(TARGET_SAMPLES)/ds2/olympus-qp-hdr1.ds2
+
+FATE_SAMPLES_AUDIO_FFPROBE-$(CONFIG_DSS_DEMUXER) += fate-ds2-sp-hdr1-tags
+fate-ds2-sp-hdr1-tags: CMD = probetags $(TARGET_SAMPLES)/ds2/olympus-sp-hdr1.ds2
+
 FATE_SAMPLES_AUDIO_FFPROBE += $(FATE_SAMPLES_AUDIO_FFPROBE-yes)
 
 FATE_SAMPLES_FFMPEG += $(FATE_SAMPLES_AUDIO)

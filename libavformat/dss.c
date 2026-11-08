@@ -545,7 +545,7 @@ static int dss_read_header(AVFormatContext *s)
      * parse. The audio does not depend on these fields, so in a DS2 file a
      * field that does not parse is left out. */
     if (is_ds2) {
-        ret = ff_dss_read_ds2_metadata(s);
+        ret = ff_dss_read_ds2_metadata(s, ctx->dss_header_size);
         if (ret < 0)
             av_log(s, AV_LOG_WARNING, "Failed to read DS2 metadata\n");
     } else {

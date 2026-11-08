@@ -557,7 +557,7 @@ static int ds2_read_header(AVFormatContext *s) {
     if (!st)
         return AVERROR(ENOMEM);
 
-    ret = ff_dss_read_ds2_metadata(s);
+    ret = ff_dss_read_ds2_metadata(s, ctx->header_size);
     if (ret < 0)
         av_log(s, AV_LOG_WARNING, "Failed to read DS2 metadata\n");
 
