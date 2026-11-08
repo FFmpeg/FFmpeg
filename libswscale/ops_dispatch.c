@@ -710,6 +710,9 @@ static int compile_single(const CompileArgs *args, const SwsOpList *ops,
     align_pass(*output, comp->block_size, comp->over_write, p->pixel_bits_out);
     if (read)
         align_pass(input, comp->block_size, comp->over_read,  p->pixel_bits_in);
+
+    av_log(ctx, AV_LOG_DEBUG, "Sub-pass dispatch dimensions = %dx%d\n",
+           exec->width, exec->height);
     return 0;
 
 fail:
