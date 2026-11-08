@@ -289,6 +289,9 @@ int ff_sws_filter_generate(void *log, const SwsFilterParams *params,
     filter->virtual_size = virtual_size;
     filter->offset = params->offset;
     filter->filter_size = filter_size;
+    filter->ratio = ratio;
+    filter->radius = radius;
+    filter->stretch = stretch;
     if (filter->filter_size == 1)
         filter->sum_positive = SWS_FILTER_SCALE;
 

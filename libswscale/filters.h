@@ -123,6 +123,9 @@ typedef struct SwsFilterWeights {
      * Extra metadata about the filter, used to inform the optimizer / range
      * tracker about the filter's behavior.
      */
+    double ratio;     /* effective scaling ratio */
+    double radius;    /* effective (resolved) filter radius */
+    double stretch;   /* filter stretch factor (for anti-aliasing) */
     int sum_positive; /* (maximum) sum of all positive weights */
     int sum_negative; /* (minimum) sum of all negative weights */
 } SwsFilterWeights;
