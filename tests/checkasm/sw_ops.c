@@ -525,7 +525,10 @@ static void check_filter(const char *name, SwsUOp *uop)
         par.scaler = scalers[s];
 
         for (par.src_size = 1; par.src_size <= par.dst_size; par.src_size <<= 1) {
-            if (ff_sws_filter_generate(NULL, &par, &uop->data.kernel) < 0) {
+            if (ff_sws_filter_create(NULL, &par, &uop->data.kernel) < 0 ||
+                ff_sws_filter_generate(NULL, uop->data.kernel) < 0)
+            {
+                av_refstruct_unref(&uop->data.kernel);
                 fail();
                 return;
             }

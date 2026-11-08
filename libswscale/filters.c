@@ -208,8 +208,8 @@ static double est_filter_radius(const SwsFilterFunction *fun, bool *negative)
     return radius;
 }
 
-int ff_sws_filter_generate(void *log, const SwsFilterParams *params,
-                           SwsFilterWeights **out)
+int ff_sws_filter_create(void *log, const SwsFilterParams *params,
+                         SwsFilterWeights **out)
 {
     SwsScaler scaler = params->scaler;
     if (scaler >= SWS_SCALE_NB || params->src_size <= 0 || params->dst_size <= 0)
@@ -224,11 +224,10 @@ int ff_sws_filter_generate(void *log, const SwsFilterParams *params,
 
     const double ratio = virtual_size / params->src_size;
     const double ratio_inv = 1.0 / ratio;
-    double stretch = 1.0, stretch_inv = 1.0;
+    double stretch = 1.0;
     if (ratio < 1.0 && scaler != SWS_SCALE_POINT) {
         /* Widen filter for downscaling (anti-aliasing) */
         stretch = 1.0 / ratio;
-        stretch_inv = ratio;
     }
 
     SwsFilterFunction fun = filter_functions[scaler];
@@ -306,41 +305,56 @@ int ff_sws_filter_generate(void *log, const SwsFilterParams *params,
     filter->virtual_size = virtual_size;
     filter->offset = params->offset;
     filter->filter_size = filter_size;
+    filter->num_weights = (size_t) params->dst_size * filter->filter_size;
     filter->ratio = ratio;
     filter->radius = radius;
     filter->stretch = stretch;
     filter->overshoot = overshoot * SWS_FILTER_SCALE;
-
-    av_log(log, AV_LOG_DEBUG, "Generating %s filter with %d taps (radius = %f)\n",
-           ff_sws_scaler_name(scaler), filter->filter_size, radius);
-
-    filter->num_weights = (size_t) params->dst_size * filter->filter_size;
-    const size_t padded = filter->num_weights +
-                          (size_t) filter->filter_size * SWS_FILTER_PAD_ROWS;
-    filter->weights = ff_refstruct_calloc(padded, sizeof(*filter->weights));
-    if (!filter->weights) {
-        av_refstruct_unref(&filter);
-        return AVERROR(ENOMEM);
-    }
-
-    filter->offsets = ff_refstruct_calloc(params->dst_size, sizeof(*filter->offsets));
-    if (!filter->offsets) {
-        av_refstruct_unref(&filter);
-        return AVERROR(ENOMEM);
-    }
-
-    double *tmp = av_malloc(filter->filter_size * sizeof(*tmp));
-    if (!tmp) {
-        av_refstruct_unref(&filter);
-        return AVERROR(ENOMEM);
-    }
-
-    for (int i = 0; i < params->dst_size; i++)
-        compute_row(filter, &fun, radius, ratio_inv, stretch_inv, i, tmp);
-    av_free(tmp);
-
     *out = filter;
     return 0;
+}
+
+int ff_sws_filter_generate(void *log, SwsFilterWeights *filter)
+{
+    if (filter->weights)
+        return 0;
+
+    av_log(log, AV_LOG_DEBUG, "Generating %s filter with %d taps (radius = %f)\n",
+           ff_sws_scaler_name(filter->scaler), filter->filter_size, filter->radius);
+
+    const size_t padded = filter->num_weights +
+                          (size_t) filter->filter_size * SWS_FILTER_PAD_ROWS;
+
+    filter->weights = ff_refstruct_calloc(padded, sizeof(*filter->weights));
+    if (!filter->weights)
+        goto fail;
+
+    filter->offsets = ff_refstruct_calloc(filter->dst_size, sizeof(*filter->offsets));
+    if (!filter->offsets)
+        goto fail;
+
+    double *tmp = av_malloc(filter->filter_size * sizeof(*tmp));
+    if (!tmp)
+        goto fail;
+
+    av_assert0(filter->scaler < SWS_SCALE_NB);
+    SwsFilterFunction fun = filter_functions[filter->scaler];
+    memcpy(fun.params, filter->scaler_params, sizeof(fun.params));
+    init_kernel(&fun, filter->scaler);
+
+    const double ratio_inv = 1.0 / filter->ratio;
+    const double stretch_inv = filter->stretch > 1.0 ? filter->ratio : 1.0;
+    for (int i = 0; i < filter->dst_size; i++)
+        compute_row(filter, &fun, filter->radius, ratio_inv, stretch_inv, i, tmp);
+
+    av_free(tmp);
+    return 0;
+
+fail:
+    /* Don't leave partially computed state */
+    av_refstruct_unref(&filter->weights);
+    av_refstruct_unref(&filter->offsets);
+    return AVERROR(ENOMEM);
 }
 
 /*

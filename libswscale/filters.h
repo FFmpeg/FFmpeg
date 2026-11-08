@@ -100,7 +100,7 @@ typedef struct SwsFilterWeights {
      * samples to convolve with the corresponding input pixels. The outer
      * coordinate is indexed by the position of the sample to reconstruct.
      */
-    int *weights; /* refstruct */
+    int *weights; /* refstruct, or NULL if not generated yet */
     size_t num_weights;
 
     /**
@@ -108,7 +108,7 @@ typedef struct SwsFilterWeights {
      * indexes into the source image, and gives the position of the first
      * source pixel to convolve with for each entry.
      */
-    int *offsets; /* refstruct */
+    int *offsets; /* refstruct, or NULL if not generated yet */
 
     /**
      * The resolved parameters used to generate this filter, for reference.
@@ -135,12 +135,24 @@ typedef struct SwsFilterWeights {
  * Generate a filter kernel for the given parameters. The generated filter is
  * allocated as a refstruct and must be unref'd by the caller.
  *
+ * The actual filter weights are not computed initially; instead this is
+ * deferred to ff_sws_filter_generate().
+ *
  * Returns 0 or a negative error code. In particular, this may return:
  * - AVERROR(ENOMEM) if memory allocation fails.
  * - AVERROR(EINVAL) if the provided parameters are invalid (e.g. out of range).
  * - AVERROR(ENOTSUP) if the generated filter would exceed SWS_FILTER_SIZE_MAX.
  **/
-int ff_sws_filter_generate(void *log_ctx, const SwsFilterParams *params,
-                           SwsFilterWeights **out);
+int ff_sws_filter_create(void *log_ctx, const SwsFilterParams *params,
+                         SwsFilterWeights **out);
+
+/**
+ * Fill in `weights` and `offsets` for the filter kernel. No effect if the
+ * weights were already generated.
+ *
+ * Returns 0 or a negative error code. In particular, this may return:
+ * - AVERROR(ENOMEM) if memory allocation fails.
+ **/
+int ff_sws_filter_generate(void *log_ctx, SwsFilterWeights *filter);
 
 #endif /* SWSCALE_FILTERS_H */

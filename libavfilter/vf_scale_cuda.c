@@ -1021,13 +1021,16 @@ static int cudascale_filter_init(AVFilterContext *ctx,
     }
 
     SwsFilterWeights *weights = NULL;
-    int ret = ff_sws_filter_generate(ctx, &params, &weights);
+    int ret = ff_sws_filter_create(ctx, &params, &weights);
+    if (ret >= 0)
+        ret = ff_sws_filter_generate(ctx, weights);
     if (ret < 0) {
         if (ret == AVERROR(ENOTSUP)) {
             av_log(ctx, AV_LOG_ERROR, "Filter size exceeds the maximum "
                    "currently supported by the CUDA scaler (%d).\n",
                    SWS_FILTER_SIZE_MAX);
         }
+        av_refstruct_unref(&weights);
         return ret;
     }
 
