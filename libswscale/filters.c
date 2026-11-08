@@ -141,10 +141,6 @@ static void compute_row(SwsFilterWeights *f, const SwsFilterFunction *fun,
         else
             sum_neg += out[i];
     }
-
-    const int overshoot = sum_pos - SWS_FILTER_SCALE;
-    if (overshoot > f->overshoot)
-        f->overshoot = overshoot;
 }
 
 static void sws_filter_free(AVRefStructOpaque opaque, void *obj)
@@ -172,8 +168,10 @@ static bool validate_params(const SwsFilterFunction *fun, SwsScaler scaler)
 /**
  * Numerically estimate the last intersection between the function value
  * and the cutoff domain [-SWS_MAX_REDUCE_CUTOFF, SWS_MAX_REDUCE_CUTOFF].
+ *
+ * Also sets `negative` if the function hit any negative values.
  */
-static double est_filter_radius(const SwsFilterFunction *fun)
+static double est_filter_radius(const SwsFilterFunction *fun, bool *negative)
 {
     const double bound = fun->radius;
     const double step  = 1e-2;
@@ -181,8 +179,11 @@ static double est_filter_radius(const SwsFilterFunction *fun)
     double radius = bound;
     double prev = 0.0, fprev = 1.0; /* f(0) is always 1.0 */
     double integral = 0.0;
+    *negative = false;
     for (double x = step; x < bound + step; x += step) {
         const double fx = scaler_sample(fun, x);
+        if (fx < 0.0)
+            *negative = true;
         integral += (fprev + fx) * step; /* trapezoidal rule (mirrored) */
         double cutoff = SWS_MAX_REDUCE_CUTOFF * integral;
         if ((fprev > cutoff && fx <= cutoff) || (fprev < -cutoff && fx >= -cutoff)) {
@@ -241,6 +242,7 @@ int ff_sws_filter_generate(void *log, const SwsFilterParams *params,
         fun.radius = fun.params[0];
 
     double radius;
+    bool negative = false;
     switch (scaler) {
     case SWS_SCALE_POINT:
         radius = 0.5;
@@ -256,7 +258,7 @@ int ff_sws_filter_generate(void *log, const SwsFilterParams *params,
         break;
     default:
         /* Numerically estimate radius of nontrivial or parametric kernels */
-        radius = est_filter_radius(&fun);
+        radius = est_filter_radius(&fun, &negative);
         break;
     }
     radius *= stretch;
@@ -278,6 +280,11 @@ int ff_sws_filter_generate(void *log, const SwsFilterParams *params,
         }
     }
 
+    /* Estimate (upper bound on) the filter overshoot. */
+    double overshoot = 0.0;
+    if (negative && filter_size > 1)
+        overshoot = 1.0; /* ca. 0.903 at RADIUS_MAX (sinc) */
+
     SwsFilterWeights *filter;
     filter = av_refstruct_alloc_ext(sizeof(*filter), 0, NULL, sws_filter_free);
     if (!filter)
@@ -293,6 +300,7 @@ int ff_sws_filter_generate(void *log, const SwsFilterParams *params,
     filter->ratio = ratio;
     filter->radius = radius;
     filter->stretch = stretch;
+    filter->overshoot = overshoot * SWS_FILTER_SCALE;
 
     av_log(log, AV_LOG_DEBUG, "Generating %s filter with %d taps (radius = %f)\n",
            ff_sws_scaler_name(scaler), filter->filter_size, radius);
