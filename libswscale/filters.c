@@ -284,6 +284,8 @@ int ff_sws_filter_generate(void *log, const SwsFilterParams *params,
     if (!filter)
         return AVERROR(ENOMEM);
     filter->scaler = scaler;
+    for (int i = 0; i < SWS_NUM_SCALER_PARAMS; i++)
+        filter->scaler_params[i] = fun.params[i];
     filter->src_size = params->src_size;
     filter->dst_size = params->dst_size;
     filter->virtual_size = virtual_size;

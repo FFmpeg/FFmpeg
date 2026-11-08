@@ -111,9 +111,11 @@ typedef struct SwsFilterWeights {
     int *offsets; /* refstruct */
 
     /**
-     * Copy of the parameters used to generate this filter, for reference.
+     * The resolved parameters used to generate this filter, for reference.
+     * SWS_SCALE_AUTO, SWS_PARAM_DEFAULT and virtual_size are fully resolved.
      */
-    SwsScaler scaler; /* SWS_SCALE_AUTO is resolved */
+    SwsScaler scaler;
+    double scaler_params[SWS_NUM_SCALER_PARAMS];
     int src_size;
     int dst_size;
     double virtual_size;
