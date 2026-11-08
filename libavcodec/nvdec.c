@@ -60,6 +60,8 @@ typedef struct NVDECDecoder {
 
     int unsafe_output;
     int opaque_output;
+
+    unsigned int target_width, target_height;
 #ifdef NVDEC_HAVE_OPAQUE_OUTPUT_SUPPORT
     atomic_int *surface_in_use;
     int          num_surfaces;
@@ -619,8 +621,8 @@ int ff_nvdec_decode_init(AVCodecContext *avctx)
 
     params.ulWidth             = avctx->coded_width;
     params.ulHeight            = avctx->coded_height;
-    params.ulTargetWidth       = avctx->coded_width;
-    params.ulTargetHeight      = avctx->coded_height;
+    params.ulTargetWidth       = FFALIGN(avctx->coded_width,  2);
+    params.ulTargetHeight      = FFALIGN(avctx->coded_height, 2);
     params.bitDepthMinus8      = sw_desc->comp[0].depth - 8;
     params.OutputFormat        = output_format;
     params.CodecType           = cuvid_codec_type;
@@ -668,6 +670,8 @@ int ff_nvdec_decode_init(AVCodecContext *avctx)
     decoder = ctx->decoder;
     decoder->unsafe_output = unsafe_output;
     decoder->opaque_output = opaque_output;
+    decoder->target_width  = params.ulTargetWidth;
+    decoder->target_height = params.ulTargetHeight;
 
 #ifdef NVDEC_HAVE_OPAQUE_OUTPUT_SUPPORT
     if (opaque_output) {
@@ -947,7 +951,7 @@ static int nvdec_retrieve_data(void *logctx, AVFrame *frame)
     for (i = 0; frame->linesize[i]; i++) {
         frame->data[i] = (uint8_t*)(devptr + offset);
         frame->linesize[i] = pitch;
-        offset += pitch * (frame->height >> (i ? shift_v : 0));
+        offset += pitch * (decoder->target_height >> (i ? shift_v : 0));
     }
 
     goto finish;
