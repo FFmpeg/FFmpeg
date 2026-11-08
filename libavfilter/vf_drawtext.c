@@ -1922,7 +1922,7 @@ FF_ENABLE_DEPRECATION_WARNINGS
                 strcat(s->text, bbox->classify_labels[j]);
             }
             s->x = bbox->x;
-            s->y = bbox->y - s->fontsize;
+            s->y = (int64_t)bbox->y - s->fontsize;
         }
         draw_text(ctx, frame);
     }
