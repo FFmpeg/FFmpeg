@@ -55,6 +55,7 @@ typedef struct SwsOpPass {
     int *offsets_y;
     int filter_size_h;
     int filter_size_v;
+    int lines_in;
     bool memcpy_in;
     bool memcpy_out;
     size_t input_bytes[4];
@@ -357,10 +358,9 @@ static int op_pass_setup(const SwsFrame *out, const SwsFrame *in,
     /* If vertically filtering, we need to copy all lines before processing
      * any slice, because filters may read past the current slice bounds */
     for (int i = 0; p->memcpy_in && p->offsets_y && i < p->planes_in; i++) {
-        const int lines = AV_CEIL_RSHIFT(in->height, exec->in_sub_y[i]);
         copy_lines((uint8_t *) tail->in[i], tail->in_stride[i],
                    exec->in[i] + p->tail_off_in, exec->in_stride[i],
-                   lines, p->tail_size_in);
+                   p->lines_in, p->tail_size_in);
     }
 
     return 0;
@@ -651,6 +651,7 @@ static int compile_single(const CompileArgs *args, const SwsOpList *ops,
     if (read && read->rw.filter.op == SWS_OP_FILTER_V) {
         p->offsets_y = av_refstruct_ref(filter->offsets);
         p->filter_size_v = filter->filter_size;
+        p->lines_in = filter->src_size;
 
         /* Compute relative pointer bumps for each output line */
         int32_t *bump = av_malloc_array(filter->dst_size, sizeof(*bump));
