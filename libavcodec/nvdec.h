@@ -63,6 +63,7 @@ typedef struct NVDECFrame {
     unsigned int *idx_ref;         ///< RefStruct reference
     unsigned int *ref_idx_ref;     ///< RefStruct reference
     struct NVDECDecoder  *decoder; ///< RefStruct reference
+    unsigned int width, height;    ///< coded size of the picture
 } NVDECFrame;
 
 typedef struct NVDECContext {
