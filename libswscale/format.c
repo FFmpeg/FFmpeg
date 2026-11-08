@@ -1724,11 +1724,6 @@ static int add_filter(SwsContext *ctx, SwsPixelType type, SwsOpList *ops,
 
     SwsFilterWeights *kernel;
     int ret = ff_sws_filter_create(ctx, &params, &kernel);
-    if (ret >= 0) {
-        ret = ff_sws_filter_generate(ctx, kernel);
-        if (ret < 0)
-            av_refstruct_unref(&kernel);
-    }
     if (ret == AVERROR(ENOTSUP)) {
         /* Filter size exceeds limit; cascade with geometric mean size */
         int mean = sqrt((int64_t) src_size * dst_size);
