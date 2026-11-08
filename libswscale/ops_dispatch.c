@@ -208,10 +208,9 @@ static int op_pass_setup(const SwsFrame *out, const SwsFrame *in,
 {
     const AVPixFmtDescriptor *indesc  = av_pix_fmt_desc_get(in->format);
     const bool float_in = indesc->flags & AV_PIX_FMT_FLAG_FLOAT;
-    const int width = out->width;
-
     SwsOpPass *p = pass->priv;
     SwsOpExec *exec = &p->exec_base;
+    const int width = exec->width;
     const SwsCompiledOp *comp = &p->comp;
 
     /* Set up main loop parameters */
@@ -587,17 +586,6 @@ static int compile_single(const CompileArgs *args, const SwsOpList *ops,
     p->planes_out     = rw_data_planes(write);
     p->pixel_bits_out = rw_pixel_bits(write);
     p->palette_idx    = -1;
-    p->num_blocks     = (dst->width + comp->block_size - 1) / comp->block_size;
-    if (p->num_blocks * comp->block_size < (unsigned) dst->width) {
-        ret = AVERROR(ERANGE);
-        goto fail;
-    }
-
-    SwsOpExec *exec = &p->exec_base;
-    *exec = (SwsOpExec) {
-        .width  = dst->width,
-        .height = dst->height,
-    };
 
     const SwsOp *read = ff_sws_op_list_input(ops);
     if (read) {
@@ -618,6 +606,7 @@ static int compile_single(const CompileArgs *args, const SwsOpList *ops,
     for (int i = 0; i < 4; i++)
         p->idx_in[i] = p->idx_out[i] = -1;
 
+    SwsOpExec *exec = &p->exec_base;
     for (int i = 0; i < p->planes_in; i++) {
         const int idx = ops->plane_src[i];
         const int chroma = idx == 1 || idx == 2;
@@ -638,6 +627,25 @@ static int compile_single(const CompileArgs *args, const SwsOpList *ops,
         exec->out_sub_y[i] = sub_y;
         exec->block_size_out[i] = block_bits_out >> 3;
         p->idx_out[i] = idx;
+
+        const int plane_w = AV_CEIL_RSHIFT(dst->width,  sub_x);
+        const int plane_h = AV_CEIL_RSHIFT(dst->height, sub_y);
+        if (!exec->width || !exec->height) {
+            /* Set output size from first plane */
+            exec->width  = plane_w;
+            exec->height = plane_h;
+        } else if (plane_w != exec->width || plane_h != exec->height) {
+            /* Subsampled output planes should have been split into separate
+             * subpasses by the dispatch layer */
+            ret = AVERROR_BUG;
+            goto fail;
+        }
+    }
+
+    p->num_blocks = (exec->width + comp->block_size - 1) / comp->block_size;
+    if (p->num_blocks * comp->block_size < (unsigned) exec->width) {
+        ret = AVERROR(ERANGE);
+        goto fail;
     }
 
     const SwsFilterWeights *filter = read ? read->rw.filter.kernel : NULL;

@@ -53,7 +53,7 @@ typedef struct SwsOpExec {
     ptrdiff_t out_bump[4];
 
     /* Extra metadata, may or may not be useful */
-    int32_t width, height;      /* Overall output image dimensions */
+    int32_t width, height;      /* Output plane dimensions */
     int32_t slice_y, slice_h;   /* Start and height of current slice */
     int32_t block_size_in[4];   /* Size of a block of pixels in bytes */
     int32_t block_size_out[4];
