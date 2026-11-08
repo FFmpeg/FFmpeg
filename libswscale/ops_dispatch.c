@@ -696,8 +696,9 @@ static int compile_single(const CompileArgs *args, const SwsOpList *ops,
         p->filter_size_h = filter->filter_size;
     }
 
+    av_assert0(exec->height);
     ret = ff_sws_graph_add_pass(graph, dst->format, dst->width, dst->height,
-                                input, 0, comp->slice_align, op_pass_run,
+                                input, exec->height, comp->slice_align, op_pass_run,
                                 op_pass_setup, p, op_pass_free, output);
     if (ret < 0)
         return ret;
