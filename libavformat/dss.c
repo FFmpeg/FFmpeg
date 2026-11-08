@@ -325,10 +325,14 @@ static int dss_probe(const AVProbeData *p)
 static int dss_read_metadata_date(AVFormatContext *s, unsigned int offset,
                                   const char *key)
 {
+    DSSDemuxContext *ctx = s->priv_data;
     AVIOContext *pb = s->pb;
     char datetime[64], string[DSS_TIME_SIZE + 1] = { 0 };
     int y, month, d, h, minute, sec;
     int ret;
+
+    if (offset + DSS_TIME_SIZE > ctx->dss_header_size)
+        return 0;
 
     avio_seek(pb, offset, SEEK_SET);
 
@@ -348,9 +352,13 @@ static int dss_read_metadata_date(AVFormatContext *s, unsigned int offset,
 static int dss_read_metadata_string(AVFormatContext *s, unsigned int offset,
                                     unsigned int size, const char *key)
 {
+    DSSDemuxContext *ctx = s->priv_data;
     AVIOContext *pb = s->pb;
     char *value;
     int ret;
+
+    if (offset + size > ctx->dss_header_size)
+        return 0;
 
     avio_seek(pb, offset, SEEK_SET);
 
