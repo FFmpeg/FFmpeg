@@ -38,6 +38,43 @@ do {                                                          \
         ((char*)buf)[k] = rnd();                              \
 } while (0)
 
+static void checkasm_check_vertical_compose97i(const SnowDWTContext *const snowdsp)
+{
+    enum {
+        MAX_WIDTH = 2048, ///< arbitrary
+    };
+
+    declare_func_emms(AV_CPU_FLAG_MMXEXT, void, IDWTELEM *b0, IDWTELEM *b1, IDWTELEM *b2,
+                            IDWTELEM *b3, IDWTELEM *b4, IDWTELEM *b5, int width);
+
+    if (!check_func(snowdsp->vertical_compose97i, "vertical_compose97i"))
+        return;
+
+    int width = 1 + rnd() % MAX_WIDTH;
+
+#define DECLARE_AND_RANDOMIZE(arr)                         \
+    DECLARE_ALIGNED(16, IDWTELEM, arr ## _ref)[MAX_WIDTH]; \
+    DECLARE_ALIGNED(16, IDWTELEM, arr ## _new)[MAX_WIDTH]; \
+    for (size_t i = 0; i < MAX_WIDTH; ++i)                 \
+        arr ## _ref[i] = checkasm_rand_int16() >> 2;       \
+    memcpy(arr ## _new, arr ## _ref, sizeof(arr ## _new));
+
+    DECLARE_AND_RANDOMIZE(b0);
+    DECLARE_AND_RANDOMIZE(b1);
+    DECLARE_AND_RANDOMIZE(b2);
+    DECLARE_AND_RANDOMIZE(b3);
+    DECLARE_AND_RANDOMIZE(b4);
+    DECLARE_AND_RANDOMIZE(b5);
+
+    call_ref(b0_ref, b1_ref, b2_ref, b3_ref, b4_ref, b5_ref, width);
+    call_new(b0_new, b1_new, b2_new, b3_new, b4_new, b5_new, width);
+#define CMP(arr) checkasm_check1d(uint16_t, arr ## _ref, arr ## _new, MAX_WIDTH, #arr)
+    if (CMP(b0) || CMP(b1) || CMP(b2) || CMP(b3) || CMP(b4) || CMP(b5))
+        fail();
+    bench_new(b0_new, b1_new, b2_new, b3_new, b4_new, b5_new, width);
+    report("vertical_compose97i");
+}
+
 static void checkasm_check_inner_add_yblock(const SnowDWTContext *const snowdsp)
 {
     enum {
@@ -139,5 +176,6 @@ void checkasm_check_snowdsp(void)
 
     ff_dwt_init(&snowdsp);
 
+    checkasm_check_vertical_compose97i(&snowdsp);
     checkasm_check_inner_add_yblock(&snowdsp);
 }
