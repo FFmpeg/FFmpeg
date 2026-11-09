@@ -41,37 +41,21 @@
 #include "demux.h"
 #include "internal.h"
 #include "ds2crypto.h"
+#include "dss_block.h"
 #include "dss_metadata.h"
 
-#define DS2_BLOCK_SIZE 512
-#define DS2_AUDIO_BLOCK_HEADER_SIZE 6
-#define DS2_BLOCK_PAYLOAD_SIZE (DS2_BLOCK_SIZE - DS2_AUDIO_BLOCK_HEADER_SIZE)
-
-#define DS2_FORMAT_SP 0 /* Standard Play, read by the DSS demuxer */
-#define DS2_FORMAT_SP_VR 1 /* variable rate SP, read by the DSS demuxer */
-#define DS2_FORMAT_LP 2 /* Long Play (G.723.1), read by the DSS demuxer */
-#define DS2_FORMAT_LP_ALT 4 /* LP, read by the DSS demuxer */
-#define DS2_FORMAT_QP 6 /* Quality Play, 16000 Hz */
-#define DS2_FORMAT_QP7 7 /* QP with 12-byte noise frames, 16000 Hz */
+#define DS2_BLOCK_PAYLOAD_SIZE (DSS_BLOCK_SIZE - DSS_AUDIO_BLOCK_HEADER_SIZE)
 
 #define DS2_QP_FRAME_SIZE 56         /* 448 bits = 56 bytes */
 #define DS2_QP_SAMPLES_PER_FRAME 256 /* 64 samples * 4 subframes */
 #define DS2_QP_SAMPLE_RATE 16000
 #define DS2_QP7_NOISE_FRAME_SIZE 12
 
-#define DS2_FORMATS_DSS (1 << DS2_FORMAT_SP | 1 << DS2_FORMAT_SP_VR | \
-                         1 << DS2_FORMAT_LP | 1 << DS2_FORMAT_LP_ALT)
-#define DS2_FORMATS_KNOWN (DS2_FORMATS_DSS | 1 << DS2_FORMAT_QP | \
-                           1 << DS2_FORMAT_QP7)
-#define DS2_FORMATS_SHORT (1 << DS2_FORMAT_SP_VR | 1 << DS2_FORMAT_LP | \
-                           1 << DS2_FORMAT_LP_ALT | 1 << DS2_FORMAT_QP7)
-#define DS2_BLOCK_MAX_FRAMES 13
-
-#define DS2_FORMAT_SCAN_BLOCKS 64
-
+#define DS2_FORMATS_DSS (1 << DSS_ACODEC_DSS_SP | 1 << DSS_ACODEC_DSS_SP_VR | \
+                         1 << DSS_ACODEC_G723_1 | 1 << DSS_ACODEC_G723_1_ALT)
 typedef struct DS2DemuxContext {
     AVClass *class;
-    int header_size;      /* in bytes, from ds2_header_size() */
+    int header_size;      /* in bytes, from dss_ds2_header_size() */
     int format_type;      /* format of the first block that holds frames */
     int formats;
     int accept;
@@ -97,56 +81,12 @@ typedef struct DS2DemuxContext {
 #define OFFSET(x) offsetof(DS2DemuxContext, x)
 #define DEC AV_OPT_FLAG_DECODING_PARAM
 
-/*
- * The first byte is the header size in 512-byte blocks (Olympus 2/3,
- * Grundig/Philips 6/7, newer Olympus firmware 8). Philips SpeechExec
- * writes 1 in the files it splits out of a recording, over the usual
- * 3-block header; Olympus writes 1 over 1 block, followed by an audio block.
- */
-static int ds2_header_size(const uint8_t *buf, int size) {
-    if (buf[0] == 1 && (size < DS2_BLOCK_SIZE + 4 ||
-                        buf[DS2_BLOCK_SIZE + 3] != 0xff))
-        return 3 * DS2_BLOCK_SIZE;
-    return buf[0] * DS2_BLOCK_SIZE;
-}
-
-/* Olympus software can leave a copy of the file header in the audio area */
-static int ds2_header_copy_blocks(const uint8_t *hdr) {
-    if ((hdr[1] == 'd' && hdr[2] == 's' && (hdr[3] == 's' || hdr[3] == '2')) ||
-        (hdr[1] == 'e' && hdr[2] == 'n' && hdr[3] == 'c'))
-        return FFMAX(hdr[0], 1);
-    return 0;
-}
-
-/*
- * Frames that start in a block: byte 2, or byte 5 when byte 2 is 0 or 0xff,
- * and none when that is 0xff. A recorder writes the second form where it
- * pauses or stops, and those frames are audio like any other. A block that
- * states more than 13 holds none, which drops the DS-2600's splice blocks
- * that state 19, except where the block's format counts, 0xff in byte 3,
- * and is variable rate SP, LP or QP7, whose frames can be short enough for
- * more to start in a block.
- */
-static int ds2_block_frames(const uint8_t *hdr) {
-    int n = hdr[2] && hdr[2] != 0xff ? hdr[2] : hdr[5];
-
-    if (n == 0xff || (n > DS2_BLOCK_MAX_FRAMES &&
-                      !(hdr[3] == 0xff && hdr[4] < 8 &&
-                        DS2_FORMATS_SHORT & 1 << hdr[4])))
-        return 0;
-    return n;
-}
-
-static int ds2_format_known(const uint8_t *hdr) {
-    return hdr[3] == 0xff && hdr[4] < 8 && DS2_FORMATS_KNOWN & 1 << hdr[4];
-}
-
 /* A block without frames keeps its byte 4, so that a block the frame limit
  * empties does not take a format that would let it hold frames. */
 static void ds2_block_format(int *format, uint8_t *hdr) {
-    if (!ds2_block_frames(hdr))
+    if (!dss_block_frames(hdr))
         return;
-    if (!ds2_format_known(hdr)) {
+    if (!dss_format_known(hdr)) {
         if (*format >= 0)
             hdr[4] = *format;
     } else {
@@ -157,15 +97,15 @@ static void ds2_block_format(int *format, uint8_t *hdr) {
 static int ds2_probe_format(const uint8_t *buf, int size, int pos) {
     int copy;
 
-    while (pos + DS2_AUDIO_BLOCK_HEADER_SIZE <= size) {
-        copy = ds2_header_copy_blocks(buf + pos);
+    while (pos + DSS_AUDIO_BLOCK_HEADER_SIZE <= size) {
+        copy = dss_header_copy_blocks(buf + pos);
         if (copy) {
-            pos += copy * DS2_BLOCK_SIZE;
+            pos += copy * DSS_BLOCK_SIZE;
             continue;
         }
-        if (ds2_block_frames(buf + pos) && ds2_format_known(buf + pos))
+        if (dss_block_frames(buf + pos) && dss_format_known(buf + pos))
             return buf[pos + 4];
-        pos += DS2_BLOCK_SIZE;
+        pos += DSS_BLOCK_SIZE;
     }
     return -1;
 }
@@ -184,11 +124,11 @@ static int ds2_probe(const AVProbeData *p) {
     /* SP, variable rate SP and LP files belong to the DSS demuxer. A long
      * header can put the first block past the probe buffer; ask for more. */
     format = ds2_probe_format(p->buf, p->buf_size,
-                              ds2_header_size(p->buf, p->buf_size));
+                              dss_ds2_header_size(p->buf, p->buf_size));
     if (format < 0)
         return AVPROBE_SCORE_RETRY;
-    if (format == DS2_FORMAT_SP || format == DS2_FORMAT_SP_VR ||
-        format == DS2_FORMAT_LP || format == DS2_FORMAT_LP_ALT)
+    if (format == DSS_ACODEC_DSS_SP || format == DSS_ACODEC_DSS_SP_VR ||
+        format == DSS_ACODEC_G723_1 || format == DSS_ACODEC_G723_1_ALT)
         return 0;
 
     return AVPROBE_SCORE_MAX;
@@ -215,16 +155,16 @@ static int ds2_block_anchor(const uint8_t *hdr) {
 
     if (!bits)
         bits = (hdr[0] & 0x0f) << 8 | hdr[3];
-    return av_clip((bits >> 3) - DS2_AUDIO_BLOCK_HEADER_SIZE,
+    return av_clip((bits >> 3) - DSS_AUDIO_BLOCK_HEADER_SIZE,
                    0, DS2_BLOCK_PAYLOAD_SIZE);
 }
 
 static int ds2_block_qp_frames(const DS2DemuxContext *ctx,
                                const uint8_t *hdr) {
-    if ((hdr[4] != DS2_FORMAT_QP && hdr[4] != DS2_FORMAT_QP7) ||
+    if ((hdr[4] != DSS_ACODEC_QP && hdr[4] != DSS_ACODEC_QP7) ||
         !(ctx->accept & 1 << hdr[4]))
         return 0;
-    return ds2_block_frames(hdr);
+    return dss_block_frames(hdr);
 }
 
 /*
@@ -240,8 +180,8 @@ static int ds2_block_qp_frames(const DS2DemuxContext *ctx,
 static int ds2_block_frames_held(const DS2DemuxContext *ctx,
                                  const uint8_t *buf, int size, int *need) {
     int frame_count = ds2_block_qp_frames(ctx, buf), n = 0;
-    int off = DS2_AUDIO_BLOCK_HEADER_SIZE + ds2_block_anchor(buf);
-    int qp7 = buf[4] == DS2_FORMAT_QP7;
+    int off = DSS_AUDIO_BLOCK_HEADER_SIZE + ds2_block_anchor(buf);
+    int qp7 = buf[4] == DSS_ACODEC_QP7;
 
     while (n < frame_count && off < size) {
         n++;
@@ -250,7 +190,7 @@ static int ds2_block_frames_held(const DS2DemuxContext *ctx,
         else
             off += DS2_QP_FRAME_SIZE;
     }
-    *need = size == DS2_BLOCK_SIZE ? FFMAX(off - DS2_BLOCK_SIZE, 0) : 0;
+    *need = size == DSS_BLOCK_SIZE ? FFMAX(off - DSS_BLOCK_SIZE, 0) : 0;
     return n;
 }
 
@@ -265,16 +205,16 @@ static int ds2_frame_dropped(AVFormatContext *s, int64_t pos, int format,
                              int need) {
     DS2DemuxContext *ctx = s->priv_data;
     AVIOContext *pb = ctx->pb;
-    uint8_t hdr[DS2_AUDIO_BLOCK_HEADER_SIZE];
+    uint8_t hdr[DSS_AUDIO_BLOCK_HEADER_SIZE];
     int copy;
 
     while (need > 0) {
-        pos += DS2_BLOCK_SIZE;
+        pos += DSS_BLOCK_SIZE;
         if (avio_seek(pb, pos, SEEK_SET) < 0 ||
             avio_read(pb, hdr, sizeof(hdr)) != sizeof(hdr))
             return 0;
-        if ((copy = ds2_header_copy_blocks(hdr))) {
-            pos += (copy - 1) * DS2_BLOCK_SIZE;
+        if ((copy = dss_header_copy_blocks(hdr))) {
+            pos += (copy - 1) * DSS_BLOCK_SIZE;
             continue;
         }
         ds2_block_format(&format, hdr);
@@ -293,17 +233,17 @@ static int ds2_read_block(AVFormatContext *s, int64_t pos, uint8_t *buf,
                           int len, int *format) {
     AVIOContext *pb = ((DS2DemuxContext *)s->priv_data)->pb;
 
-    if (len < DS2_AUDIO_BLOCK_HEADER_SIZE ||
+    if (len < DSS_AUDIO_BLOCK_HEADER_SIZE ||
         avio_seek(pb, pos, SEEK_SET) < 0 ||
-        avio_read(pb, buf, DS2_AUDIO_BLOCK_HEADER_SIZE) !=
-            DS2_AUDIO_BLOCK_HEADER_SIZE)
+        avio_read(pb, buf, DSS_AUDIO_BLOCK_HEADER_SIZE) !=
+            DSS_AUDIO_BLOCK_HEADER_SIZE)
         return AVERROR_EOF;
-    len -= DS2_AUDIO_BLOCK_HEADER_SIZE;
-    if (ds2_header_copy_blocks(buf))
+    len -= DSS_AUDIO_BLOCK_HEADER_SIZE;
+    if (dss_header_copy_blocks(buf))
         return 0;
     ds2_block_format(format, buf);
-    if (buf[4] == DS2_FORMAT_QP7 &&
-        avio_read(pb, buf + DS2_AUDIO_BLOCK_HEADER_SIZE, len) != len)
+    if (buf[4] == DSS_ACODEC_QP7 &&
+        avio_read(pb, buf + DSS_AUDIO_BLOCK_HEADER_SIZE, len) != len)
         return AVERROR_EOF;
     return 0;
 }
@@ -325,7 +265,7 @@ static int64_t ds2_count_total_frames(AVFormatContext *s) {
     DS2DemuxContext *ctx = s->priv_data;
     AVIOContext *pb = ctx->pb;
     int64_t size = avio_size(pb), total = 0, pos;
-    uint8_t buf[DS2_BLOCK_SIZE];
+    uint8_t buf[DSS_BLOCK_SIZE];
     int copy, len, n, format = ctx->format_type;
 
     if (!(pb->seekable & AVIO_SEEKABLE_NORMAL))
@@ -333,16 +273,16 @@ static int64_t ds2_count_total_frames(AVFormatContext *s) {
     if (size < ctx->header_size)
         return AVERROR_INVALIDDATA;
 
-    for (pos = ctx->header_size; pos < size; pos += DS2_BLOCK_SIZE) {
-        len = FFMIN(size - pos, DS2_BLOCK_SIZE);
+    for (pos = ctx->header_size; pos < size; pos += DSS_BLOCK_SIZE) {
+        len = FFMIN(size - pos, DSS_BLOCK_SIZE);
         if (ds2_read_block(s, pos, buf, len, &format) < 0)
             break;
-        if ((copy = ds2_header_copy_blocks(buf))) {
-            pos += (copy - 1) * DS2_BLOCK_SIZE;
+        if ((copy = dss_header_copy_blocks(buf))) {
+            pos += (copy - 1) * DSS_BLOCK_SIZE;
             continue;
         }
         n = ds2_block_frames_read(s, pos, buf, len);
-        if (n > 0 || (buf[4] < 8 && ds2_block_frames(buf)))
+        if (n > 0 || (buf[4] < 8 && dss_block_frames(buf)))
             ctx->formats |= 1 << buf[4];
         total += n;
     }
@@ -353,21 +293,21 @@ static int64_t ds2_count_total_frames(AVFormatContext *s) {
 static int ds2_first_format(AVFormatContext *s) {
     DS2DemuxContext *ctx = s->priv_data;
     AVIOContext *pb = ctx->pb;
-    uint8_t hdr[DS2_AUDIO_BLOCK_HEADER_SIZE];
+    uint8_t hdr[DSS_AUDIO_BLOCK_HEADER_SIZE];
     int64_t pos = ctx->header_size, end = INT64_MAX;
     int copy, ret, first = -1;
 
     if (!(pb->seekable & AVIO_SEEKABLE_NORMAL)) {
         end = pos + FFMAX(FFMIN(s->probesize, INT_MAX / 2),
-                          DS2_FORMAT_SCAN_BLOCKS * DS2_BLOCK_SIZE);
+                          DSS_FORMAT_SCAN_BLOCKS * DSS_BLOCK_SIZE);
         if (avio_seek(pb, 0, SEEK_SET) < 0)
-            return DS2_FORMAT_QP;
-        if ((ret = ffio_ensure_seekback(pb, end + 255 * DS2_BLOCK_SIZE +
-                                        DS2_AUDIO_BLOCK_HEADER_SIZE)) < 0)
+            return DSS_ACODEC_QP;
+        if ((ret = ffio_ensure_seekback(pb, end + 255 * DSS_BLOCK_SIZE +
+                                        DSS_AUDIO_BLOCK_HEADER_SIZE)) < 0)
             return ret;
     }
 
-    for (;; pos += DS2_BLOCK_SIZE) {
+    for (;; pos += DSS_BLOCK_SIZE) {
         if (avio_seek(pb, pos, SEEK_SET) < 0)
             break;
         ret = avio_read(pb, hdr, sizeof(hdr));
@@ -380,11 +320,11 @@ static int ds2_first_format(AVFormatContext *s) {
          * the first block with frames or to the default format. */
         if (pos >= end)
             return AVERROR_INVALIDDATA;
-        copy = ds2_header_copy_blocks(hdr);
+        copy = dss_header_copy_blocks(hdr);
         if (copy)
-            pos += (copy - 1) * DS2_BLOCK_SIZE;
-        else if (ds2_block_frames(hdr)) {
-            if (ds2_format_known(hdr))
+            pos += (copy - 1) * DSS_BLOCK_SIZE;
+        else if (dss_block_frames(hdr)) {
+            if (dss_format_known(hdr))
                 return hdr[4];
             if (first < 0)
                 first = hdr[4];
@@ -392,13 +332,13 @@ static int ds2_first_format(AVFormatContext *s) {
     }
     if (pb->error < 0)
         return pb->error;
-    return first >= 0 ? first : DS2_FORMAT_QP;
+    return first >= 0 ? first : DSS_ACODEC_QP;
 }
 
 static int ds2_load_block(AVFormatContext *s, int in_frame_offset) {
     DS2DemuxContext *ctx = s->priv_data;
     AVIOContext *pb = ctx->pb;
-    uint8_t hdr[DS2_AUDIO_BLOCK_HEADER_SIZE];
+    uint8_t hdr[DSS_AUDIO_BLOCK_HEADER_SIZE];
     int ret, frame_count, anchor, aligned, copy;
 
     if (ctx->total_frames > 0 && ctx->frames_read >= ctx->total_frames)
@@ -406,18 +346,18 @@ static int ds2_load_block(AVFormatContext *s, int in_frame_offset) {
 
     for (;;) {
         ret = avio_read(pb, hdr, sizeof(hdr));
-        if (ret != DS2_AUDIO_BLOCK_HEADER_SIZE)
+        if (ret != DSS_AUDIO_BLOCK_HEADER_SIZE)
             return ret < 0 ? ret : AVERROR_EOF;
-        if (!(copy = ds2_header_copy_blocks(hdr)))
+        if (!(copy = dss_header_copy_blocks(hdr)))
             break;
-        if (avio_skip(pb, copy * DS2_BLOCK_SIZE - DS2_AUDIO_BLOCK_HEADER_SIZE) < 0)
+        if (avio_skip(pb, copy * DSS_BLOCK_SIZE - DSS_AUDIO_BLOCK_HEADER_SIZE) < 0)
             return AVERROR_EOF;
     }
 
     ds2_block_format(&ctx->block_format, hdr);
     frame_count = ds2_block_qp_frames(ctx, hdr);
     anchor      = ds2_block_anchor(hdr);
-    if (!frame_count && ds2_block_frames(hdr) && !ctx->format_warned) {
+    if (!frame_count && dss_block_frames(hdr) && !ctx->format_warned) {
         av_log(s, AV_LOG_WARNING, "Skipping blocks of format %d in a file of "
                "format %d\n", hdr[4], ctx->format_type);
         ctx->format_warned = 1;
@@ -461,11 +401,11 @@ static int ds2_load_block(AVFormatContext *s, int in_frame_offset) {
  */
 static int ds2_next_block(AVFormatContext *s, int in_frame_offset) {
     DS2DemuxContext *ctx = s->priv_data;
-    int64_t in_block = avio_tell(ctx->pb) % DS2_BLOCK_SIZE;
+    int64_t in_block = avio_tell(ctx->pb) % DSS_BLOCK_SIZE;
 
     ctx->counter = 0;
     ctx->resync_drop = 0;
-    if (in_block > 0 && avio_skip(ctx->pb, DS2_BLOCK_SIZE - in_block) < 0)
+    if (in_block > 0 && avio_skip(ctx->pb, DSS_BLOCK_SIZE - in_block) < 0)
         return AVERROR_EOF;
 
     return ds2_load_block(s, in_frame_offset);
@@ -523,7 +463,7 @@ static int ds2_read_header(AVFormatContext *s) {
     DS2DemuxContext *ctx = s->priv_data;
     AVIOContext *pb = s->pb;
     AVStream *st;
-    uint8_t file_magic[DS2_BLOCK_SIZE + 4];
+    uint8_t file_magic[DSS_BLOCK_SIZE + 4];
     int ret, samples_per_frame;
     int64_t ret64, out_frames;
 
@@ -535,7 +475,7 @@ static int ds2_read_header(AVFormatContext *s) {
     if (!file_magic[0] || (memcmp(file_magic + 1, "ds2", 3) &&
                             AV_RL32(file_magic) != DS2_ENCRYPTED_MAGIC))
         return AVERROR_INVALIDDATA;
-    ctx->header_size = ds2_header_size(file_magic, ret);
+    ctx->header_size = dss_ds2_header_size(file_magic, ret);
 
     if (!(pb->seekable & AVIO_SEEKABLE_NORMAL)) {
         if (!avformat_new_stream(s, NULL))
@@ -566,7 +506,7 @@ static int ds2_read_header(AVFormatContext *s) {
         return ret;
     ctx->format_type = ret;
 
-    ctx->accept = 1 << DS2_FORMAT_QP | 1 << DS2_FORMAT_QP7;
+    ctx->accept = 1 << DSS_ACODEC_QP | 1 << DSS_ACODEC_QP7;
     ctx->block_format = ctx->format_type;
     ret64 = ds2_count_total_frames(s);
     if (ret64 < 0)
@@ -576,7 +516,7 @@ static int ds2_read_header(AVFormatContext *s) {
     if (ctx->formats & DS2_FORMATS_DSS)
         return ds2_open_dss(s);
 
-    ctx->mixed = ctx->formats == (1 << DS2_FORMAT_QP | 1 << DS2_FORMAT_QP7);
+    ctx->mixed = ctx->formats == (1 << DSS_ACODEC_QP | 1 << DSS_ACODEC_QP7);
     if (!ctx->mixed && ctx->format_type >= 0 && ctx->format_type < 8)
         ctx->accept = 1 << ctx->format_type;
 
@@ -585,14 +525,14 @@ static int ds2_read_header(AVFormatContext *s) {
     st->codecpar->codec_tag = ctx->mixed ? 0 : ctx->format_type;
     st->codecpar->ch_layout = (AVChannelLayout)AV_CHANNEL_LAYOUT_MONO;
 
-    if (ctx->format_type == DS2_FORMAT_SP ||
-        ctx->format_type == DS2_FORMAT_SP_VR ||
-        ctx->format_type == DS2_FORMAT_LP ||
-        ctx->format_type == DS2_FORMAT_LP_ALT) {
+    if (ctx->format_type == DSS_ACODEC_DSS_SP ||
+        ctx->format_type == DSS_ACODEC_DSS_SP_VR ||
+        ctx->format_type == DSS_ACODEC_G723_1 ||
+        ctx->format_type == DSS_ACODEC_G723_1_ALT) {
         av_log(s, AV_LOG_ERROR, "DS2 SP and LP files are read by the dss demuxer\n");
         return AVERROR_INVALIDDATA;
-    } else if (ctx->format_type == DS2_FORMAT_QP ||
-               ctx->format_type == DS2_FORMAT_QP7) {
+    } else if (ctx->format_type == DSS_ACODEC_QP ||
+               ctx->format_type == DSS_ACODEC_QP7) {
         st->codecpar->sample_rate = DS2_QP_SAMPLE_RATE;
         samples_per_frame = DS2_QP_SAMPLES_PER_FRAME;
 
@@ -691,7 +631,7 @@ static int ds2_qp_read_frame(AVFormatContext *s, AVPacket *pkt) {
         if (!offset)
             ctx->frame_format = ctx->block_format;
         /* QP7: the type bit in the first 16-bit word gives the frame size */
-        if (ctx->frame_format == DS2_FORMAT_QP7 && !offset)
+        if (ctx->frame_format == DSS_ACODEC_QP7 && !offset)
             to_read = FFMIN(to_read, 2);
 
         if (!offset)
@@ -709,7 +649,7 @@ static int ds2_qp_read_frame(AVFormatContext *s, AVPacket *pkt) {
 
         if (!offset) {
             ctx->blk_frames--;
-            if (ctx->frame_format == DS2_FORMAT_QP7 && !(pkt->data[1] & 0x80))
+            if (ctx->frame_format == DSS_ACODEC_QP7 && !(pkt->data[1] & 0x80))
                 ctx->frame_size = DS2_QP7_NOISE_FRAME_SIZE;
         }
         offset += to_read;
@@ -754,8 +694,8 @@ static int ds2_qp_read_packet(AVFormatContext *s, AVPacket *pkt) {
                 if ((ret = av_grow_packet(pkt, 1)) < 0)
                     return ret;
                 memmove(pkt->data + 1, pkt->data, pkt->size - 1);
-                pkt->data[0] = ctx->frame_format == DS2_FORMAT_QP7 ? DS2_FORMAT_QP7
-                                                                   : DS2_FORMAT_QP;
+                pkt->data[0] = ctx->frame_format == DSS_ACODEC_QP7 ? DSS_ACODEC_QP7
+                                                                   : DSS_ACODEC_QP;
             }
             return 0;
         }
@@ -770,7 +710,7 @@ static int ds2_read_seek(AVFormatContext *s, int stream_index,
     DS2DemuxContext *ctx = s->priv_data;
     int64_t ret, seekto, target = timestamp / DS2_QP_SAMPLES_PER_FRAME, frames = 0;
     int64_t last = -1, last_frames = 0, size = avio_size(ctx->pb);
-    uint8_t buf[DS2_BLOCK_SIZE];
+    uint8_t buf[DSS_BLOCK_SIZE];
     int copy, frame_count, len, format = ctx->format_type, last_format = -1;
 
     if (ctx->dss)
@@ -795,8 +735,8 @@ static int ds2_read_seek(AVFormatContext *s, int stream_index,
 
     /* Find the block in which the target frame starts, or past the end the
      * last block that holds frames. */
-    for (seekto = ctx->header_size; ; seekto += DS2_BLOCK_SIZE) {
-        len = FFMIN(size - seekto, DS2_BLOCK_SIZE);
+    for (seekto = ctx->header_size; ; seekto += DSS_BLOCK_SIZE) {
+        len = FFMIN(size - seekto, DSS_BLOCK_SIZE);
         ret = ds2_read_block(s, seekto, buf, len, &format);
         if (ret < 0) {
             if (last < 0)
@@ -806,8 +746,8 @@ static int ds2_read_seek(AVFormatContext *s, int stream_index,
             format = last_format;
             break;
         }
-        if ((copy = ds2_header_copy_blocks(buf))) {
-            seekto += (copy - 1) * DS2_BLOCK_SIZE;
+        if ((copy = dss_header_copy_blocks(buf))) {
+            seekto += (copy - 1) * DSS_BLOCK_SIZE;
             continue;
         }
         frame_count = ds2_block_frames_read(s, seekto, buf, len);

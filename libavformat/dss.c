@@ -31,6 +31,7 @@
 #include "internal.h"
 #include "avio_internal.h"
 #include "ds2crypto.h"
+#include "dss_block.h"
 #include "dss_metadata.h"
 
 #define DSS_HEAD_OFFSET_AUTHOR        0xc
@@ -39,13 +40,6 @@
 #define DSS_HEAD_OFFSET_START_TIME    0x26
 #define DSS_HEAD_OFFSET_END_TIME      0x32
 #define DSS_TIME_SIZE                 12
-
-#define DSS_ACODEC_DSS_SP             0x0    /* SP mode */
-#define DSS_ACODEC_DSS_SP_VR          0x1    /* SP mode, variable rate */
-#define DSS_ACODEC_G723_1             0x2    /* LP mode */
-#define DSS_ACODEC_G723_1_ALT         0x4    /* LP mode */
-#define DSS_ACODEC_QP                 0x6    /* QP mode */
-#define DSS_ACODEC_QP7                0x7    /* QP mode with noise frames */
 
 /* Native CELP codec at 12 kHz, 41-byte (328-bit) frames packed as a
  * continuous bitstream across 512-byte audio blocks. */
@@ -68,13 +62,9 @@
 #define DSS_HEAD_OFFSET_COMMENT       0x31e
 #define DSS_COMMENT_SIZE              64
 
-#define DSS_BLOCK_SIZE                512
-#define DSS_AUDIO_BLOCK_HEADER_SIZE   6
 #define DSS_BLOCK_KEEP_BEFORE         6
-#define DSS_FORMAT_SCAN_BLOCKS        64
 #define DSS_FRAME_SIZE                42
 #define DSS_SP_SHORT_FRAME_SIZE       9
-#define DSS_BLOCK_MAX_FRAMES          13
 
 static const uint8_t frame_size[4] = { 24, 20, 4, 1 };
 
@@ -119,33 +109,6 @@ typedef struct DSSDemuxContext {
     int qp_frame_format;
 } DSSDemuxContext;
 
-/* Frames that start in an audio block: byte 2, or byte 5 when byte 2 is 0 or
- * 0xff, and none when that is 0xff. A recorder writes the second form where
- * it pauses or stops, and those frames are audio like any other. A block
- * that states more than 13 holds none, which drops the DS-2600's splice
- * blocks that state 19, except where the block's format counts, 0xff in
- * byte 3, and is variable rate SP, LP or QP7, whose frames can be short
- * enough for more to start in a block. */
-static int dss_block_frames(const uint8_t *header)
-{
-    int n = header[2] && header[2] != 0xff ? header[2] : header[5];
-
-    if (n == 0xff)
-        return 0;
-    if (n > DSS_BLOCK_MAX_FRAMES) {
-        if (header[3] != 0xff)
-            return 0;
-        switch (header[4]) {
-        case DSS_ACODEC_DSS_SP_VR: case DSS_ACODEC_G723_1:
-        case DSS_ACODEC_G723_1_ALT: case DSS_ACODEC_QP7:
-            break;
-        default:
-            return 0;
-        }
-    }
-    return n;
-}
-
 /* Where the first frame that starts in an audio block starts, in bits from
  * the block start: byte 1 and the top half of byte 0, or where both are 0, as
  * in Philips's pause blocks, the bottom half of byte 0 and byte 3. The first
@@ -157,17 +120,6 @@ static int dss_block_start_bits(const uint8_t *header)
     if (!bits)
         bits = (header[0] & 0x0f) << 8 | header[3];
     return bits & ~7;
-}
-
-static int dss_format_known(const uint8_t *header)
-{
-    if (header[3] != 0xff)
-        return 0;
-    switch (header[4]) {
-    case 0: case 1: case 2: case 4: case 6: case 7:
-        return 1;
-    }
-    return 0;
 }
 
 static int dss_frame_samples(const DSSDemuxContext *ctx)
@@ -235,27 +187,6 @@ static void dss_start_part(DSSDemuxContext *ctx, int format)
     dss_set_part(ctx, dss_part_format(format));
     if (ctx->audio_codec == DSS_ACODEC_QP)
         ctx->qp_block_format = format;
-}
-
-/* Header size of a DS2 file from the first byte, in 512-byte blocks. Philips
- * SpeechExec writes 1 in the DS2 files it splits out of a recording, over the
- * usual 3 blocks; Olympus writes 1 over 1 block, followed by an audio block. */
-static int dss_ds2_header_size(const uint8_t *buf, int size)
-{
-    if (buf[0] == 1 && (size < DSS_BLOCK_SIZE + 4 ||
-                        buf[DSS_BLOCK_SIZE + 3] != 0xff))
-        return 3 * DSS_BLOCK_SIZE;
-    return buf[0] * DSS_BLOCK_SIZE;
-}
-
-/* Olympus software can leave a copy of the file header in the audio area */
-static int dss_header_copy_blocks(const uint8_t *header)
-{
-    if ((header[1] == 'd' && header[2] == 's' &&
-         (header[3] == 's' || header[3] == '2')) ||
-        (header[1] == 'e' && header[2] == 'n' && header[3] == 'c'))
-        return FFMAX(header[0], 1);
-    return 0;
 }
 
 static int dss_other_format(const DSSDemuxContext *ctx, const uint8_t *header)
