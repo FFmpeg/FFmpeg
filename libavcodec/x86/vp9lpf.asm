@@ -563,6 +563,12 @@ SECTION .text
 %endif
     movx                    m7, [P0]
 %ifdef m8
+%if %2 <= 8
+    pxor                    m8, m8
+    pxor                   m10, m10
+    pxor                   m12, m12
+    pxor                   m14, m14
+%else
     movx                    m8, [Q0]
     movx                    m9, [Q1]
     movx                   m10, [Q2]
@@ -571,6 +577,7 @@ SECTION .text
     movx                   m13, [Q5]
     movx                   m14, [Q6]
     movx                   m15, [Q7]
+%endif
     DEFINE_TRANSPOSED_P7_TO_Q7
 %if %2 == 16
     TRANSPOSE16x16B 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, [rsp]
@@ -584,10 +591,12 @@ SECTION .text
     punpcklbw        m2,  m3
     punpcklbw        m4,  m5
     punpcklbw        m6,  m7
+%if %2 > 16
     punpcklbw        m8,  m9
     punpcklbw       m10, m11
     punpcklbw       m12, m13
     punpcklbw       m14, m15
+%endif
     TRANSPOSE8x8W     0, 2, 4, 6, 8, 10, 12, 14, 15
     SWAP              0,  4
     SWAP              2,  5
@@ -681,11 +690,14 @@ SECTION .text
     SBUTTERFLY       bw, 0, 1, 6
     SBUTTERFLY       bw, 2, 3, 6
     SBUTTERFLY       bw, 4, 5, 6
+%if mmsize == 8
     mova [rsp+4*mmsize], m5
-    mova             m6, [P1]
+%endif
+    movx             m6, [P1]
     SBUTTERFLY       bw, 6, 7, 5
     DEFINE_TRANSPOSED_P7_TO_Q7
     TRANSPOSE4x4W     0, 2, 4, 6, 5
+%if mmsize == 8
     mova           [P3], m0
     mova           [P2], m2
     mova           [P1], m4
@@ -696,6 +708,27 @@ SECTION .text
     mova           [Q1], m3
     mova           [Q2], m5
     mova           [Q3], m7
+%else
+; The 8-byte row loads leave the high halves zero, so the odd registers
+; of the byte butterflies above are zero and TRANSPOSE4x4W already
+; produced all eight columns, packed two per register. Spill each
+; register twice, shifted, rather than running a second (all-zero)
+; transpose and splitting the pairs afterwards: the stores stay mmsize
+; wide, so the operand loads below forward from them, and only the low
+; half of each slot is ever read back.
+    mova           [P3], m0
+    psrldq           m0, 8
+    mova           [P2], m0
+    mova           [P1], m2
+    psrldq           m2, 8
+    mova           [P0], m2
+    mova           [Q0], m4
+    psrldq           m4, 8
+    mova           [Q1], m4
+    mova           [Q2], m6
+    psrldq           m6, 8
+    mova           [Q3], m6
+%endif
 %endif ; %2
 %endif ; x86-32/64
 %endif ; %1 == h
@@ -1161,48 +1194,53 @@ SECTION .text
     SBUTTERFLY  bw, 2, 3, 4
     SBUTTERFLY  wd, 0, 2, 4
     SBUTTERFLY  wd, 1, 3, 4
-%if mmsize == 16
     movd  [P7], m0
     movd  [P3], m2
+%if %2 != 4
     movd  [Q0], m1
     movd  [Q4], m3
+%endif
     psrldq  m0, 4
+%if %2 != 4
     psrldq  m1, 4
+%endif
     psrldq  m2, 4
+%if %2 != 4
     psrldq  m3, 4
+%endif
     movd  [P6], m0
     movd  [P2], m2
+%if %2 != 4
     movd  [Q1], m1
     movd  [Q5], m3
+%endif
     psrldq  m0, 4
+%if %2 != 4
     psrldq  m1, 4
+%endif
     psrldq  m2, 4
+%if %2 != 4
     psrldq  m3, 4
+%endif
     movd  [P5], m0
     movd  [P1], m2
+%if %2 != 4
     movd  [Q2], m1
     movd  [Q6], m3
+%endif
     psrldq  m0, 4
+%if %2 != 4
     psrldq  m1, 4
+%endif
     psrldq  m2, 4
+%if %2 != 4
     psrldq  m3, 4
+%endif
     movd  [P4], m0
     movd  [P0], m2
+%if %2 != 4
     movd  [Q3], m1
     movd  [Q7], m3
-%else
-    movd  [P7], m0
-    movd  [P5], m2
-    movd  [P3], m1
-    movd  [P1], m3
-    psrlq   m0, 32
-    psrlq   m2, 32
-    psrlq   m1, 32
-    psrlq   m3, 32
-    movd  [P6], m0
-    movd  [P4], m2
-    movd  [P2], m1
-    movd  [P0], m3
 %endif
 %else
     ; the following code do a transpose of 8 full lines to 16 half
@@ -1374,8 +1412,8 @@ LPF_16_VH_ALL_OPTS 84, 256, 128, 16
 LPF_16_VH_ALL_OPTS 88, 256, 128, 16
 
 INIT_XMM sse2
-LOOPFILTER v, 4,   0,  0, 0
-LOOPFILTER v, 8, 256,  0, 0
+LOOPFILTER v, 4,   0,   0, 0
+LOOPFILTER v, 8, 256,   0, 0
+LOOPFILTER h, 4,   0, 128, 0
 INIT_MMX mmxext
-LOOPFILTER h, 4,   0, 64, 0
 LOOPFILTER h, 8, 128, 64, 8
