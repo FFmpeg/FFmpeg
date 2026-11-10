@@ -1,4 +1,4 @@
-308dc848b4dcd6efe69d686f7ef7d10a *tests/data/fate/vsynth1-mpeg4-thread.avi
-754568 tests/data/fate/vsynth1-mpeg4-thread.avi
-609e79f7e905420b147fd8d18ff523db *tests/data/fate/vsynth1-mpeg4-thread.out.rawvideo
+2ddc51668eaf4a9c35411ca80fc02643 *tests/data/fate/vsynth1-mpeg4-thread.avi
+754552 tests/data/fate/vsynth1-mpeg4-thread.avi
+c174aea8f8173a92908f9a7c340634a3 *tests/data/fate/vsynth1-mpeg4-thread.out.rawvideo
 stddev:   10.25 PSNR: 27.91 MAXDIFF:  170 bytes:  7603200/  7603200

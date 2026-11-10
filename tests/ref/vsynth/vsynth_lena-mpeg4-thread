@@ -1,4 +1,4 @@
-9c2826d4bf5c7d2be6cc86790ba0c20a *tests/data/fate/vsynth_lena-mpeg4-thread.avi
-249342 tests/data/fate/vsynth_lena-mpeg4-thread.avi
-2c7384a4c8460c6145fde22967746415 *tests/data/fate/vsynth_lena-mpeg4-thread.out.rawvideo
-stddev:    3.69 PSNR: 36.78 MAXDIFF:   65 bytes:  7603200/  7603200
+67f7c18660ed06b83f40c211aa5df822 *tests/data/fate/vsynth_lena-mpeg4-thread.avi
+249372 tests/data/fate/vsynth_lena-mpeg4-thread.avi
+faeb6a252b7bbb7edca03891bef77d3a *tests/data/fate/vsynth_lena-mpeg4-thread.out.rawvideo
+stddev:    3.69 PSNR: 36.79 MAXDIFF:   65 bytes:  7603200/  7603200
