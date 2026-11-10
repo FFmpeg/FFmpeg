@@ -55,11 +55,11 @@ static inline int hpel_motion(MpegEncContext *s,
     src_y += motion_y >> 1;
 
     /* WARNING: do no forget half pels */
-    src_x = av_clip(src_x, -16, s->width); // FIXME unneeded for emu?
-    if (src_x != s->width)
+    src_x = av_clip(src_x, -16, s->h_edge_pos); // FIXME unneeded for emu?
+    if (src_x != s->h_edge_pos)
         dxy |= motion_x & 1;
-    src_y = av_clip(src_y, -16, s->height);
-    if (src_y != s->height)
+    src_y = av_clip(src_y, -16, s->v_edge_pos);
+    if (src_y != s->v_edge_pos)
         dxy |= (motion_y & 1) << 1;
     src += src_y * s->linesize + src_x;
 
@@ -468,11 +468,11 @@ static void chroma_4mv_motion(MpegEncContext *s,
 
     src_x = s->mb_x * 8 + mx;
     src_y = s->mb_y * 8 + my;
-    src_x = av_clip(src_x, -8, (s->width >> 1));
-    if (src_x == (s->width >> 1))
+    src_x = av_clip(src_x, -8, (s->h_edge_pos >> 1));
+    if (src_x == (s->h_edge_pos >> 1))
         dxy &= ~1;
-    src_y = av_clip(src_y, -8, (s->height >> 1));
-    if (src_y == (s->height >> 1))
+    src_y = av_clip(src_y, -8, (s->v_edge_pos >> 1));
+    if (src_y == (s->v_edge_pos >> 1))
         dxy &= ~2;
 
     offset = src_y * s->uvlinesize + src_x;
@@ -628,11 +628,11 @@ static inline void apply_8x8(MpegEncContext *s,
             src_y = mb_y * 16 + (motion_y >> 2) + (i >> 1) * 8;
 
             /* WARNING: do no forget half pels */
-            src_x = av_clip(src_x, -16, s->width);
-            if (src_x == s->width)
+            src_x = av_clip(src_x, -16, s->h_edge_pos);
+            if (src_x == s->h_edge_pos)
                 dxy &= ~3;
-            src_y = av_clip(src_y, -16, s->height);
-            if (src_y == s->height)
+            src_y = av_clip(src_y, -16, s->v_edge_pos);
+            if (src_y == s->v_edge_pos)
                 dxy &= ~12;
 
             ptr = ref_picture[0] + (src_y * s->linesize) + (src_x);
