@@ -157,7 +157,7 @@ static void compute_histogram16(const uint16_t *src, ptrdiff_t linesize,
 
     for (y = 0; y < h; y++) {
         for (x = 0; x < w; x++) {
-            histogram[src[x]] += 1;
+            histogram[FFMIN(src[x], (unsigned)hsize - 1)] += 1;
         }
         src += linesize;
     }
@@ -230,7 +230,7 @@ static void midequalizer16(const uint8_t *in0, const uint8_t *in1,
 
     for (y = 0; y < h0; y++) {
         for (x = 0; x < w0; x++) {
-            d[x] = cchange[i[x]];
+            d[x] = cchange[FFMIN(i[x], (unsigned)hsize - 1)];
         }
         d += dlinesize / 2;
         i += linesize1 / 2;
