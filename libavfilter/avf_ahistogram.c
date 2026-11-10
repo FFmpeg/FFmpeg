@@ -147,7 +147,9 @@ static int get_log_bin_abs(float in, int w)
 
 static int get_log_bin_sign(float in, int w)
 {
-    return (w / 2) + FFSIGN(in) * lrintf(av_clipf(1.f + log10f(fabsf(in)) / 6.f, 0.f, 1.f) * (w / 2));
+    int bin = (w / 2) + FFSIGN(in) * lrintf(av_clipf(1.f + log10f(fabsf(in)) / 6.f, 0.f, 1.f) * (w / 2));
+
+    return FFMIN(bin, w - 1);
 }
 
 static int config_output(AVFilterLink *outlink)
