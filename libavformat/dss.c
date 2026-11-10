@@ -922,8 +922,9 @@ static int dss_grundig_next_block(AVFormatContext *s)
         if (start < 0 && dss_block_start_bits(header) & 8) {
             at = ctx->block_pos - (15 - start) / 16 * 2;
             if (at >= ctx->dss_header_size + DSS_AUDIO_BLOCK_HEADER_SIZE) {
-                if (avio_seek(pb, at, SEEK_SET) < 0 ||
-                    ffio_read_size(pb, word, 2) < 0) {
+                if ((ret = dss_seek_to(pb, at)) < 0)
+                    goto fail;
+                if (ffio_read_size(pb, word, 2) < 0) {
                     ret = pb->error < 0 ? pb->error : AVERROR_EOF;
                     goto fail;
                 }
@@ -943,9 +944,11 @@ static int dss_grundig_next_block(AVFormatContext *s)
         }
         if (start < 0)
             start = 0;
-        if (avio_seek(pb, ctx->block_pos + DSS_AUDIO_BLOCK_HEADER_SIZE +
-                      start / 16 * 2, SEEK_SET) < 0 ||
-            ffio_read_size(pb, word, 2) < 0) {
+        ret = dss_seek_to(pb, ctx->block_pos + DSS_AUDIO_BLOCK_HEADER_SIZE +
+                          start / 16 * 2);
+        if (ret < 0)
+            goto fail;
+        if (ffio_read_size(pb, word, 2) < 0) {
             ret = pb->error < 0 ? pb->error : AVERROR_EOF;
             goto fail;
         }
