@@ -9288,23 +9288,25 @@ static int mov_read_tenc(MOVContext *c, AVIOContext *pb, MOVAtom atom)
     }
     info = sc->cenc.default_encrypted_sample;
 
-    if (atom.size < 20)
+    if (atom.size < 24)
         return AVERROR_INVALIDDATA;
 
     version = avio_r8(pb); /* version */
     avio_rb24(pb); /* flags */
 
     avio_r8(pb); /* reserved */
+    /* nibble-packed default_Crypt_Byte_Block and
+     * default_Skip_Byte_Block */
     pattern = avio_r8(pb);
+    is_protected = avio_r8(pb);
+    iv_size = avio_r8(pb);
 
     if (version > 0) {
         info->crypt_byte_block = pattern >> 4;
         info->skip_byte_block = pattern & 0xf;
     }
 
-    is_protected = avio_r8(pb);
     sc->cenc.default_is_protected = is_protected;
-    iv_size = avio_r8(pb);
     if (iv_size != 0 && iv_size != 8 && iv_size != 16) {
         av_log(c->fc, AV_LOG_ERROR, "invalid per-sample IV size value\n");
         return AVERROR_INVALIDDATA;
@@ -9315,14 +9317,23 @@ static int mov_read_tenc(MOVContext *c, AVIOContext *pb, MOVAtom atom)
         return AVERROR_INVALIDDATA;
     }
 
-    if (is_protected && !sc->cenc.per_sample_iv_size) {
-        iv_size = avio_r8(pb);
-        if (iv_size != 8 && iv_size != 16) {
+    if (is_protected && !iv_size) {
+        int constant_iv_size;
+        if (atom.size < 25) {
+            av_log(c->fc, AV_LOG_ERROR, "tenc atom too small for the constant IV size\n");
+            return AVERROR_INVALIDDATA;
+        }
+        constant_iv_size = avio_r8(pb);
+        if (constant_iv_size != 8 && constant_iv_size != 16) {
             av_log(c->fc, AV_LOG_ERROR, "invalid default_constant_IV_size in tenc atom\n");
             return AVERROR_INVALIDDATA;
         }
+        if (atom.size < 25 + constant_iv_size) {
+            av_log(c->fc, AV_LOG_ERROR, "tenc atom too small for the constant IV\n");
+            return AVERROR_INVALIDDATA;
+        }
 
-        if (avio_read(pb, info->iv, iv_size) != iv_size) {
+        if (avio_read(pb, info->iv, constant_iv_size) != constant_iv_size) {
             av_log(c->fc, AV_LOG_ERROR, "failed to read the default IV\n");
             return AVERROR_INVALIDDATA;
         }
