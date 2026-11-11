@@ -718,6 +718,10 @@ static int get_pixel_format(AVCodecContext *avctx)
                 return 1;
             }
 
+    /* the old references can't be used with a new hwaccel */
+    for (int i = 0; i < FF_ARRAY_ELEMS(s->ref); i++)
+        av1_frame_unref(&s->ref[i]);
+
     ret = ff_get_format(avctx, pix_fmts);
 
     /**
