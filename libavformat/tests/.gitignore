@@ -4,6 +4,7 @@
 /id3v2enc
 /fifo_muxer
 /imf
+/libssh
 /mpegts_probe
 /mkdir
 /noproxy

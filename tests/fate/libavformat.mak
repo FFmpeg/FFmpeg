@@ -64,6 +64,10 @@ FATE_LIBAVFORMAT-$(CONFIG_HTTP_PROTOCOL) += fate-httpcookie
 fate-httpcookie: libavformat/tests/httpcookie$(EXESUF)
 fate-httpcookie: CMD = run libavformat/tests/httpcookie$(EXESUF)
 
+FATE_LIBAVFORMAT-$(CONFIG_LIBSSH_PROTOCOL) += fate-libssh-decode-path
+fate-libssh-decode-path: libavformat/tests/libssh$(EXESUF)
+fate-libssh-decode-path: CMD = run libavformat/tests/libssh$(EXESUF)
+
 FATE_LIBAVFORMAT-$(CONFIG_NETWORK) += fate-noproxy
 fate-noproxy: libavformat/tests/noproxy$(EXESUF)
 fate-noproxy: CMD = run libavformat/tests/noproxy$(EXESUF)

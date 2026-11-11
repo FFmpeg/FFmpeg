@@ -1,0 +1,10 @@
+"" -> ""
+"/plain/path.mkv" -> "/plain/path.mkv"
+"/My%20Movie.mkv" -> "/My Movie.mkv"
+"/My%2520Movie.mkv" -> "/My%20Movie.mkv"
+"/a+b.mkv" -> "/a+b.mkv"
+"/100%zz.mkv" -> "/100%zz.mkv"
+"/trailing%2" -> "/trailing%2"
+"/x%2Fy%2fz" -> "/x/y/z"
+"/a%00b.mkv" -> rejected
+"%00" -> rejected
