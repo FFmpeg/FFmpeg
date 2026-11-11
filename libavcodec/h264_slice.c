@@ -2780,6 +2780,14 @@ static int decode_slice(struct AVCodecContext *avctx, void *arg)
                              sl->mb_y, ER_MB_ERROR);
                 return AVERROR_INVALIDDATA;
             }
+            if (h->slice_table[sl->mb_x + sl->mb_y * h->mb_stride] != 0xFFFF) {
+                av_log(h->avctx, AV_LOG_ERROR, "Slice overlaps with previous at %d\n",
+                       sl->mb_x + sl->mb_y * h->mb_width);
+                if (sl->mb_x != sl->resync_mb_x || sl->mb_y != sl->resync_mb_y)
+                    er_add_slice(sl, sl->resync_mb_x, sl->resync_mb_y,
+                                 sl->mb_x - 1, sl->mb_y, ER_MB_ERROR);
+                return AVERROR_INVALIDDATA;
+            }
 
             ret = ff_h264_decode_mb_cabac(h, sl);
 
@@ -2849,6 +2857,14 @@ static int decode_slice(struct AVCodecContext *avctx, void *arg)
                        sl->next_slice_idx);
                 er_add_slice(sl, sl->resync_mb_x, sl->resync_mb_y, sl->mb_x,
                              sl->mb_y, ER_MB_ERROR);
+                return AVERROR_INVALIDDATA;
+            }
+            if (h->slice_table[sl->mb_x + sl->mb_y * h->mb_stride] != 0xFFFF) {
+                av_log(h->avctx, AV_LOG_ERROR, "Slice overlaps with previous at %d\n",
+                       sl->mb_x + sl->mb_y * h->mb_width);
+                if (sl->mb_x != sl->resync_mb_x || sl->mb_y != sl->resync_mb_y)
+                    er_add_slice(sl, sl->resync_mb_x, sl->resync_mb_y,
+                                 sl->mb_x - 1, sl->mb_y, ER_MB_ERROR);
                 return AVERROR_INVALIDDATA;
             }
 
@@ -2961,7 +2977,7 @@ int ff_h264_execute_decode_slices(H264Context *h)
         h->postpone_filter = 0;
 
         ret = decode_slice(avctx, &h->slice_ctx[0]);
-        h->mb_y = h->slice_ctx[0].mb_y;
+        h->mb_y = FFMAX(h->mb_y, h->slice_ctx[0].mb_y);
         if (ret < 0)
             goto finish;
     } else {
