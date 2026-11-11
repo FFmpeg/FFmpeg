@@ -258,8 +258,11 @@ static int d3d12va_encode_h264_init_sequence_params(AVCodecContext *avctx)
     // override the default value according to the gop size
     sps->log2_max_frame_num_minus4 = FFMAX(av_ceil_log2(base_ctx->gop_size) - 4, 0);
     ctx->gop.pH264GroupOfPictures->log2_max_frame_num_minus4 = sps->log2_max_frame_num_minus4;
+
     pps->deblocking_filter_control_present_flag = 1;
-    pps->constrained_intra_pred_flag = priv->constrained_intra_pred;
+    pps->constrained_intra_pred_flag            = priv->constrained_intra_pred;
+    pps->transform_8x8_mode_flag                = !!(ctx->codec_conf.pH264Config->ConfigurationFlags &
+                                                     D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_H264_FLAG_USE_ADAPTIVE_8x8_TRANSFORM);
 
     return 0;
 }
@@ -331,6 +334,15 @@ static int d3d12va_encode_h264_get_encoder_caps(AVCodecContext *avctx)
             av_log(avctx, AV_LOG_WARNING, "Constrained intra prediction is not supported by the driver, disabling.\n");
             priv->constrained_intra_pred = 0;
         }
+    }
+
+    // 8x8 transform, which the PPS signals for High profiles
+    if (ctx->profile->av_profile == AV_PROFILE_H264_HIGH ||
+        ctx->profile->av_profile == AV_PROFILE_H264_HIGH_10) {
+        if (h264_caps.SupportFlags & D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_SUPPORT_H264_FLAG_ADAPTIVE_8x8_TRANSFORM_ENCODING_SUPPORT)
+            config->ConfigurationFlags |= D3D12_VIDEO_ENCODER_CODEC_CONFIGURATION_H264_FLAG_USE_ADAPTIVE_8x8_TRANSFORM;
+        else
+            av_log(avctx, AV_LOG_VERBOSE, "Adaptive 8x8 transform is not supported by the driver.\n");
     }
 
     base_ctx->surface_width  = FFALIGN(avctx->width,  16);
