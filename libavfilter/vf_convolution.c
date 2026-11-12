@@ -737,31 +737,18 @@ static int param_init(AVFilterContext *ctx)
                 s->size[i] = s->matrix_length[i];
             } else if (s->matrix_length[i] == 9) {
                 s->size[i] = 3;
-
-                if (!memcmp(matrix, same3x3, sizeof(same3x3))) {
-                    s->copy[i] = 1;
-                } else {
-                    s->filter[i] = filter_3x3;
-                    s->copy[i] = 0;
-                }
+                s->filter[i] = filter_3x3;
+                s->copy[i] = !memcmp(matrix, same3x3, sizeof(same3x3));
                 s->setup[i] = setup_3x3;
             } else if (s->matrix_length[i] == 25) {
                 s->size[i] = 5;
-                if (!memcmp(matrix, same5x5, sizeof(same5x5))) {
-                    s->copy[i] = 1;
-                } else {
-                    s->filter[i] = filter_5x5;
-                    s->copy[i] = 0;
-                }
+                s->filter[i] = filter_5x5;
+                s->copy[i] = !memcmp(matrix, same5x5, sizeof(same5x5));
                 s->setup[i] = setup_5x5;
             } else if (s->matrix_length[i] == 49) {
                 s->size[i] = 7;
-                if (!memcmp(matrix, same7x7, sizeof(same7x7))) {
-                    s->copy[i] = 1;
-                } else {
-                    s->filter[i] = filter_7x7;
-                    s->copy[i] = 0;
-                }
+                s->filter[i] = filter_7x7;
+                s->copy[i] = !memcmp(matrix, same7x7, sizeof(same7x7));
                 s->setup[i] = setup_7x7;
             } else {
                 return AVERROR(EINVAL);
