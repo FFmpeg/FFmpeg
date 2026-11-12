@@ -776,13 +776,20 @@ static int activate(AVFilterContext *ctx)
         if (in || qsv->eof) {
             ret = ff_qsvvpp_filter_frame(qsv, inlink, in, in);
             av_frame_free(&in);
-            if (ret == AVERROR(EAGAIN))
-                goto not_ready;
-            else if (ret < 0)
+            if (ret < 0 && ret != AVERROR(EAGAIN))
                 return ret;
 
-            if (qsv->eof)
+            if (qsv->eof) {
+                /* The last frame can come with the eof, it was submitted
+                 * after the queued frames were drained, drain it too */
+                ret = ff_qsvvpp_filter_frame(qsv, inlink, NULL, NULL);
+                if (ret < 0)
+                    return ret;
                 goto eof;
+            }
+
+            if (ret == AVERROR(EAGAIN))
+                goto not_ready;
 
             if (qsv->got_frame) {
                 qsv->got_frame = 0;
