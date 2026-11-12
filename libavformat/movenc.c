@@ -9367,7 +9367,9 @@ static int mov_init(AVFormatContext *s)
             track->par = st->codecpar;
         }
 
-        movie_timescale = av_gcd_q(movie_timescale, st->time_base, INT_MAX, (AVRational){1,0});
+        /* Cover images are metadata and have no presentation timeline. */
+        if (!is_cover_image(st))
+            movie_timescale = av_gcd_q(movie_timescale, st->time_base, INT_MAX, (AVRational){1,0});
     }
     if (!movie_timescale.den)
         movie_timescale = MOV_TIMESCALE_Q;
