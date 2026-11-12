@@ -1625,12 +1625,14 @@ static int rgbToRgbWrapper(SwsContext *c, const uint8_t *src[], int srcStride[],
             dstPtr += dstStride[0] * srcSliceY;
 
             for (i = 0; i < srcSliceH; i++) {
+                const uint8_t *row = srcPtr;
+
                 if(src_bswap) {
                     for(j=0; j<c->srcW; j++)
                         ((uint16_t*)c->formatConvBuffer)[j] = av_bswap16(((uint16_t*)srcPtr)[j]);
-                    conv(c->formatConvBuffer, dstPtr, c->srcW * srcBpp);
-                }else
-                    conv(srcPtr, dstPtr, c->srcW * srcBpp);
+                    row = c->formatConvBuffer;
+                }
+                conv(row, dstPtr, c->srcW * srcBpp);
                 if(dst_bswap)
                     for(j=0; j<c->srcW; j++)
                         ((uint16_t*)dstPtr)[j] = av_bswap16(((uint16_t*)dstPtr)[j]);
