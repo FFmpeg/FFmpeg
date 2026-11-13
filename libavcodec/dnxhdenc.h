@@ -49,6 +49,9 @@ typedef struct DNXHDEncContext {
     int profile;
     int bit_depth;
     int is_444;
+    int rgb;  ///< CLF: bitstream uses the RGB format
+    int acf;  ///< macroblocks are coded as BT.709 YCbCr in an RGB bitstream
+    int clv;  ///< color volume
     const CIDEntry *cid_table;
     uint8_t *msip; ///< Macroblock Scan Indexes Payload
     uint32_t *slice_size;
@@ -60,6 +63,7 @@ typedef struct DNXHDEncContext {
     // encoding respectively, these refer either to bytes or to two-byte words.
     unsigned dct_y_offset;
     unsigned dct_uv_offset;
+    int vlinesize;             ///< third plane, may differ from uvlinesize
     unsigned block_width_l2;
 
     int frame_size;

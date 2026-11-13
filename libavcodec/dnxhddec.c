@@ -47,8 +47,6 @@ typedef struct RowContext {
     int last_dc[3];
     int last_qscale;
     int errors;
-    /** -1:not set yet  0:off=RGB  1:on=YUV  2:variable */
-    int format;
 } RowContext;
 
 typedef struct DNXHDContext {
@@ -73,7 +71,8 @@ typedef struct DNXHDContext {
     int alpha;
     int lla;
     int mbaff;
-    int act;
+    int rgb;                            ///< CLF: bitstream uses the RGB format
+    int acf;                            ///< ACF of the first macroblock
     int (*decode_dct_block)(const struct DNXHDContext *ctx,
                             RowContext *row, int n);
 } DNXHDContext;
@@ -98,9 +97,6 @@ static av_cold int dnxhd_decode_init(AVCodecContext *avctx)
 
     ctx->avctx = avctx;
     ctx->cid = -1;
-    if (avctx->colorspace == AVCOL_SPC_UNSPECIFIED) {
-        avctx->colorspace = AVCOL_SPC_BT709;
-    }
 
     avctx->coded_width  = FFALIGN(avctx->width,  16);
     avctx->coded_height = FFALIGN(avctx->height, 16);
@@ -179,7 +175,7 @@ static int dnxhd_decode_header(DNXHDContext *ctx, AVFrame *frame,
                                const uint8_t *buf, int buf_size,
                                int first_field)
 {
-    int i, cid, ret;
+    int i, cid, clv, ret;
     int old_bit_depth = ctx->bit_depth, bitdepth;
     uint64_t header_prefix;
     if (buf_size < 0x280) {
@@ -239,31 +235,37 @@ static int dnxhd_decode_header(DNXHDContext *ctx, AVFrame *frame,
         av_log(ctx->avctx, AV_LOG_WARNING,
                "Adaptive MB interlace flag in an unsupported profile.\n");
 
-    switch ((buf[0x2C] >> 1) & 3) {
+    clv = (buf[0x2C] >> 1) & 3;
+    switch (clv) {
     case 0: frame->colorspace = AVCOL_SPC_BT709;       break;
     case 1: frame->colorspace = AVCOL_SPC_BT2020_NCL;  break;
     case 2: frame->colorspace = AVCOL_SPC_BT2020_CL;   break;
     case 3: frame->colorspace = AVCOL_SPC_UNSPECIFIED; break;
     }
+    /* older encoders wrote CLV=0 for any primaries */
+    if (clv == 1 || clv == 2)
+        frame->color_primaries = AVCOL_PRI_BT2020;
 
-    ctx->act = buf[0x2C] & 1;
-    if (ctx->act && ctx->cid_table->cid != 1256 && ctx->cid_table->cid != 1270)
-        av_log(ctx->avctx, AV_LOG_WARNING,
-               "Adaptive color transform in an unsupported profile.\n");
-
+    ctx->rgb    = buf[0x2C] & 1;
     ctx->is_444 = (buf[0x2C] >> 6) & 1;
+    if (ctx->rgb && ctx->cid_table->cid != 1256 && ctx->cid_table->cid != 1270)
+        av_log(ctx->avctx, AV_LOG_WARNING,
+               "RGB color format in an unsupported profile.\n");
+    if (ctx->rgb && !ctx->is_444) {
+        av_log(ctx->avctx, AV_LOG_WARNING,
+               "RGB color format without 4:4:4 sampling, decoding as YCbCr.\n");
+        ctx->rgb = 0;
+    }
     if (ctx->is_444) {
         if (bitdepth == 8) {
             avpriv_request_sample(ctx->avctx, "4:4:4 8 bits");
             return AVERROR_INVALIDDATA;
         } else if (bitdepth == 10) {
             ctx->decode_dct_block = dnxhd_decode_dct_block_10_444;
-            ctx->pix_fmt = ctx->act ? AV_PIX_FMT_YUV444P10
-                                    : AV_PIX_FMT_GBRP10;
+            ctx->pix_fmt = AV_PIX_FMT_YUV444P10;
         } else {
             ctx->decode_dct_block = dnxhd_decode_dct_block_12_444;
-            ctx->pix_fmt = ctx->act ? AV_PIX_FMT_YUV444P12
-                                    : AV_PIX_FMT_GBRP12;
+            ctx->pix_fmt = AV_PIX_FMT_YUV444P12;
         }
     } else if (bitdepth == 12) {
         ctx->decode_dct_block = dnxhd_decode_dct_block_12;
@@ -309,9 +311,9 @@ static int dnxhd_decode_header(DNXHDContext *ctx, AVFrame *frame,
     if ((ctx->height + 15) >> 4 == ctx->mb_height && (frame->flags & AV_FRAME_FLAG_INTERLACED))
         ctx->height <<= 1;
 
-    av_log(ctx->avctx, AV_LOG_VERBOSE, "%dx%d, 4:%s %d bits, MBAFF=%d ACT=%d\n",
+    av_log(ctx->avctx, AV_LOG_VERBOSE, "%dx%d, 4:%s %d bits, MBAFF=%d RGB=%d\n",
            ctx->width, ctx->height, ctx->is_444 ? "4:4" : "2:2",
-           ctx->bit_depth, ctx->mbaff, ctx->act);
+           ctx->bit_depth, ctx->mbaff, ctx->rgb);
 
     // Newer format supports variable mb_scan_index sizes
     if (ctx->mb_height > 68 && ff_dnxhd_check_header_prefix_hr(header_prefix)) {
@@ -352,6 +354,22 @@ static int dnxhd_decode_header(DNXHDContext *ctx, AVFrame *frame,
                    ctx->mb_scan_index[i], buf_size - ctx->data_offset);
             return AVERROR_INVALIDDATA;
         }
+    }
+
+    ctx->acf = 0;
+    if (ctx->rgb) {
+        uint32_t offset = ctx->data_offset + ctx->mb_scan_index[0];
+
+        if (!ctx->mb_height || buf_size - offset < 2)
+            return AVERROR_INVALIDDATA;
+        /* the first macroblock's ACF selects the output format */
+        ctx->acf = buf[offset + 1] >> 4 & 1;
+        if (!ctx->acf)
+            ctx->pix_fmt = bitdepth == 10 ? AV_PIX_FMT_GBRP10 : AV_PIX_FMT_GBRP12;
+        frame->colorspace = ctx->acf ? AVCOL_SPC_BT709 : AVCOL_SPC_RGB;
+        /* in-band color volumes are video range */
+        if (clv < 3 && ctx->avctx->color_range == AVCOL_RANGE_UNSPECIFIED)
+            frame->color_range = AVCOL_RANGE_MPEG;
     }
 
     return 0;
@@ -494,11 +512,11 @@ static int dnxhd_decode_macroblock(const DNXHDContext *ctx, RowContext *row,
                                    AVFrame *frame, int x, int y)
 {
     int shift1 = ctx->bit_depth >= 10;
-    int dct_linesize_luma   = frame->linesize[0];
-    int dct_linesize_chroma = frame->linesize[1];
+    int linesize_y, linesize_u, linesize_v;
     uint8_t *dest_y, *dest_u, *dest_v;
-    int dct_y_offset, dct_x_offset;
-    int qscale, i, act;
+    int dct_y_offset, dct_u_offset, dct_v_offset, dct_x_offset;
+    int qscale, i, acf;
+    int p0 = 0, p1 = 1, p2 = 2;
     int interlaced_mb = 0;
 
     if (ctx->mbaff) {
@@ -507,21 +525,30 @@ static int dnxhd_decode_macroblock(const DNXHDContext *ctx, RowContext *row,
     } else {
         qscale = get_bits(&row->gb, 11);
     }
-    act = get_bits1(&row->gb);
-    if (act) {
-        if (!ctx->act) {
-            static int act_warned;
-            if (!act_warned) {
-                act_warned = 1;
-                av_log(ctx->avctx, AV_LOG_ERROR,
-                       "ACT flag set, in violation of frame header.\n");
-            }
-        } else if (row->format == -1) {
-            row->format = act;
-        } else if (row->format != act) {
-            row->format = 2; // Variable
+    acf = get_bits1(&row->gb);
+    if (ctx->rgb) {
+        if (acf != ctx->acf) {
+            av_log(ctx->avctx, AV_LOG_ERROR,
+                   "Mixed ACF macroblocks are not supported.\n");
+            return AVERROR_PATCHWELCOME;
+        }
+        /* RGB mode: channels 1, 2, 3 are R, G, B */
+        if (!acf) {
+            p0 = 2;
+            p1 = 0;
+            p2 = 1;
+        }
+    } else if (acf) {
+        static int acf_warned;
+        if (!acf_warned) {
+            acf_warned = 1;
+            av_log(ctx->avctx, AV_LOG_ERROR,
+                   "ACF flag set, in violation of frame header.\n");
         }
     }
+    linesize_y = frame->linesize[p0];
+    linesize_u = frame->linesize[p1];
+    linesize_v = frame->linesize[p2];
 
     if (qscale != row->last_qscale) {
         for (i = 0; i < 64; i++) {
@@ -537,55 +564,61 @@ static int dnxhd_decode_macroblock(const DNXHDContext *ctx, RowContext *row,
     }
 
     if (frame->flags & AV_FRAME_FLAG_INTERLACED) {
-        dct_linesize_luma   <<= 1;
-        dct_linesize_chroma <<= 1;
+        linesize_y *= 2;
+        linesize_u *= 2;
+        linesize_v *= 2;
     }
 
-    dest_y = frame->data[0] + ((y * dct_linesize_luma)   << 4) + (x << (4 + shift1));
-    dest_u = frame->data[1] + ((y * dct_linesize_chroma) << 4) + (x << (3 + shift1 + ctx->is_444));
-    dest_v = frame->data[2] + ((y * dct_linesize_chroma) << 4) + (x << (3 + shift1 + ctx->is_444));
+    dest_y = frame->data[p0] + (ptrdiff_t)y * 16 * linesize_y + (x << (4 + shift1));
+    dest_u = frame->data[p1] + (ptrdiff_t)y * 16 * linesize_u + (x << (3 + shift1 + ctx->is_444));
+    dest_v = frame->data[p2] + (ptrdiff_t)y * 16 * linesize_v + (x << (3 + shift1 + ctx->is_444));
 
     if ((frame->flags & AV_FRAME_FLAG_INTERLACED) && ctx->cur_field) {
-        dest_y += frame->linesize[0];
-        dest_u += frame->linesize[1];
-        dest_v += frame->linesize[2];
+        dest_y += frame->linesize[p0];
+        dest_u += frame->linesize[p1];
+        dest_v += frame->linesize[p2];
     }
     if (interlaced_mb) {
-        dct_linesize_luma   <<= 1;
-        dct_linesize_chroma <<= 1;
+        dct_y_offset = frame->linesize[p0];
+        dct_u_offset = frame->linesize[p1];
+        dct_v_offset = frame->linesize[p2];
+        linesize_y *= 2;
+        linesize_u *= 2;
+        linesize_v *= 2;
+    } else {
+        dct_y_offset = linesize_y * 8;
+        dct_u_offset = linesize_u * 8;
+        dct_v_offset = linesize_v * 8;
     }
 
-    dct_y_offset = interlaced_mb ? frame->linesize[0] : (dct_linesize_luma << 3);
     dct_x_offset = 8 << shift1;
     if (!ctx->is_444) {
-        ctx->idsp.idct_put(dest_y,                               dct_linesize_luma, row->blocks[0]);
-        ctx->idsp.idct_put(dest_y + dct_x_offset,                dct_linesize_luma, row->blocks[1]);
-        ctx->idsp.idct_put(dest_y + dct_y_offset,                dct_linesize_luma, row->blocks[4]);
-        ctx->idsp.idct_put(dest_y + dct_y_offset + dct_x_offset, dct_linesize_luma, row->blocks[5]);
+        ctx->idsp.idct_put(dest_y,                               linesize_y, row->blocks[0]);
+        ctx->idsp.idct_put(dest_y + dct_x_offset,                linesize_y, row->blocks[1]);
+        ctx->idsp.idct_put(dest_y + dct_y_offset,                linesize_y, row->blocks[4]);
+        ctx->idsp.idct_put(dest_y + dct_y_offset + dct_x_offset, linesize_y, row->blocks[5]);
 
         if (!(ctx->avctx->flags & AV_CODEC_FLAG_GRAY)) {
-            dct_y_offset = interlaced_mb ? frame->linesize[1] : (dct_linesize_chroma << 3);
-            ctx->idsp.idct_put(dest_u,                dct_linesize_chroma, row->blocks[2]);
-            ctx->idsp.idct_put(dest_v,                dct_linesize_chroma, row->blocks[3]);
-            ctx->idsp.idct_put(dest_u + dct_y_offset, dct_linesize_chroma, row->blocks[6]);
-            ctx->idsp.idct_put(dest_v + dct_y_offset, dct_linesize_chroma, row->blocks[7]);
+            ctx->idsp.idct_put(dest_u,                linesize_u, row->blocks[2]);
+            ctx->idsp.idct_put(dest_v,                linesize_v, row->blocks[3]);
+            ctx->idsp.idct_put(dest_u + dct_u_offset, linesize_u, row->blocks[6]);
+            ctx->idsp.idct_put(dest_v + dct_v_offset, linesize_v, row->blocks[7]);
         }
     } else {
-        ctx->idsp.idct_put(dest_y,                               dct_linesize_luma, row->blocks[0]);
-        ctx->idsp.idct_put(dest_y + dct_x_offset,                dct_linesize_luma, row->blocks[1]);
-        ctx->idsp.idct_put(dest_y + dct_y_offset,                dct_linesize_luma, row->blocks[6]);
-        ctx->idsp.idct_put(dest_y + dct_y_offset + dct_x_offset, dct_linesize_luma, row->blocks[7]);
+        ctx->idsp.idct_put(dest_y,                               linesize_y, row->blocks[0]);
+        ctx->idsp.idct_put(dest_y + dct_x_offset,                linesize_y, row->blocks[1]);
+        ctx->idsp.idct_put(dest_y + dct_y_offset,                linesize_y, row->blocks[6]);
+        ctx->idsp.idct_put(dest_y + dct_y_offset + dct_x_offset, linesize_y, row->blocks[7]);
 
         if (!(ctx->avctx->flags & AV_CODEC_FLAG_GRAY)) {
-            dct_y_offset = interlaced_mb ? frame->linesize[1] : (dct_linesize_chroma << 3);
-            ctx->idsp.idct_put(dest_u,                               dct_linesize_chroma, row->blocks[2]);
-            ctx->idsp.idct_put(dest_u + dct_x_offset,                dct_linesize_chroma, row->blocks[3]);
-            ctx->idsp.idct_put(dest_u + dct_y_offset,                dct_linesize_chroma, row->blocks[8]);
-            ctx->idsp.idct_put(dest_u + dct_y_offset + dct_x_offset, dct_linesize_chroma, row->blocks[9]);
-            ctx->idsp.idct_put(dest_v,                               dct_linesize_chroma, row->blocks[4]);
-            ctx->idsp.idct_put(dest_v + dct_x_offset,                dct_linesize_chroma, row->blocks[5]);
-            ctx->idsp.idct_put(dest_v + dct_y_offset,                dct_linesize_chroma, row->blocks[10]);
-            ctx->idsp.idct_put(dest_v + dct_y_offset + dct_x_offset, dct_linesize_chroma, row->blocks[11]);
+            ctx->idsp.idct_put(dest_u,                               linesize_u, row->blocks[2]);
+            ctx->idsp.idct_put(dest_u + dct_x_offset,                linesize_u, row->blocks[3]);
+            ctx->idsp.idct_put(dest_u + dct_u_offset,                linesize_u, row->blocks[8]);
+            ctx->idsp.idct_put(dest_u + dct_u_offset + dct_x_offset, linesize_u, row->blocks[9]);
+            ctx->idsp.idct_put(dest_v,                               linesize_v, row->blocks[4]);
+            ctx->idsp.idct_put(dest_v + dct_x_offset,                linesize_v, row->blocks[5]);
+            ctx->idsp.idct_put(dest_v + dct_v_offset,                linesize_v, row->blocks[10]);
+            ctx->idsp.idct_put(dest_v + dct_v_offset + dct_x_offset, linesize_v, row->blocks[11]);
         }
     }
 
@@ -630,9 +663,6 @@ static int dnxhd_decode_frame(AVCodecContext *avctx, AVFrame *picture,
 
     ff_dlog(avctx, "frame size %d\n", buf_size);
 
-    for (i = 0; i < avctx->thread_count; i++)
-        ctx->rows[i].format = -1;
-
 decode_coding_unit:
     if ((ret = dnxhd_decode_header(ctx, picture, buf, buf_size, first_field)) < 0)
         return ret;
@@ -644,6 +674,8 @@ decode_coding_unit:
         first_field = 1;
     }
     if (avctx->pix_fmt != AV_PIX_FMT_NONE && avctx->pix_fmt != ctx->pix_fmt) {
+        if (!first_field && ctx->rgb)
+            return AVERROR_PATCHWELCOME;
         av_log(avctx, AV_LOG_WARNING, "pix_fmt changed: %s -> %s\n",
                av_get_pix_fmt_name(avctx->pix_fmt), av_get_pix_fmt_name(ctx->pix_fmt));
         first_field = 1;
@@ -676,36 +708,6 @@ decode_coding_unit:
         ctx->rows[i].errors = 0;
     }
 
-    if (ctx->act) {
-        static int act_warned;
-        int format = ctx->rows[0].format;
-        for (i = 1; i < avctx->thread_count; i++) {
-            if (ctx->rows[i].format != format &&
-                ctx->rows[i].format != -1 /* not run */) {
-                format = 2;
-                break;
-            }
-        }
-        switch (format) {
-        case -1:
-        case 2:
-            if (!act_warned) {
-                act_warned = 1;
-                av_log(ctx->avctx, AV_LOG_ERROR,
-                       "Unsupported: variable ACT flag.\n");
-            }
-            break;
-        case 0:
-            ctx->pix_fmt = ctx->bit_depth==10
-                         ? AV_PIX_FMT_GBRP10 : AV_PIX_FMT_GBRP12;
-            break;
-        case 1:
-            ctx->pix_fmt = ctx->bit_depth==10
-                         ? AV_PIX_FMT_YUV444P10 : AV_PIX_FMT_YUV444P12;
-            break;
-        }
-    }
-    avctx->pix_fmt = ctx->pix_fmt;
     if (ret) {
         av_log(ctx->avctx, AV_LOG_ERROR, "%d lines with errors\n", ret);
         return AVERROR_INVALIDDATA;
