@@ -27,6 +27,7 @@
 
 #include <inttypes.h>
 
+#include "libavutil/crc.h"
 #include "libavutil/imgutils.h"
 #include "mathops.h"
 #include "avcodec.h"
@@ -286,6 +287,7 @@ int ff_h264_decode_seq_parameter_set(GetBitContext *gb, AVCodecContext *avctx,
 {
     int profile_idc, level_idc, constraint_set_flags = 0;
     unsigned int sps_id;
+    const unsigned data_offset = get_bits_count(gb) / 8;
     int i, log2_max_frame_num_minus4;
     SPS *sps;
     int ret;
@@ -574,6 +576,12 @@ int ff_h264_decode_seq_parameter_set(GetBitContext *gb, AVCodecContext *avctx,
                sps->bitstream_restriction_flag ? sps->num_reorder_frames : -1
                );
     }
+
+    /* Hash the payload only, as a nal_ref_idc change keeps the SPS:
+     * the normal reader has consumed the NAL header, the fallback
+     * reader starts at the payload. */
+    sps->payload_crc = av_crc(av_crc_get_table(AV_CRC_32_IEEE_LE), 0,
+                              sps->data + data_offset, sps->data_size - data_offset);
 
     /* check if this is a repeat of an already parsed SPS, then keep the
      * original one.

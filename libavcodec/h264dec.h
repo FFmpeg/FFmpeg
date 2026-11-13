@@ -571,6 +571,15 @@ typedef struct H264Context {
      * cropping */
     int width_from_caller;
     int height_from_caller;
+    int has_b_frames_from_caller;
+
+    struct {
+        uint32_t seen[MAX_SPS_COUNT + 1]; ///< includes the active SPS
+        int count;         ///< one past capacity once history is incomplete
+        int max_depth;     ///< highest depth saved over the decoder lifetime
+        int can_reset;     ///< no successful SPS setup since open or flush
+        uint32_t active_crc; ///< last successfully set up SPS payload
+    } sps_history;
 
     int enable_er;
     ERContext er;

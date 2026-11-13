@@ -375,6 +375,8 @@ int ff_h264_update_thread_context(AVCodecContext *dst,
     av_refstruct_replace(&h->ps.pps, h1->ps.pps);
     h->ps.sps = h1->ps.sps;
 
+    h->sps_history = h1->sps_history;
+
     if (need_reinit || !inited) {
         h->width     = h1->width;
         h->height    = h1->height;
@@ -1081,6 +1083,41 @@ static enum AVPixelFormat non_j_pixfmt(enum AVPixelFormat a)
     }
 }
 
+static void update_sps_depth(H264Context *h, const SPS *sps)
+{
+    const uint32_t crc = sps->payload_crc;
+    const int count = h->sps_history.count;
+    const int capacity = FF_ARRAY_ELEMS(h->sps_history.seen);
+    const int can_reset = h->sps_history.can_reset;
+    /* Once the list overflows, any SPS could be a replay. */
+    int known = count > capacity;
+    int depth = h->avctx->has_b_frames;
+
+    if (count && h->sps_history.active_crc == crc && !can_reset)
+        return;
+
+    h->sps_history.can_reset = 0;
+    if (count)
+        h->sps_history.max_depth = FFMAX(h->sps_history.max_depth, depth);
+    h->sps_history.active_crc = crc;
+
+    for (int i = 0; i < count && !known; i++)
+        known = h->sps_history.seen[i] == crc;
+    if (!known) {
+        if (count < capacity)
+            h->sps_history.seen[count] = crc;
+        h->sps_history.count++;
+    }
+
+    /* The output queue is empty until the first successful setup after a
+     * flush, so only then may the depth return to the caller's value. */
+    if (can_reset)
+        depth = h->has_b_frames_from_caller;
+    if (!sps->bitstream_restriction_flag && (known || !can_reset))
+        depth = FFMAX(depth, h->sps_history.max_depth);
+    h->avctx->has_b_frames = depth;
+}
+
 static int h264_init_ps(H264Context *h, const H264SliceContext *sl, int first_slice)
 {
     const SPS *sps;
@@ -1192,6 +1229,9 @@ static int h264_init_ps(H264Context *h, const H264SliceContext *sl, int first_sl
             return ret;
         }
     }
+
+    /* Do not change the depth history until the new setup succeeds. */
+    update_sps_depth(h, sps);
 
     return 0;
 }

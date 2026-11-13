@@ -100,6 +100,7 @@ typedef struct SPS {
     int bit_depth_chroma;                 ///< bit_depth_chroma_minus8 + 8
     int residual_color_transform_flag;    ///< residual_colour_transform_flag
     int constraint_set_flags;             ///< constraint_set[0-3]_flag
+    uint32_t payload_crc;                 ///< CRC of the SPS data excluding the NAL header
     uint8_t data[4096];
     size_t data_size;
 } SPS;
