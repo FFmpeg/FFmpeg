@@ -231,6 +231,7 @@ int ff_vaapi_decode_issue(AVCodecContext *avctx,
         AV_VAAPI_DRIVER_QUIRK_RENDER_PARAM_BUFFERS)
         ff_vaapi_decode_destroy_buffers(avctx, ctx->hwctx->display, pic);
 
+    ctx->last_surface = pic->output_surface;
     err = 0;
     goto exit;
 
@@ -710,6 +711,7 @@ int ff_vaapi_decode_init(AVCodecContext *avctx)
 
     ctx->va_config  = VA_INVALID_ID;
     ctx->va_context = VA_INVALID_ID;
+    ctx->last_surface = VA_INVALID_ID;
 
     err = ff_decode_get_hw_frames_ctx(avctx, AV_HWDEVICE_TYPE_VAAPI);
     if (err < 0)
@@ -754,6 +756,8 @@ int ff_vaapi_decode_uninit(AVCodecContext *avctx)
     VAStatus vas;
 
     if (ctx->va_context != VA_INVALID_ID) {
+        if (ctx->last_surface != VA_INVALID_ID)
+            vaSyncSurface(ctx->hwctx->display, ctx->last_surface);
         vas = vaDestroyContext(ctx->hwctx->display, ctx->va_context);
         if (vas != VA_STATUS_SUCCESS) {
             av_log(avctx, AV_LOG_ERROR, "Failed to destroy decode "

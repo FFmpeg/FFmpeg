@@ -48,6 +48,7 @@ typedef struct VAAPIDecodePicture {
 typedef struct VAAPIDecodeContext {
     VAConfigID            va_config;
     VAContextID           va_context;
+    VASurfaceID           last_surface;
 
     AVHWDeviceContext    *device;
     AVVAAPIDeviceContext *hwctx;
