@@ -305,6 +305,16 @@ Dictionary of 16-byte key ID => 16-byte key, both in hex, to decrypt files encry
 
 @end table
 
+@section dv
+
+When copying a DVCPRO50 recording whose second stereo pair starts late,
+set the input @option{probesize} and @option{analyzeduration} high enough to
+reach its first packet so that @option{-map} can select it.
+For raw DV output with all streams mapped from a seekable file, also use
+@option{-ss 0} before @option{-i} to return to the beginning after probing.
+To preserve the original embedded audio and slot layout in raw DV output,
+use @code{-map 0:v -c:v copy}.
+
 @section dvdvideo
 
 DVD-Video demuxer, powered by libdvdnav and libdvdread.

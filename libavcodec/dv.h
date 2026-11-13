@@ -27,6 +27,8 @@
 #ifndef AVCODEC_DV_H
 #define AVCODEC_DV_H
 
+#include <stdint.h>
+
 enum DVSectionType {
     DV_SECT_HEADER  = 0x1f,
     DV_SECT_SUBCODE = 0x3f,
@@ -49,6 +51,26 @@ enum DVPackType {
     DV_VIDEO_RECTIME = 0x63,
     DV_UNKNOWN_PACK  = 0xff,
 };
+
+/**
+ * Check the display select mode of a VAUX source control pack for 16:9.
+ *
+ * @param apt track application ID from the DIF header, 0 for IEC 61834
+ * @param vsc VAUX source control pack
+ */
+static inline int ff_dv_is_16_9(int apt, const uint8_t *vsc)
+{
+    int disp  = vsc[2] & 0x07;
+    int bcsys = vsc[3] & 0x03;
+
+    /* IEC 61834-4 9.2: DISP 010 is 16:9 squeeze with BCSYS 0 and
+     * 14:9 letterbox with BCSYS 1; DISP 111 with BCSYS 1 is 16:9
+     * anamorphic. Keep the IEC DISP 111 fallback for older streams.
+     * SMPTE 314M and 370M only define 16:9 squeeze. */
+    if (disp == 2)
+        return apt || bcsys != 1;
+    return !apt && disp == 7;
+}
 
 #define DV_PROFILE_IS_HD(p) ((p)->video_stype & 0x10)
 #define DV_PROFILE_IS_1080i50(p) (((p)->video_stype == 0x14) && ((p)->dsf == 1))

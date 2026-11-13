@@ -656,8 +656,7 @@ static int dvvideo_decode_frame(AVCodecContext *avctx, AVFrame *frame,
     vsc_pack = buf + 80 * 5 + 48 + 5;
     if (*vsc_pack == DV_VIDEO_CONTROL) {
         apt    = buf[4] & 0x07;
-        is16_9 = (vsc_pack[2] & 0x07) == 0x02 ||
-                 (!apt && (vsc_pack[2] & 0x07) == 0x07);
+        is16_9 = ff_dv_is_16_9(apt, vsc_pack);
         ff_set_sar(avctx, s->sys->sar[is16_9]);
     }
 
