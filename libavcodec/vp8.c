@@ -211,7 +211,7 @@ int update_dimensions(VP8Context *s, int width, int height, int is_vp7)
         if (ret < 0)
             return ret;
 
-        dim_reset = (s->macroblocks_base != NULL);
+        dim_reset = 1;
     }
 
     if ((s->pix_fmt == AV_PIX_FMT_NONE || dim_reset) &&
