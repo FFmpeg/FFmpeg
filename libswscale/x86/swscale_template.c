@@ -38,6 +38,12 @@
 #endif
 #define MOVNTQ(a,b)  REAL_MOVNTQ(a,b)
 
+#define REAL_NEXT_PIXEL_BLOCK(dstw, index) \
+    "add       $8, "#index"     \n\t"\
+    "cmp   "dstw", "#index"     \n\t"\
+    " jb       1b               \n\t"
+#define NEXT_PIXEL_BLOCK(dstw, index)  REAL_NEXT_PIXEL_BLOCK(dstw, index)
+
 #define YSCALEYUV2PACKEDX_UV \
     __asm__ volatile(\
         "xor                %%"FF_REG_a", %%"FF_REG_a"  \n\t"\
@@ -250,9 +256,7 @@
     MOVNTQ(   q2, 16(dst, index, 4))\
     MOVNTQ(   q3, 24(dst, index, 4))\
 \
-    "add      $8, "#index"      \n\t"\
-    "cmp  "dstw", "#index"      \n\t"\
-    " jb      1b                \n\t"
+    NEXT_PIXEL_BLOCK(dstw, index)
 #define WRITEBGR32(dst, dstw, index, b, g, r, a, q0, q2, q3, t)  REAL_WRITEBGR32(dst, dstw, index, b, g, r, a, q0, q2, q3, t)
 
 static void RENAME(yuv2rgb32_X_ar)(SwsContext *c, const int16_t *lumFilter,
@@ -369,9 +373,7 @@ static void RENAME(yuv2bgr32_X)(SwsContext *c, const int16_t *lumFilter,
     MOVNTQ(%%mm2,  (dst, index, 2))\
     MOVNTQ(%%mm1, 8(dst, index, 2))\
 \
-    "add             $8, "#index"   \n\t"\
-    "cmp         "dstw", "#index"   \n\t"\
-    " jb             1b             \n\t"
+    NEXT_PIXEL_BLOCK(dstw, index)
 #define WRITERGB16(dst, dstw, index)  REAL_WRITERGB16(dst, dstw, index)
 
 static void RENAME(yuv2rgb565_X_ar)(SwsContext *c, const int16_t *lumFilter,
@@ -446,9 +448,7 @@ static void RENAME(yuv2rgb565_X)(SwsContext *c, const int16_t *lumFilter,
     MOVNTQ(%%mm2,  (dst, index, 2))\
     MOVNTQ(%%mm1, 8(dst, index, 2))\
 \
-    "add             $8, "#index"   \n\t"\
-    "cmp         "dstw", "#index"   \n\t"\
-    " jb             1b             \n\t"
+    NEXT_PIXEL_BLOCK(dstw, index)
 #define WRITERGB15(dst, dstw, index)  REAL_WRITERGB15(dst, dstw, index)
 
 static void RENAME(yuv2rgb555_X_ar)(SwsContext *c, const int16_t *lumFilter,
@@ -596,9 +596,7 @@ static void RENAME(yuv2rgb555_X)(SwsContext *c, const int16_t *lumFilter,
 \
     "add      $24, "#dst"       \n\t"\
 \
-    "add       $8, "#index"     \n\t"\
-    "cmp   "dstw", "#index"     \n\t"\
-    " jb       1b               \n\t"
+    NEXT_PIXEL_BLOCK(dstw, index)
 
 #if COMPILE_TEMPLATE_MMXEXT
 #undef WRITEBGR24
@@ -672,9 +670,7 @@ static void RENAME(yuv2bgr24_X)(SwsContext *c, const int16_t *lumFilter,
     MOVNTQ(%%mm1, (dst, index, 2))\
     MOVNTQ(%%mm7, 8(dst, index, 2))\
 \
-    "add          $8, "#index"  \n\t"\
-    "cmp      "dstw", "#index"  \n\t"\
-    " jb          1b            \n\t"
+    NEXT_PIXEL_BLOCK(dstw, index)
 #define WRITEYUY2(dst, dstw, index)  REAL_WRITEYUY2(dst, dstw, index)
 
 static void RENAME(yuv2yuyv422_X_ar)(SwsContext *c, const int16_t *lumFilter,
