@@ -180,9 +180,11 @@ static int query_formats(AVFilterContext *ctx)
     if (s->tlut2 || !s->odepth)
         return ff_set_common_formats_from_list(ctx, all_pix_fmts);
 
-    ret = ff_formats_ref(ff_make_format_list(all_pix_fmts), &ctx->inputs[0]->outcfg.formats);
-    if (ret < 0)
-        return ret;
+    for (int i = 0; i < 2; i++) {
+        ret = ff_formats_ref(ff_make_format_list(all_pix_fmts), &ctx->inputs[i]->outcfg.formats);
+        if (ret < 0)
+            return ret;
+    }
 
     switch (s->odepth) {
     case 8:  pix_fmts = bit8_pix_fmts;  break;
