@@ -27,6 +27,9 @@
 #include "libavutil/x86/cpu.h"
 #include "libavcodec/snow_dwt.h"
 
+void ff_snow_vertical_compose97i_sse2(IDWTELEM *b0, IDWTELEM *b1, IDWTELEM *b2,
+                                      IDWTELEM *b3, IDWTELEM *b4, IDWTELEM *b5,
+                                      int width);
 void ff_snow_inner_add_yblock_ssse3(const uint8_t *obmc, const int obmc_stride,
                                     uint8_t **block, int b_w, int b_h, int src_x,
                                     int src_stride, IDWTELEM *const *lines,
@@ -341,9 +344,14 @@ av_cold void ff_dwt_init_x86(SnowDWTContext *c)
 #endif
     }
 #endif /* HAVE_INLINE_ASM */
+#if HAVE_SSE2_EXTERNAL
+    if (EXTERNAL_SSE2(cpuflags)) {
+        c->vertical_compose97i   = ff_snow_vertical_compose97i_sse2;
+    }
 #if HAVE_SSSE3_EXTERNAL
     if (EXTERNAL_SSSE3(cpuflags)) {
         c->inner_add_yblock = ff_snow_inner_add_yblock_ssse3;
     }
+#endif
 #endif
 }

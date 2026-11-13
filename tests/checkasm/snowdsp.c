@@ -41,7 +41,8 @@ do {                                                          \
 static void checkasm_check_vertical_compose97i(const SnowDWTContext *const snowdsp)
 {
     enum {
-        MAX_WIDTH = 2048, ///< arbitrary
+        MAX_WIDTH = 2048, ///< arbitrary, but must be divisible by a big power-of-two
+                          ///< for tail handling
     };
 
     declare_func_emms(AV_CPU_FLAG_MMXEXT, void, IDWTELEM *b0, IDWTELEM *b1, IDWTELEM *b2,

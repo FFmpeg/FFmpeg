@@ -19,12 +19,23 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#include <assert.h>
+
+#include "config.h"
+
 #include "libavutil/attributes.h"
 #include "libavutil/avassert.h"
 #include "libavutil/common.h"
 #include "libavutil/mem.h"
 #include "me_cmp.h"
 #include "snow_dwt.h"
+
+// Padding the buffers allows to avoid special tail handling in ASM routines
+// like vertical_compose97i.
+#define LINE_PADDING (ARCH_X86 * 16U)
+
+static_assert(!(LINE_PADDING % sizeof(IDWTELEM)),
+              "conversion from bytes to idwtelems needs to be adapted");
 
 int ff_slice_buffer_init(slice_buffer *buf, int line_count,
                          int max_allocated_lines, int line_width,
@@ -46,7 +57,7 @@ int ff_slice_buffer_init(slice_buffer *buf, int line_count,
     }
 
     for (i = 0; i < max_allocated_lines; i++) {
-        buf->data_stack[i] = av_malloc_array(line_width, sizeof(IDWTELEM));
+        buf->data_stack[i] = av_malloc_array(line_width + LINE_PADDING / sizeof(IDWTELEM), sizeof(IDWTELEM));
         if (!buf->data_stack[i]) {
             for (i--; i >=0; i--)
                 av_freep(&buf->data_stack[i]);
