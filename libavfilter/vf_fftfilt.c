@@ -95,6 +95,8 @@ AVFILTER_DEFINE_CLASS(fftfilt);
 static inline double lum(void *priv, double x, double y, int plane)
 {
     FFTFILTContext *s = priv;
+    if (!s->rdft_vdata[plane])
+        return 0;
     return s->rdft_vdata[plane][((int)x & (s->rdft_hlen[plane] - 1)) * s->rdft_vlen[plane] +
                                 ((int)y & (s->rdft_vlen[plane] - 1))];
 }
