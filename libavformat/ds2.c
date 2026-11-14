@@ -64,6 +64,7 @@ typedef struct DS2DemuxContext {
     int frame_format;
     int format_warned;
     int counter;          /* bytes remaining in current block payload */
+    int64_t size;         /* of the input */
     int64_t total_frames; /* total frame count from block headers */
     int64_t frames_read;  /* frames read so far */
     int resync_drop;      /* QP: partial frame orphaned at a re-sync block */
@@ -199,20 +200,25 @@ static int ds2_block_frames_held(const DS2DemuxContext *ctx,
  * It takes the rest from the next block if that block's anchor is where the
  * rest ends, and drops the frame at a re-sync block, whose anchor is elsewhere.
  * A block that states no frames passes up to its anchor's worth on to the
- * block after it. Where the file ends, the reader keeps the frame.
+ * block after it. Where the file ends, the reader keeps the frame. An error
+ * of the input is returned: it does not tell what the reader will do.
  */
 static int ds2_frame_dropped(AVFormatContext *s, int64_t pos, int format,
                              int need) {
     DS2DemuxContext *ctx = s->priv_data;
     AVIOContext *pb = ctx->pb;
     uint8_t hdr[DSS_AUDIO_BLOCK_HEADER_SIZE];
-    int copy;
+    int copy, ret;
 
     while (need > 0) {
         pos += DSS_BLOCK_SIZE;
-        if (avio_seek(pb, pos, SEEK_SET) < 0 ||
-            avio_read(pb, hdr, sizeof(hdr)) != sizeof(hdr))
-            return 0;
+        ret = dss_seek_to(pb, pos);
+        if (ret >= 0) {
+            ret = avio_read(pb, hdr, sizeof(hdr));
+            ret = ret == sizeof(hdr) ? 0 : dss_read_error(pb, ret);
+        }
+        if (ret < 0)
+            return ret == AVERROR_EOF ? 0 : ret;
         if ((copy = dss_header_copy_blocks(hdr))) {
             pos += (copy - 1) * DSS_BLOCK_SIZE;
             continue;
@@ -225,27 +231,41 @@ static int ds2_frame_dropped(AVFormatContext *s, int64_t pos, int format,
     return 0;
 }
 
+/* The bytes of the block at pos that the input holds. */
+static int ds2_block_len(const DS2DemuxContext *ctx, int64_t pos) {
+    return av_clip64(ctx->size - pos, 0, DSS_BLOCK_SIZE);
+}
+
 /*
  * Read the header of the block at pos, and in QP7, where the frame sizes are
- * in the payload, the rest of its len bytes.
+ * in the payload, the rest of its len bytes. Returns the bytes of the block
+ * that the file holds, AVERROR_EOF where no block starts, or the error of the
+ * input.
  */
 static int ds2_read_block(AVFormatContext *s, int64_t pos, uint8_t *buf,
                           int len, int *format) {
-    AVIOContext *pb = ((DS2DemuxContext *)s->priv_data)->pb;
+    DS2DemuxContext *ctx = s->priv_data;
+    AVIOContext *pb = ctx->pb;
+    int ret;
 
-    if (len < DSS_AUDIO_BLOCK_HEADER_SIZE ||
-        avio_seek(pb, pos, SEEK_SET) < 0 ||
-        avio_read(pb, buf, DSS_AUDIO_BLOCK_HEADER_SIZE) !=
-            DSS_AUDIO_BLOCK_HEADER_SIZE)
+    if (len < DSS_AUDIO_BLOCK_HEADER_SIZE)
         return AVERROR_EOF;
-    len -= DSS_AUDIO_BLOCK_HEADER_SIZE;
+    if ((ret = dss_seek_to(pb, pos)) < 0)
+        return ret;
+    ret = avio_read(pb, buf, DSS_AUDIO_BLOCK_HEADER_SIZE);
+    if (ret != DSS_AUDIO_BLOCK_HEADER_SIZE)
+        return dss_read_error(pb, ret);
     if (dss_header_copy_blocks(buf))
-        return 0;
+        return len;
     ds2_block_format(format, buf);
-    if (buf[4] == DSS_ACODEC_QP7 &&
-        avio_read(pb, buf + DSS_AUDIO_BLOCK_HEADER_SIZE, len) != len)
-        return AVERROR_EOF;
-    return 0;
+    if (buf[4] == DSS_ACODEC_QP7) {
+        int want = len - DSS_AUDIO_BLOCK_HEADER_SIZE;
+        int got  = avio_read(pb, buf + DSS_AUDIO_BLOCK_HEADER_SIZE, want);
+
+        if (got != want)
+            return dss_read_error(pb, got);
+    }
+    return len;
 }
 
 /*
@@ -255,16 +275,25 @@ static int ds2_read_block(AVFormatContext *s, int64_t pos, uint8_t *buf,
 static int ds2_block_frames_read(AVFormatContext *s, int64_t pos,
                                  const uint8_t *buf, int size) {
     int need, n = ds2_block_frames_held(s->priv_data, buf, size, &need);
+    int ret;
 
-    if (need && ds2_frame_dropped(s, pos, buf[4], need))
-        n--;
+    if (need) {
+        ret = ds2_frame_dropped(s, pos, buf[4], need);
+        if (ret < 0)
+            return ret;
+        n -= ret;
+    }
     return n;
 }
 
+/*
+ * Frames in the file, or 0 if the input cannot seek. An error of the input
+ * is returned rather than the frames counted up to it.
+ */
 static int64_t ds2_count_total_frames(AVFormatContext *s) {
     DS2DemuxContext *ctx = s->priv_data;
     AVIOContext *pb = ctx->pb;
-    int64_t size = avio_size(pb), total = 0, pos;
+    int64_t size = ctx->size, total = 0, pos;
     uint8_t buf[DSS_BLOCK_SIZE];
     int copy, len, n, format = ctx->format_type;
 
@@ -274,14 +303,18 @@ static int64_t ds2_count_total_frames(AVFormatContext *s) {
         return AVERROR_INVALIDDATA;
 
     for (pos = ctx->header_size; pos < size; pos += DSS_BLOCK_SIZE) {
-        len = FFMIN(size - pos, DSS_BLOCK_SIZE);
-        if (ds2_read_block(s, pos, buf, len, &format) < 0)
+        len = ds2_read_block(s, pos, buf, ds2_block_len(ctx, pos), &format);
+        if (len == AVERROR_EOF)
             break;
+        if (len < 0)
+            return len;
         if ((copy = dss_header_copy_blocks(buf))) {
             pos += (copy - 1) * DSS_BLOCK_SIZE;
             continue;
         }
         n = ds2_block_frames_read(s, pos, buf, len);
+        if (n < 0)
+            return n;
         if (n > 0 || (buf[4] < 8 && dss_block_frames(buf)))
             ctx->formats |= 1 << buf[4];
         total += n;
@@ -308,8 +341,11 @@ static int ds2_first_format(AVFormatContext *s) {
     }
 
     for (;; pos += DSS_BLOCK_SIZE) {
-        if (avio_seek(pb, pos, SEEK_SET) < 0)
+        ret = dss_seek_to(pb, pos);
+        if (ret == AVERROR_EOF)
             break;
+        if (ret < 0)
+            return ret;
         ret = avio_read(pb, hdr, sizeof(hdr));
         if (ret < 0 && ret != AVERROR_EOF)
             return ret;
@@ -335,6 +371,12 @@ static int ds2_first_format(AVFormatContext *s) {
     return first >= 0 ? first : DSS_ACODEC_QP;
 }
 
+/* Skip bytes of the input. Past its end this gives AVERROR_EOF or leaves that
+ * to the next read; an error of the input is returned as it is. */
+static int ds2_skip(AVIOContext *pb, int len) {
+    return dss_seek_to(pb, avio_tell(pb) + len);
+}
+
 static int ds2_load_block(AVFormatContext *s, int in_frame_offset) {
     DS2DemuxContext *ctx = s->priv_data;
     AVIOContext *pb = ctx->pb;
@@ -347,11 +389,12 @@ static int ds2_load_block(AVFormatContext *s, int in_frame_offset) {
     for (;;) {
         ret = avio_read(pb, hdr, sizeof(hdr));
         if (ret != DSS_AUDIO_BLOCK_HEADER_SIZE)
-            return ret < 0 ? ret : AVERROR_EOF;
+            return dss_read_error(pb, ret);
         if (!(copy = dss_header_copy_blocks(hdr)))
             break;
-        if (avio_skip(pb, copy * DSS_BLOCK_SIZE - DSS_AUDIO_BLOCK_HEADER_SIZE) < 0)
-            return AVERROR_EOF;
+        ret = ds2_skip(pb, copy * DSS_BLOCK_SIZE - DSS_AUDIO_BLOCK_HEADER_SIZE);
+        if (ret < 0)
+            return ret;
     }
 
     ds2_block_format(&ctx->block_format, hdr);
@@ -382,8 +425,8 @@ static int ds2_load_block(AVFormatContext *s, int in_frame_offset) {
                   (in_frame_offset && in_frame_offset + anchor == ctx->frame_size);
         if (!aligned) {
             ctx->resync_drop = 1;
-            if (anchor > 0 && avio_skip(pb, anchor) < 0)
-                return AVERROR_EOF;
+            if (anchor > 0 && (ret = ds2_skip(pb, anchor)) < 0)
+                return ret;
             ctx->counter = DS2_BLOCK_PAYLOAD_SIZE - anchor;
             return 0;
         }
@@ -402,13 +445,29 @@ static int ds2_load_block(AVFormatContext *s, int in_frame_offset) {
 static int ds2_next_block(AVFormatContext *s, int in_frame_offset) {
     DS2DemuxContext *ctx = s->priv_data;
     int64_t in_block = avio_tell(ctx->pb) % DSS_BLOCK_SIZE;
+    int ret;
 
     ctx->counter = 0;
     ctx->resync_drop = 0;
-    if (in_block > 0 && avio_skip(ctx->pb, DSS_BLOCK_SIZE - in_block) < 0)
-        return AVERROR_EOF;
+    if (in_block > 0 &&
+        (ret = ds2_skip(ctx->pb, DSS_BLOCK_SIZE - in_block)) < 0)
+        return ret;
 
     return ds2_load_block(s, in_frame_offset);
+}
+
+/* Start over from the first block. The first read loads it: a file cut out
+ * of a longer recording can start with the tail of a frame, before the
+ * block's anchor. */
+static int ds2_rewind(AVFormatContext *s) {
+    DS2DemuxContext *ctx = s->priv_data;
+
+    ctx->frames_read  = 0;
+    ctx->frames_out   = 0;
+    ctx->counter      = 0;
+    ctx->blk_frames   = 0;
+    ctx->block_format = ctx->format_type;
+    return dss_seek_to(ctx->pb, ctx->header_size);
 }
 
 static int ds2_open_dss(AVFormatContext *s) {
@@ -508,6 +567,7 @@ static int ds2_read_header(AVFormatContext *s) {
 
     ctx->accept = 1 << DSS_ACODEC_QP | 1 << DSS_ACODEC_QP7;
     ctx->block_format = ctx->format_type;
+    ctx->size = avio_size(pb);
     ret64 = ds2_count_total_frames(s);
     if (ret64 < 0)
         return (int)ret64;
@@ -558,7 +618,7 @@ static int ds2_read_header(AVFormatContext *s) {
         int64_t total_duration = av_rescale(ctx->total_frames * samples_per_frame,
                                             AV_TIME_BASE, st->codecpar->sample_rate);
         int frame_bytes = DS2_QP_FRAME_SIZE;
-        int64_t file_size = avio_size(pb);
+        int64_t file_size = ctx->size;
 
         st->duration = nb_samples;
         s->duration  = av_rescale_q(nb_samples, (AVRational){1, st->codecpar->sample_rate},
@@ -572,16 +632,7 @@ static int ds2_read_header(AVFormatContext *s) {
         st->codecpar->bit_rate = s->bit_rate;
     }
 
-    /* Let the first read load the block: a file cut out of a longer recording
-     * can start with the tail of a frame, before the block's anchor. */
-    if ((ret64 = avio_seek(pb, ctx->header_size, SEEK_SET)) < 0)
-        return (int)ret64;
-    ctx->frames_read = 0;
-    ctx->frames_out  = 0;
-    ctx->counter     = 0;
-    ctx->blk_frames  = 0;
-
-    return 0;
+    return ds2_rewind(s);
 }
 
 static int ds2_qp_read_frame(AVFormatContext *s, AVPacket *pkt) {
@@ -638,8 +689,10 @@ static int ds2_qp_read_frame(AVFormatContext *s, AVPacket *pkt) {
             pkt->pos = avio_tell(ctx->pb);
         ret = avio_read(ctx->pb, pkt->data + offset, to_read);
         if (ret < to_read) {
-            if (ret < 0 && ret != AVERROR_EOF)
-                return ret;
+            int err = dss_read_error(ctx->pb, ret);
+
+            if (err != AVERROR_EOF)
+                return err;
             if (ret > 0)
                 offset += ret;
             if (!offset)
@@ -709,7 +762,7 @@ static int ds2_read_seek(AVFormatContext *s, int stream_index,
                          int64_t timestamp, int flags) {
     DS2DemuxContext *ctx = s->priv_data;
     int64_t ret, seekto, target = timestamp / DS2_QP_SAMPLES_PER_FRAME, frames = 0;
-    int64_t last = -1, last_frames = 0, size = avio_size(ctx->pb);
+    int64_t last = -1, last_frames = 0;
     uint8_t buf[DSS_BLOCK_SIZE];
     int copy, frame_count, len, format = ctx->format_type, last_format = -1;
 
@@ -734,23 +787,30 @@ static int ds2_read_seek(AVFormatContext *s, int stream_index,
     }
 
     /* Find the block in which the target frame starts, or past the end the
-     * last block that holds frames. */
+     * last block that holds frames. Only the end of the input ends the scan:
+     * an error of the input does not tell where the target is. */
     for (seekto = ctx->header_size; ; seekto += DSS_BLOCK_SIZE) {
-        len = FFMIN(size - seekto, DSS_BLOCK_SIZE);
-        ret = ds2_read_block(s, seekto, buf, len, &format);
-        if (ret < 0) {
-            if (last < 0)
-                return ret;
+        len = ds2_read_block(s, seekto, buf, ds2_block_len(ctx, seekto),
+                             &format);
+        if (len == AVERROR_EOF && last >= 0) {
             seekto = last;
             frames = last_frames;
             format = last_format;
             break;
+        }
+        if (len < 0) {
+            ret = len;
+            goto fail;
         }
         if ((copy = dss_header_copy_blocks(buf))) {
             seekto += (copy - 1) * DSS_BLOCK_SIZE;
             continue;
         }
         frame_count = ds2_block_frames_read(s, seekto, buf, len);
+        if (frame_count < 0) {
+            ret = frame_count;
+            goto fail;
+        }
         if (frames + frame_count > target)
             break;
         if (frame_count) {
@@ -763,9 +823,9 @@ static int ds2_read_seek(AVFormatContext *s, int stream_index,
 
     /* The next read loads this block and starts at its anchor, skipping the
      * tail of a frame that began in the previous block. */
-    ret = avio_seek(ctx->pb, seekto, SEEK_SET);
+    ret = dss_seek_to(ctx->pb, seekto);
     if (ret < 0)
-        return ret;
+        goto fail;
     ctx->frames_read = frames;
     ctx->frames_out  = 0;
     for (frames = 0; frames < ctx->frames_read; frames++)
@@ -776,6 +836,12 @@ static int ds2_read_seek(AVFormatContext *s, int stream_index,
     ctx->block_format = format;
 
     return 0;
+
+fail:
+    /* The scan moved the input: leave the reader at the first block, where
+     * it and the input agree, rather than part way through a frame. */
+    ds2_rewind(s);
+    return ret;
 }
 
 static int ds2_read_close(AVFormatContext *s) {

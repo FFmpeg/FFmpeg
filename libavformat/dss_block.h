@@ -121,4 +121,16 @@ static inline int dss_seek_to(AVIOContext *pb, int64_t pos)
     return ret;
 }
 
+/* What ended a read before all its bytes: the error of the input, which
+ * avio_read() keeps to itself when some bytes came first, or else the end of
+ * the input. */
+static inline int dss_read_error(AVIOContext *pb, int ret)
+{
+    if (ret < 0 && ret != AVERROR_EOF)
+        return ret;
+    if (pb->error < 0 && pb->error != AVERROR_EOF)
+        return pb->error;
+    return AVERROR_EOF;
+}
+
 #endif /* AVFORMAT_DSS_BLOCK_H */
