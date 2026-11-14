@@ -487,9 +487,10 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *in)
         int i;
 
         out = get_palette_frame(ctx);
-        out->pts = in->pts;
+        if (out)
+            out->pts = in->pts;
         av_frame_free(&in);
-        ret = ff_filter_frame(ctx->outputs[0], out);
+        ret = out ? ff_filter_frame(ctx->outputs[0], out) : AVERROR(ENOMEM);
         for (i = 0; i < HIST_SIZE; i++)
             av_freep(&s->histogram[i].entries);
         av_freep(&s->refs);
