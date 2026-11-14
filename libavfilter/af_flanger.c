@@ -95,6 +95,11 @@ static int config_input(AVFilterLink *inlink)
 
     s->max_samples = (s->delay_min + s->delay_depth) * inlink->sample_rate + 2.5;
     s->lfo_length  = FFMIN(inlink->sample_rate / s->speed, INT_MAX);
+    if (s->lfo_length < 1) {
+        av_log(ctx, AV_LOG_ERROR, "Speed %g is above the sample rate of %d.\n",
+               s->speed, inlink->sample_rate);
+        return AVERROR(EINVAL);
+    }
     s->delay_last  = av_calloc(inlink->ch_layout.nb_channels, sizeof(*s->delay_last));
     s->lfo         = av_calloc(s->lfo_length, sizeof(*s->lfo));
     if (!s->lfo || !s->delay_last)
