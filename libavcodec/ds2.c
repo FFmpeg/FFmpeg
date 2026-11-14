@@ -821,6 +821,15 @@ static int ds2_decode_frame(AVCodecContext *avctx, AVFrame *frame,
 
     ds2_qp_deemphasis_frame(p, p->frame_buf, DS2_QP_FRAME_SAMPLES);
 
+    /* Malformed frames can overflow the excitation/filter history. Do not
+     * convert NaNs to integers or retain a non-finite state for later frames. */
+    for (i = 0; i < DS2_QP_FRAME_SAMPLES; i++) {
+        if (!isfinite(p->frame_buf[i])) {
+            ds2_reset_state(p);
+            return AVERROR_INVALIDDATA;
+        }
+    }
+
     /* Convert to int16 (truncate toward zero, matching ds2decode.py) */
     for (i = 0; i < DS2_QP_FRAME_SAMPLES; i++) {
         double sample = p->frame_buf[i];
