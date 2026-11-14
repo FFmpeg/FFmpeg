@@ -208,7 +208,7 @@ static int config_output(AVFilterLink *outlink)
     int i;
 
     for (i = 0; i < s->nb_echoes; i++) {
-        s->samples[i] = s->delay[i] * outlink->sample_rate / 1000.0;
+        s->samples[i] = FFMIN(s->delay[i] * outlink->sample_rate / 1000.0, INT_MAX);
         s->max_samples = FFMAX(s->max_samples, s->samples[i]);
         volume += s->decay[i];
     }
