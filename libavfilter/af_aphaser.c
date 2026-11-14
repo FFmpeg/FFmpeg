@@ -179,7 +179,7 @@ static int config_output(AVFilterLink *outlink)
         return AVERROR(EINVAL);
     }
     s->delay_buffer = av_calloc(s->delay_buffer_length, sizeof(*s->delay_buffer) * inlink->ch_layout.nb_channels);
-    s->modulation_buffer_length = inlink->sample_rate / s->speed + 0.5;
+    s->modulation_buffer_length = FFMIN(inlink->sample_rate / s->speed + 0.5, INT_MAX);
     s->modulation_buffer = av_malloc_array(s->modulation_buffer_length, sizeof(*s->modulation_buffer));
 
     if (!s->modulation_buffer || !s->delay_buffer)
