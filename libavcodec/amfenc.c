@@ -950,18 +950,25 @@ int ff_amf_receive_packet(AVCodecContext *avctx, AVPacket *avpkt)
             ret = amf_copy_buffer(avctx, avpkt, buffer);
             buffer->pVtbl->Release(buffer);
 
-            AMF_RETURN_IF_FALSE(ctx, ret >= 0, ret, "amf_copy_buffer() failed with error %d\n", ret);
+            if (ret < 0) {
+                av_log(ctx, AV_LOG_ERROR, "amf_copy_buffer() failed with error %d\n", ret);
+                goto fail;
+            }
 
             if (ctx->delayed_drain) { // try to resubmit drain
                 res = ctx->encoder->pVtbl->Drain(ctx->encoder);
                 if (res != AMF_INPUT_FULL) {
+                    AMF_RETURN_IF_FALSE(ctx, res == AMF_OK, AVERROR_UNKNOWN, "Repeated Drain() failed with error %d\n", res);
                     ctx->delayed_drain = 0;
                     ctx->eof = 1; // drain started
-                    AMF_RETURN_IF_FALSE(ctx, res == AMF_OK, AVERROR_UNKNOWN, "Repeated Drain() failed with error %d\n", res);
                 } else {
                     av_log(avctx, AV_LOG_WARNING, "Data acquired but delayed drain submission got AMF_INPUT_FULL- should not happen\n");
                 }
             }
+        } else if (res_query != AMF_OK && res_query != AMF_REPEAT && res_query != AMF_EOF) {
+            av_log(ctx, AV_LOG_ERROR, "QueryOutput() failed with error %d\n", res_query);
+            ret = AVERROR_UNKNOWN;
+            goto fail;
         } else if (ctx->delayed_drain || (ctx->eof && res_query != AMF_EOF) || (ctx->hwsurfaces_in_queue >= ctx->hwsurfaces_in_queue_max) || surface) {
             block_and_wait = 1;
             // Only sleep if the driver doesn't support waiting in QueryOutput()
@@ -989,37 +996,41 @@ int ff_amf_receive_packet(AVCodecContext *avctx, AVPacket *avpkt)
 
                 // Need to free up space in the encoder queue.
                 // The number of retrieved outputs is limited currently to 21
-                amf_query_output(avctx, &buffer);
+                res_query = amf_query_output(avctx, &buffer);
                 if (buffer != NULL) {
                     ret = av_fifo_write(ctx->output_list, &buffer, 1);
                     if (ret < 0) {
                         AMF_IFACE_CALL(buffer, Release);
-                        amf_discard_input_surface(ctx, surface);
-                        return ret;
+                        goto fail;
                     }
+                } else if (res_query != AMF_OK && res_query != AMF_REPEAT) {
+                    av_log(ctx, AV_LOG_ERROR, "QueryOutput() failed with error %d\n", res_query);
+                    ret = AVERROR_UNKNOWN;
+                    goto fail;
                 }
             } while(res == AMF_INPUT_FULL);
 
             if (res != AMF_OK && res != AMF_NEED_MORE_INPUT) {
-                amf_discard_input_surface(ctx, surface);
                 av_log(avctx, AV_LOG_ERROR, "SubmitInput() failed with error %d\n", res);
-                return AVERROR_UNKNOWN;
+                ret = AVERROR_UNKNOWN;
+                goto fail;
             }
             surface->pVtbl->Release(surface);
-            if (res == AMF_INPUT_FULL) {
-                av_log(avctx, AV_LOG_WARNING, "Data acquired but delayed SubmitInput returned AMF_INPUT_FULL- should not happen\n");
-            } else {
 
-                ret = av_fifo_write(ctx->timestamp_list, &pts, 1);
+            ret = av_fifo_write(ctx->timestamp_list, &pts, 1);
 
-                ctx->submitted_frame++;
+            ctx->submitted_frame++;
 
-                if (ret < 0)
-                    return ret;
-            }
+            if (ret < 0)
+                return ret;
         }
         ret = 0;
     }
+    return ret;
+
+fail:
+    if (surface)
+        amf_discard_input_surface(ctx, surface);
     return ret;
 }
 
