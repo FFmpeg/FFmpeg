@@ -159,6 +159,8 @@ static int open_filter_param(FilterParam *f, int width, int height, unsigned int
                                            width, height, AV_PIX_FMT_GRAY8,
                                            sws_flags, &sws_f, NULL, NULL);
     sws_freeVec(vec);
+    if (!f->pre_filter_context)
+        return AVERROR(EINVAL);
 
     vec = sws_getGaussianVec(f->strength, 5.0);
     for (i = 0; i < COLOR_DIFF_COEFF_SIZE; i++) {
