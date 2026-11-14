@@ -45,6 +45,7 @@ typedef struct FlangerContext {
     int delay_buf_pos;
     double *delay_last;
     float *lfo;
+    int *channel_lfo_offset;
     int lfo_length;
     int lfo_pos;
 } FlangerContext;
@@ -109,6 +110,12 @@ static int config_input(AVFilterLink *inlink)
                            rint(s->delay_min * inlink->sample_rate),
                            s->max_samples - 2., 3 * M_PI_2);
 
+    s->channel_lfo_offset = av_calloc(inlink->ch_layout.nb_channels, sizeof(*s->channel_lfo_offset));
+    if (!s->channel_lfo_offset)
+        return AVERROR(ENOMEM);
+    for (int chan = 0; chan < inlink->ch_layout.nb_channels; chan++)
+        s->channel_lfo_offset[chan] = (int64_t)(chan * (double)s->lfo_length * s->channel_phase + .5) % s->lfo_length;
+
     return av_samples_alloc_array_and_samples(&s->delay_buffer, NULL,
                                               inlink->ch_layout.nb_channels, s->max_samples,
                                               inlink->format, 0);
@@ -142,8 +149,7 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *frame)
             double delayed_0, delayed_1;
             double delayed;
             double in, out;
-            int channel_phase = chan * s->lfo_length * s->channel_phase + .5;
-            double delay = s->lfo[(s->lfo_pos + channel_phase) % s->lfo_length];
+            double delay = s->lfo[((unsigned)s->lfo_pos + s->channel_lfo_offset[chan]) % s->lfo_length];
             int int_delay = (int)delay;
             double frac_delay = modf(delay, &delay);
             double *delay_buffer = (double *)s->delay_buffer[chan];
@@ -184,6 +190,7 @@ static av_cold void uninit(AVFilterContext *ctx)
     FlangerContext *s = ctx->priv;
 
     av_freep(&s->lfo);
+    av_freep(&s->channel_lfo_offset);
     av_freep(&s->delay_last);
 
     if (s->delay_buffer)
