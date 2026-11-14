@@ -207,7 +207,7 @@ static int load_mask(uint8_t **mask, int *w, int *h,
                      const char *filename, void *log_ctx)
 {
     int ret;
-    uint8_t *gray_data[4];
+    uint8_t *gray_data[4] = { NULL };
     AVFrame *src_frame;
     int gray_linesize[4];
 
