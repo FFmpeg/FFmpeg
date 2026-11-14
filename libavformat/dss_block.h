@@ -23,7 +23,10 @@
 
 #include <stdint.h>
 
+#include "libavutil/error.h"
 #include "libavutil/macros.h"
+
+#include "avio.h"
 
 #define DSS_ACODEC_DSS_SP             0x0    /* SP mode */
 #define DSS_ACODEC_DSS_SP_VR          0x1    /* SP mode, variable rate */
@@ -96,6 +99,26 @@ static inline int dss_header_copy_blocks(const uint8_t *header)
         (header[1] == 'e' && header[2] == 'n' && header[3] == 'c'))
         return FFMAX(header[0], 1);
     return 0;
+}
+
+/* A seek callback can report an operational error without setting pb->error.
+ * Some callbacks also reject positions at or past EOF. Preserve that case
+ * when the input size establishes that there is no data at the target. */
+static inline int dss_seek_to(AVIOContext *pb, int64_t pos)
+{
+    int64_t ret = avio_seek(pb, pos, SEEK_SET);
+    int64_t size;
+
+    if (ret >= 0)
+        return 0;
+    if (pb->error < 0)
+        return pb->error;
+    if (ret == AVERROR_EOF)
+        return ret;
+    size = avio_size(pb);
+    if (size >= 0 && pos >= size)
+        return AVERROR_EOF;
+    return ret;
 }
 
 #endif /* AVFORMAT_DSS_BLOCK_H */
