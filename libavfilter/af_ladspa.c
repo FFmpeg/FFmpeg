@@ -355,13 +355,16 @@ static int connect_ports(AVFilterContext *ctx, AVFilterLink *link)
 
     s->nb_handles = s->nb_inputs == 1 && s->nb_outputs == 1 ? link->ch_layout.nb_channels : 1;
     s->handles    = av_calloc(s->nb_handles, sizeof(*s->handles));
-    if (!s->handles)
+    if (!s->handles) {
+        s->nb_handles = 0;
         return AVERROR(ENOMEM);
+    }
 
     for (i = 0; i < s->nb_handles; i++) {
         s->handles[i] = s->desc->instantiate(s->desc, link->sample_rate);
         if (!s->handles[i]) {
             av_log(ctx, AV_LOG_ERROR, "Could not instantiate plugin.\n");
+            s->nb_handles = i;
             return AVERROR_EXTERNAL;
         }
 
