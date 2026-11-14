@@ -432,6 +432,10 @@ static int config_output(AVFilterLink *outlink)
         tstr2 = av_strtok(p2, " ", &saveptr2);
         if (tstr2) {
             sscanf(tstr2, "%lf", &s->bands[i].delay);
+            if (!(s->bands[i].delay * outlink->sample_rate <= INT_MAX)) {
+                av_log(ctx, AV_LOG_ERROR, "invalid delay: %f\n", s->bands[i].delay);
+                return AVERROR(EINVAL);
+            }
             max_delay_size = FFMAX(max_delay_size, s->bands[i].delay * outlink->sample_rate);
 
             tstr2 = av_strtok(p2, " ", &saveptr2);
