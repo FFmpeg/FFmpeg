@@ -153,6 +153,8 @@ static int open_filter_param(FilterParam *f, int width, int height, unsigned int
 
     f->pre_filter_linesize = linesize;
     vec = sws_getGaussianVec(f->pre_filter_radius, f->quality);
+    if (!vec)
+        return AVERROR(ENOMEM);
     sws_f.lumH = sws_f.lumV = vec;
     sws_f.chrH = sws_f.chrV = NULL;
     f->pre_filter_context = sws_getContext(width, height, AV_PIX_FMT_GRAY8,
@@ -163,6 +165,8 @@ static int open_filter_param(FilterParam *f, int width, int height, unsigned int
         return AVERROR(EINVAL);
 
     vec = sws_getGaussianVec(f->strength, 5.0);
+    if (!vec)
+        return AVERROR(ENOMEM);
     for (i = 0; i < COLOR_DIFF_COEFF_SIZE; i++) {
         double d;
         int index = i-COLOR_DIFF_COEFF_SIZE/2 + vec->length/2;
@@ -175,6 +179,8 @@ static int open_filter_param(FilterParam *f, int width, int height, unsigned int
     sws_freeVec(vec);
 
     vec = sws_getGaussianVec(f->radius, f->quality);
+    if (!vec)
+        return AVERROR(ENOMEM);
     f->dist_width    = vec->length;
     f->dist_linesize = FFALIGN(vec->length, 8);
     f->dist_coeff    = av_malloc_array(f->dist_width, f->dist_linesize * sizeof(*f->dist_coeff));
