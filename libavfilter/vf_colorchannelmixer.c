@@ -230,10 +230,10 @@ static av_always_inline int filter_slice_rgba16_planar(AVFilterContext *ctx, voi
 
     for (i = slice_start; i < slice_end; i++) {
         for (j = 0; j < out->width; j++) {
-            const uint16_t rin = srcr[j];
-            const uint16_t gin = srcg[j];
-            const uint16_t bin = srcb[j];
-            const uint16_t ain = have_alpha ? srca[j] : 0;
+            const uint16_t rin = srcr[j] & ((1 << depth) - 1);
+            const uint16_t gin = srcg[j] & ((1 << depth) - 1);
+            const uint16_t bin = srcb[j] & ((1 << depth) - 1);
+            const uint16_t ain = have_alpha ? srca[j] & ((1 << depth) - 1) : 0;
             int rout, gout, bout;
             float lin;
 
