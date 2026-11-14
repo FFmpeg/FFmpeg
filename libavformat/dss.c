@@ -313,6 +313,7 @@ static int dss_read_metadata_string(AVFormatContext *s, unsigned int offset,
 }
 
 static int dss_read_packet(AVFormatContext *s, AVPacket *pkt);
+static int dss_seek_to(AVIOContext *pb, int64_t pos);
 
 /* Go back to the first audio block, where reading starts after the header. */
 static int dss_rewind(AVFormatContext *s)
@@ -426,15 +427,21 @@ static int dss_formats_mixed(AVFormatContext *s, int first)
     AVIOContext *pb = ctx->pb;
     uint8_t header[DSS_AUDIO_BLOCK_HEADER_SIZE];
     int64_t pos;
-    int copy, format;
+    int copy, format, ret;
 
     if (!(pb->seekable & AVIO_SEEKABLE_NORMAL))
         return 1;
 
     for (pos = ctx->dss_header_size; ; pos += DSS_BLOCK_SIZE) {
-        if (avio_seek(pb, pos, SEEK_SET) < 0 ||
-            avio_read(pb, header, sizeof(header)) != sizeof(header))
-            return 0;
+        ret = dss_seek_to(pb, pos);
+        if (ret < 0)
+            return ret == AVERROR_EOF ? 0 : ret;
+        ret = avio_read(pb, header, sizeof(header));
+        if (ret != sizeof(header)) {
+            if (pb->error < 0 && pb->error != AVERROR_EOF)
+                return pb->error;
+            return ret < 0 && ret != AVERROR_EOF ? ret : 0;
+        }
         if ((copy = dss_header_copy_blocks(header))) {
             pos += (copy - 1) * DSS_BLOCK_SIZE;
             continue;
@@ -508,6 +515,8 @@ static int dss_read_header(AVFormatContext *s)
         return format;
 
     ctx->mixed = dss_formats_mixed(s, dss_part_format(format));
+    if (ctx->mixed < 0)
+        return ctx->mixed;
 
     if (ctx->mixed && dss_part_format(format) >= 0) {
         if (ctx->extract != DS2_EXTRACT_ALL &&
