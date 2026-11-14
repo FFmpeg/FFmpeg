@@ -516,7 +516,8 @@ static int request_frame(AVFilterLink *outlink)
 
     r = ff_request_frame(inlink);
     if (r == AVERROR_EOF && !s->palette_pushed && s->nb_refs && s->stats_mode != STATS_MODE_SINGLE_FRAMES) {
-        r = ff_filter_frame(outlink, get_palette_frame(ctx));
+        AVFrame *out = get_palette_frame(ctx);
+        r = out ? ff_filter_frame(outlink, out) : AVERROR(ENOMEM);
         s->palette_pushed = 1;
         return r;
     }
