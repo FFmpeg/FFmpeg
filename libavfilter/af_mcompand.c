@@ -358,12 +358,16 @@ static int config_output(AVFilterLink *outlink)
             return AVERROR(ENOMEM);
 
         for (k = 0; k < FFMIN(nb_attacks / 2, outlink->ch_layout.nb_channels); k++) {
-            char *tstr3 = av_strtok(p3, ",", &saveptr3);
+            char *attack = av_strtok(p3, ",", &saveptr3);
+            char *decay  = av_strtok(NULL, ",", &saveptr3);
 
             p3 = NULL;
-            sscanf(tstr3, "%lf", &s->bands[i].attack_rate[k]);
-            tstr3 = av_strtok(p3, ",", &saveptr3);
-            sscanf(tstr3, "%lf", &s->bands[i].decay_rate[k]);
+            if (!attack || !decay) {
+                av_log(ctx, AV_LOG_ERROR, "attack rate or decay rate missing\n");
+                return AVERROR(EINVAL);
+            }
+            sscanf(attack, "%lf", &s->bands[i].attack_rate[k]);
+            sscanf(decay,  "%lf", &s->bands[i].decay_rate[k]);
 
             if (s->bands[i].attack_rate[k] > 1.0 / outlink->sample_rate) {
                 s->bands[i].attack_rate[k] = 1.0 - exp(-1.0 / (outlink->sample_rate * s->bands[i].attack_rate[k]));
