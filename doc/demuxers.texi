@@ -316,6 +316,16 @@ starts mid-frame or contains damaged frames, use @code{-f dra}. A
 
 Olympus, Philips and Grundig DSS and DS2 dictation demuxers.
 
+SP recordings are decoded by the @code{dss_sp} decoder, at 12000 Hz.
+
+A recording that changes between SP, variable-rate SP, LP and QP is decoded
+by the @code{dss_mixed} decoder, which passes each part to the decoder of its
+format. Its output sample rate changes with the format: 12000 Hz for SP,
+8000 Hz for LP and 16000 Hz for QP. Applications have to follow the
+@code{sample_rate} of each decoded frame. An input that cannot seek, such as
+a pipe, cannot be scanned for a change of format before it is read, so it is
+always read this way, even when the whole recording is in one format.
+
 @subsection Options
 
 @table @option
