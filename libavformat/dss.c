@@ -393,8 +393,11 @@ static int dss_first_format(AVFormatContext *s)
     }
 
     for (;; pos += DSS_BLOCK_SIZE) {
-        if (avio_seek(pb, pos, SEEK_SET) < 0)
+        ret = dss_seek_to(pb, pos);
+        if (ret == AVERROR_EOF)
             break;
+        if (ret < 0)
+            return ret;
         ret = avio_read(pb, header, DSS_AUDIO_BLOCK_HEADER_SIZE);
         if (ret < 0 && ret != AVERROR_EOF)
             return ret;
@@ -1051,8 +1054,13 @@ static int dss_qp_next_block(AVFormatContext *s, int in_frame)
     }
     if (in_frame ? in_frame + anchor != ctx->qp_frame_size : anchor) {
         ctx->qp_left = DSS_BLOCK_SIZE - DSS_AUDIO_BLOCK_HEADER_SIZE - anchor;
-        if (avio_skip(pb, anchor) < 0)
+        ret = dss_seek_to(pb, avio_tell(pb) + anchor);
+        if (ret < 0)
             ctx->qp_left = 0;
+        if (ret < 0 && ret != AVERROR_EOF) {
+            ctx->frames_left = 0;
+            return ret;
+        }
         return 1;
     }
     ctx->qp_left = DSS_BLOCK_SIZE - DSS_AUDIO_BLOCK_HEADER_SIZE;
@@ -1168,9 +1176,10 @@ static int dss_read_frame(AVFormatContext *s, AVPacket *pkt)
                                               "than one format");
                 return AVERROR_PATCHWELCOME;
             }
-            if (avio_seek(ctx->pb, ctx->block_pos + DSS_BLOCK_SIZE,
-                          SEEK_SET) < 0 ||
-                ffio_read_size(ctx->pb, header, sizeof(header)) < 0)
+            ret = dss_seek_to(ctx->pb, ctx->block_pos + DSS_BLOCK_SIZE);
+            if (ret < 0)
+                return ret;
+            if (ffio_read_size(ctx->pb, header, sizeof(header)) < 0)
                 return ctx->pb->error < 0 ? ctx->pb->error : AVERROR_EOF;
             if (dss_block_part(header) < 0)
                 return AVERROR_BUG;
