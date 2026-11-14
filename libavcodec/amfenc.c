@@ -886,15 +886,13 @@ int ff_amf_receive_packet(AVCodecContext *avctx, AVPacket *avpkt)
     int         ret;
     AMF_RESULT  res_query;
     AMFBuffer* buffer = NULL;
-    AVFrame    *frame = av_frame_alloc();
+    AVFrame    *frame = NULL;
     int         block_and_wait;
     int64_t     pts = 0;
     int output_delay = FFMAX(ctx->max_b_frames, 0) + ((avctx->flags & AV_CODEC_FLAG_LOW_DELAY) ? 0 : 1);
 
-    if (!ctx->encoder){
-        av_frame_free(&frame);
+    if (!ctx->encoder)
         return AVERROR(EINVAL);
-    }
     // check if some outputs are available
     av_fifo_read(ctx->output_list, &buffer, 1);
     if (buffer != NULL) { // return already retrieved output
@@ -903,6 +901,9 @@ int ff_amf_receive_packet(AVCodecContext *avctx, AVPacket *avpkt)
         return ret;
     }
 
+    frame = av_frame_alloc();
+    if (!frame)
+        return AVERROR(ENOMEM);
     ret = ff_encode_get_frame(avctx, frame);
     if(ret < 0){
         if(ret != AVERROR_EOF){
@@ -921,10 +922,12 @@ int ff_amf_receive_packet(AVCodecContext *avctx, AVPacket *avpkt)
                     if (res == AMF_INPUT_FULL) {
                         ctx->delayed_drain = 1; // input queue is full: resubmit Drain() in receive loop
                     } else {
-                        if (res == AMF_OK) {
-                            ctx->eof = 1; // drain started
+                        if (res != AMF_OK) {
+                            av_frame_free(&frame);
+                            av_log(ctx, AV_LOG_ERROR, "Drain() failed with error %d\n", res);
+                            return AVERROR_UNKNOWN;
                         }
-                        AMF_RETURN_IF_FALSE(ctx, res == AMF_OK, AVERROR_UNKNOWN, "Drain() failed with error %d\n", res);
+                        ctx->eof = 1; // drain started
                     }
                 }
             }
