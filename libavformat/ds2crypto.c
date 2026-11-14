@@ -33,6 +33,7 @@
 #include "avformat.h"
 #include "avio_internal.h"
 #include "ds2crypto.h"
+#include "dss_block.h"
 
 #define DS2_BLOCK_SIZE 512
 #define DS2_BLOCK_HEADER_SIZE 6
@@ -71,6 +72,7 @@ typedef struct DS2DecryptContext {
     uint8_t head[DS2_BLOCK_HEADER_SIZE];
     int64_t head_start;
     int head_len;
+    int error;                      /* of the source, for the next read */
 } DS2DecryptContext;
 
 static const uint32_t ds2_aes_rcon[10] = {
@@ -300,17 +302,26 @@ static int ds2_decrypt_read(void *opaque, uint8_t *buf, int buf_size)
     DS2DecryptContext *c = opaque;
     int total = 0, ret = AVERROR_EOF;
 
+    /* The source failed after bytes that the read before this one returned. */
+    if (c->error < 0) {
+        ret = c->error;
+        c->error = 0;
+        return ret;
+    }
+
     while (total < buf_size && (c->size < 0 || c->pos < c->size)) {
         int64_t start;
         int n;
 
         if (c->pos < c->header_size) {
-            if (avio_seek(c->src, c->pos, SEEK_SET) < 0)
+            if ((ret = dss_seek_to(c->src, c->pos)) < 0)
                 break;
             ret = avio_read(c->src, buf + total,
                             FFMIN(buf_size - total, c->header_size - c->pos));
-            if (ret <= 0)
+            if (ret <= 0) {
+                ret = dss_read_error(c->src, ret);
                 break;
+            }
             n = ret;
         } else {
             start = c->pos - (c->pos - c->header_size) % DS2_BLOCK_SIZE;
@@ -318,11 +329,12 @@ static int ds2_decrypt_read(void *opaque, uint8_t *buf, int buf_size)
              * the block, which a scan of the block headers does not need. */
             if (c->block_start != start &&
                 c->pos - start < DS2_BLOCK_HEADER_SIZE) {
-                if (avio_seek(c->src, c->pos, SEEK_SET) < 0)
+                int want = FFMIN(buf_size - total,
+                                 start + DS2_BLOCK_HEADER_SIZE - c->pos);
+
+                if ((ret = dss_seek_to(c->src, c->pos)) < 0)
                     break;
-                ret = avio_read(c->src, buf + total,
-                                FFMIN(buf_size - total,
-                                      start + DS2_BLOCK_HEADER_SIZE - c->pos));
+                ret = avio_read(c->src, buf + total, want);
                 if (ret > 0) {
                     if (c->head_start != start ||
                         c->head_len != c->pos - start) {
@@ -336,6 +348,8 @@ static int ds2_decrypt_read(void *opaque, uint8_t *buf, int buf_size)
                     c->pos += ret;
                     total  += ret;
                 }
+                if (ret != want)
+                    ret = dss_read_error(c->src, ret);
                 break;
             }
             if (c->block_start != start) {
@@ -346,13 +360,12 @@ static int ds2_decrypt_read(void *opaque, uint8_t *buf, int buf_size)
                     memcpy(c->block, c->head, have);
                 } else {
                     have = 0;
-                    if (avio_seek(c->src, start, SEEK_SET) < 0)
+                    if ((ret = dss_seek_to(c->src, start)) < 0)
                         break;
                 }
                 ret = avio_read(c->src, c->block + have, DS2_BLOCK_SIZE - have);
                 if (ret != DS2_BLOCK_SIZE - have) {
-                    if (ret >= 0)
-                        ret = AVERROR_EOF;
+                    ret = dss_read_error(c->src, ret);
                     break;
                 }
                 ds2_decrypt_record(&c->state, c->key_mode, c->block);
@@ -365,6 +378,11 @@ static int ds2_decrypt_read(void *opaque, uint8_t *buf, int buf_size)
         total  += n;
     }
 
+    /* Bytes read before the source failed are returned first, and its error
+     * by the next read: returned as a short read alone, a failed seek or an
+     * error after part of a block would pass for the end of the input. */
+    if (total && ret < 0 && ret != AVERROR_EOF)
+        c->error = ret;
     return total ? total : (ret < 0 ? ret : AVERROR_EOF);
 }
 
@@ -396,10 +414,11 @@ int ff_ds2_decrypt_open(AVFormatContext *s, const char *password,
         return AVERROR(EINVAL);
     }
 
-    avio_seek(s->pb, 0, SEEK_SET);
+    if ((ret = dss_seek_to(s->pb, 0)) < 0)
+        return ret;
     ret = avio_read(s->pb, hdr, sizeof(hdr));
     if (ret != sizeof(hdr))
-        return ret < 0 ? ret : AVERROR_EOF;
+        return dss_read_error(s->pb, ret);
 
     ret = ds2_parse_decrypt_descriptor(hdr, sizeof(hdr), &desc);
     if (ret < 0) {
