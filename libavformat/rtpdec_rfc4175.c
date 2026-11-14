@@ -231,7 +231,7 @@ static int rfc4175_handle_packet(AVFormatContext *ctx, PayloadContext *data,
 
         /* prevent ill-formed packets to write after buffer's end */
         copy_offset = (line * data->width + offset) * data->pgroup / data->xinc;
-        if (copy_offset + length > data->frame_size)
+        if (copy_offset + length > data->frame_size || !data->frame)
             goto invalid;
 
         dest = data->frame + copy_offset;
