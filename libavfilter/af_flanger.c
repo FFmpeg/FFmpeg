@@ -94,7 +94,7 @@ static int config_input(AVFilterLink *inlink)
     FlangerContext *s = ctx->priv;
 
     s->max_samples = (s->delay_min + s->delay_depth) * inlink->sample_rate + 2.5;
-    s->lfo_length  = inlink->sample_rate / s->speed;
+    s->lfo_length  = FFMIN(inlink->sample_rate / s->speed, INT_MAX);
     s->delay_last  = av_calloc(inlink->ch_layout.nb_channels, sizeof(*s->delay_last));
     s->lfo         = av_calloc(s->lfo_length, sizeof(*s->lfo));
     if (!s->lfo || !s->delay_last)
