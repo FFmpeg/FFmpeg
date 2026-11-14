@@ -172,18 +172,21 @@ static int config_props(AVFilterLink *inlink)
 {
     SmartblurContext *s = inlink->dst->priv;
     const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(inlink->format);
+    int ret;
 
     s->hsub = desc->log2_chroma_w;
     s->vsub = desc->log2_chroma_h;
 
-    alloc_sws_context(&s->luma, inlink->w, inlink->h, s->sws_flags);
-    alloc_sws_context(&s->chroma,
-                      AV_CEIL_RSHIFT(inlink->w, s->hsub),
-                      AV_CEIL_RSHIFT(inlink->h, s->vsub),
-                      s->sws_flags);
-    alloc_sws_context(&s->alpha, inlink->w, inlink->h, s->sws_flags);
-
-    return 0;
+    ret = alloc_sws_context(&s->luma, inlink->w, inlink->h, s->sws_flags);
+    if (ret < 0 || desc->nb_components == 1)
+        return ret;
+    ret = alloc_sws_context(&s->chroma,
+                            AV_CEIL_RSHIFT(inlink->w, s->hsub),
+                            AV_CEIL_RSHIFT(inlink->h, s->vsub),
+                            s->sws_flags);
+    if (ret < 0 || !(desc->flags & AV_PIX_FMT_FLAG_ALPHA))
+        return ret;
+    return alloc_sws_context(&s->alpha, inlink->w, inlink->h, s->sws_flags);
 }
 
 static void blur(uint8_t       *dst, const int dst_linesize,
