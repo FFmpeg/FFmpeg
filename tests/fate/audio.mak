@@ -57,6 +57,9 @@ fate-dss-format1-noswap-prev: CMD = framecrc -i $(TARGET_SAMPLES)/dss/olympus-fo
 FATE_SAMPLES_AUDIO-$(call FRAMECRC, DSS, G723_1, ARESAMPLE_FILTER) += fate-dss-lp
 fate-dss-lp: CMD = framecrc -i $(TARGET_SAMPLES)/dss/lp.dss -frames 30 -af aresample
 
+FATE_SAMPLES_AUDIO-$(call FRAMECRC, DSS, DSS_MIXED, PIPE_PROTOCOL) += fate-dss-lp-pipe-no-postfilter
+fate-dss-lp-pipe-no-postfilter: CMD = cat $(SAMPLES)/dss/lp.dss | framecrc -postfilter 0 -i pipe:0 -frames:a 2
+
 FATE_SAMPLES_AUDIO-$(call FRAMECRC, DSS, G723_1, ARESAMPLE_FILTER) += fate-dss-lp-format-sp
 fate-dss-lp-format-sp: CMD = framecrc -i $(TARGET_SAMPLES)/dss/olympus-lp-format-sp.dss -af aresample
 

@@ -26,6 +26,7 @@
 
 #include "libavutil/channel_layout.h"
 #include "libavutil/mem.h"
+#include "libavutil/opt.h"
 
 #include "avcodec.h"
 #include "codec_internal.h"
@@ -46,6 +47,8 @@ static const struct {
 #define DSS_MIXED_NB_FORMATS FF_ARRAY_ELEMS(dss_mixed_formats)
 
 typedef struct DSSMixedContext {
+    const AVClass *class;
+    int postfilter;
     AVCodecContext *sub[DSS_MIXED_NB_FORMATS];
     AVPacket *pkt;
     AVFrame *frame;
@@ -95,6 +98,11 @@ static int dss_mixed_open(AVCodecContext *avctx, int i)
     sub->extradata[0]  = dss_mixed_formats[i].format;
     sub->extradata_size = 1;
 
+    if (dss_mixed_formats[i].codec_id == AV_CODEC_ID_G723_1) {
+        ret = av_opt_set_int(sub, "postfilter", s->postfilter, AV_OPT_SEARCH_CHILDREN);
+        if (ret < 0)
+            goto fail;
+    }
     ret = avcodec_open2(sub, codec, NULL);
     if (ret < 0)
         goto fail;
@@ -185,6 +193,20 @@ static av_cold int dss_mixed_close(AVCodecContext *avctx)
     return 0;
 }
 
+static const AVOption dss_mixed_options[] = {
+    { "postfilter", "enable G.723.1 postfilter", offsetof(DSSMixedContext, postfilter),
+      AV_OPT_TYPE_BOOL, { .i64 = 1 }, 0, 1,
+      AV_OPT_FLAG_AUDIO_PARAM | AV_OPT_FLAG_DECODING_PARAM },
+    { NULL },
+};
+
+static const AVClass dss_mixed_class = {
+    .class_name = "DSS mixed decoder",
+    .item_name  = av_default_item_name,
+    .option     = dss_mixed_options,
+    .version    = LIBAVUTIL_VERSION_INT,
+};
+
 const FFCodec ff_dss_mixed_decoder = {
     .p.name         = "dss_mixed",
     CODEC_LONG_NAME("DSS/DS2 with mixed block formats"),
@@ -196,5 +218,6 @@ const FFCodec ff_dss_mixed_decoder = {
     .flush          = dss_mixed_flush,
     .close          = dss_mixed_close,
     .p.capabilities = AV_CODEC_CAP_DR1,
+    .p.priv_class   = &dss_mixed_class,
     .caps_internal  = FF_CODEC_CAP_INIT_CLEANUP,
 };
