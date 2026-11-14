@@ -326,8 +326,10 @@ static int ds2_decrypt_read(void *opaque, uint8_t *buf, int buf_size)
         } else {
             start = c->pos - (c->pos - c->header_size) % DS2_BLOCK_SIZE;
             /* A block header is in the clear. Return it without decrypting
-             * the block, which a scan of the block headers does not need. */
-            if (c->block_start != start &&
+             * the block, which a scan of the block headers does not need.
+             * Where the source does not tell its size, only reading the
+             * block tells that it is whole, as a block has to be. */
+            if (c->size >= 0 && c->block_start != start &&
                 c->pos - start < DS2_BLOCK_HEADER_SIZE) {
                 int want = FFMIN(buf_size - total,
                                  start + DS2_BLOCK_HEADER_SIZE - c->pos);

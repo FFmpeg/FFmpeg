@@ -64,7 +64,7 @@ typedef struct DS2DemuxContext {
     int frame_format;
     int format_warned;
     int counter;          /* bytes remaining in current block payload */
-    int64_t size;         /* of the input */
+    int64_t size;         /* of the input, or negative where it does not tell */
     int64_t total_frames; /* total frame count from block headers */
     int64_t frames_read;  /* frames read so far */
     int resync_drop;      /* QP: partial frame orphaned at a re-sync block */
@@ -231,16 +231,20 @@ static int ds2_frame_dropped(AVFormatContext *s, int64_t pos, int format,
     return 0;
 }
 
-/* The bytes of the block at pos that the input holds. */
+/* The bytes of the block at pos that the input holds, or a whole block to
+ * try where the input does not tell its size. */
 static int ds2_block_len(const DS2DemuxContext *ctx, int64_t pos) {
+    if (ctx->size < 0)
+        return DSS_BLOCK_SIZE;
     return av_clip64(ctx->size - pos, 0, DSS_BLOCK_SIZE);
 }
 
 /*
- * Read the header of the block at pos, and in QP7, where the frame sizes are
- * in the payload, the rest of its len bytes. Returns the bytes of the block
- * that the file holds, AVERROR_EOF where no block starts, or the error of the
- * input.
+ * Read the header of the block at pos, and the rest of its len bytes where
+ * the scan needs them: in QP7, whose frame sizes are in the payload, and in
+ * an input that does not tell its size, where only reading tells how much of
+ * its last block is there. Returns the bytes of the block that the file
+ * holds, AVERROR_EOF where no block starts, or the error of the input.
  */
 static int ds2_read_block(AVFormatContext *s, int64_t pos, uint8_t *buf,
                           int len, int *format) {
@@ -258,12 +262,16 @@ static int ds2_read_block(AVFormatContext *s, int64_t pos, uint8_t *buf,
     if (dss_header_copy_blocks(buf))
         return len;
     ds2_block_format(format, buf);
-    if (buf[4] == DSS_ACODEC_QP7) {
+    if (buf[4] == DSS_ACODEC_QP7 || ctx->size < 0) {
         int want = len - DSS_AUDIO_BLOCK_HEADER_SIZE;
         int got  = avio_read(pb, buf + DSS_AUDIO_BLOCK_HEADER_SIZE, want);
 
-        if (got != want)
-            return dss_read_error(pb, got);
+        if (got != want) {
+            ret = dss_read_error(pb, got);
+            if (ret != AVERROR_EOF || ctx->size >= 0)
+                return ret;
+            len = DSS_AUDIO_BLOCK_HEADER_SIZE + FFMAX(got, 0);
+        }
     }
     return len;
 }
@@ -287,7 +295,8 @@ static int ds2_block_frames_read(AVFormatContext *s, int64_t pos,
 }
 
 /*
- * Frames in the file, or 0 if the input cannot seek. An error of the input
+ * Frames in the file, or 0 if the input cannot seek. An input that does not
+ * tell its size is read block by block up to its end. An error of the input
  * is returned rather than the frames counted up to it.
  */
 static int64_t ds2_count_total_frames(AVFormatContext *s) {
@@ -299,10 +308,10 @@ static int64_t ds2_count_total_frames(AVFormatContext *s) {
 
     if (!(pb->seekable & AVIO_SEEKABLE_NORMAL))
         return 0;
-    if (size < ctx->header_size)
+    if (size >= 0 && size < ctx->header_size)
         return AVERROR_INVALIDDATA;
 
-    for (pos = ctx->header_size; pos < size; pos += DSS_BLOCK_SIZE) {
+    for (pos = ctx->header_size; size < 0 || pos < size; pos += DSS_BLOCK_SIZE) {
         len = ds2_read_block(s, pos, buf, ds2_block_len(ctx, pos), &format);
         if (len == AVERROR_EOF)
             break;
