@@ -1252,7 +1252,7 @@ static int mxf_read_essence_container_data(void *arg, AVIOContext *pb, int tag, 
     return 0;
 }
 
-static int mxf_read_index_entry_array(AVIOContext *pb, MXFIndexTableSegment *segment)
+static int mxf_read_index_entry_array(AVIOContext *pb, MXFIndexTableSegment *segment, int size)
 {
     int i, length;
     uint32_t nb_index_entries;
@@ -1267,6 +1267,9 @@ static int mxf_read_index_entry_array(AVIOContext *pb, MXFIndexTableSegment *seg
 
     length = avio_rb32(pb);
     if(segment->nb_index_entries && length < 11)
+        return AVERROR_INVALIDDATA;
+    /* 2-byte local lengths can be too small for the array (Avid) */
+    if (segment->meta.key[5] == 0x13 && 8 + (int64_t)segment->nb_index_entries * length > size)
         return AVERROR_INVALIDDATA;
 
     if (!FF_ALLOC_TYPED_ARRAY(segment->temporal_offset_entries, segment->nb_index_entries) ||
@@ -1307,7 +1310,7 @@ static int mxf_read_index_table_segment(void *arg, AVIOContext *pb, int tag, int
         break;
     case 0x3F0A:
         av_log(NULL, AV_LOG_TRACE, "IndexEntryArray found\n");
-        return mxf_read_index_entry_array(pb, segment);
+        return mxf_read_index_entry_array(pb, segment, size);
     case 0x3F0B:
         segment->index_edit_rate.num = avio_rb32(pb);
         segment->index_edit_rate.den = avio_rb32(pb);
@@ -3512,6 +3515,7 @@ static const MXFMetadataReadTableEntry mxf_metadata_read_table[] = {
     { { 0x06,0x0e,0x2b,0x34,0x02,0x53,0x01,0x01,0x0d,0x01,0x01,0x01,0x01,0x01,0x0c,0x00 }, mxf_read_pulldown_component, sizeof(MXFPulldownComponent), PulldownComponent },
     { { 0x06,0x0e,0x2b,0x34,0x02,0x53,0x01,0x01,0x0d,0x01,0x04,0x01,0x02,0x02,0x00,0x00 }, mxf_read_cryptographic_context, sizeof(MXFCryptoContext), CryptoContext },
     { { 0x06,0x0e,0x2b,0x34,0x02,0x53,0x01,0x01,0x0d,0x01,0x02,0x01,0x01,0x10,0x01,0x00 }, mxf_read_index_table_segment, sizeof(MXFIndexTableSegment), IndexTableSegment },
+    { { 0x06,0x0e,0x2b,0x34,0x02,0x13,0x01,0x01,0x0d,0x01,0x02,0x01,0x01,0x10,0x01,0x00 }, mxf_read_index_table_segment, sizeof(MXFIndexTableSegment), IndexTableSegment }, /* BER local lengths */
     { { 0x06,0x0e,0x2b,0x34,0x02,0x53,0x01,0x01,0x0d,0x01,0x01,0x01,0x01,0x01,0x23,0x00 }, mxf_read_essence_container_data, sizeof(MXFEssenceContainerData), EssenceContainerData },
     { { 0x06,0x0E,0x2B,0x34,0x01,0x01,0x01,0x02,0x03,0x01,0x02,0x10,0x01,0x00,0x00,0x00 } }, /* KLV fill, skip */
 };
@@ -3537,6 +3541,7 @@ static int mxf_read_local_tags(MXFContext *mxf, KLVPacket *klv, MXFMetadataReadF
     uint64_t klv_end = avio_tell(pb) + klv->length;
     MXFMetadataSet *meta;
     void *ctx;
+    int ber = klv->key[5] == 0x13; /* BER local lengths instead of 2 bytes */
 
     if (ctx_size) {
         meta = av_mallocz(ctx_size);
@@ -3549,13 +3554,14 @@ static int mxf_read_local_tags(MXFContext *mxf, KLVPacket *klv, MXFMetadataReadF
         meta = NULL;
         ctx  = mxf;
     }
-    while (avio_tell(pb) + 4ULL < klv_end && !avio_feof(pb)) {
+    while (avio_tell(pb) + 4ULL - ber < klv_end && !avio_feof(pb)) {
         int ret;
         int tag = avio_rb16(pb);
-        int size = avio_rb16(pb); /* KLV specified by 0x53 */
+        int64_t size = ber ? klv_decode_ber_length(pb, NULL) : avio_rb16(pb);
         int64_t next = avio_tell(pb);
         UID uid = {0};
-        if (next < 0 || next > INT64_MAX - size) {
+        if (size < 0 || size > INT_MAX || next < 0 || next > INT64_MAX - size ||
+            (ber && (!size || next + size > klv_end))) {
             if (meta) {
                 mxf_free_metadataset(&meta, type);
             }
@@ -3563,7 +3569,7 @@ static int mxf_read_local_tags(MXFContext *mxf, KLVPacket *klv, MXFMetadataReadF
         }
         next += size;
 
-        av_log(mxf->fc, AV_LOG_TRACE, "local tag %#04x size %d\n", tag, size);
+        av_log(mxf->fc, AV_LOG_TRACE, "local tag %#04x size %"PRId64"\n", tag, size);
         if (!size) { /* ignore empty tag, needed for some files with empty UMID tag */
             av_log(mxf->fc, AV_LOG_ERROR, "local tag %#04x with 0 size\n", tag);
             continue;
@@ -3589,15 +3595,16 @@ static int mxf_read_local_tags(MXFContext *mxf, KLVPacket *klv, MXFMetadataReadF
         }
 
         /* Accept the 64k local set limit being exceeded (Avid). Don't accept
-         * it extending past the end of the KLV though (zzuf5.mxf). */
-        if (avio_tell(pb) > klv_end) {
+         * it extending past the end of the KLV though (zzuf5.mxf).
+         * BER lengths have no such limit, so they must cover the whole value. */
+        if (avio_tell(pb) > (ber ? next : klv_end)) {
             if (meta) {
                 mxf_free_metadataset(&meta, type);
             }
 
             av_log(mxf->fc, AV_LOG_ERROR,
-                   "local tag %#04x extends past end of local set @ %#"PRIx64"\n",
-                   tag, klv->offset);
+                   "local tag %#04x extends past end of %s @ %#"PRIx64"\n",
+                   tag, ber ? "its length" : "local set", klv->offset);
             return AVERROR_INVALIDDATA;
         } else if (avio_tell(pb) <= next)   /* only seek forward, else this can loop for a long time */
             avio_seek(pb, next, SEEK_SET);
@@ -3628,7 +3635,7 @@ static int mxf_parse_klv(MXFContext *mxf, KLVPacket klv, MXFMetadataReadFunc *re
 {
     AVFormatContext *s = mxf->fc;
     int res;
-    if (klv.key[5] == 0x53) {
+    if (klv.key[5] == 0x53 || klv.key[5] == 0x13) {
         res = mxf_read_local_tags(mxf, &klv, read, ctx_size, type);
     } else {
         uint64_t next = avio_tell(s->pb) + klv.length;
