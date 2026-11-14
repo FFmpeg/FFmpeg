@@ -2735,8 +2735,9 @@ static int parse_mca_labels(MXFContext *mxf, MXFTrack *source_track, MXFDescript
                 if (target_channel == 0 && descriptor->channels == 1)
                     target_channel = 1;
                 if (target_channel <= 0 || target_channel > descriptor->channels) {
-                    av_log(mxf->fc, AV_LOG_ERROR, "AudioChannelLabelSubDescriptor has invalid MCA channel ID %d\n", target_channel);
-                    return AVERROR_INVALIDDATA;
+                    av_log(mxf->fc, AV_LOG_WARNING, "AudioChannelLabelSubDescriptor has %s MCA channel ID, channel not mapped\n",
+                           target_channel ? "an invalid" : "no");
+                    break; // the language does not depend on the channel ID
                 }
                 ch_layout->u.map[target_channel - 1].id = channel_ordering->channel;
                 if (service_type == AV_AUDIO_SERVICE_TYPE_NB)
