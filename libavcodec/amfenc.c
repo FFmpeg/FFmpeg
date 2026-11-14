@@ -501,7 +501,7 @@ static AMF_RESULT amf_set_property_buffer(AMFSurface *object, const wchar_t *nam
 static AMF_RESULT amf_store_attached_frame_ref(AMFEncoderContext *ctx, const AVFrame *frame, AMFSurface *surface)
 {
     AMF_RESULT res = AMF_OUT_OF_MEMORY;
-    int64_t data;
+    int64_t data = 0;
     AVFrame **attached;
     AVFrame *frame_ref;
 
