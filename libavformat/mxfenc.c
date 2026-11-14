@@ -46,6 +46,7 @@
 #include "libavutil/mem.h"
 #include "libavutil/opt.h"
 #include "libavutil/random_seed.h"
+#include "libavutil/time.h"
 #include "libavutil/timecode.h"
 #include "libavutil/avassert.h"
 #include "libavutil/mastering_display_metadata.h"
@@ -123,11 +124,12 @@ typedef struct MXFStreamContext {
     int slice_offset;
     int frame_size;          ///< frame size in bytes
     int element_size;        ///< KAG aligned element size, constant for PCM and CBE
-    int seq_closed_gop;      ///< all gops in sequence are closed, used in mpeg-2 descriptor
+    int seq_closed_gop;      ///< 0 before the first I-frame, 1 if all have closed GOP headers, -1 otherwise
     int long_gop;            ///< p or b pictures are present, used in mpeg-2 descriptor
     int max_gop;             ///< maximum gop size, used by mpeg-2 descriptor
     int b_picture_count;     ///< maximum number of consecutive b pictures, used in mpeg-2 descriptor
     int low_delay;           ///< low delay, used in mpeg-2 descriptor
+    int header_closed_gop;   ///< ClosedGOP in the opening MPEG-2 descriptor
     int version;             ///< format version, used in ffv1 descriptor
     int micro_version;       ///< format micro_version, used in ffv1 descriptor
     j2k_info_t j2k_info;
@@ -197,7 +199,7 @@ static int mxf_write_s436m_anc_desc(AVFormatContext *s, AVStream *st);
 static void mxf_write_avc_subdesc(AVFormatContext *s, AVStream *st);
 static void mxf_write_ffv1_subdesc(AVFormatContext *s, AVStream *st);
 
-static int mxf_write_mpegvideo_local_tags(AVFormatContext *s, AVStream *st);
+static void mxf_write_mpegvideo_local_tags(AVFormatContext *s, AVStream *st);
 
 static enum AVChromaLocation choose_chroma_location(AVFormatContext *s, AVStream *st);
 
@@ -324,6 +326,7 @@ static const uint8_t multiple_desc_ul[]     = { 0x06,0x0E,0x2B,0x34,0x04,0x01,0x
 static const MXFLocalTagPair mxf_local_tag_batch[] = {
     // preface set
     { 0x3C0A, {0x06,0x0E,0x2B,0x34,0x01,0x01,0x01,0x01,0x01,0x01,0x15,0x02,0x00,0x00,0x00,0x00}}, /* Instance UID */
+    { 0x0102, {0x06,0x0E,0x2B,0x34,0x01,0x01,0x01,0x02,0x05,0x20,0x07,0x01,0x08,0x00,0x00,0x00}}, /* Generation UID */
     { 0x3B02, {0x06,0x0E,0x2B,0x34,0x01,0x01,0x01,0x02,0x07,0x02,0x01,0x10,0x02,0x04,0x00,0x00}}, /* Last Modified Date */
     { 0x3B05, {0x06,0x0E,0x2B,0x34,0x01,0x01,0x01,0x02,0x03,0x01,0x02,0x01,0x05,0x00,0x00,0x00}}, /* Version */
     { 0x3B07, {0x06,0x0E,0x2B,0x34,0x01,0x01,0x01,0x02,0x03,0x01,0x02,0x01,0x04,0x00,0x00,0x00}}, /* Object Model Version */
@@ -502,12 +505,16 @@ typedef struct MXFContext {
     uint8_t umid[16];        ///< unique material identifier
     int channel_count;
     int signal_standard;
-    uint32_t tagged_value_count;
     AVRational audio_edit_rate;
     int store_user_comments;
     int track_instance_count; // used to generate MXFTrack uuids
     int cbr_index;           ///< use a constant bitrate index
     uint8_t unused_tags[MXF_NUM_TAGS];  ///< local tags that we know will not be used
+    int footer_metadata;     ///< writing the updated header metadata copy of the footer
+    int metadata_incomplete; ///< a Best Effort property is unknown
+    uint64_t footer_timestamp;
+    UID footer_identification_uid;
+    UID footer_generation_uid;
     MXFStreamContext timecode_track_priv;
     PacketList anc_queue;    ///< ANC packets not yet assigned to an edit unit
     AVPacket *anc_pkt;
@@ -655,6 +662,8 @@ static void mxf_write_primer_pack(AVFormatContext *s)
         }
     }
 
+    mxf->unused_tags[mxf_lookup_local_tag(0x0102) - mxf_local_tag_batch] = !mxf->footer_metadata;
+
     if (!mxf->store_user_comments) {
         mxf_mark_tag_unused(mxf, 0x4406);
         mxf_mark_tag_unused(mxf, 0x5001);
@@ -738,6 +747,15 @@ static void mxf_write_local_tag(AVFormatContext *s, int size, int tag)
     avio_wb16(pb, size);
 }
 
+// sets updated in the footer copy reference the Identification, ST 377-1 7.5.2
+static void mxf_write_generation_uid(AVFormatContext *s)
+{
+    MXFContext *mxf = s->priv_data;
+
+    mxf_write_local_tag(s, 16, 0x0102);
+    avio_write(s->pb, mxf->footer_generation_uid, sizeof(UID));
+}
+
 static void mxf_write_metadata_key(AVFormatContext *s, const char *name, unsigned int value)
 {
     UID key;
@@ -815,14 +833,15 @@ static void mxf_write_preface(AVFormatContext *s)
     AVIOContext *pb = s->pb;
 
     mxf_write_metadata_key(s, "preface key", 0x012f00);
-    klv_encode_ber_length(pb, 138 + 16LL * DESCRIPTOR_COUNT(mxf->essence_container_count));
+    klv_encode_ber_length(pb, 138 + 16LL * DESCRIPTOR_COUNT(mxf->essence_container_count) +
+                          36 * mxf->footer_metadata);
 
     // write preface set uid
     mxf_write_instance_uid(s, "preface uid", Preface, 0);
 
     // last modified date
     mxf_write_local_tag(s, 8, 0x3B02);
-    avio_wb64(pb, mxf->timestamp);
+    avio_wb64(pb, mxf->footer_metadata ? mxf->footer_timestamp : mxf->timestamp);
 
     // write version
     mxf_write_local_tag(s, 2, 0x3B05);
@@ -833,9 +852,13 @@ static void mxf_write_preface(AVFormatContext *s)
     avio_wb32(pb, 1);
 
     // write identification_refs
-    mxf_write_local_tag(s, 16 + 8, 0x3B06);
-    mxf_write_refs_count(pb, 1);
+    mxf_write_local_tag(s, 16 * (1 + mxf->footer_metadata) + 8, 0x3B06);
+    mxf_write_refs_count(pb, 1 + mxf->footer_metadata);
     mxf_write_uuid(pb, Identification, 0);
+    if (mxf->footer_metadata) {
+        avio_write(pb, mxf->footer_identification_uid, sizeof(UID));
+        mxf_write_generation_uid(s);
+    }
 
     // write content_storage_refs
     mxf_write_local_tag(s, 16, 0x3B03);
@@ -930,7 +953,7 @@ static void store_version(AVFormatContext *s){
 }
 
 #define PLATFORM_IDENT "Lavf " AV_STRINGIFY((OS_NAME))
-static void mxf_write_identification(AVFormatContext *s)
+static void mxf_write_identification(AVFormatContext *s, int footer)
 {
     MXFContext *mxf = s->priv_data;
     AVIOContext *pb = s->pb;
@@ -954,11 +977,19 @@ static void mxf_write_identification(AVFormatContext *s)
     klv_encode_ber_length(pb, length);
 
     // write uid
-    mxf_write_instance_uid(s, "identification uid", Identification, 0);
+    if (footer) {
+        PRINT_KEY(s, "identification uid", mxf->footer_identification_uid);
+        mxf_write_local_tag(s, 16, 0x3C0A);
+        avio_write(pb, mxf->footer_identification_uid, sizeof(UID));
+    } else
+        mxf_write_instance_uid(s, "identification uid", Identification, 0);
 
     // write generation uid
     mxf_write_local_tag(s, 16, 0x3C09);
-    mxf_write_uuid(pb, Identification, 1);
+    if (footer)
+        avio_write(pb, mxf->footer_generation_uid, sizeof(UID));
+    else
+        mxf_write_uuid(pb, Identification, 1);
     mxf_write_local_tag_utf16(s, 0x3C01, company); // Company Name
     mxf_write_local_tag_utf16(s, 0x3C02, product); // Product Name
 
@@ -974,7 +1005,7 @@ static void mxf_write_identification(AVFormatContext *s)
 
     // modification date
     mxf_write_local_tag(s, 8, 0x3C06);
-    avio_wb64(pb, mxf->timestamp);
+    avio_wb64(pb, footer ? mxf->footer_timestamp : mxf->timestamp);
 
     mxf_write_local_tag(s, 10, 0x3C07); // Toolkit Version
     store_version(s);
@@ -1054,6 +1085,9 @@ static void mxf_write_common_fields(AVFormatContext *s, AVStream *st)
     MXFContext *mxf = s->priv_data;
     AVIOContext *pb = s->pb;
 
+    if (mxf->footer_metadata)
+        mxf_write_generation_uid(s);
+
     // find data define uls
     mxf_write_local_tag(s, 16, 0x0201);
     if (st == mxf->timecode_track)
@@ -1082,7 +1116,7 @@ static void mxf_write_sequence(AVFormatContext *s, AVStream *st, MXFPackage *pac
     enum MXFMetadataSetType component;
 
     mxf_write_metadata_key(s, "sequence key", 0x010f00);
-    klv_encode_ber_length(pb, 80);
+    klv_encode_ber_length(pb, 80 + 20 * mxf->footer_metadata);
 
     mxf_write_instance_uid(s, "sequence uid", Sequence, mxf->track_instance_count);
     mxf_write_common_fields(s, st);
@@ -1104,7 +1138,7 @@ static void mxf_write_timecode_component(AVFormatContext *s, AVStream *st, MXFPa
     AVIOContext *pb = s->pb;
 
     mxf_write_metadata_key(s, "timecode component key", 0x011400);
-    klv_encode_ber_length(pb, 75);
+    klv_encode_ber_length(pb, 75 + 20 * mxf->footer_metadata);
 
     // UID
     mxf_write_local_tag(s, 16, 0x3C0A);
@@ -1131,7 +1165,7 @@ static void mxf_write_structural_component(AVFormatContext *s, AVStream *st, MXF
     AVIOContext *pb = s->pb;
 
     mxf_write_metadata_key(s, "structural component key", 0x011100);
-    klv_encode_ber_length(pb, 108);
+    klv_encode_ber_length(pb, 108 + 20 * mxf->footer_metadata);
 
     // write uid
     mxf_write_instance_uid(s, "structural component uid", SourceClip, mxf->track_instance_count);
@@ -1266,6 +1300,7 @@ static const char *color_name(const char *name)
 
 static int64_t mxf_write_generic_picture_desc(AVFormatContext *s, AVStream *st)
 {
+    MXFContext *mxf = s->priv_data;
     MXFStreamContext *sc = st->priv_data;
     AVIOContext *pb = s->pb;
     const AVPixFmtDescriptor *pix_desc = av_pix_fmt_desc_get(st->codecpar->format);
@@ -1525,6 +1560,13 @@ static int64_t mxf_write_generic_picture_desc(AVFormatContext *s, AVStream *st)
         f2 = 0;
     }
 
+    // ST 377-1 F.4.1 uses 0/0 for an unknown Aspect Ratio.
+    if (!sc->aspect_ratio.num || !sc->aspect_ratio.den)
+        sc->aspect_ratio = (AVRational){ 0, 0 };
+
+    if ((!f1 && !f2) || !sc->aspect_ratio.num)
+        mxf->metadata_incomplete = 1;
+
     mxf_write_local_tag(s, 16, 0x320D);
     avio_wb32(pb, 2);
     avio_wb32(pb, 4);
@@ -1746,8 +1788,9 @@ static int mxf_write_s436m_anc_desc(AVFormatContext *s, AVStream *st)
     return 0;
 }
 
-static int mxf_write_mpegvideo_local_tags(AVFormatContext *s, AVStream *st)
+static void mxf_write_mpegvideo_local_tags(AVFormatContext *s, AVStream *st)
 {
+    MXFContext *mxf = s->priv_data;
     AVIOContext *pb = s->pb;
     MXFStreamContext *sc = st->priv_data;
     int profile_and_level = (st->codecpar->profile<<4) | st->codecpar->level;
@@ -1768,7 +1811,9 @@ static int mxf_write_mpegvideo_local_tags(AVFormatContext *s, AVStream *st)
 
     // closed gop
     mxf_write_local_tag(s, 1, 0x8004);
-    avio_w8(pb, sc->seq_closed_gop);
+    avio_w8(pb, sc->seq_closed_gop > 0);
+    if (!mxf->header_written)
+        sc->header_closed_gop = sc->seq_closed_gop > 0;
 
     // max gop
     mxf_write_local_tag(s, 2, 0x8006);
@@ -1778,7 +1823,11 @@ static int mxf_write_mpegvideo_local_tags(AVFormatContext *s, AVStream *st)
     mxf_write_local_tag(s, 2, 0x8008);
     avio_wb16(pb, sc->b_picture_count);
 
-    return 0;
+    // Both maxima are zero until the first index is written.
+    if (mxf->footer_metadata &&
+        ((sc->seq_closed_gop > 0) != sc->header_closed_gop ||
+         sc->max_gop || sc->b_picture_count))
+        mxf_write_generation_uid(s);
 }
 
 static int64_t mxf_write_generic_sound_common(AVFormatContext *s, AVStream *st, const UID key)
@@ -1819,6 +1868,8 @@ static int64_t mxf_write_generic_sound_common(AVFormatContext *s, AVStream *st, 
             av_log(s, AV_LOG_WARNING, "d10_channelcount < actual number of audio channels : some channels will be discarded\n");
         if (show_warnings && (mxf->channel_count != 4) && (mxf->channel_count != 8))
             av_log(s, AV_LOG_WARNING, "d10_channelcount shall be set to 4 or 8 : the output will not comply to MXF D-10 specs\n");
+        if (!mxf->channel_count)
+            mxf->metadata_incomplete = 1;
         avio_wb32(pb, mxf->channel_count);
     } else {
         avio_wb32(pb, st->codecpar->ch_layout.nb_channels);
@@ -1868,9 +1919,8 @@ static int mxf_write_generic_sound_desc(AVFormatContext *s, AVStream *st)
 
 static const uint8_t mxf_indirect_value_utf16le[] = { 0x4c,0x00,0x02,0x10,0x01,0x00,0x00,0x00,0x00,0x06,0x0e,0x2b,0x34,0x01,0x04,0x01,0x01 };
 
-static int mxf_write_tagged_value(AVFormatContext *s, const char* name, const char* value)
+static int mxf_write_tagged_value(AVFormatContext *s, int index, const char* name, const char* value)
 {
-    MXFContext *mxf = s->priv_data;
     AVIOContext *pb = s->pb;
     int name_size = mxf_utf16_local_tag_length(name);
     int indirect_value_size = 13 + mxf_utf16_local_tag_length(value);
@@ -1883,7 +1933,7 @@ static int mxf_write_tagged_value(AVFormatContext *s, const char* name, const ch
 
     // write instance UID
     mxf_write_local_tag(s, 16, 0x3C0A);
-    mxf_write_uuid(pb, TaggedValue, mxf->tagged_value_count);
+    mxf_write_uuid(pb, TaggedValue, index);
 
     // write name
     mxf_write_local_tag_utf16(s, 0x5001, name); // Name
@@ -1893,23 +1943,21 @@ static int mxf_write_tagged_value(AVFormatContext *s, const char* name, const ch
     avio_write(pb, mxf_indirect_value_utf16le, 17);
     avio_put_str16le(pb, value);
 
-    mxf->tagged_value_count++;
     return 0;
 }
 
 static int mxf_write_user_comments(AVFormatContext *s, const AVDictionary *m)
 {
-    MXFContext *mxf = s->priv_data;
     AVDictionaryEntry *t = NULL;
     int count = 0;
 
     while ((t = av_dict_get(m, "comment_", t, AV_DICT_IGNORE_SUFFIX))) {
-        if (mxf->tagged_value_count >= UINT16_MAX) {
+        if (count == (UINT16_MAX - 8) / 16) {
             av_log(s, AV_LOG_ERROR, "too many tagged values, ignoring remaining\n");
             return count;
         }
 
-        if (mxf_write_tagged_value(s, t->key + 8, t->value) == 0)
+        if (mxf_write_tagged_value(s, count, t->key + 8, t->value) == 0)
             count++;
     }
     return count;
@@ -1965,7 +2013,7 @@ static int mxf_write_package(AVFormatContext *s, MXFPackage *package)
         mxf_write_local_tag(s, user_comment_count*16 + 8, 0x4406);
         mxf_write_refs_count(pb, user_comment_count);
         for (i = 0; i < user_comment_count; i++)
-            mxf_write_uuid(pb, TaggedValue, mxf->tagged_value_count - user_comment_count + i);
+            mxf_write_uuid(pb, TaggedValue, i);
     }
 
     // write multiple descriptor reference
@@ -2076,7 +2124,9 @@ static int mxf_write_header_metadata_sets(AVFormatContext *s)
     }
 
     mxf_write_preface(s);
-    mxf_write_identification(s);
+    mxf_write_identification(s, 0);
+    if (mxf->footer_metadata)
+        mxf_write_identification(s, 1);
     mxf_write_content_storage(s, packages, package_count);
     mxf->track_instance_count = 0;
     for (i = 0; i < package_count; i++) {
@@ -2326,18 +2376,47 @@ static void mxf_write_index_table_segment(AVFormatContext *s)
     }
 }
 
+static void mxf_write_partition_data(AVFormatContext *s, const uint8_t *buf, int size)
+{
+    // Direct writes are not split to the packet size by avio_write().
+    const int max_size = s->pb->max_packet_size > 0 ? s->pb->max_packet_size : size;
+
+    mxf_write_klv_fill(s);
+    for (int len; size > 0; buf += len, size -= len) {
+        len = FFMIN(size, max_size);
+        avio_write(s->pb, buf, len);
+    }
+}
+
 static int mxf_write_partition(AVFormatContext *s, int bodysid,
                                 int indexsid,
                                 const uint8_t *key, int write_metadata)
 {
     MXFContext *mxf = s->priv_data;
     AVIOContext *pb = s->pb;
-    int64_t header_byte_count_offset;
+    AVIOContext *metadata = NULL, *index = NULL;
+    uint8_t *metadata_buf, *index_buf;
+    int metadata_size = 0, index_size = 0;
     uint64_t index_byte_count = 0;
     uint64_t partition_offset = avio_tell(pb);
-    int err;
+    int is_footer = key == footer_partition_key;
+    UID partition_key;
+    int err = 0;
 
-    if (!mxf->edit_unit_byte_count && mxf->edit_units_count) {
+    memcpy(partition_key, key ? key : body_partition_key, sizeof(partition_key));
+
+    if (is_footer && write_metadata && indexsid && mxf->edit_units_count) {
+        // Finalize GOP statistics before writing the footer descriptor.
+        if ((err = avio_open_dyn_buf(&index)) < 0)
+            return err;
+        s->pb = index;
+        mxf_write_index_table_segment(s);
+        s->pb = pb;
+        index_size = avio_get_dyn_buf(index, &index_buf);
+        if ((err = index->error) < 0)
+            goto end;
+        index_byte_count = index_size;
+    } else if (!mxf->edit_unit_byte_count && mxf->edit_units_count) {
         unsigned nb_segments = 1 + (mxf->edit_units_count - 1) / mxf_index_max_entries(s);
         // key and ber4 length, fixed sets, delta and index entry arrays per segment
         unsigned segment_header_size = 16 + 4 + mxf_index_header_size(s) + 12;
@@ -2352,7 +2431,7 @@ static int mxf_write_partition(AVFormatContext *s, int bodysid,
     if (index_byte_count)
         index_byte_count += klv_fill_size(index_byte_count);
 
-    if (key && !memcmp(key, body_partition_key, 16)) {
+    if (key == body_partition_key) {
         if ((err = av_reallocp_array(&mxf->body_partition_offset, mxf->body_partitions_count + 1,
                                      sizeof(*mxf->body_partition_offset))) < 0) {
             mxf->body_partitions_count = 0;
@@ -2361,11 +2440,27 @@ static int mxf_write_partition(AVFormatContext *s, int bodysid,
         mxf->body_partition_offset[mxf->body_partitions_count++] = partition_offset;
     }
 
-    // write klv
-    if (key)
-        avio_write(pb, key, 16);
-    else
-        avio_write(pb, body_partition_key, 16);
+    if (write_metadata) {
+        if ((err = avio_open_dyn_buf(&metadata)) < 0)
+            goto end;
+        // Header metadata starts on a KAG boundary.
+        s->pb = metadata;
+        mxf->footer_metadata = is_footer;
+        mxf->metadata_incomplete = 0;
+        mxf_write_primer_pack(s);
+        mxf_write_klv_fill(s);
+        err = mxf_write_header_metadata_sets(s);
+        mxf->footer_metadata = 0;
+        s->pb = pb;
+        metadata_size = avio_get_dyn_buf(metadata, &metadata_buf);
+        if (err < 0 || (err = metadata->error) < 0)
+            goto end;
+        if (mxf->metadata_incomplete && key != header_open_partition_key)
+            partition_key[14] = 2; // ClosedIncomplete
+    } else if (!mxf->footer_partition_offset)
+        partition_key[14] = 3; // OpenComplete, until FooterPartition is known
+
+    avio_write(pb, partition_key, 16);
 
     klv_encode_ber4_length(pb, 88 + 16LL * DESCRIPTOR_COUNT(mxf->essence_container_count));
 
@@ -2376,18 +2471,16 @@ static int mxf_write_partition(AVFormatContext *s, int bodysid,
 
     avio_wb64(pb, partition_offset); // ThisPartition
 
-    if (key && !memcmp(key, body_partition_key, 16) && mxf->body_partitions_count > 1)
+    if (key == body_partition_key && mxf->body_partitions_count > 1)
         avio_wb64(pb, mxf->body_partition_offset[mxf->body_partitions_count-2]); // PreviousPartition
-    else if (key && !memcmp(key, footer_partition_key, 16) && mxf->body_partitions_count)
+    else if (is_footer && mxf->body_partitions_count)
         avio_wb64(pb, mxf->body_partition_offset[mxf->body_partitions_count-1]); // PreviousPartition
     else
         avio_wb64(pb, 0);
 
     avio_wb64(pb, mxf->footer_partition_offset); // footerPartition
 
-    // set offset
-    header_byte_count_offset = avio_tell(pb);
-    avio_wb64(pb, 0); // headerByteCount, update later
+    avio_wb64(pb, metadata_size + klv_fill_size(metadata_size)); // headerByteCount
 
     // indexTable
     avio_wb64(pb, index_byte_count); // indexByteCount
@@ -2407,29 +2500,30 @@ static int mxf_write_partition(AVFormatContext *s, int bodysid,
     // essence container
     mxf_write_essence_container_refs(s);
 
-    if (write_metadata) {
-        // mark the start of the headermetadata and calculate metadata size
-        int64_t pos, start;
-        unsigned header_byte_count;
-
-        mxf_write_klv_fill(s);
-        start = avio_tell(s->pb);
-        mxf_write_primer_pack(s);
-        mxf_write_klv_fill(s);
-        mxf_write_header_metadata_sets(s);
-        pos = avio_tell(s->pb);
-        header_byte_count = pos - start + klv_fill_size(pos);
-
-        // update header_byte_count
-        avio_seek(pb, header_byte_count_offset, SEEK_SET);
-        avio_wb64(pb, header_byte_count);
-        avio_seek(pb, pos, SEEK_SET);
-    }
+    if (metadata)
+        mxf_write_partition_data(s, metadata_buf, metadata_size);
+    if (index)
+        mxf_write_partition_data(s, index_buf, index_size);
 
     if(key)
         avio_write_marker(pb, AV_NOPTS_VALUE, AVIO_DATA_MARKER_FLUSH_POINT);
 
-    return 0;
+    if (indexsid && !index) {
+        mxf_write_klv_fill(s);
+        mxf_write_index_table_segment(s);
+    }
+end:
+    ffio_free_dyn_buf(&metadata);
+    ffio_free_dyn_buf(&index);
+    return err;
+}
+
+static int mxf_write_header_partition(AVFormatContext *s, const uint8_t *key)
+{
+    MXFContext *mxf = s->priv_data;
+    int cbe = mxf->edit_unit_byte_count && !IS_OPATOM(s);
+
+    return mxf_write_partition(s, cbe, cbe ? 2 : 0, key, 1);
 }
 
 static const struct {
@@ -3136,16 +3230,17 @@ static int mxf_parse_mpeg2_frame(AVFormatContext *s, AVStream *st,
     MXFStreamContext *sc = st->priv_data;
     uint32_t c = -1;
     int has_seq_ext = 0;
+    int has_gop = 0;
     int i;
 
     for(i = 0; i < pkt->size - 4; i++) {
         c = (c<<8) + pkt->data[i];
         if (c == 0x1b5) {
             if (i + 6 < pkt->size && (pkt->data[i+1] & 0xf0) == 0x10) { // seq ext
-                st->codecpar->profile = pkt->data[i+1] & 0x07;
-                st->codecpar->level   = pkt->data[i+2] >> 4;
-                sc->low_delay = pkt->data[i+6] >> 7;
                 if (!mxf->header_written) {
+                    st->codecpar->profile = pkt->data[i+1] & 0x07;
+                    st->codecpar->level   = pkt->data[i+2] >> 4;
+                    sc->low_delay = pkt->data[i+6] >> 7;
                     sc->interlaced = !(pkt->data[i + 2] & 0x08); // progressive_sequence
                     has_seq_ext = 1;
                 }
@@ -3177,32 +3272,32 @@ static int mxf_parse_mpeg2_frame(AVFormatContext *s, AVStream *st,
                 break;
             }
         } else if (c == 0x1b8) { // gop
-            if (pkt->data[i+4]>>6 & 0x01) { // closed
-                if (sc->seq_closed_gop == -1)
-                    sc->seq_closed_gop = 1;
-                sc->closed_gop = 1;
-                if (e->flags & 0x40) // sequence header present
-                    e->flags |= 0x80; // random access
-            } else {
-                sc->seq_closed_gop = 0;
-                sc->closed_gop = 0;
-            }
+            has_gop = 1;
+            sc->closed_gop = pkt->data[i+4] >> 6 & 1;
+            if (sc->closed_gop && (e->flags & 0x40)) // sequence header present
+                e->flags |= 0x80; // random access
         } else if (c == 0x1b3) { // seq
             e->flags |= 0x40;
-            switch ((pkt->data[i+4]>>4) & 0xf) {
-            case 2:  sc->aspect_ratio = (AVRational){  4,  3}; break;
-            case 3:  sc->aspect_ratio = (AVRational){ 16,  9}; break;
-            case 4:  sc->aspect_ratio = (AVRational){221,100}; break;
-            default:
-                av_reduce(&sc->aspect_ratio.num, &sc->aspect_ratio.den,
-                          st->codecpar->width, st->codecpar->height, 1024*1024);
+            if (!mxf->header_written) {
+                switch ((pkt->data[i+4]>>4) & 0xf) {
+                case 2:  sc->aspect_ratio = (AVRational){  4,  3}; break;
+                case 3:  sc->aspect_ratio = (AVRational){ 16,  9}; break;
+                case 4:  sc->aspect_ratio = (AVRational){221,100}; break;
+                default:
+                    av_reduce(&sc->aspect_ratio.num, &sc->aspect_ratio.den,
+                              st->codecpar->width, st->codecpar->height, 1024*1024);
+                }
             }
         } else if (c == 0x100) { // pic
             int pict_type = (pkt->data[i+2]>>3) & 0x07;
             e->temporal_ref = (pkt->data[i+1]<<2) | (pkt->data[i+2]>>6);
             if (pict_type == 2 || pict_type == 3)
                 sc->long_gop = 1;
-            if (pict_type == 2) { // P-frame
+            if (pict_type == 1) { // I-frame
+                // ST 381-2 Table 7 refers to the H.222.0 IBP descriptor.
+                if (sc->seq_closed_gop >= 0)
+                    sc->seq_closed_gop = has_gop && sc->closed_gop ? 1 : -1;
+            } else if (pict_type == 2) { // P-frame
                 e->flags |= 0x22;
                 sc->closed_gop = 0; // reset closed GOP, don't matter anymore
             } else if (pict_type == 3) { // B-frame
@@ -3217,7 +3312,7 @@ static int mxf_parse_mpeg2_frame(AVFormatContext *s, AVStream *st,
             }
         }
     }
-    if (!IS_D10(s)) {
+    if (!mxf->header_written && !IS_D10(s)) {
         const UID *codec_ul = mxf_get_mpeg2_codec_ul(st->codecpar, 1);
         if (!codec_ul)
             return 0;
@@ -3384,10 +3479,6 @@ static int mxf_init(AVFormatContext *s)
             avpriv_set_pts_info(st, 64, mxf->time_base.num, mxf->time_base.den);
             if((ret = mxf_init_timecode(s, st, tbc)) < 0)
                 return ret;
-
-            if (st->codecpar->codec_id == AV_CODEC_ID_MPEG2VIDEO) {
-                sc->seq_closed_gop = -1; // unknown yet
-            }
 
             sc->picture_descriptor_key = &mxf_cdci_descriptor_key;
             sc->video_bit_rate = st->codecpar->bit_rate;
@@ -3725,7 +3816,7 @@ static int mxf_write_opatom_packet(AVFormatContext *s, AVPacket *pkt, MXFIndexEn
         if ((err = mxf_opatom_clip_wrap(s)) < 0)
             return err;
 
-        if ((err = mxf_write_partition(s, 0, 0, header_open_partition_key, 1)) < 0)
+        if ((err = mxf_write_header_partition(s, header_open_partition_key)) < 0)
             return err;
         mxf_write_klv_fill(s);
 
@@ -3858,15 +3949,8 @@ static int mxf_write_packet(AVFormatContext *s, AVPacket *pkt)
         return mxf_write_opatom_packet(s, pkt, &ie);
 
     if (!mxf->header_written) {
-        if (mxf->edit_unit_byte_count) {
-            if ((err = mxf_write_partition(s, 1, 2, header_open_partition_key, 1)) < 0)
-                return err;
-            mxf_write_klv_fill(s);
-            mxf_write_index_table_segment(s);
-        } else {
-            if ((err = mxf_write_partition(s, 0, 0, header_open_partition_key, 1)) < 0)
-                return err;
-        }
+        if ((err = mxf_write_header_partition(s, header_open_partition_key)) < 0)
+            return err;
         mxf->header_written = 1;
     }
 
@@ -3877,8 +3961,6 @@ static int mxf_write_packet(AVFormatContext *s, AVPacket *pkt)
             mxf_write_klv_fill(s);
             if ((err = mxf_write_partition(s, 1, 2, body_partition_key, 0)) < 0)
                 return err;
-            mxf_write_klv_fill(s);
-            mxf_write_index_table_segment(s);
         }
 
         mxf_write_klv_fill(s);
@@ -3960,10 +4042,29 @@ static void mxf_write_random_index_pack(AVFormatContext *s)
     avio_wb32(pb, avio_tell(pb) - pos + 4);
 }
 
+static void mxf_generate_uuid(UID uid)
+{
+    if (av_random_bytes(uid, sizeof(UID)) < 0) {
+        for (int i = 0; i < sizeof(UID); i += 4) {
+            uint32_t seed = av_get_random_seed();
+            AV_WB32(uid + i, seed);
+        }
+    }
+    // UUID version 4, RFC variant.
+    uid[6] = (uid[6] & 0x0f) | 0x40;
+    uid[8] = (uid[8] & 0x3f) | 0x80;
+}
+
 static int mxf_write_footer(AVFormatContext *s)
 {
     MXFContext *mxf = s->priv_data;
     AVIOContext *pb = s->pb;
+    AVStream *st = s->streams[0];
+    MXFStreamContext *sc = st->priv_data;
+    // the header partition cannot be closed, repeat the final header metadata,
+    // except in OPAtom which only allows header metadata in the header, ST 390 5
+    int footer_metadata = !(pb->seekable & AVIO_SEEKABLE_NORMAL) && !IS_OPATOM(s);
+    int indexsid = !mxf->edit_unit_byte_count || IS_OPATOM(s) ? 2 : 0;
     int i, err;
 
     if (!mxf->header_written ||
@@ -3979,31 +4080,33 @@ static int mxf_write_footer(AVFormatContext *s)
 
     mxf->duration = mxf->last_indexed_edit_unit + mxf->edit_units_count;
 
+    // the opening header cannot tell yet and is always labelled long gop
+    if (st->codecpar->codec_id == AV_CODEC_ID_MPEG2VIDEO && !IS_D10(s) && !sc->long_gop) {
+        sc->codec_ul = mxf_get_mpeg2_codec_ul(st->codecpar, 0);
+        sc->max_gop = 1; // also with a single picture
+    }
+
+    if (footer_metadata) {
+        if (s->flags & AVFMT_FLAG_BITEXACT) {
+            mxf_make_uuid(mxf->footer_identification_uid, Identification, 2);
+            mxf_make_uuid(mxf->footer_generation_uid, Identification, 3);
+            mxf->footer_timestamp = mxf->timestamp;
+        } else {
+            mxf_generate_uuid(mxf->footer_identification_uid);
+            mxf_generate_uuid(mxf->footer_generation_uid);
+            mxf->footer_timestamp = mxf_parse_timestamp(av_gettime());
+        }
+    }
+
     mxf_write_klv_fill(s);
     mxf->footer_partition_offset = avio_tell(pb);
-    if (mxf->edit_unit_byte_count && !IS_OPATOM(s)) { // no need to repeat index
-        if ((err = mxf_write_partition(s, 0, 0, footer_partition_key, 0)) < 0)
-            return err;
-    } else {
-        if ((err = mxf_write_partition(s, 0, 2, footer_partition_key, 0)) < 0)
-            return err;
-        mxf_write_klv_fill(s);
-        mxf_write_index_table_segment(s);
-    }
+    if ((err = mxf_write_partition(s, 0, indexsid, footer_partition_key, footer_metadata)) < 0)
+        return err;
 
     mxf_write_klv_fill(s);
     mxf_write_random_index_pack(s);
 
     if (s->pb->seekable & AVIO_SEEKABLE_NORMAL) {
-        AVStream *st = s->streams[0];
-        MXFStreamContext *sc = st->priv_data;
-
-        // the opening header cannot tell yet and is always labelled long gop
-        if (st->codecpar->codec_id == AV_CODEC_ID_MPEG2VIDEO && !IS_D10(s) && !sc->long_gop) {
-            sc->codec_ul = mxf_get_mpeg2_codec_ul(st->codecpar, 0);
-            sc->max_gop = 1; // also with a single picture
-        }
-
         if (IS_OPATOM(s)) {
             /* rewrite body partition to update lengths */
             avio_seek(pb, mxf->body_partition_offset[0], SEEK_SET);
@@ -4012,17 +4115,12 @@ static int mxf_write_footer(AVFormatContext *s)
         }
 
         avio_seek(pb, 0, SEEK_SET);
-        if (mxf->edit_unit_byte_count && !IS_OPATOM(s)) {
-            if ((err = mxf_write_partition(s, 1, 2, header_closed_partition_key, 1)) < 0)
-                return err;
-            mxf_write_klv_fill(s);
-            mxf_write_index_table_segment(s);
-        } else {
-            if ((err = mxf_write_partition(s, 0, 0, header_closed_partition_key, 1)) < 0)
-                return err;
-        }
-        // update footer partition offset
+        if ((err = mxf_write_header_partition(s, header_closed_partition_key)) < 0)
+            return err;
+        // close the body partitions and update footer partition offset
         for (i = 0; i < mxf->body_partitions_count; i++) {
+            avio_seek(pb, mxf->body_partition_offset[i]+14, SEEK_SET);
+            avio_w8(pb, body_partition_key[14]);
             avio_seek(pb, mxf->body_partition_offset[i]+44, SEEK_SET);
             avio_wb64(pb, mxf->footer_partition_offset);
         }
