@@ -173,10 +173,11 @@ static int ds2_block_qp_frames(const DS2DemuxContext *ctx,
  * file holds, as the reader takes them: from the anchor on, up to the stated
  * count and while they start in the block. So a block whose count does not
  * fit stops at the block end. A QP block that states more than 13 holds
- * none. In QP7 the type bit gives each frame's size. In a cut file only frames
- * whose first byte is there count; the reader returns the last one
- * zero-filled. *need is set to the bytes the last frame of a whole block takes
- * from the blocks after it.
+ * none. In QP7 the type bit gives each frame's size, so a frame starts only
+ * where the block holds its first 16-bit word: not on the last byte of a
+ * block that states an odd offset. In a cut file only frames whose first byte
+ * is there count; the reader returns the last one zero-filled. *need is set to
+ * the bytes the last frame of a whole block takes from the blocks after it.
  */
 static int ds2_block_frames_held(const DS2DemuxContext *ctx,
                                  const uint8_t *buf, int size, int *need) {
@@ -185,6 +186,8 @@ static int ds2_block_frames_held(const DS2DemuxContext *ctx,
     int qp7 = buf[4] == DSS_ACODEC_QP7;
 
     while (n < frame_count && off < size) {
+        if (qp7 && off + 1 >= DSS_BLOCK_SIZE)
+            break;
         n++;
         if (qp7 && off + 1 < size && !(buf[off + 1] & 0x80))
             off += DS2_QP7_NOISE_FRAME_SIZE;
@@ -465,6 +468,25 @@ static int ds2_next_block(AVFormatContext *s, int in_frame_offset) {
     return ds2_load_block(s, in_frame_offset);
 }
 
+/*
+ * Move to where the next frame starts: in a block that has one left to start
+ * and holds its first byte, and in QP7 its first 16-bit word, whose type bit
+ * gives the frame size. A recorder starts QP7 frames on whole words, so only
+ * a block that states an odd offset can end one byte into a frame.
+ */
+static int ds2_frame_start(AVFormatContext *s) {
+    DS2DemuxContext *ctx = s->priv_data;
+    int ret;
+
+    while (ctx->blk_frames <= 0 ||
+           ctx->counter < 1 + (ctx->block_format == DSS_ACODEC_QP7)) {
+        ret = ds2_next_block(s, 0);
+        if (ret < 0)
+            return ret;
+    }
+    return 0;
+}
+
 /* Start over from the first block. The first read loads it: a file cut out
  * of a longer recording can start with the tail of a frame, before the
  * block's anchor. */
@@ -651,11 +673,8 @@ static int ds2_qp_read_frame(AVFormatContext *s, AVPacket *pkt) {
     if (ctx->total_frames > 0 && ctx->frames_read >= ctx->total_frames)
         return AVERROR_EOF;
 
-    while (ctx->blk_frames <= 0 || ctx->counter == 0) {
-        ret = ds2_next_block(s, 0);
-        if (ret < 0)
-            return ret;
-    }
+    if ((ret = ds2_frame_start(s)) < 0)
+        return ret;
 
     ret = av_new_packet(pkt, DS2_QP_FRAME_SIZE);
     if (ret < 0)
@@ -682,6 +701,8 @@ static int ds2_qp_read_frame(AVFormatContext *s, AVPacket *pkt) {
             if (ctx->resync_drop) {
                 offset = 0;
                 ctx->frame_size = DS2_QP_FRAME_SIZE;
+                if ((ret = ds2_frame_start(s)) < 0)
+                    return ret;
             }
             to_read = FFMIN(ctx->frame_size - offset, ctx->counter);
             if (to_read <= 0)

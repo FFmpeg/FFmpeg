@@ -1067,15 +1067,30 @@ static int dss_qp_next_block(AVFormatContext *s, int in_frame)
     return 0;
 }
 
+/* Move to where the next frame starts: in a block that has one left to start
+ * and holds its first byte, and in QP7 its first 16-bit word, whose type bit
+ * gives the frame size. A recorder starts QP7 frames on whole words, so only
+ * a block that states an odd offset can end one byte into a frame. */
+static int dss_qp_frame_start(AVFormatContext *s)
+{
+    DSSDemuxContext *ctx = s->priv_data;
+    int ret;
+
+    while (ctx->frames_left <= 0 ||
+           ctx->qp_left < 1 + (ctx->qp_block_format == DSS_ACODEC_QP7))
+        if ((ret = dss_qp_next_block(s, 0)) < 0)
+            return ret;
+    return 0;
+}
+
 static int dss_qp_read_packet(AVFormatContext *s, AVPacket *pkt)
 {
     DSSDemuxContext *ctx = s->priv_data;
     int64_t pos;
     int ret, size, offset = 0;
 
-    while (ctx->frames_left <= 0 || !ctx->qp_left)
-        if ((ret = dss_qp_next_block(s, 0)) < 0)
-            return ret;
+    if ((ret = dss_qp_frame_start(s)) < 0)
+        return ret;
     pos = avio_tell(ctx->pb);
 
     if ((ret = av_new_packet(pkt, DSS_QP_FRAME_SIZE)) < 0)
@@ -1095,6 +1110,8 @@ static int dss_qp_read_packet(AVFormatContext *s, AVPacket *pkt)
             if (ret) {
                 offset = 0;
                 ctx->qp_frame_size = DSS_QP_FRAME_SIZE;
+                if ((ret = dss_qp_frame_start(s)) < 0)
+                    return ret;
                 pos = avio_tell(ctx->pb);
             }
             continue;
