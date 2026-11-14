@@ -55,6 +55,7 @@
 #include "libavcodec/bytestream.h"
 #include "libavcodec/defs.h"
 #include "libavcodec/internal.h"
+#include "libavcodec/smpte_436m.h"
 #include "libavutil/channel_layout.h"
 #include "libavutil/intreadwrite.h"
 #include "libavutil/parseutils.h"
@@ -576,77 +577,54 @@ static int find_body_sid_by_absolute_offset(MXFContext *mxf, int64_t offset)
 
 static int mxf_get_eia608_packet(AVFormatContext *s, AVStream *st, AVPacket *pkt, int64_t length)
 {
-    int count = avio_rb16(s->pb);
-    int cdp_identifier, cdp_length, cdp_footer_id, ccdata_id, cc_count;
-    int line_num, sample_coding, sample_count;
-    int did, sdid, data_length;
-    int ret;
+    AVSmpte436mAncIterator iter;
+    AVSmpte436mCodedAnc coded_anc;
+    AVSmpte291mAnc8bit anc;
+    int ret, cc_count, cdp_length, min_length;
 
-    if (count > 1)
-        av_log(s, AV_LOG_WARNING, "unsupported multiple ANC packets (%d) per KLV packet\n", count);
-
-    for (int i = 0; i < count; i++) {
-        if (length < 6) {
-            av_log(s, AV_LOG_ERROR, "error reading s436m packet %"PRId64"\n", length);
-            return AVERROR_INVALIDDATA;
-        }
-        line_num = avio_rb16(s->pb);
-        avio_r8(s->pb); // wrapping type
-        sample_coding = avio_r8(s->pb);
-        sample_count = avio_rb16(s->pb);
-        length -= 6 + 8 + sample_count;
-        if (line_num != 9 && line_num != 11)
+    if (length > 0xFFFFFF) { // ST 436 only has 4-byte BER lengths
+        av_log(s, AV_LOG_ERROR, "ANC element too large for caption extraction\n");
+        return AVERROR_INVALIDDATA;
+    }
+    ret = av_get_packet(s->pb, pkt, length);
+    if (ret < 0)
+        return ret;
+    ret = av_smpte_436m_anc_iter_init(&iter, pkt->data, pkt->size);
+    if (ret < 0)
+        return ret;
+    while ((ret = av_smpte_436m_anc_iter_next(&iter, &coded_anc)) >= 0) {
+        if (av_smpte_291m_anc_8bit_decode(&anc, coded_anc.payload_sample_coding,
+                                          coded_anc.payload_sample_count,
+                                          coded_anc.payload, s) < 0)
             continue;
-        if (sample_coding == 7 || sample_coding == 8 || sample_coding == 9) {
-            av_log(s, AV_LOG_WARNING, "unsupported s436m 10 bit sample coding\n");
+        cc_count = av_smpte_291m_anc_8bit_extract_cta_708(&anc, pkt->data, s);
+        if (cc_count == AVERROR(EAGAIN))
             continue;
-        }
-        if (length < 0)
-            return AVERROR_INVALIDDATA;
-
-        avio_rb32(s->pb); // array count
-        avio_rb32(s->pb); // array elem size
-        did = avio_r8(s->pb);
-        sdid = avio_r8(s->pb);
-        data_length = avio_r8(s->pb);
-        if (did != 0x61 || sdid != 1) {
-            av_log(s, AV_LOG_WARNING, "unsupported did or sdid: %x %x\n", did, sdid);
-            continue;
-        }
-        cdp_identifier = avio_rb16(s->pb); // cdp id
-        if (cdp_identifier != 0x9669) {
-            av_log(s, AV_LOG_ERROR, "wrong cdp identifier %x\n", cdp_identifier);
-            return AVERROR_INVALIDDATA;
-        }
-        cdp_length = avio_r8(s->pb);
-        avio_r8(s->pb); // cdp_frame_rate
-        avio_r8(s->pb); // cdp_flags
-        avio_rb16(s->pb); // cdp_hdr_sequence_cntr
-        ccdata_id = avio_r8(s->pb); // ccdata_id
-        if (ccdata_id != 0x72) {
-            av_log(s, AV_LOG_ERROR, "wrong cdp data section %x\n", ccdata_id);
-            return AVERROR_INVALIDDATA;
-        }
-        cc_count = avio_r8(s->pb) & 0x1f;
-        ret = av_get_packet(s->pb, pkt, cc_count * 3);
-        if (ret < 0)
-            return ret;
-        if (cdp_length - 9 - 4 <  cc_count * 3) {
+        if (cc_count < 0)
+            return cc_count;
+        cdp_length = anc.payload[2];
+        // 7 byte header, 2 byte cc_data section header and 4 byte footer
+        min_length = 7 + 2 + cc_count * 3 + 4;
+        if (anc.payload[7] == 0x71) // time code section
+            min_length += 5;
+        if (cdp_length > anc.data_count || cdp_length < min_length) {
             av_log(s, AV_LOG_ERROR, "wrong cdp size %d cc count %d\n", cdp_length, cc_count);
             return AVERROR_INVALIDDATA;
         }
-        avio_skip(s->pb, data_length - 9 - 4 - cc_count * 3);
-        cdp_footer_id = avio_r8(s->pb);
-        if (cdp_footer_id != 0x74) {
-            av_log(s, AV_LOG_ERROR, "wrong cdp footer section %x\n", cdp_footer_id);
+        if (anc.payload[cdp_length - 4] != 0x74) {
+            av_log(s, AV_LOG_ERROR, "wrong cdp footer section %x\n", anc.payload[cdp_length - 4]);
             return AVERROR_INVALIDDATA;
         }
-        avio_rb16(s->pb); // cdp_ftr_sequence_cntr
-        avio_r8(s->pb); // packet_checksum
-        break;
+        av_shrink_packet(pkt, cc_count * 3);
+        // do not keep the memory of the whole element
+        ret = av_buffer_realloc(&pkt->buf, pkt->size + AV_INPUT_BUFFER_PADDING_SIZE);
+        if (ret < 0)
+            return ret;
+        pkt->data = pkt->buf->data;
+        return 0;
     }
 
-    return 0;
+    return ret == AVERROR_EOF ? FFERROR_REDO : ret;
 }
 
 /* XXX: use AVBitStreamFilter */
@@ -4357,6 +4335,10 @@ static int mxf_read_packet(AVFormatContext *s, AVPacket *pkt)
             } else if (mxf->eia608_extract &&
                        s->streams[index]->codecpar->codec_id == AV_CODEC_ID_EIA_608) {
                 ret = mxf_get_eia608_packet(s, s->streams[index], pkt, klv.length);
+                if (ret == FFERROR_REDO) { // no captions in this element
+                    track->sample_count++;
+                    return ret;
+                }
                 if (ret < 0) {
                     mxf->current_klv_data = (KLVPacket){{0}};
                     return ret;

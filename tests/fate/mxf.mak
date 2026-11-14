@@ -236,14 +236,22 @@ FATE_FFMPEG_FFPROBE += $(FATE_MXF_PRORES_FIELDS-yes) $(FATE_MXF_GENERATED_FFPROB
 FATE_MXF_INDEX-$(call ENCMUX, MPEG2VIDEO, MXF_OPATOM, COLOR_FILTER FILE_PROTOCOL) += fate-mxf-opatom-index-segments
 fate-mxf-opatom-index-segments: CMD = md5 -filter_complex color=s=64x64:r=25 -frames:v 6000 -c:v mpeg2video -g 12 -bf 2 -threads 1 -dct fastint -flags +bitexact -fflags +bitexact -f mxf_opatom
 
+# Elements without captions and without ANC packets, then a CDP with a time code
+# after another ANC packet.
+FATE_MXF_INDEX-$(call REMUX, MXF, TESTSRC2_FILTER FORMAT_FILTER DVVIDEO_ENCODER MCC_DEMUXER) += fate-mxf-eia608-extract
+fate-mxf-eia608-extract: tests/data/mxf-cdp.mcc
+fate-mxf-eia608-extract: CMD = transcode "mcc -eia608_extract 0" tests/data/mxf-cdp.mcc mxf \
+    "-filter_complex testsrc2=s=720x480:r=30000/1001:d=0.1001,format=yuv411p[v] -map [v] -map 0:d -c:v dvvideo -c:d copy" \
+    "-map 0:s -c copy" "" "" "-eia608_extract 1"
+
 FATE_FFMPEG += $(FATE_MXF_INDEX-yes)
 
 # DV CBE with PCM alternating 1602 and 1601 samples at 30000/1001 and
 # 136, 492 and 2 byte ANC packets keeps a constant edit unit byte count.
 FATE_MXF_INDEX_FFPROBE-$(call REMUX, MXF, TESTSRC2_FILTER FORMAT_FILTER ANULLSRC_FILTER DVVIDEO_ENCODER PCM_S24LE_ENCODER \
                                           PCM_RECHUNK_BSF MCC_DEMUXER) += fate-mxf-pcm-anc-cbe
-tests/data/mxf-anc.mcc: TAG = COPY
-tests/data/mxf-anc.mcc: $(SRC_PATH)/tests/mxf-anc.mcc | tests/data
+tests/data/mxf-anc.mcc tests/data/mxf-cdp.mcc: TAG = COPY
+tests/data/mxf-anc.mcc tests/data/mxf-cdp.mcc: tests/data/%: $(SRC_PATH)/tests/% | tests/data
 	$(M)cp $< $@
 
 fate-mxf-pcm-anc-cbe: tests/data/mxf-anc.mcc
