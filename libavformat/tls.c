@@ -68,6 +68,13 @@ int ff_tls_open_underlying(TLSShared *c, URLContext *parent, const char *uri, AV
             return ret;
     }
 
+#if !CONFIG_OPENSSL && !CONFIG_GNUTLS && !CONFIG_MBEDTLS
+    if (c->peer_fp) {
+        av_log(parent, AV_LOG_ERROR, "peer_fp is not supported with this TLS backend\n");
+        return AVERROR(ENOSYS);
+    }
+#endif
+
     if (c->listen && !c->is_dtls)
         snprintf(opts, sizeof(opts), "?listen=1");
 

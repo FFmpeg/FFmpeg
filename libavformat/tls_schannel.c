@@ -1123,6 +1123,11 @@ static int tls_open(URLContext *h, const char *uri, int flags, AVDictionary **op
     NCRYPT_KEY_HANDLE key = 0;
     int ret = 0;
 
+    if (s->peer_fp) {
+        av_log(h, AV_LOG_ERROR, "peer_fp is not supported with SChannel\n");
+        return AVERROR(ENOSYS);
+    }
+
     if (!s->external_sock) {
         if ((ret = ff_tls_open_underlying(s, h, uri, options)) < 0)
             goto fail;
