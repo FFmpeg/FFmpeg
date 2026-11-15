@@ -136,6 +136,12 @@ static av_cold int aconfig_props(AVFilterLink *outlink)
     outlink->sample_rate = s->sample_rate;
     outlink->time_base = (AVRational){1, s->sample_rate};
 
+    if (av_rescale_rnd(s->sample_rate, s->frame_rate.den, s->frame_rate.num, AV_ROUND_UP) > INT_MAX) {
+        av_log(ctx, AV_LOG_ERROR, "Frame rate %d/%d is too low for the sample rate of %d.\n",
+               s->frame_rate.num, s->frame_rate.den, s->sample_rate);
+        return AVERROR(EINVAL);
+    }
+
     s->beep_duration = av_rescale(s->sample_rate, s->frame_rate.den, s->frame_rate.num);
     s->duration = av_rescale(s->duration, s->sample_rate, AV_TIME_BASE);
 
