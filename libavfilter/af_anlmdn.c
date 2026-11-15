@@ -243,7 +243,7 @@ static int filter_channel(AVFilterContext *ctx, void *arg, int ch, int nb_jobs)
             if (distance < 0.f)
                 cache[j] = distance = 0.f;
             w = distance * sw;
-            if (w >= smooth)
+            if (!(w < smooth))
                 continue;
             weight_lut_idx = w * pdiff_lut_scale;
             av_assert2(weight_lut_idx < WEIGHT_LUT_SIZE);
