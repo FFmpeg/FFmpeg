@@ -25,6 +25,7 @@
 #include <whisper.h>
 
 #include "libavutil/avutil.h"
+#include "libavutil/bprint.h"
 #include "libavutil/opt.h"
 #include "libavutil/channel_layout.h"
 #include "libavutil/samplefmt.h"
@@ -208,6 +209,25 @@ static void uninit(AVFilterContext *ctx)
         avio_closep(&wctx->avio_context);
 }
 
+static void bprint_json_escape(AVBPrint *dst, const char *src)
+{
+    static const char json_escape[] = { '"', '\\', '\b', '\f', '\n', '\r', '\t', 0 };
+    static const char json_subst[]  = { '"', '\\',  'b',  'f',  'n',  'r',  't', 0 };
+
+    for (; *src; src++) {
+        const char *s = strchr(json_escape, *src);
+
+        if (s) {
+            av_bprint_chars(dst, '\\', 1);
+            av_bprint_chars(dst, json_subst[s - json_escape], 1);
+        } else if ((unsigned char)*src < 32) {
+            av_bprintf(dst, "\\u00%02x", (unsigned char)*src);
+        } else {
+            av_bprint_chars(dst, *src, 1);
+        }
+    }
+}
+
 static void run_transcription(AVFilterContext *ctx, AVFrame *frame, int samples)
 {
     WhisperContext *wctx = ctx->priv;
@@ -294,9 +314,15 @@ static void run_transcription(AVFilterContext *ctx, AVFrame *frame, int samples)
 
                 wctx->index++;
             } else if (!av_strcasecmp(wctx->format, "json")) {
-                buf = av_asprintf("{\"start\":%" PRId64 ",\"end\":%" PRId64 ",\"text\":\"%s\",\"language\":\"%s\"}\n",
-                                  start_t, end_t, text_cleaned,
-                                  detected_language ? detected_language : "unknown");
+                AVBPrint escaped_text;
+
+                av_bprint_init(&escaped_text, 0, AV_BPRINT_SIZE_UNLIMITED);
+                bprint_json_escape(&escaped_text, text_cleaned);
+                if (av_bprint_is_complete(&escaped_text))
+                    buf = av_asprintf("{\"start\":%" PRId64 ",\"end\":%" PRId64 ",\"text\":\"%s\",\"language\":\"%s\"}\n",
+                                      start_t, end_t, escaped_text.str,
+                                      detected_language ? detected_language : "unknown");
+                av_bprint_finalize(&escaped_text, NULL);
             } else
                 buf = av_asprintf("%s\n", text_cleaned);
 
