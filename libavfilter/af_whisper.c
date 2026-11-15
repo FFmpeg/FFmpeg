@@ -237,7 +237,7 @@ static void run_transcription(AVFilterContext *ctx, AVFrame *frame, int samples)
 
     if (whisper_full(wctx->ctx_wsp, params, wctx->audio_buffer, samples) != 0) {
         av_log(ctx, AV_LOG_ERROR, "Failed to process audio with whisper.cpp\n");
-        return;
+        goto drop_samples;
     }
 
     const int lang_id = whisper_full_lang_id(wctx->ctx_wsp);
@@ -329,6 +329,7 @@ static void run_transcription(AVFilterContext *ctx, AVFrame *frame, int samples)
     }
     av_freep(&segments_text);
 
+drop_samples:
     if (wctx->audio_buffer_fill_size > samples) {
         memmove(wctx->audio_buffer, wctx->audio_buffer + samples,
                 (wctx->audio_buffer_fill_size - samples) * sizeof(*wctx->audio_buffer));
