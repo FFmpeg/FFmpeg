@@ -260,12 +260,14 @@ static int dss_read_metadata_date(AVFormatContext *s, unsigned int offset,
     AVIOContext *pb = s->pb;
     char datetime[64], string[DSS_TIME_SIZE + 1] = { 0 };
     int y, month, d, h, minute, sec;
+    int64_t seek_ret;
     int ret;
 
     if (offset + DSS_TIME_SIZE > ctx->dss_header_size)
         return 0;
 
-    avio_seek(pb, offset, SEEK_SET);
+    if ((seek_ret = avio_seek(pb, offset, SEEK_SET)) < 0)
+        return seek_ret;
 
     ret = avio_read(s->pb, string, DSS_TIME_SIZE);
     if (ret < DSS_TIME_SIZE)
@@ -286,12 +288,14 @@ static int dss_read_metadata_string(AVFormatContext *s, unsigned int offset,
     DSSDemuxContext *ctx = s->priv_data;
     AVIOContext *pb = s->pb;
     char *value;
+    int64_t seek_ret;
     int ret;
 
     if (offset + size > ctx->dss_header_size)
         return 0;
 
-    avio_seek(pb, offset, SEEK_SET);
+    if ((seek_ret = avio_seek(pb, offset, SEEK_SET)) < 0)
+        return seek_ret;
 
     value = av_mallocz(size + 1);
     if (!value)

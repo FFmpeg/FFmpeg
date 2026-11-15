@@ -178,11 +178,13 @@ int ff_dss_read_ds2_metadata(AVFormatContext *s, int header_size)
 {
     AVIOContext *pb = s->pb;
     uint8_t hdr[DS2_HEADER_SIZE];
+    int64_t seek_ret;
     int size, ret;
 
     /* Never interpret audio as metadata when the declared file header is
      * smaller than DS2_HEADER_SIZE. Fields past the header or EOF are omitted. */
-    avio_seek(pb, 0, SEEK_SET);
+    if ((seek_ret = avio_seek(pb, 0, SEEK_SET)) < 0)
+        return seek_ret;
     size = avio_read(pb, hdr, FFMIN(header_size, sizeof(hdr)));
     if (size < 0)
         return size;
