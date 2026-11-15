@@ -155,6 +155,11 @@ static av_cold int config_props(AVFilterLink *outlink)
     AVSyncTestContext *s = ctx->priv;
     int ret;
 
+    if (s->w < 2 || s->h < 4) {
+        av_log(ctx, AV_LOG_ERROR, "Size %dx%d is too small.\n", s->w, s->h);
+        return AVERROR(EINVAL);
+    }
+
     outlink->w = s->w;
     outlink->h = s->h;
     outlink->time_base = av_inv_q(s->frame_rate);
