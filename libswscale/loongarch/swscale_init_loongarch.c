@@ -110,6 +110,11 @@ av_cold void rgb2rgb_init_loongarch(void)
 av_cold SwsFunc ff_yuv2rgb_init_loongarch(SwsContext *c)
 {
     int cpu_flags = av_get_cpu_flags();
+
+    /* the converters output pairs of pixels */
+    if (c->dstW & 1)
+        return NULL;
+
 #if HAVE_LASX
     if (have_lasx(cpu_flags)) {
         if (c->srcFormat == AV_PIX_FMT_YUV420P) {
