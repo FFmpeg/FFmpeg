@@ -886,5 +886,4 @@ AVInputFormat ff_avisynth_demuxer = {
     .read_packet    = avisynth_read_packet,
     .read_close     = avisynth_read_close,
     .read_seek      = avisynth_read_seek,
-    .extensions     = "avs",
 };
