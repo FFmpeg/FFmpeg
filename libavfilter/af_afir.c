@@ -462,7 +462,7 @@ static int check_ir(AVFilterLink *link, int selir)
     int nb_taps, max_nb_taps;
 
     nb_taps = ff_inlink_queued_samples(link);
-    max_nb_taps = s->max_ir_len * ctx->outputs[0]->sample_rate;
+    max_nb_taps = av_clipd(s->max_ir_len * ctx->outputs[0]->sample_rate, 0, INT_MAX);
     if (nb_taps > max_nb_taps) {
         av_log(ctx, AV_LOG_ERROR, "Too big number of coefficients: %d > %d.\n", nb_taps, max_nb_taps);
         return AVERROR(EINVAL);
