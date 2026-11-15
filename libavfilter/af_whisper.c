@@ -378,17 +378,24 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *frame)
     WhisperContext *wctx = ctx->priv;
     AVFilterLink *outlink = ctx->outputs[0];
 
-    const int samples = frame->nb_samples;
     const float *input_data = (const float *) frame->data[0];
+    int samples, frame_offset = 0;
 
+    do {
+    int max_samples = wctx->audio_buffer_queue_size;
+
+    if (frame->nb_samples > max_samples && wctx->audio_buffer_fill_size < max_samples)
+        max_samples -= wctx->audio_buffer_fill_size;
+    samples = FFMIN(frame->nb_samples - frame_offset, max_samples);
     if (wctx->audio_buffer_fill_size + samples > wctx->audio_buffer_queue_size) {
         run_transcription(ctx, frame, wctx->audio_buffer_fill_size);
     }
 
     if (!wctx->audio_buffer_fill_size)
-        wctx->audio_buffer_start_ms = av_rescale_q(frame->pts,
+        wctx->audio_buffer_start_ms = av_sat_add64(av_rescale_q(frame->pts,
                                                    (AVRational) {1000, 1},
-                                                   (AVRational) {inlink->time_base.den, inlink->time_base.num});
+                                                   (AVRational) {inlink->time_base.den, inlink->time_base.num}),
+                                                   frame_offset * 1000LL / WHISPER_SAMPLE_RATE);
     memcpy(wctx->audio_buffer + wctx->audio_buffer_fill_size, input_data, samples * sizeof(*wctx->audio_buffer));
     wctx->audio_buffer_fill_size += samples;
 
@@ -424,8 +431,11 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *frame)
         }
     } else if (wctx->audio_buffer_fill_size >= wctx->audio_buffer_queue_size)
         run_transcription(ctx, frame, wctx->audio_buffer_fill_size);
+    input_data   += samples;
+    frame_offset += samples;
+    } while (frame_offset < frame->nb_samples);
 
-    wctx->next_pts = frame->pts + av_rescale_q(samples, (AVRational) {
+    wctx->next_pts = frame->pts + av_rescale_q(frame->nb_samples, (AVRational) {
                                                1, inlink->sample_rate}
                                                , inlink->time_base);
     av_bprint_clear(&wctx->frame_text);
