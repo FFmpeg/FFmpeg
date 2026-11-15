@@ -626,6 +626,12 @@ static int request_frame_ref(AVFilterLink *outlink)
     return ff_request_frame(outlink->src->inputs[1]);
 }
 
+static int bottom_field_fits(const AVFrame *frame)
+{
+    const int vsub = av_pix_fmt_desc_get(frame->format)->log2_chroma_h;
+    return 2 * AV_CEIL_RSHIFT(frame->height / 2, vsub) <= AV_CEIL_RSHIFT(frame->height, vsub);
+}
+
 static int scale_slice(AVFilterLink *link, AVFrame *out_buf, AVFrame *cur_pic, struct SwsContext *sws, int y, int h, int mul, int field)
 {
     ScaleContext *scale = link->dst->priv;
@@ -806,6 +812,12 @@ scale:
               INT_MAX);
 
     if (scale->interlaced>0 || (scale->interlaced<0 && in->interlaced_frame)) {
+        if (!bottom_field_fits(in) || !bottom_field_fits(out)) {
+            av_log(ctx, AV_LOG_ERROR, "The bottom field has fewer chroma rows than its height requires\n");
+            av_frame_free(&in);
+            av_frame_free(frame_out);
+            return AVERROR(EINVAL);
+        }
         scale_slice(link, out, in, scale->isws[0], 0, (link->h+1)/2, 2, 0);
         scale_slice(link, out, in, scale->isws[1], 0,  link->h   /2, 2, 1);
     } else if (scale->nb_slices) {
