@@ -882,6 +882,12 @@ static void frame_offset(AVFrame *frame, int dir, int is_pal)
     }
 }
 
+static int bottom_field_fits(const AVFrame *frame)
+{
+    const int vsub = av_pix_fmt_desc_get(frame->format)->log2_chroma_h;
+    return 2 * AV_CEIL_RSHIFT(frame->height / 2, vsub) <= AV_CEIL_RSHIFT(frame->height, vsub);
+}
+
 static int scale_field(ScaleContext *scale, AVFrame *dst, AVFrame *src,
                        int field)
 {
@@ -1050,7 +1056,11 @@ scale:
 
     if (scale->interlaced>0 || (scale->interlaced<0 &&
         (in->flags & AV_FRAME_FLAG_INTERLACED))) {
-        ret = scale_field(scale, out, in, 0);
+        if (!bottom_field_fits(in) || !bottom_field_fits(out)) {
+            av_log(ctx, AV_LOG_ERROR, "The bottom field has fewer chroma rows than its height requires\n");
+            ret = AVERROR(EINVAL);
+        } else
+            ret = scale_field(scale, out, in, 0);
         if (ret >= 0)
             ret = scale_field(scale, out, in, 1);
     } else {
