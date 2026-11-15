@@ -2379,6 +2379,11 @@ setups.)
 @item key_file, key=@var{filename}
 A file containing the private key for the certificate.
 
+@item peer_fp=@var{fingerprint}
+Fail the handshake unless the SHA-256 fingerprint of the peer certificate
+equals @var{fingerprint}, given as colon-separated hex bytes.
+Supported with OpenSSL, GnuTLS and mbedTLS only.
+
 @item listen=@var{1|0}
 If enabled, listen for connections on the provided port, and assume
 the server role in the handshake instead of the client role.
@@ -2459,6 +2464,11 @@ setups.)
 
 @item key_file, key=@var{filename}
 A file containing the private key for the certificate.
+
+@item peer_fp=@var{fingerprint}
+Fail the handshake unless the SHA-256 fingerprint of the peer certificate
+equals @var{fingerprint}, given as colon-separated hex bytes.
+Supported with OpenSSL, GnuTLS and mbedTLS only.
 
 @item cert_pem=@var{string}
 Certificate PEM string
