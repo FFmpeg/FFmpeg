@@ -482,14 +482,22 @@ static uint64_t ds2_comb(int n, int k) {
 static void ds2_decode_combinatorial(uint64_t index, int n, int k,
                                      int *positions) {
     uint64_t remaining = FFMIN(index, ds2_comb(n, k) - 1);
-    int i, v;
+    uint64_t binomial = ds2_comb(n - 1, k);
+    int i, v = n - 1;
 
+    /* Reuse adjacent coefficients instead of recomputing C(v, i) for
+     * every candidate. For n = 64 and k = 11 all products fit in uint64_t. */
     for (i = k; i >= 1; i--) {
-        v = i - 1;
-        while (v + 1 < n && ds2_comb(v + 1, i) <= remaining)
-            v++;
+        while (binomial > remaining) {
+            binomial = binomial * (v - i) / v;
+            v--;
+        }
         positions[k - i] = v;
-        remaining -= ds2_comb(v, i);
+        remaining -= binomial;
+        if (i > 1) {
+            binomial = binomial * i / v;
+            v--;
+        }
     }
 }
 
