@@ -217,10 +217,12 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *in, int eof)
         double w1 = s->w1;
         double w2 = s->w2;
 
-        for (int n = 0; n < out->nb_samples; n++, src += 2) {
+        for (int n = 0; n < in->nb_samples; n++, src += 2) {
             mdst[n] = (src[0] + src[1]) * level_in * .5;
             sdst[n] = (src[0] - src[1]) * level_in * .5;
         }
+        memset(mdst + in->nb_samples, 0, (s->block_samples - in->nb_samples) * sizeof(*mdst));
+        memset(sdst + in->nb_samples, 0, (s->block_samples - in->nb_samples) * sizeof(*sdst));
 
         sdst = s->side[1];
         filter_samples(sdst, ssrc, s->block_samples,
@@ -245,10 +247,12 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *in, int eof)
 
         src = (const double *)in->data[0];
         ssrc = s->side[1];
-        for (int n = 0; n < out->nb_samples; n++, src += 2, dst += 2) {
+        for (int n = 0; n < out->nb_samples; n++, dst += 2) {
             if (ctx->is_disabled) {
-                dst[0] = src[0];
-                dst[1] = src[1];
+                if (n < in->nb_samples) {
+                    dst[0] = src[2 * n];
+                    dst[1] = src[2 * n + 1];
+                }
             } else {
                 dst[0] = (msrc[n] + ssrc[n]) * level_out;
                 dst[1] = (msrc[n] - ssrc[n]) * level_out;
