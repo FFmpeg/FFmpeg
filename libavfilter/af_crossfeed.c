@@ -102,7 +102,7 @@ static int config_input(AVFilterLink *inlink)
         s->mid = av_calloc(s->block_samples * 2, sizeof(*s->mid));
         for (int i = 0; i < 3; i++) {
             s->side[i] = av_calloc(s->block_samples * 2, sizeof(*s->side[0]));
-            if (!s->side[i])
+            if (!s->mid || !s->side[i])
                 return AVERROR(ENOMEM);
         }
     }
