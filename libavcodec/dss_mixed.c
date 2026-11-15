@@ -86,6 +86,10 @@ static int dss_mixed_open(AVCodecContext *avctx, int i)
 
     sub->ch_layout   = (AVChannelLayout)AV_CHANNEL_LAYOUT_MONO;
     sub->sample_rate = dss_mixed_formats[i].sample_rate;
+    ret = av_opt_set(sub, "codec_whitelist", avctx->codec_whitelist, 0);
+    if (ret < 0)
+        goto fail;
+
     /* The outer decoder handles packet skip/discard samples exactly once. */
     sub->flags2 |= AV_CODEC_FLAG2_SKIP_MANUAL;
     /* SP reads the format from extradata, QP from codec_tag */
