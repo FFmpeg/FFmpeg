@@ -285,9 +285,9 @@ static int video_frame(AVFilterLink *outlink)
     AVSyncTestContext *s = ctx->priv;
     const int w = outlink->w;
     const int h = outlink->h;
-    const int step = av_rescale_rnd(w, s->delay_range.den, s->delay_range.num, AV_ROUND_DOWN);
+    const int step = av_rescale_rnd(w, FFMIN(s->delay_range.den, s->delay_range.num), s->delay_range.num, AV_ROUND_DOWN);
     char text[128];
-    int new_offset;
+    int new_offset, marker_x;
     int64_t delta, temp, intpart;
     AVFrame *out;
 
@@ -333,9 +333,10 @@ static int video_frame(AVFilterLink *outlink)
     intpart = temp - av_rescale_rnd(intpart, outlink->time_base.den, outlink->time_base.num, AV_ROUND_NEAR_INF);
 
     new_offset = offset(w, 1, 2);
+    marker_x = av_clip(new_offset + step * intpart, 0, w - 2);
     ff_fill_rectangle(&s->draw, &s->fg, out->data, out->linesize,
-                      av_clip(new_offset + step * intpart, 0, w - 2),
-                      offset(h, 141, 200), offset(step, 2, 3), offset(h, 1, 25));
+                      marker_x, offset(h, 141, 200),
+                      FFMIN(offset(step, 2, 3), w - marker_x), offset(h, 1, 25));
 
     if (intpart == 0 && s->prev_intpart != intpart) {
         if (s->flash >= s->period) {
