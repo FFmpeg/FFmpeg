@@ -1,6 +1,6 @@
 #tb 0: 1/16000
 #media_type 0: audio
-#codec_id 0: mp3
+#codec_id 0: mp2
 #sample_rate 0: 16000
 #channel_layout_name 0: mono
 0,          0,          0,     1152,       72, 0x40951fab

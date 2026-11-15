@@ -38,10 +38,11 @@ tests/data/dash_big_init.mpd: ffmpeg$(PROGSSUF)$(EXESUF) | tests/data
 	'<SegmentURL media="dash_big_init_0.m4s"/><SegmentURL media="dash_big_init_1.m4s"/>' \
 	'</SegmentList></Representation></AdaptationSet></Period></MPD>' > $@
 
-FATE_DASHENC_LAVFI-$(call ALLYES, AEVALSRC_FILTER ASPLIT_FILTER ARESAMPLE_FILTER MP2FIXED_ENCODER HLS_MUXER MP4_MUXER DASH_DEMUXER MOV_DEMUXER MP3_DECODER FILE_PROTOCOL FRAMECRC_MUXER PIPE_PROTOCOL) += fate-dash-big-init
+FATE_DASHENC_LAVFI-$(call ALLYES, AEVALSRC_FILTER ASPLIT_FILTER ARESAMPLE_FILTER MP2FIXED_ENCODER HLS_MUXER MP4_MUXER DASH_DEMUXER MOV_DEMUXER FILE_PROTOCOL FRAMECRC_MUXER PIPE_PROTOCOL) += fate-dash-big-init
 fate-dash-big-init: tests/data/dash_big_init.mpd
 fate-dash-big-init: CLEANFILES = tests/data/dash_big_init.mpd tests/data/dash_big_init.m3u8 tests/data/dash_big_init.mp4 tests/data/dash_big_init_*.m4s
-fate-dash-big-init: CMD = framecrc -i $(TARGET_PATH)/tests/data/dash_big_init.mpd -map 0:a:99 -c copy
+# Exercise MPEG audio stream copy without opening an MP2 decoder.
+fate-dash-big-init: CMD = framecrc -codec_whitelist mp3 -i $(TARGET_PATH)/tests/data/dash_big_init.mpd -map 0:a:99 -c copy
 
 tests/data/dash_seek.mpd: TAG = GEN
 tests/data/dash_seek.mpd: ffmpeg$(PROGSSUF)$(EXESUF) | tests/data
@@ -50,10 +51,10 @@ tests/data/dash_seek.mpd: ffmpeg$(PROGSSUF)$(EXESUF) | tests/data
 	-c:a mp2fixed -b:a 8k -bitexact -f dash -seg_duration 1 \
 	-init_seg_name dash_seek_init.mp4 -media_seg_name 'dash_seek_$$Number$$.m4s' $(TARGET_PATH)/$@
 
-FATE_DASHENC_LAVFI-$(call ALLYES, SINE_FILTER ARESAMPLE_FILTER LAVFI_INDEV PCM_S16LE_DECODER MP2FIXED_ENCODER DASH_MUXER MP4_MUXER DASH_DEMUXER MOV_DEMUXER MP3_DECODER FILE_PROTOCOL FRAMECRC_MUXER PIPE_PROTOCOL) += fate-dash-seek-zero fate-dash-seek-reference
+FATE_DASHENC_LAVFI-$(call ALLYES, SINE_FILTER ARESAMPLE_FILTER LAVFI_INDEV PCM_S16$(if $(filter yes,$(HAVE_BIGENDIAN)),BE,LE)_DECODER MP2FIXED_ENCODER DASH_MUXER MP4_MUXER DASH_DEMUXER MOV_DEMUXER FILE_PROTOCOL FRAMECRC_MUXER PIPE_PROTOCOL) += fate-dash-seek-zero fate-dash-seek-reference
 fate-dash-seek-zero fate-dash-seek-reference: tests/data/dash_seek.mpd
-fate-dash-seek-zero: CMD = framecrc -ss 0 -i $(TARGET_PATH)/tests/data/dash_seek.mpd -c copy
-fate-dash-seek-reference: CMD = framecrc -i $(TARGET_PATH)/tests/data/dash_seek.mpd -c copy
+fate-dash-seek-zero: CMD = framecrc -codec_whitelist mp3 -ss 0 -i $(TARGET_PATH)/tests/data/dash_seek.mpd -c copy
+fate-dash-seek-reference: CMD = framecrc -codec_whitelist mp3 -i $(TARGET_PATH)/tests/data/dash_seek.mpd -c copy
 fate-dash-seek-reference: REF = $(SRC_PATH)/tests/ref/fate/dash-seek-zero
 
 FATE_FFMPEG += $(FATE_DASHENC_LAVFI-yes)

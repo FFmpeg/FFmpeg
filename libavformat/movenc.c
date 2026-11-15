@@ -44,6 +44,7 @@
 #include "libavcodec/dnxhddata.h"
 #include "libavcodec/dv_profile.h"
 #include "libavcodec/flac.h"
+#include "libavcodec/mpeg4audio.h"
 #include "libavcodec/mpegaudiodata.h"
 #include "libavcodec/get_bits.h"
 
@@ -802,14 +803,47 @@ static int esds_has_decoder_specific_info(enum AVCodecID codec_id)
     }
 }
 
+/* AudioSpecificConfig for Layer-2, ISO/IEC 14496-3 subpart 9 */
+static int mp2_audio_specific_config(uint8_t *buf, int size, MOVTrack *track)
+{
+    const AVCodecParameters *par = track->par;
+    int channels = par->ch_layout.nb_channels;
+    PutBitContext pbc;
+    int sfi;
+
+    for (sfi = 0; sfi < 13; sfi++)
+        if (ff_mpeg4audio_sample_rates[sfi] == par->sample_rate)
+            break;
+
+    init_put_bits(&pbc, buf, size);
+    put_bits(&pbc, 5, AOT_ESCAPE);
+    put_bits(&pbc, 6, AOT_L2 - 32);
+    put_bits(&pbc, 4, sfi < 13 ? sfi : 15);
+    if (sfi == 13)
+        put_bits(&pbc, 24, par->sample_rate);
+    put_bits(&pbc, 4, channels <= 2 ? channels : 0);
+    put_bits(&pbc, 1, 0); // MPEG_1_2_SpecificConfig.extension
+    flush_put_bits(&pbc);
+    return put_bytes_output(&pbc);
+}
+
 static int mov_write_esds_tag(AVIOContext *pb, MOVTrack *track) // Basic
 {
     struct mpeg4_bit_rate_values bit_rates = calculate_mpeg4_bit_rates(track);
     int64_t pos = avio_tell(pb);
-    int write_dsi = track->extradata_size[track->last_stsd_index] &&
-                    esds_has_decoder_specific_info(track->par->codec_id);
-    int decoder_specific_info_len = write_dsi ?
-                                    5 + track->extradata_size[track->last_stsd_index] : 0;
+    const uint8_t *dsi = track->extradata[track->last_stsd_index];
+    int dsi_size = track->extradata_size[track->last_stsd_index];
+    uint8_t asc[6];
+    int decoder_specific_info_len;
+    int mp2_asc = track->mode == MODE_MP4 && track->par->codec_id == AV_CODEC_ID_MP2;
+
+    if (mp2_asc) {
+        dsi      = asc;
+        dsi_size = mp2_audio_specific_config(asc, sizeof(asc), track);
+    } else if (!esds_has_decoder_specific_info(track->par->codec_id)) {
+        dsi_size = 0;
+    }
+    decoder_specific_info_len = dsi_size ? 5 + dsi_size : 0;
 
     avio_wb32(pb, 0); // size
     ffio_wfourcc(pb, "esds");
@@ -824,9 +858,11 @@ static int mov_write_esds_tag(AVIOContext *pb, MOVTrack *track) // Basic
     put_descr(pb, 0x04, 13 + decoder_specific_info_len);
 
     // Object type indication
-    if ((track->par->codec_id == AV_CODEC_ID_MP2 ||
-         track->par->codec_id == AV_CODEC_ID_MP3) &&
-        track->par->sample_rate > 24000)
+    if (mp2_asc)
+        avio_w8(pb, 0x40); // 14496-3, Layer-2 is signalled in the DSI
+    else if ((track->par->codec_id == AV_CODEC_ID_MP2 ||
+              track->par->codec_id == AV_CODEC_ID_MP3) &&
+             track->par->sample_rate > 24000)
         avio_w8(pb, 0x6B); // 11172-3
     else
         avio_w8(pb, ff_codec_get_tag(ff_mp4_obj_type, track->par->codec_id));
@@ -844,11 +880,10 @@ static int mov_write_esds_tag(AVIOContext *pb, MOVTrack *track) // Basic
     avio_wb32(pb, bit_rates.max_bit_rate); // maxbitrate
     avio_wb32(pb, bit_rates.avg_bit_rate);
 
-    if (write_dsi) {
+    if (dsi_size) {
         // DecoderSpecific info descriptor
-        put_descr(pb, 0x05, track->extradata_size[track->last_stsd_index]);
-        avio_write(pb, track->extradata[track->last_stsd_index],
-                   track->extradata_size[track->last_stsd_index]);
+        put_descr(pb, 0x05, dsi_size);
+        avio_write(pb, dsi, dsi_size);
     }
 
     // SL descriptor
