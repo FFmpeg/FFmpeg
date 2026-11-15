@@ -1,0 +1,7 @@
+get_format 352x288 yuv420p
+frame 0 352x288
+get_format 282x173 yuv420p
+frame 3 282x173
+get_format 352x288 yuv420p
+frame 6 352x288
+10 frames

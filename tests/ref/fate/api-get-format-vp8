@@ -1,0 +1,21 @@
+get_format 160x90 yuv420p
+frame 0 160x90
+get_format 160x120 yuv420p
+frame 3 160x120
+get_format 320x180 yuv420p
+frame 6 320x180
+get_format 320x240 yuv420p
+frame 9 320x240
+get_format 640x360 yuv420p
+frame 12 640x360
+get_format 640x480 yuv420p
+frame 15 640x480
+get_format 1280x720 yuv420p
+frame 18 1280x720
+get_format 1280x960 yuv420p
+frame 21 1280x960
+get_format 1920x1080 yuv420p
+frame 24 1920x1080
+get_format 160x90 yuv420p
+frame 27 160x90
+30 frames

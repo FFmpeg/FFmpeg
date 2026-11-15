@@ -119,6 +119,14 @@ FATE_API_SAMPLES-$(call DEMDEC, H264, H264) += fate-api-h264-slice
 fate-api-h264-slice: $(APITESTSDIR)/api-h264-slice-test$(EXESUF)
 fate-api-h264-slice: CMD = run $(APITESTSDIR)/api-h264-slice-test$(EXESUF) 2 $(TARGET_SAMPLES)/h264/crew_cif.nal
 
+FATE_API_SAMPLES-$(call DEMDEC, MATROSKA, VP8) += fate-api-get-format-vp8
+fate-api-get-format-vp8: $(APITESTSDIR)/api-get-format-test$(EXESUF)
+fate-api-get-format-vp8: CMD = run $(APITESTSDIR)/api-get-format-test$(EXESUF) $(TARGET_SAMPLES)/vp8/frame_size_change.webm 30
+
+FATE_API_SAMPLES-$(call DEMDEC, IVF, VP9) += fate-api-get-format-vp9
+fate-api-get-format-vp9: $(APITESTSDIR)/api-get-format-test$(EXESUF)
+fate-api-get-format-vp9: CMD = run $(APITESTSDIR)/api-get-format-test$(EXESUF) $(TARGET_SAMPLES)/vp9-test-vectors/vp90-2-05-resize.ivf 10
+
 FATE_API-yes += $(if $(findstring fate-lavf-flv,$(FATE_LAVF_CONTAINER)),fate-api-seek)
 fate-api-seek: $(APITESTSDIR)/api-seek-test$(EXESUF) fate-lavf-flv
 fate-lavf-flv: KEEP_FILES ?= 1
