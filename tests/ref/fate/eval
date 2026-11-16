@@ -259,6 +259,21 @@ Evaluating 'root(sin(ld(0))+6+sin(ld(0)/12)-log(ld(0)), 100)'
 Evaluating '7000000B*random(0)'
 '7000000B*random(0)' -> 12864914.486611
 
+Evaluating '-taylor(1, 1)'
+'-taylor(1, 1)' -> -2.718282
+
+Evaluating '100-root(ld(0)-3, 10)'
+'100-root(ld(0)-3, 10)' -> 97.000000
+
+Evaluating 'st(0, 0); 100-while(lt(ld(0), 3), st(0, ld(0)+1)*2)'
+'st(0, 0); 100-while(lt(ld(0), 3), st(0, ld(0)+1)*2)' -> 94.000000
+
+Evaluating 'st(0, 42); st(1, random(0)); st(0, 42); ld(1)-random(0)'
+'st(0, 42); st(1, random(0)); st(0, 42); ld(1)-random(0)' -> 0.000000
+
+Evaluating 'st(0, 42); 100-randomi(0, 10, 20)'
+'st(0, 42); 100-randomi(0, 10, 20)' -> 84.799209
+
 Evaluating 'squish(2)'
 'squish(2)' -> 0.000335
 
