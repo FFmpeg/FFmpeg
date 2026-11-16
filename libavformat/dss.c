@@ -77,6 +77,7 @@ typedef struct DSSDemuxContext {
     int dss_sp_swap_byte;
     AVPacket *seek_pkt;     /* frame a seek stopped at, returned next */
     int seek_end;           /* then what ended the read past it, if anything */
+    int lost;               /* a seek failed: go back to the first block */
     int64_t frames_read;    /* index of the next frame */
 
     int dss_header_size;
@@ -327,6 +328,7 @@ static int dss_rewind(AVFormatContext *s)
     if (ret < 0)
         return (int)ret;
 
+    ctx->lost        = 0;
     ctx->swap        = 0;
     ctx->frames_left = 0;
     ctx->frames_read = 0;
@@ -1258,13 +1260,16 @@ static int dss_read_packet(AVFormatContext *s, AVPacket *pkt)
 static int dss_read_next_packet(AVFormatContext *s, AVPacket *pkt)
 {
     DSSDemuxContext *ctx = s->priv_data;
+    int ret;
 
+    if (ctx->lost && (ret = dss_rewind(s)) < 0)
+        return ret;
     if (ctx->seek_pkt && ctx->seek_pkt->size) {
         av_packet_move_ref(pkt, ctx->seek_pkt);
         return 0;
     }
     if (ctx->seek_end) {
-        int ret = ctx->seek_end;
+        ret = ctx->seek_end;
 
         ctx->seek_end = 0;
         return ret;
@@ -1278,7 +1283,9 @@ static int dss_read_next_packet(AVFormatContext *s, AVPacket *pkt)
  * frames than it holds sends the reader on into the next blocks, and a frame
  * that does not parse ends the stream. So the frame found, its timestamp and
  * the frames after it are those of a read from the start. Like opening the
- * file, this reads the input up to the target. */
+ * file, this reads the input up to the target. A seek that fails leaves the
+ * reader part way: the next read or seek first goes back to the first block,
+ * and no frame is read until the input does. */
 static int dss_read_seek(AVFormatContext *s, int stream_index,
                          int64_t timestamp, int flags)
 {
@@ -1290,12 +1297,16 @@ static int dss_read_seek(AVFormatContext *s, int stream_index,
         return AVERROR(ENOMEM);
     av_packet_unref(ctx->seek_pkt);
     ctx->seek_end = 0;
-    if ((ret = dss_rewind(s)) < 0)
+    if ((ret = dss_rewind(s)) < 0) {
+        ctx->lost = 1;
         return ret;
+    }
 
     pkt = av_packet_alloc();
-    if (!pkt)
+    if (!pkt) {
+        ctx->lost = 1;
         return AVERROR(ENOMEM);
+    }
 
     while ((ret = dss_read_packet(s, pkt)) >= 0 || ret == FFERROR_REDO) {
         if (ret < 0) {
@@ -1317,8 +1328,10 @@ static int dss_read_seek(AVFormatContext *s, int stream_index,
             ctx->seek_end = ret;
             ret = 0;
         }
-        if (ret < 0)
+        if (ret < 0) {
             av_packet_unref(ctx->seek_pkt);
+            ctx->lost = 1;
+        }
     }
     return ret;
 }
@@ -1361,7 +1374,7 @@ const FFInputFormat ff_dss_demuxer = {
     .p.name         = "dss",
     .p.long_name    = NULL_IF_CONFIG_SMALL("Digital Speech Standard (DSS)"),
     .p.extensions   = "dss",
-    .p.flags        = AVFMT_NO_BYTE_SEEK,
+    .p.flags        = AVFMT_NO_BYTE_SEEK | AVFMT_NOGENSEARCH,
     .p.priv_class   = &dss_demuxer_class,
     .priv_data_size = sizeof(DSSDemuxContext),
     .flags_internal = FF_INFMT_FLAG_INIT_CLEANUP,

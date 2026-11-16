@@ -70,6 +70,7 @@ typedef struct DS2DemuxContext {
     int resync_drop;      /* QP: partial frame orphaned at a re-sync block */
     int frame_size;       /* QP: size of the frame being read */
     int blk_frames;       /* frames still to start in the current block */
+    int lost;             /* the input did not go back to the first block */
     AVIOContext *pb;      /* s->pb, or decrypt_pb in an encrypted file */
     AVIOContext *decrypt_pb;
     char *password;
@@ -489,16 +490,21 @@ static int ds2_frame_start(AVFormatContext *s) {
 
 /* Start over from the first block. The first read loads it: a file cut out
  * of a longer recording can start with the tail of a frame, before the
- * block's anchor. */
+ * block's anchor. Where the input does not go back there, the reader is
+ * lost: nothing tells where the input is, so the next read or seek starts
+ * with this again, and no frame is read from anywhere else. */
 static int ds2_rewind(AVFormatContext *s) {
     DS2DemuxContext *ctx = s->priv_data;
+    int ret;
 
     ctx->frames_read  = 0;
     ctx->frames_out   = 0;
     ctx->counter      = 0;
     ctx->blk_frames   = 0;
     ctx->block_format = ctx->format_type;
-    return dss_seek_to(ctx->pb, ctx->header_size);
+    ret = dss_seek_to(ctx->pb, ctx->header_size);
+    ctx->lost = ret < 0;
+    return ret;
 }
 
 static int ds2_open_dss(AVFormatContext *s) {
@@ -763,6 +769,9 @@ static int ds2_qp_read_packet(AVFormatContext *s, AVPacket *pkt) {
     if (ctx->dss)
         return av_read_frame(ctx->dss, pkt);
 
+    if (ctx->lost && (ret = ds2_rewind(s)) < 0)
+        return ret;
+
     for (;;) {
         ret = ds2_qp_read_frame(s, pkt);
         if (ret < 0)
@@ -864,12 +873,14 @@ static int ds2_read_seek(AVFormatContext *s, int stream_index,
     ctx->counter     = 0;
     ctx->blk_frames  = 0;
     ctx->block_format = format;
+    ctx->lost        = 0;
 
     return 0;
 
 fail:
     /* The scan moved the input: leave the reader at the first block, where
-     * it and the input agree, rather than part way through a frame. */
+     * it and the input agree, rather than part way through a frame. If the
+     * input does not go back there either, the next read tries again. */
     ds2_rewind(s);
     return ret;
 }
@@ -909,7 +920,7 @@ const FFInputFormat ff_ds2_demuxer = {
     .p.name = "ds2",
     .p.long_name = NULL_IF_CONFIG_SMALL("Digital Speech Standard Pro (DS2)"),
     .p.extensions = "ds2",
-    .p.flags = AVFMT_NO_BYTE_SEEK,
+    .p.flags = AVFMT_NO_BYTE_SEEK | AVFMT_NOGENSEARCH,
     .p.priv_class = &ds2_demuxer_class,
     .priv_data_size = sizeof(DS2DemuxContext),
     .flags_internal = FF_INFMT_FLAG_INIT_CLEANUP,
