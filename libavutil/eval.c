@@ -256,19 +256,19 @@ static double eval_expr(Parser *p, AVExpr *e)
 
         case e_random: {
             COMPUTE_NEXT_RANDOM();
-            return r * (1.0/UINT64_MAX);
+            return e->value * r * (1.0/UINT64_MAX);
         }
         case e_randomi: {
             double min = eval_expr(p, e->param[1]);
             double max = eval_expr(p, e->param[2]);
             COMPUTE_NEXT_RANDOM();
-            return min + (max - min) * r / UINT64_MAX;
+            return e->value * (min + (max - min) * r / UINT64_MAX);
         }
         case e_while: {
             double d = NAN;
             while (eval_expr(p, e->param[0]))
                 d=eval_expr(p, e->param[1]);
-            return d;
+            return e->value * d;
         }
         case e_taylor: {
             double t = 1, d = 0, v;
@@ -286,7 +286,7 @@ static double eval_expr(Parser *p, AVExpr *e)
                 t *= x / (i+1);
             }
             p->var[id] = var0;
-            return d;
+            return e->value * d;
         }
         case e_root: {
             int i, j;
@@ -328,7 +328,7 @@ static double eval_expr(Parser *p, AVExpr *e)
                 }
             }
             p->var[0] = var0;
-            return -low_v<high_v ? low : high;
+            return e->value * (-low_v<high_v ? low : high);
         }
         default: {
             double d = eval_expr(p, e->param[0]);
