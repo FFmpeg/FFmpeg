@@ -678,7 +678,9 @@ DECL_FUNC(scale, const SwsCompMask mask)
     CONTINUE(sizeof(pixel_t), x, y, z, w);
 }
 
-DECL_FUNC(add, const SwsCompMask mask)
+DECL_FUNC(add, const SwsCompMask mask,
+               const int8_t idx0, const int8_t idx1,
+               const int8_t idx2, const int8_t idx3)
 {
     const SwsOpPriv *priv = SWS_OP_PRIV(impl);
 
@@ -693,7 +695,9 @@ DECL_FUNC(add, const SwsCompMask mask)
     CONTINUE(sizeof(pixel_t[4]), x, y, z, w);
 }
 
-DECL_FUNC(min, const SwsCompMask mask)
+DECL_FUNC(min, const SwsCompMask mask,
+               const int8_t idx0, const int8_t idx1,
+               const int8_t idx2, const int8_t idx3)
 {
     const SwsOpPriv *priv = SWS_OP_PRIV(impl);
 
@@ -708,7 +712,9 @@ DECL_FUNC(min, const SwsCompMask mask)
     CONTINUE(sizeof(pixel_t[4]), x, y, z, w);
 }
 
-DECL_FUNC(max, const SwsCompMask mask)
+DECL_FUNC(max, const SwsCompMask mask,
+               const int8_t idx0, const int8_t idx1,
+               const int8_t idx2, const int8_t idx3)
 {
     const SwsOpPriv *priv = SWS_OP_PRIV(impl);
 
