@@ -57,6 +57,9 @@ fate-flv-demux: CMD = ffprobe_demux $(TARGET_SAMPLES)/flv/Enigma_Principles_of_L
 FATE_FFPROBE_DEMUX-$(call DEMDEC, FLV, PCM_S16LE) += fate-flv-concat-demux
 fate-flv-concat-demux: CMD = ffprobe_demux $(TARGET_SAMPLES)/flv/concat.flv
 
+FATE_FFPROBE_DEMUX-$(call DEMDEC, FLV, OPUS) += fate-flv-concat-multitrack-demux
+fate-flv-concat-multitrack-demux: CMD = ffprobe_demux $(TARGET_SAMPLES)/flv/concat-multitrack.flv
+
 FATE_SAMPLES_DEMUX-$(call FRAMECRC, GIF,, GIF_PARSER) += fate-gif-demux
 fate-gif-demux: CMD = framecrc -i $(TARGET_SAMPLES)/gif/Newtons_cradle_animation_book_2.gif -c:v copy
 
