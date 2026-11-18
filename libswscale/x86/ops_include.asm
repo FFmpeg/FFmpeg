@@ -353,6 +353,39 @@ endstruc
 %endmacro
 
 ;---------------------------------------------------------
+; Helpers for SwsVec4UOp constants
+
+%define MX VEC4_M0
+%define MY VEC4_M1
+%define MZ VEC4_M2
+%define MW VEC4_M3
+
+%macro LOAD_VEC4 4 ; x_idx, y_idx, z_idx, w_idx
+    %assign %%loaded 0
+    %assign %%comp   0
+    %rep 4
+        %if SWS_COMP_TEST(MASK, %%comp)
+            %if %1 < 0
+                %assign %%reg 11
+            %else
+                %assign %%reg 8 + %1
+            %endif
+            %if !(%%loaded & (1 << %%reg))
+                %if %1 < 0
+                    xorps m11, m11
+                %else
+                    SPLAT_VEC4 m %+ %%reg, %1
+                %endif
+                %assign %%loaded %%loaded | (1 << %%reg)
+            %endif
+            CAT_XDEFINE VEC4_M, %%comp, m %+ %%reg
+        %endif
+        %assign %%comp %%comp + 1
+        %rotate 1
+    %endrep
+%endmacro
+
+;---------------------------------------------------------
 ; Miscellaneous helpers and definitions
 
 ; Stack alignment inside op kernels. `rsp` will always be a multiple of this
