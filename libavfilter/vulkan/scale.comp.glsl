@@ -48,7 +48,6 @@ layout (push_constant, std430) uniform pushConstants {
     int crop_y;
     int crop_w;
     int crop_h;
-    vec2 in_dims;
     vec2 in_chroma_loc;
     vec2 out_chroma_loc;
 };
@@ -61,7 +60,8 @@ vec4 scale_bilinear(int idx, vec2 pos, vec2 crop_range, vec2 crop_off)
     return texture(input_img[idx], npos);
 }
 
-vec4 scale_chroma(int idx, ivec2 pos, vec2 crop_range, vec2 crop_off)
+vec4 scale_chroma(int idx, ivec2 pos, vec2 crop_range, vec2 crop_off,
+                  vec2 in_dims)
 {
     vec2 sub = vec2(1 << log2_chroma_w, 1 << log2_chroma_h);
     vec2 npos = (vec2(pos) * sub + 0.5f + out_chroma_loc) / imageSize(output_img[0]);
@@ -103,6 +103,8 @@ void write_444(vec4 src, ivec2 pos)
 void main()
 {
     ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
+    /* Imported images can be smaller than their hardware frames context. */
+    vec2 in_dims = textureSize(input_img[0], 0);
     vec2 c_r = vec2(crop_w, crop_h) / in_dims;
     vec2 c_o = vec2(crop_x, crop_y) / in_dims;
 
@@ -114,7 +116,7 @@ void main()
 
             vec4 res;
             if ((chroma_planes & (1 << i)) != 0)
-                res = scale_chroma(i, pos, c_r, c_o);
+                res = scale_chroma(i, pos, c_r, c_o, in_dims);
             else
                 res = scale_bilinear(i, vec2(pos) + 0.5f, c_r, c_o);
             imageStore(output_img[i], pos, res);
