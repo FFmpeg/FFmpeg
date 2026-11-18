@@ -1006,72 +1006,78 @@
     MACRO(__VA_ARGS__, f32_scale_xyzw                          , .type = SWS_PIXEL_F32, .uop = SWS_UOP_SCALE           , .mask = 0xf)
 #define SWS_FOR_F32_ADD(MACRO, ...) \
     MACRO(__VA_ARGS__, f32_add_x_a                             , SWS_PIXEL_F32, SWS_UOP_ADD             , 0x1, 0, 0, 0, 0) \
-    MACRO(__VA_ARGS__, f32_add_y_b                             , SWS_PIXEL_F32, SWS_UOP_ADD             , 0x2, 0, 1, 0, 0) \
-    MACRO(__VA_ARGS__, f32_add_xy_ab                           , SWS_PIXEL_F32, SWS_UOP_ADD             , 0x3, 0, 1, 0, 0) \
-    MACRO(__VA_ARGS__, f32_add_z_c                             , SWS_PIXEL_F32, SWS_UOP_ADD             , 0x4, 0, 0, 2, 0) \
-    MACRO(__VA_ARGS__, f32_add_xz_ac                           , SWS_PIXEL_F32, SWS_UOP_ADD             , 0x5, 0, 0, 2, 0) \
-    MACRO(__VA_ARGS__, f32_add_xyz_abc                         , SWS_PIXEL_F32, SWS_UOP_ADD             , 0x7, 0, 1, 2, 0) \
-    MACRO(__VA_ARGS__, f32_add_w_d                             , SWS_PIXEL_F32, SWS_UOP_ADD             , 0x8, 0, 0, 0, 3) \
-    MACRO(__VA_ARGS__, f32_add_xw_ad                           , SWS_PIXEL_F32, SWS_UOP_ADD             , 0x9, 0, 0, 0, 3) \
-    MACRO(__VA_ARGS__, f32_add_yzw_bcd                         , SWS_PIXEL_F32, SWS_UOP_ADD             , 0xe, 0, 1, 2, 3) \
-    MACRO(__VA_ARGS__, f32_add_xyzw_abcd                       , SWS_PIXEL_F32, SWS_UOP_ADD             , 0xf, 0, 1, 2, 3)
+    MACRO(__VA_ARGS__, f32_add_y_a                             , SWS_PIXEL_F32, SWS_UOP_ADD             , 0x2, 0, 0, 0, 0) \
+    MACRO(__VA_ARGS__, f32_add_xy_aa                           , SWS_PIXEL_F32, SWS_UOP_ADD             , 0x3, 0, 0, 0, 0) \
+    MACRO(__VA_ARGS__, f32_add_z_a                             , SWS_PIXEL_F32, SWS_UOP_ADD             , 0x4, 0, 0, 0, 0) \
+    MACRO(__VA_ARGS__, f32_add_xz_aa                           , SWS_PIXEL_F32, SWS_UOP_ADD             , 0x5, 0, 0, 0, 0) \
+    MACRO(__VA_ARGS__, f32_add_xyz_aaa                         , SWS_PIXEL_F32, SWS_UOP_ADD             , 0x7, 0, 0, 0, 0) \
+    MACRO(__VA_ARGS__, f32_add_w_a                             , SWS_PIXEL_F32, SWS_UOP_ADD             , 0x8, 0, 0, 0, 0) \
+    MACRO(__VA_ARGS__, f32_add_xw_aa                           , SWS_PIXEL_F32, SWS_UOP_ADD             , 0x9, 0, 0, 0, 0) \
+    MACRO(__VA_ARGS__, f32_add_yzw_aaa                         , SWS_PIXEL_F32, SWS_UOP_ADD             , 0xe, 0, 0, 0, 0) \
+    MACRO(__VA_ARGS__, f32_add_xyzw_aaaa                       , SWS_PIXEL_F32, SWS_UOP_ADD             , 0xf, 0, 0, 0, 0)
 #define SWS_FOR_STRUCT_F32_ADD(MACRO, ...) \
     MACRO(__VA_ARGS__, f32_add_x_a                             , .type = SWS_PIXEL_F32, .uop = SWS_UOP_ADD             , .mask = 0x1, .par.vec4.indices = {0, 0, 0, 0}) \
-    MACRO(__VA_ARGS__, f32_add_y_b                             , .type = SWS_PIXEL_F32, .uop = SWS_UOP_ADD             , .mask = 0x2, .par.vec4.indices = {0, 1, 0, 0}) \
-    MACRO(__VA_ARGS__, f32_add_xy_ab                           , .type = SWS_PIXEL_F32, .uop = SWS_UOP_ADD             , .mask = 0x3, .par.vec4.indices = {0, 1, 0, 0}) \
-    MACRO(__VA_ARGS__, f32_add_z_c                             , .type = SWS_PIXEL_F32, .uop = SWS_UOP_ADD             , .mask = 0x4, .par.vec4.indices = {0, 0, 2, 0}) \
-    MACRO(__VA_ARGS__, f32_add_xz_ac                           , .type = SWS_PIXEL_F32, .uop = SWS_UOP_ADD             , .mask = 0x5, .par.vec4.indices = {0, 0, 2, 0}) \
-    MACRO(__VA_ARGS__, f32_add_xyz_abc                         , .type = SWS_PIXEL_F32, .uop = SWS_UOP_ADD             , .mask = 0x7, .par.vec4.indices = {0, 1, 2, 0}) \
-    MACRO(__VA_ARGS__, f32_add_w_d                             , .type = SWS_PIXEL_F32, .uop = SWS_UOP_ADD             , .mask = 0x8, .par.vec4.indices = {0, 0, 0, 3}) \
-    MACRO(__VA_ARGS__, f32_add_xw_ad                           , .type = SWS_PIXEL_F32, .uop = SWS_UOP_ADD             , .mask = 0x9, .par.vec4.indices = {0, 0, 0, 3}) \
-    MACRO(__VA_ARGS__, f32_add_yzw_bcd                         , .type = SWS_PIXEL_F32, .uop = SWS_UOP_ADD             , .mask = 0xe, .par.vec4.indices = {0, 1, 2, 3}) \
-    MACRO(__VA_ARGS__, f32_add_xyzw_abcd                       , .type = SWS_PIXEL_F32, .uop = SWS_UOP_ADD             , .mask = 0xf, .par.vec4.indices = {0, 1, 2, 3})
+    MACRO(__VA_ARGS__, f32_add_y_a                             , .type = SWS_PIXEL_F32, .uop = SWS_UOP_ADD             , .mask = 0x2, .par.vec4.indices = {0, 0, 0, 0}) \
+    MACRO(__VA_ARGS__, f32_add_xy_aa                           , .type = SWS_PIXEL_F32, .uop = SWS_UOP_ADD             , .mask = 0x3, .par.vec4.indices = {0, 0, 0, 0}) \
+    MACRO(__VA_ARGS__, f32_add_z_a                             , .type = SWS_PIXEL_F32, .uop = SWS_UOP_ADD             , .mask = 0x4, .par.vec4.indices = {0, 0, 0, 0}) \
+    MACRO(__VA_ARGS__, f32_add_xz_aa                           , .type = SWS_PIXEL_F32, .uop = SWS_UOP_ADD             , .mask = 0x5, .par.vec4.indices = {0, 0, 0, 0}) \
+    MACRO(__VA_ARGS__, f32_add_xyz_aaa                         , .type = SWS_PIXEL_F32, .uop = SWS_UOP_ADD             , .mask = 0x7, .par.vec4.indices = {0, 0, 0, 0}) \
+    MACRO(__VA_ARGS__, f32_add_w_a                             , .type = SWS_PIXEL_F32, .uop = SWS_UOP_ADD             , .mask = 0x8, .par.vec4.indices = {0, 0, 0, 0}) \
+    MACRO(__VA_ARGS__, f32_add_xw_aa                           , .type = SWS_PIXEL_F32, .uop = SWS_UOP_ADD             , .mask = 0x9, .par.vec4.indices = {0, 0, 0, 0}) \
+    MACRO(__VA_ARGS__, f32_add_yzw_aaa                         , .type = SWS_PIXEL_F32, .uop = SWS_UOP_ADD             , .mask = 0xe, .par.vec4.indices = {0, 0, 0, 0}) \
+    MACRO(__VA_ARGS__, f32_add_xyzw_aaaa                       , .type = SWS_PIXEL_F32, .uop = SWS_UOP_ADD             , .mask = 0xf, .par.vec4.indices = {0, 0, 0, 0})
 #define SWS_FOR_F32_MIN(MACRO, ...) \
     MACRO(__VA_ARGS__, f32_min_x_a                             , SWS_PIXEL_F32, SWS_UOP_MIN             , 0x1, 0, 0, 0, 0) \
-    MACRO(__VA_ARGS__, f32_min_y_b                             , SWS_PIXEL_F32, SWS_UOP_MIN             , 0x2, 0, 1, 0, 0) \
-    MACRO(__VA_ARGS__, f32_min_xy_ab                           , SWS_PIXEL_F32, SWS_UOP_MIN             , 0x3, 0, 1, 0, 0) \
-    MACRO(__VA_ARGS__, f32_min_z_c                             , SWS_PIXEL_F32, SWS_UOP_MIN             , 0x4, 0, 0, 2, 0) \
-    MACRO(__VA_ARGS__, f32_min_xz_ac                           , SWS_PIXEL_F32, SWS_UOP_MIN             , 0x5, 0, 0, 2, 0) \
-    MACRO(__VA_ARGS__, f32_min_yz_bc                           , SWS_PIXEL_F32, SWS_UOP_MIN             , 0x6, 0, 1, 2, 0) \
-    MACRO(__VA_ARGS__, f32_min_xyz_abc                         , SWS_PIXEL_F32, SWS_UOP_MIN             , 0x7, 0, 1, 2, 0) \
-    MACRO(__VA_ARGS__, f32_min_w_d                             , SWS_PIXEL_F32, SWS_UOP_MIN             , 0x8, 0, 0, 0, 3) \
-    MACRO(__VA_ARGS__, f32_min_xw_ad                           , SWS_PIXEL_F32, SWS_UOP_MIN             , 0x9, 0, 0, 0, 3) \
-    MACRO(__VA_ARGS__, f32_min_xyw_abd                         , SWS_PIXEL_F32, SWS_UOP_MIN             , 0xb, 0, 1, 0, 3) \
-    MACRO(__VA_ARGS__, f32_min_xzw_acd                         , SWS_PIXEL_F32, SWS_UOP_MIN             , 0xd, 0, 0, 2, 3) \
-    MACRO(__VA_ARGS__, f32_min_yzw_bcd                         , SWS_PIXEL_F32, SWS_UOP_MIN             , 0xe, 0, 1, 2, 3) \
-    MACRO(__VA_ARGS__, f32_min_xyzw_abcd                       , SWS_PIXEL_F32, SWS_UOP_MIN             , 0xf, 0, 1, 2, 3)
+    MACRO(__VA_ARGS__, f32_min_y_a                             , SWS_PIXEL_F32, SWS_UOP_MIN             , 0x2, 0, 0, 0, 0) \
+    MACRO(__VA_ARGS__, f32_min_xy_aa                           , SWS_PIXEL_F32, SWS_UOP_MIN             , 0x3, 0, 0, 0, 0) \
+    MACRO(__VA_ARGS__, f32_min_z_a                             , SWS_PIXEL_F32, SWS_UOP_MIN             , 0x4, 0, 0, 0, 0) \
+    MACRO(__VA_ARGS__, f32_min_xz_aa                           , SWS_PIXEL_F32, SWS_UOP_MIN             , 0x5, 0, 0, 0, 0) \
+    MACRO(__VA_ARGS__, f32_min_yz_aa                           , SWS_PIXEL_F32, SWS_UOP_MIN             , 0x6, 0, 0, 0, 0) \
+    MACRO(__VA_ARGS__, f32_min_xyz_aaa                         , SWS_PIXEL_F32, SWS_UOP_MIN             , 0x7, 0, 0, 0, 0) \
+    MACRO(__VA_ARGS__, f32_min_xyz_aab                         , SWS_PIXEL_F32, SWS_UOP_MIN             , 0x7, 0, 0, 1, 0) \
+    MACRO(__VA_ARGS__, f32_min_xyz_aba                         , SWS_PIXEL_F32, SWS_UOP_MIN             , 0x7, 0, 1, 0, 0) \
+    MACRO(__VA_ARGS__, f32_min_xyz_abb                         , SWS_PIXEL_F32, SWS_UOP_MIN             , 0x7, 0, 1, 1, 0) \
+    MACRO(__VA_ARGS__, f32_min_w_a                             , SWS_PIXEL_F32, SWS_UOP_MIN             , 0x8, 0, 0, 0, 0) \
+    MACRO(__VA_ARGS__, f32_min_xw_aa                           , SWS_PIXEL_F32, SWS_UOP_MIN             , 0x9, 0, 0, 0, 0) \
+    MACRO(__VA_ARGS__, f32_min_xyw_aaa                         , SWS_PIXEL_F32, SWS_UOP_MIN             , 0xb, 0, 0, 0, 0) \
+    MACRO(__VA_ARGS__, f32_min_xzw_aaa                         , SWS_PIXEL_F32, SWS_UOP_MIN             , 0xd, 0, 0, 0, 0) \
+    MACRO(__VA_ARGS__, f32_min_yzw_aaa                         , SWS_PIXEL_F32, SWS_UOP_MIN             , 0xe, 0, 0, 0, 0) \
+    MACRO(__VA_ARGS__, f32_min_xyzw_aaaa                       , SWS_PIXEL_F32, SWS_UOP_MIN             , 0xf, 0, 0, 0, 0)
 #define SWS_FOR_STRUCT_F32_MIN(MACRO, ...) \
     MACRO(__VA_ARGS__, f32_min_x_a                             , .type = SWS_PIXEL_F32, .uop = SWS_UOP_MIN             , .mask = 0x1, .par.vec4.indices = {0, 0, 0, 0}) \
-    MACRO(__VA_ARGS__, f32_min_y_b                             , .type = SWS_PIXEL_F32, .uop = SWS_UOP_MIN             , .mask = 0x2, .par.vec4.indices = {0, 1, 0, 0}) \
-    MACRO(__VA_ARGS__, f32_min_xy_ab                           , .type = SWS_PIXEL_F32, .uop = SWS_UOP_MIN             , .mask = 0x3, .par.vec4.indices = {0, 1, 0, 0}) \
-    MACRO(__VA_ARGS__, f32_min_z_c                             , .type = SWS_PIXEL_F32, .uop = SWS_UOP_MIN             , .mask = 0x4, .par.vec4.indices = {0, 0, 2, 0}) \
-    MACRO(__VA_ARGS__, f32_min_xz_ac                           , .type = SWS_PIXEL_F32, .uop = SWS_UOP_MIN             , .mask = 0x5, .par.vec4.indices = {0, 0, 2, 0}) \
-    MACRO(__VA_ARGS__, f32_min_yz_bc                           , .type = SWS_PIXEL_F32, .uop = SWS_UOP_MIN             , .mask = 0x6, .par.vec4.indices = {0, 1, 2, 0}) \
-    MACRO(__VA_ARGS__, f32_min_xyz_abc                         , .type = SWS_PIXEL_F32, .uop = SWS_UOP_MIN             , .mask = 0x7, .par.vec4.indices = {0, 1, 2, 0}) \
-    MACRO(__VA_ARGS__, f32_min_w_d                             , .type = SWS_PIXEL_F32, .uop = SWS_UOP_MIN             , .mask = 0x8, .par.vec4.indices = {0, 0, 0, 3}) \
-    MACRO(__VA_ARGS__, f32_min_xw_ad                           , .type = SWS_PIXEL_F32, .uop = SWS_UOP_MIN             , .mask = 0x9, .par.vec4.indices = {0, 0, 0, 3}) \
-    MACRO(__VA_ARGS__, f32_min_xyw_abd                         , .type = SWS_PIXEL_F32, .uop = SWS_UOP_MIN             , .mask = 0xb, .par.vec4.indices = {0, 1, 0, 3}) \
-    MACRO(__VA_ARGS__, f32_min_xzw_acd                         , .type = SWS_PIXEL_F32, .uop = SWS_UOP_MIN             , .mask = 0xd, .par.vec4.indices = {0, 0, 2, 3}) \
-    MACRO(__VA_ARGS__, f32_min_yzw_bcd                         , .type = SWS_PIXEL_F32, .uop = SWS_UOP_MIN             , .mask = 0xe, .par.vec4.indices = {0, 1, 2, 3}) \
-    MACRO(__VA_ARGS__, f32_min_xyzw_abcd                       , .type = SWS_PIXEL_F32, .uop = SWS_UOP_MIN             , .mask = 0xf, .par.vec4.indices = {0, 1, 2, 3})
+    MACRO(__VA_ARGS__, f32_min_y_a                             , .type = SWS_PIXEL_F32, .uop = SWS_UOP_MIN             , .mask = 0x2, .par.vec4.indices = {0, 0, 0, 0}) \
+    MACRO(__VA_ARGS__, f32_min_xy_aa                           , .type = SWS_PIXEL_F32, .uop = SWS_UOP_MIN             , .mask = 0x3, .par.vec4.indices = {0, 0, 0, 0}) \
+    MACRO(__VA_ARGS__, f32_min_z_a                             , .type = SWS_PIXEL_F32, .uop = SWS_UOP_MIN             , .mask = 0x4, .par.vec4.indices = {0, 0, 0, 0}) \
+    MACRO(__VA_ARGS__, f32_min_xz_aa                           , .type = SWS_PIXEL_F32, .uop = SWS_UOP_MIN             , .mask = 0x5, .par.vec4.indices = {0, 0, 0, 0}) \
+    MACRO(__VA_ARGS__, f32_min_yz_aa                           , .type = SWS_PIXEL_F32, .uop = SWS_UOP_MIN             , .mask = 0x6, .par.vec4.indices = {0, 0, 0, 0}) \
+    MACRO(__VA_ARGS__, f32_min_xyz_aaa                         , .type = SWS_PIXEL_F32, .uop = SWS_UOP_MIN             , .mask = 0x7, .par.vec4.indices = {0, 0, 0, 0}) \
+    MACRO(__VA_ARGS__, f32_min_xyz_aab                         , .type = SWS_PIXEL_F32, .uop = SWS_UOP_MIN             , .mask = 0x7, .par.vec4.indices = {0, 0, 1, 0}) \
+    MACRO(__VA_ARGS__, f32_min_xyz_aba                         , .type = SWS_PIXEL_F32, .uop = SWS_UOP_MIN             , .mask = 0x7, .par.vec4.indices = {0, 1, 0, 0}) \
+    MACRO(__VA_ARGS__, f32_min_xyz_abb                         , .type = SWS_PIXEL_F32, .uop = SWS_UOP_MIN             , .mask = 0x7, .par.vec4.indices = {0, 1, 1, 0}) \
+    MACRO(__VA_ARGS__, f32_min_w_a                             , .type = SWS_PIXEL_F32, .uop = SWS_UOP_MIN             , .mask = 0x8, .par.vec4.indices = {0, 0, 0, 0}) \
+    MACRO(__VA_ARGS__, f32_min_xw_aa                           , .type = SWS_PIXEL_F32, .uop = SWS_UOP_MIN             , .mask = 0x9, .par.vec4.indices = {0, 0, 0, 0}) \
+    MACRO(__VA_ARGS__, f32_min_xyw_aaa                         , .type = SWS_PIXEL_F32, .uop = SWS_UOP_MIN             , .mask = 0xb, .par.vec4.indices = {0, 0, 0, 0}) \
+    MACRO(__VA_ARGS__, f32_min_xzw_aaa                         , .type = SWS_PIXEL_F32, .uop = SWS_UOP_MIN             , .mask = 0xd, .par.vec4.indices = {0, 0, 0, 0}) \
+    MACRO(__VA_ARGS__, f32_min_yzw_aaa                         , .type = SWS_PIXEL_F32, .uop = SWS_UOP_MIN             , .mask = 0xe, .par.vec4.indices = {0, 0, 0, 0}) \
+    MACRO(__VA_ARGS__, f32_min_xyzw_aaaa                       , .type = SWS_PIXEL_F32, .uop = SWS_UOP_MIN             , .mask = 0xf, .par.vec4.indices = {0, 0, 0, 0})
 #define SWS_FOR_F32_MAX(MACRO, ...) \
-    MACRO(__VA_ARGS__, f32_max_x_a                             , SWS_PIXEL_F32, SWS_UOP_MAX             , 0x1, 0, 0, 0, 0) \
-    MACRO(__VA_ARGS__, f32_max_xy_ab                           , SWS_PIXEL_F32, SWS_UOP_MAX             , 0x3, 0, 1, 0, 0) \
-    MACRO(__VA_ARGS__, f32_max_xz_ac                           , SWS_PIXEL_F32, SWS_UOP_MAX             , 0x5, 0, 0, 2, 0) \
-    MACRO(__VA_ARGS__, f32_max_yz_bc                           , SWS_PIXEL_F32, SWS_UOP_MAX             , 0x6, 0, 1, 2, 0) \
-    MACRO(__VA_ARGS__, f32_max_xyz_abc                         , SWS_PIXEL_F32, SWS_UOP_MAX             , 0x7, 0, 1, 2, 0) \
-    MACRO(__VA_ARGS__, f32_max_w_d                             , SWS_PIXEL_F32, SWS_UOP_MAX             , 0x8, 0, 0, 0, 3) \
-    MACRO(__VA_ARGS__, f32_max_xw_ad                           , SWS_PIXEL_F32, SWS_UOP_MAX             , 0x9, 0, 0, 0, 3) \
-    MACRO(__VA_ARGS__, f32_max_xyzw_abcd                       , SWS_PIXEL_F32, SWS_UOP_MAX             , 0xf, 0, 1, 2, 3)
+    MACRO(__VA_ARGS__, f32_max_x_0                             , SWS_PIXEL_F32, SWS_UOP_MAX             , 0x1, -1, 0, 0, 0) \
+    MACRO(__VA_ARGS__, f32_max_xy_00                           , SWS_PIXEL_F32, SWS_UOP_MAX             , 0x3, -1, -1, 0, 0) \
+    MACRO(__VA_ARGS__, f32_max_xz_00                           , SWS_PIXEL_F32, SWS_UOP_MAX             , 0x5, -1, 0, -1, 0) \
+    MACRO(__VA_ARGS__, f32_max_yz_00                           , SWS_PIXEL_F32, SWS_UOP_MAX             , 0x6, 0, -1, -1, 0) \
+    MACRO(__VA_ARGS__, f32_max_xyz_000                         , SWS_PIXEL_F32, SWS_UOP_MAX             , 0x7, -1, -1, -1, 0) \
+    MACRO(__VA_ARGS__, f32_max_w_0                             , SWS_PIXEL_F32, SWS_UOP_MAX             , 0x8, 0, 0, 0, -1) \
+    MACRO(__VA_ARGS__, f32_max_xw_00                           , SWS_PIXEL_F32, SWS_UOP_MAX             , 0x9, -1, 0, 0, -1) \
+    MACRO(__VA_ARGS__, f32_max_xyzw_0000                       , SWS_PIXEL_F32, SWS_UOP_MAX             , 0xf, -1, -1, -1, -1)
 #define SWS_FOR_STRUCT_F32_MAX(MACRO, ...) \
-    MACRO(__VA_ARGS__, f32_max_x_a                             , .type = SWS_PIXEL_F32, .uop = SWS_UOP_MAX             , .mask = 0x1, .par.vec4.indices = {0, 0, 0, 0}) \
-    MACRO(__VA_ARGS__, f32_max_xy_ab                           , .type = SWS_PIXEL_F32, .uop = SWS_UOP_MAX             , .mask = 0x3, .par.vec4.indices = {0, 1, 0, 0}) \
-    MACRO(__VA_ARGS__, f32_max_xz_ac                           , .type = SWS_PIXEL_F32, .uop = SWS_UOP_MAX             , .mask = 0x5, .par.vec4.indices = {0, 0, 2, 0}) \
-    MACRO(__VA_ARGS__, f32_max_yz_bc                           , .type = SWS_PIXEL_F32, .uop = SWS_UOP_MAX             , .mask = 0x6, .par.vec4.indices = {0, 1, 2, 0}) \
-    MACRO(__VA_ARGS__, f32_max_xyz_abc                         , .type = SWS_PIXEL_F32, .uop = SWS_UOP_MAX             , .mask = 0x7, .par.vec4.indices = {0, 1, 2, 0}) \
-    MACRO(__VA_ARGS__, f32_max_w_d                             , .type = SWS_PIXEL_F32, .uop = SWS_UOP_MAX             , .mask = 0x8, .par.vec4.indices = {0, 0, 0, 3}) \
-    MACRO(__VA_ARGS__, f32_max_xw_ad                           , .type = SWS_PIXEL_F32, .uop = SWS_UOP_MAX             , .mask = 0x9, .par.vec4.indices = {0, 0, 0, 3}) \
-    MACRO(__VA_ARGS__, f32_max_xyzw_abcd                       , .type = SWS_PIXEL_F32, .uop = SWS_UOP_MAX             , .mask = 0xf, .par.vec4.indices = {0, 1, 2, 3})
+    MACRO(__VA_ARGS__, f32_max_x_0                             , .type = SWS_PIXEL_F32, .uop = SWS_UOP_MAX             , .mask = 0x1, .par.vec4.indices = {-1, 0, 0, 0}) \
+    MACRO(__VA_ARGS__, f32_max_xy_00                           , .type = SWS_PIXEL_F32, .uop = SWS_UOP_MAX             , .mask = 0x3, .par.vec4.indices = {-1, -1, 0, 0}) \
+    MACRO(__VA_ARGS__, f32_max_xz_00                           , .type = SWS_PIXEL_F32, .uop = SWS_UOP_MAX             , .mask = 0x5, .par.vec4.indices = {-1, 0, -1, 0}) \
+    MACRO(__VA_ARGS__, f32_max_yz_00                           , .type = SWS_PIXEL_F32, .uop = SWS_UOP_MAX             , .mask = 0x6, .par.vec4.indices = {0, -1, -1, 0}) \
+    MACRO(__VA_ARGS__, f32_max_xyz_000                         , .type = SWS_PIXEL_F32, .uop = SWS_UOP_MAX             , .mask = 0x7, .par.vec4.indices = {-1, -1, -1, 0}) \
+    MACRO(__VA_ARGS__, f32_max_w_0                             , .type = SWS_PIXEL_F32, .uop = SWS_UOP_MAX             , .mask = 0x8, .par.vec4.indices = {0, 0, 0, -1}) \
+    MACRO(__VA_ARGS__, f32_max_xw_00                           , .type = SWS_PIXEL_F32, .uop = SWS_UOP_MAX             , .mask = 0x9, .par.vec4.indices = {-1, 0, 0, -1}) \
+    MACRO(__VA_ARGS__, f32_max_xyzw_0000                       , .type = SWS_PIXEL_F32, .uop = SWS_UOP_MAX             , .mask = 0xf, .par.vec4.indices = {-1, -1, -1, -1})
 #define SWS_FOR_F32_UNPACK(MACRO, ...)
 #define SWS_FOR_STRUCT_F32_UNPACK(MACRO, ...)
 #define SWS_FOR_F32_PACK(MACRO, ...)

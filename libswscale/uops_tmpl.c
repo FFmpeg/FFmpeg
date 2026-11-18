@@ -683,13 +683,17 @@ DECL_FUNC(add, const SwsCompMask mask,
                const int8_t idx2, const int8_t idx3)
 {
     const SwsOpPriv *priv = SWS_OP_PRIV(impl);
+    const pixel_t cx = idx0 < 0 ? 0 : priv->px[idx0];
+    const pixel_t cy = idx1 < 0 ? 0 : priv->px[idx1];
+    const pixel_t cz = idx2 < 0 ? 0 : priv->px[idx2];
+    const pixel_t cw = idx3 < 0 ? 0 : priv->px[idx3];
 
     SWS_LOOP
     for (int i = 0; i < SWS_BLOCK_SIZE; i++) {
-        if (X) x[i] += priv->px[0];
-        if (Y) y[i] += priv->px[1];
-        if (Z) z[i] += priv->px[2];
-        if (W) w[i] += priv->px[3];
+        if (X) x[i] += cx;
+        if (Y) y[i] += cy;
+        if (Z) z[i] += cz;
+        if (W) w[i] += cw;
     }
 
     CONTINUE(sizeof(pixel_t[4]), x, y, z, w);
@@ -700,13 +704,17 @@ DECL_FUNC(min, const SwsCompMask mask,
                const int8_t idx2, const int8_t idx3)
 {
     const SwsOpPriv *priv = SWS_OP_PRIV(impl);
+    const pixel_t cx = idx0 < 0 ? 0 : priv->px[idx0];
+    const pixel_t cy = idx1 < 0 ? 0 : priv->px[idx1];
+    const pixel_t cz = idx2 < 0 ? 0 : priv->px[idx2];
+    const pixel_t cw = idx3 < 0 ? 0 : priv->px[idx3];
 
     SWS_LOOP
     for (int i = 0; i < SWS_BLOCK_SIZE; i++) {
-        if (X) x[i] = FFMIN(x[i], priv->px[0]);
-        if (Y) y[i] = FFMIN(y[i], priv->px[1]);
-        if (Z) z[i] = FFMIN(z[i], priv->px[2]);
-        if (W) w[i] = FFMIN(w[i], priv->px[3]);
+        if (X) x[i] = FFMIN(x[i], cx);
+        if (Y) y[i] = FFMIN(y[i], cy);
+        if (Z) z[i] = FFMIN(z[i], cz);
+        if (W) w[i] = FFMIN(w[i], cw);
     }
 
     CONTINUE(sizeof(pixel_t[4]), x, y, z, w);
@@ -717,13 +725,17 @@ DECL_FUNC(max, const SwsCompMask mask,
                const int8_t idx2, const int8_t idx3)
 {
     const SwsOpPriv *priv = SWS_OP_PRIV(impl);
+    const pixel_t cx = idx0 < 0 ? 0 : priv->px[idx0];
+    const pixel_t cy = idx1 < 0 ? 0 : priv->px[idx1];
+    const pixel_t cz = idx2 < 0 ? 0 : priv->px[idx2];
+    const pixel_t cw = idx3 < 0 ? 0 : priv->px[idx3];
 
     SWS_LOOP
     for (int i = 0; i < SWS_BLOCK_SIZE; i++) {
-        if (X) x[i] = FFMAX(x[i], priv->px[0]);
-        if (Y) y[i] = FFMAX(y[i], priv->px[1]);
-        if (Z) z[i] = FFMAX(z[i], priv->px[2]);
-        if (W) w[i] = FFMAX(w[i], priv->px[3]);
+        if (X) x[i] = FFMAX(x[i], cx);
+        if (Y) y[i] = FFMAX(y[i], cy);
+        if (Z) z[i] = FFMAX(z[i], cz);
+        if (W) w[i] = FFMAX(w[i], cw);
     }
 
     CONTINUE(sizeof(pixel_t[4]), x, y, z, w);
