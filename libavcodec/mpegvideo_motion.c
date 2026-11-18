@@ -422,6 +422,9 @@ static inline void qpel_motion(MpegEncContext *s,
     if (!field_based)
         qpix_op[0][dxy](dest_y, ptr_y, linesize);
     else {
+        LOCAL_ALIGNED_16(uint8_t, field_src, [32 * 17]);
+        LOCAL_ALIGNED_16(uint8_t, field_dst, [32 * 16]);
+
         if (bottom_field) {
             dest_y  += s->linesize;
             dest_cb += s->uvlinesize;
@@ -433,10 +436,26 @@ static inline void qpel_motion(MpegEncContext *s,
             ptr_cb += s->uvlinesize;
             ptr_cr += s->uvlinesize;
         }
-        // damn interlaced mode
-        // FIXME boundary mirroring is not exactly correct here
-        qpix_op[1][dxy](dest_y, ptr_y, linesize);
-        qpix_op[1][dxy](dest_y + 8, ptr_y + 8, linesize);
+        /* Without horizontal filtering, splitting the block preserves mirroring. */
+        if (!(dxy & 3)) {
+            qpix_op[1][dxy](dest_y, ptr_y, linesize);
+            qpix_op[1][dxy](dest_y + 8, ptr_y + 8, linesize);
+        } else {
+            /* Mirror the rows below the 16x8 field block (14496-2 7.6.2.2);
+             * only vertical filtering reads a ninth source row. */
+            const int src_h = 8 + !!(dxy & 12);
+            for (int i = 0; i < src_h; i++)
+                memcpy(field_src + 32 * i, ptr_y + i * linesize, 17);
+            for (int i = src_h; i < src_h + 8; i++)
+                memcpy(field_src + 32 * i, field_src + 32 * (2 * src_h - 1 - i), 17);
+            /* the avg operations read dest; lines 8-15 are discarded */
+            for (int i = 0; i < 8; i++)
+                memcpy(field_dst + 32 * i, dest_y + i * linesize, 16);
+            memset(field_dst + 32 * 8, 0, 32 * 8);
+            qpix_op[0][dxy](field_dst, field_src, 32);
+            for (int i = 0; i < 8; i++)
+                memcpy(dest_y + i * linesize, field_dst + 32 * i, 16);
+        }
     }
     if (reconstruct_chroma(s)) {
         pix_op[1][uvdxy](dest_cr, ptr_cr, uvlinesize, h >> 1);
