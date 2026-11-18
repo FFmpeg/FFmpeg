@@ -424,7 +424,7 @@ fate-mov-aac-head-skip-duration: CMD = transcode mov $(TARGET_SAMPLES)/audiomatc
     "-c copy" "-show_entries packet=pts,duration:stream=duration_ts -of compact" "" "" "-ignore_editlist 1"
 
 # QDMC configuration must be written back in a wave atom
-FATE_MOV_FFMPEG_SAMPLES-$(call REMUX, MOV) += fate-mov-qdmc-remux
+FATE_MOV_FFMPEG_SAMPLES-$(call REMUX, MOV, QDMC_DECODER) += fate-mov-qdmc-remux
 fate-mov-qdmc-remux: CMD = transcode mov $(TARGET_SAMPLES)/qdmc/rumcoke.mov mov "-c copy -t 0.4" "-c copy"
 
 # Reserved colour values must not be written to colr

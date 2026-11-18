@@ -280,6 +280,7 @@ static av_cold int qdmc_decode_init(AVCodecContext *avctx)
         s->frame_bits = 11;
     }
     s->frame_size = 1 << s->frame_bits;
+    avctx->frame_size = s->frame_size;
     s->subframe_size = s->frame_size >> 5;
 
     if (avctx->ch_layout.nb_channels == 2)

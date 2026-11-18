@@ -171,6 +171,7 @@ static av_cold int amrwb_decode_init(AVCodecContext *avctx)
     if (!avctx->sample_rate)
         avctx->sample_rate = 16000;
     avctx->sample_fmt     = AV_SAMPLE_FMT_FLTP;
+    avctx->frame_size     = 4 * AMRWB_SFR_SIZE_16k;
 
     for (int ch = 0; ch < avctx->ch_layout.nb_channels; ch++) {
         AMRWBContext *ctx = &s->ch[ch];

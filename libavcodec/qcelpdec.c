@@ -89,6 +89,7 @@ static av_cold int qcelp_decode_init(AVCodecContext *avctx)
     av_channel_layout_uninit(&avctx->ch_layout);
     avctx->ch_layout      = (AVChannelLayout)AV_CHANNEL_LAYOUT_MONO;
     avctx->sample_fmt     = AV_SAMPLE_FMT_FLT;
+    avctx->frame_size     = 160;
     if (!avctx->sample_rate)
         avctx->sample_rate = 8000;
 
