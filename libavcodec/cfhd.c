@@ -704,6 +704,13 @@ static int cfhd_decode(AVCodecContext *avctx, void *data, int *got_frame,
             s->coded_format = AV_PIX_FMT_NONE;
             got_buffer = 1;
         } else if (tag == FrameIndex && data == 1 && s->sample_type == 1 && s->frame_type == 2) {
+            if (avctx->coded_width  != s->a_width  ||
+                avctx->coded_height != s->a_height ||
+                avctx->pix_fmt      != s->a_format) {
+                av_log(avctx, AV_LOG_ERROR, "Frame parameters do not match the allocated buffers\n");
+                ret = AVERROR_INVALIDDATA;
+                goto end;
+            }
             frame.f->width =
             frame.f->height = 0;
 
