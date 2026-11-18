@@ -1,4 +1,4 @@
-f4a586ca1ac51c3db64e58552b990234 *tests/data/fate/png-mdcv.image2pipe
+6dfb3ec17af14e304c882df92f5d3cc7 *tests/data/fate/png-mdcv.image2pipe
 495592 tests/data/fate/png-mdcv.image2pipe
 #tb 0: 1/25
 #media_type 0: video
@@ -11,11 +11,11 @@ frames.frame.0.side_data_list.side_data.0.max_content=1000
 frames.frame.0.side_data_list.side_data.0.max_average=200
 frames.frame.0.side_data_list.side_data.1.side_data_type="Mastering display metadata"
 frames.frame.0.side_data_list.side_data.1.red_x="13250/50000"
-frames.frame.0.side_data_list.side_data.1.red_y="7500/50000"
-frames.frame.0.side_data_list.side_data.1.green_x="34000/50000"
-frames.frame.0.side_data_list.side_data.1.green_y="16000/50000"
-frames.frame.0.side_data_list.side_data.1.blue_x="2/50000"
-frames.frame.0.side_data_list.side_data.1.blue_y="0/50000"
+frames.frame.0.side_data_list.side_data.1.red_y="34500/50000"
+frames.frame.0.side_data_list.side_data.1.green_x="7500/50000"
+frames.frame.0.side_data_list.side_data.1.green_y="3000/50000"
+frames.frame.0.side_data_list.side_data.1.blue_x="34000/50000"
+frames.frame.0.side_data_list.side_data.1.blue_y="16000/50000"
 frames.frame.0.side_data_list.side_data.1.white_point_x="15635/50000"
 frames.frame.0.side_data_list.side_data.1.white_point_y="16450/50000"
 frames.frame.0.side_data_list.side_data.1.min_luminance="50/10000"
