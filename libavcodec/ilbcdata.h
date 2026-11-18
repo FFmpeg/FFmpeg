@@ -37,6 +37,10 @@
 
 static const uint8_t lsf_dim_codebook[] = { 3, 3, 4 };
 static const uint8_t lsf_size_codebook[] = { 64, 128, 128 };
+static const int16_t lsf_mean[] = {
+    2308, 3652, 5434, 7885, 10255, 12559, 15160, 17513, 20328, 22752
+};
+
 static const int16_t lsf_weight_20ms[] = { 12288, 8192, 4096, 0 };
 static const int16_t lsf_weight_30ms[] = { 8192, 16384, 10923, 5461, 0, 0 };
 
