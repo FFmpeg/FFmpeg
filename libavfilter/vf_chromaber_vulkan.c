@@ -75,6 +75,7 @@ static av_cold int init_filter(AVFilterContext *ctx, AVFrame *in)
     const FFVulkanDescriptorSetBinding desc[] = {
         { /* input_img */
             .type       = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+            .samplers   = DUP_SAMPLER(s->sampler),
             .stages     = VK_SHADER_STAGE_COMPUTE_BIT,
             .elems      = planes,
         },
