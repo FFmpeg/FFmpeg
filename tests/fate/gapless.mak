@@ -42,6 +42,11 @@ FATE_GAPLESSENC_LOCAL-$(call ALLYES, FFMPEG FFPROBE FILE_PROTOCOL LIBSHINE_ENCOD
 fate-gaplessenc-pcm-to-mp3-libshine: tests/data/asynth-44100-2.wav
 fate-gaplessenc-pcm-to-mp3-libshine: CMD = enc_external tests/data/asynth-44100-2.wav mp3 "-af aresample -c:a libshine" "-of compact -show_entries stream=start_pts"
 
+# libmp3lame at 22050 Hz spreads its 1105 samples of delay over the first two
+# 576 sample packets.
+FATE_GAPLESSENC_PROBE-$(call ALLYES, NUT_DEMUXER MP3_MUXER MP3_DEMUXER NULL_MUXER) += fate-gapless-mp3-split-delay-remux
+fate-gapless-mp3-split-delay-remux: CMD = transcode nut $(TARGET_SAMPLES)/gapless/lame-split-delay.nut mp3 "-c copy" "-c copy" "-of compact -show_entries stream=start_pts,duration_ts" "" "" "" null
+
 FATE_GAPLESS-$(call DEMDEC, MP3, MP3, ARESAMPLE_FILTER WAV_MUXER) += fate-audiomatch-square-mp3
 fate-audiomatch-square-mp3: CMD = audio_match $(TARGET_SAMPLES)/audiomatch/square3.mp3 $(SAMPLES)/audiomatch/square3.wav
 
