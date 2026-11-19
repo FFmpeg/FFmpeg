@@ -1,3 +1,3 @@
-36dc8ba5708648784f951045e9b76c4c *tests/data/fate/gapless-mp3-split-delay-remux.mp3
+3765088ef73f39b647914c10d2ede355 *tests/data/fate/gapless-mp3-split-delay-remux.mp3
 725 tests/data/fate/gapless-mp3-split-delay-remux.mp3
-stream|start_pts=368640|duration_ts=3160960
+stream|start_pts=707200|duration_ts=2822400
