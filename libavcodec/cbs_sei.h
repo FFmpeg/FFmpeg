@@ -202,21 +202,21 @@ typedef struct SEIMessageTypeDescriptor {
 #define SEI_MESSAGE_TYPE_END { .type = -1 }
 
 
-extern const SEIMessageTypeDescriptor ff_cbs_sei_h264_types[];
-extern const SEIMessageTypeDescriptor ff_cbs_sei_h265_types[];
+extern const SEIMessageTypeDescriptor CBS_FUNC(sei_h264_types)[];
+extern const SEIMessageTypeDescriptor CBS_FUNC(sei_h265_types)[];
 
 /**
  * Find the type descriptor for the given payload type.
  *
  * Returns NULL if the payload type is not known.
  */
-const SEIMessageTypeDescriptor *ff_cbs_sei_find_type(CodedBitstreamContext *ctx,
+const SEIMessageTypeDescriptor *CBS_FUNC(sei_find_type)(CodedBitstreamContext *ctx,
                                                      int payload_type);
 
 /**
  * Allocate a new payload for the given SEI message.
  */
-int ff_cbs_sei_alloc_message_payload(SEIRawMessage *message,
+int CBS_FUNC(sei_alloc_message_payload)(SEIRawMessage *message,
                                      const SEIMessageTypeDescriptor *desc);
 
 /**
@@ -224,12 +224,12 @@ int ff_cbs_sei_alloc_message_payload(SEIRawMessage *message,
  *
  * The new message is in place nb_messages - 1.
  */
-int ff_cbs_sei_list_add(SEIRawMessageList *list);
+int CBS_FUNC(sei_list_add)(SEIRawMessageList *list);
 
 /**
  * Free all SEI messages in a message list.
  */
-void ff_cbs_sei_free_message_list(SEIRawMessageList *list);
+void CBS_FUNC(sei_free_message_list)(SEIRawMessageList *list);
 
 /**
  * Add an SEI message to an access unit.
@@ -241,7 +241,7 @@ void ff_cbs_sei_free_message_list(SEIRawMessageList *list);
  * This function creates a new reference to payload_ref in this case.
  * If payload_ref is NULL, the new message will not be reference counted.
  */
-int ff_cbs_sei_add_message(CodedBitstreamContext *ctx,
+int CBS_FUNC(sei_add_message)(CodedBitstreamContext *ctx,
                            CodedBitstreamFragment *au,
                            int prefix,
                            uint32_t     payload_type,
@@ -254,7 +254,7 @@ int ff_cbs_sei_add_message(CodedBitstreamContext *ctx,
  * Set message to NULL in the first call.  Returns 0 while more messages
  * are available, AVERROR(ENOENT) when all messages have been found.
  */
-int ff_cbs_sei_find_message(CodedBitstreamContext *ctx,
+int CBS_FUNC(sei_find_message)(CodedBitstreamContext *ctx,
                             CodedBitstreamFragment *au,
                             uint32_t payload_type,
                             SEIRawMessage **message);
@@ -262,17 +262,17 @@ int ff_cbs_sei_find_message(CodedBitstreamContext *ctx,
 /**
  * Delete all messages with the given payload type from an access unit.
  */
-void ff_cbs_sei_delete_message_type(CodedBitstreamContext *ctx,
+void CBS_FUNC(sei_delete_message_type)(CodedBitstreamContext *ctx,
                                     CodedBitstreamFragment *au,
                                     uint32_t payload_type);
 
-int ff_cbs_sei_read_message_list(CodedBitstreamContext *ctx, struct GetBitContext *rw,
+int CBS_FUNC(sei_read_message_list)(CodedBitstreamContext *ctx, struct GetBitContext *rw,
                                  SEIRawMessageList *current, int prefix);
-int ff_cbs_sei_write_message_list(CodedBitstreamContext *ctx, struct PutBitContext *rw,
+int CBS_FUNC(sei_write_message_list)(CodedBitstreamContext *ctx, struct PutBitContext *rw,
                                   SEIRawMessageList *current, int prefix);
-int ff_cbs_sei_read_message(CodedBitstreamContext *ctx, struct GetBitContext *rw,
+int CBS_FUNC(sei_read_message)(CodedBitstreamContext *ctx, struct GetBitContext *rw,
                             SEIRawMessage *current);
-int ff_cbs_sei_write_message(CodedBitstreamContext *ctx, struct PutBitContext *rw,
+int CBS_FUNC(sei_write_message)(CodedBitstreamContext *ctx, struct PutBitContext *rw,
                              SEIRawMessage *current);
 
 #endif /* AVCODEC_CBS_SEI_H */

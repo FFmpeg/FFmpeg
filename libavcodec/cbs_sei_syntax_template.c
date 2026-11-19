@@ -340,7 +340,7 @@ int FUNC(message)(CodedBitstreamContext *ctx, RWContext *rw,
     const SEIMessageTypeDescriptor *desc;
     int err, i;
 
-    desc = ff_cbs_sei_find_type(ctx, current->payload_type);
+    desc = CBS_FUNC(sei_find_type)(ctx, current->payload_type);
     if (desc) {
         SEIMessageState state = {
             .payload_type      = current->payload_type,
@@ -350,7 +350,7 @@ int FUNC(message)(CodedBitstreamContext *ctx, RWContext *rw,
         int start_position, current_position, bits_written;
 
 #ifdef READ
-        CHECK(ff_cbs_sei_alloc_message_payload(current, desc));
+        CHECK(CBS_FUNC(sei_alloc_message_payload)(current, desc));
 #endif
 
         start_position = bit_position(rw);
@@ -469,7 +469,7 @@ int FUNC(message_list)(CodedBitstreamContext *ctx, RWContext *rw,
             return AVERROR_PATCHWELCOME;
         }
 
-        CHECK(ff_cbs_sei_list_add(current));
+        CHECK(CBS_FUNC(sei_list_add)(current));
         message = &current->messages[k];
 
         message->payload_type = payload_type;
@@ -479,7 +479,7 @@ int FUNC(message_list)(CodedBitstreamContext *ctx, RWContext *rw,
 
         skip_bits_long(rw, 8 * payload_size);
 
-        if (!ff_cbs_h2645_read_more_rbsp_data(rw))
+        if (!CBS_FUNC(h2645_read_more_rbsp_data)(rw))
             break;
     }
 #else

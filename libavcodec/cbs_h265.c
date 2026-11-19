@@ -37,7 +37,7 @@ static void cbs_h265_pic_size_in_ctbs(const H265RawSPS *sps,
 }
 
 #define HEADER(name) do { \
-        ff_cbs_trace_header(ctx, name); \
+        CBS_FUNC(trace_header)(ctx, name); \
     } while (0)
 
 #define CHECK(call) do { \
@@ -49,9 +49,9 @@ static void cbs_h265_pic_size_in_ctbs(const H265RawSPS *sps,
 #define FUNC_NAME2(rw, codec, name) cbs_ ## codec ## _ ## rw ## _ ## name
 #define FUNC_NAME1(rw, codec, name) FUNC_NAME2(rw, codec, name)
 #define FUNC_H265(name) FUNC_NAME1(READWRITE, h265, name)
-#define FUNC_NAME2_EXPORT(rw, codec, name) ff_cbs_ ## codec ## _ ## rw ## _ ## name
-#define FUNC_NAME1_EXPORT(rw, codec, name) FUNC_NAME2_EXPORT(rw, codec, name)
-#define FUNC_SEI(name)  FUNC_NAME1_EXPORT(READWRITE, sei,  name)
+#define FUNC_NAME2_EXPORT(prefix, rw, codec, name) ff_ ## prefix ## _ ## codec ## _ ## rw ## _ ## name
+#define FUNC_NAME1_EXPORT(prefix, rw, codec, name) FUNC_NAME2_EXPORT(prefix, rw, codec, name)
+#define FUNC_SEI(name)  FUNC_NAME1_EXPORT(CBS_PREFIX, READWRITE, sei,  name)
 
 #define SEI_FUNC(name, args) \
 static int FUNC_H265(name) args;  \
@@ -104,34 +104,34 @@ static int FUNC_H265(name) args
 
 #define ub(width, name) do { \
         uint32_t value; \
-        CHECK(ff_cbs_read_simple_unsigned(ctx, rw, width, #name, \
+        CHECK(CBS_FUNC(read_simple_unsigned)(ctx, rw, width, #name, \
                                           &value)); \
         current->name = value; \
     } while (0)
 #define xu(width, name, var, range_min, range_max, subs, ...) do { \
         uint32_t value; \
-        CHECK(ff_cbs_read_unsigned(ctx, rw, width, #name, \
+        CHECK(CBS_FUNC(read_unsigned)(ctx, rw, width, #name, \
                                    SUBSCRIPTS(subs, __VA_ARGS__), \
                                    &value, range_min, range_max)); \
         var = value; \
     } while (0)
 #define xue(name, var, range_min, range_max, subs, ...) do { \
         uint32_t value; \
-        CHECK(ff_cbs_read_ue_golomb(ctx, rw, #name, \
+        CHECK(CBS_FUNC(read_ue_golomb)(ctx, rw, #name, \
                                  SUBSCRIPTS(subs, __VA_ARGS__), \
                                  &value, range_min, range_max)); \
         var = value; \
     } while (0)
 #define xi(width, name, var, range_min, range_max, subs, ...) do { \
         int32_t value; \
-        CHECK(ff_cbs_read_signed(ctx, rw, width, #name, \
+        CHECK(CBS_FUNC(read_signed)(ctx, rw, width, #name, \
                                  SUBSCRIPTS(subs, __VA_ARGS__), \
                                  &value, range_min, range_max)); \
         var = value; \
     } while (0)
 #define xse(name, var, range_min, range_max, subs, ...) do { \
         int32_t value; \
-        CHECK(ff_cbs_read_se_golomb(ctx, rw, #name, \
+        CHECK(CBS_FUNC(read_se_golomb)(ctx, rw, #name, \
                                  SUBSCRIPTS(subs, __VA_ARGS__), \
                                  &value, range_min, range_max)); \
         var = value; \
@@ -142,7 +142,7 @@ static int FUNC_H265(name) args
         current->name = value; \
     } while (0)
 
-#define more_rbsp_data(var) ((var) = ff_cbs_h2645_read_more_rbsp_data(rw))
+#define more_rbsp_data(var) ((var) = CBS_FUNC(h2645_read_more_rbsp_data)(rw))
 
 #define bit_position(rw)   (get_bits_count(rw))
 #define byte_alignment(rw) (get_bits_count(rw) % 8)
@@ -182,30 +182,30 @@ static int FUNC_H265(name) args
 
 #define ub(width, name) do { \
         uint32_t value = current->name; \
-        CHECK(ff_cbs_write_simple_unsigned(ctx, rw, width, #name, \
+        CHECK(CBS_FUNC(write_simple_unsigned)(ctx, rw, width, #name, \
                                            value)); \
     } while (0)
 #define xu(width, name, var, range_min, range_max, subs, ...) do { \
         uint32_t value = var; \
-        CHECK(ff_cbs_write_unsigned(ctx, rw, width, #name, \
+        CHECK(CBS_FUNC(write_unsigned)(ctx, rw, width, #name, \
                                     SUBSCRIPTS(subs, __VA_ARGS__), \
                                     value, range_min, range_max)); \
     } while (0)
 #define xue(name, var, range_min, range_max, subs, ...) do { \
         uint32_t value = var; \
-        CHECK(ff_cbs_write_ue_golomb(ctx, rw, #name, \
+        CHECK(CBS_FUNC(write_ue_golomb)(ctx, rw, #name, \
                                   SUBSCRIPTS(subs, __VA_ARGS__), \
                                   value, range_min, range_max)); \
     } while (0)
 #define xi(width, name, var, range_min, range_max, subs, ...) do { \
         int32_t value = var; \
-        CHECK(ff_cbs_write_signed(ctx, rw, width, #name, \
+        CHECK(CBS_FUNC(write_signed)(ctx, rw, width, #name, \
                                   SUBSCRIPTS(subs, __VA_ARGS__), \
                                   value, range_min, range_max)); \
     } while (0)
 #define xse(name, var, range_min, range_max, subs, ...) do { \
         int32_t value = var; \
-        CHECK(ff_cbs_write_se_golomb(ctx, rw, #name, \
+        CHECK(CBS_FUNC(write_se_golomb)(ctx, rw, #name, \
                                   SUBSCRIPTS(subs, __VA_ARGS__), \
                                   value, range_min, range_max)); \
     } while (0)
@@ -321,7 +321,7 @@ static int cbs_h265_split_fragment(CodedBitstreamContext *ctx,
                        i, nb_nals, nal_unit_type);
                 return err;
             }
-            err = ff_cbs_h2645_fragment_add_nals(ctx, frag, &h2645->read_packet);
+            err = CBS_FUNC(h2645_fragment_add_nals)(ctx, frag, &h2645->read_packet);
             if (err < 0)
                 return err;
         }
@@ -337,7 +337,7 @@ static int cbs_h265_split_fragment(CodedBitstreamContext *ctx,
         if (err < 0)
             return err;
 
-        err = ff_cbs_h2645_fragment_add_nals(ctx, frag, &h2645->read_packet);
+        err = CBS_FUNC(h2645_fragment_add_nals)(ctx, frag, &h2645->read_packet);
         if (err < 0)
             return err;
     }
@@ -352,7 +352,7 @@ static int cbs_h265_replace_ ## ps_var(CodedBitstreamContext *ctx, \
     CodedBitstreamH265Context *priv = ctx->priv_data; \
     H265Raw## ps_name *ps_var = unit->content; \
     unsigned int id = ps_var->id_element; \
-    int err = ff_cbs_make_unit_refcounted(ctx, unit); \
+    int err = CBS_FUNC(make_unit_refcounted)(ctx, unit); \
     if (err < 0) \
         return err; \
     if (priv->ps_var[id] == priv->active_ ## ps_var) \
@@ -376,7 +376,7 @@ static int cbs_h265_read_nal_unit(CodedBitstreamContext *ctx,
     if (err < 0)
         return err;
 
-    err = ff_cbs_alloc_unit_content(ctx, unit);
+    err = CBS_FUNC(alloc_unit_content)(ctx, unit);
     if (err < 0)
         return err;
 
@@ -446,7 +446,7 @@ static int cbs_h265_read_nal_unit(CodedBitstreamContext *ctx,
             if (err < 0)
                 return err;
 
-            if (!ff_cbs_h2645_read_more_rbsp_data(&gbc))
+            if (!CBS_FUNC(h2645_read_more_rbsp_data)(&gbc))
                 return AVERROR_INVALIDDATA;
 
             pos = get_bits_count(&gbc);
@@ -568,7 +568,7 @@ static int cbs_h265_write_nal_unit(CodedBitstreamContext *ctx,
                 return err;
 
             if (slice->data) {
-                err = ff_cbs_h2645_write_slice_data(ctx, pbc, slice->data,
+                err = CBS_FUNC(h2645_write_slice_data)(ctx, pbc, slice->data,
                                                  slice->data_size,
                                                  slice->data_bit_start);
                 if (err < 0)
@@ -722,7 +722,7 @@ static av_cold void cbs_h265_close(CodedBitstreamContext *ctx)
 static void cbs_h265_free_sei(AVRefStructOpaque unused, void *content)
 {
     H265RawSEI *sei = content;
-    ff_cbs_sei_free_message_list(&sei->message_list);
+    CBS_FUNC(sei_free_message_list)(&sei->message_list);
 }
 
 static CodedBitstreamUnitTypeDescriptor cbs_h265_unit_types[] = {
@@ -762,7 +762,7 @@ static CodedBitstreamUnitTypeDescriptor cbs_h265_unit_types[] = {
     .read  = cbs_ ## codec ## _read_  ## name ## _internal, \
     .write = cbs_ ## codec ## _write_ ## name ## _internal
 
-const SEIMessageTypeDescriptor ff_cbs_sei_h265_types[] = {
+const SEIMessageTypeDescriptor CBS_FUNC(sei_h265_types)[] = {
     {
         SEI_TYPE_BUFFERING_PERIOD,
         1, 0,
@@ -832,7 +832,7 @@ const SEIMessageTypeDescriptor ff_cbs_sei_h265_types[] = {
     SEI_MESSAGE_TYPE_END
 };
 
-const CodedBitstreamType ff_cbs_type_h265 = {
+const CodedBitstreamType CBS_FUNC(type_h265) = {
     .codec_id          = AV_CODEC_ID_HEVC,
 
     .priv_data_size    = sizeof(CodedBitstreamH265Context),
@@ -843,7 +843,7 @@ const CodedBitstreamType ff_cbs_type_h265 = {
     .read_unit         = &cbs_h265_read_nal_unit,
     .write_unit        = &cbs_h265_write_nal_unit,
     .discarded_unit    = &cbs_h265_discarded_nal_unit,
-    .assemble_fragment = &ff_cbs_h2645_assemble_fragment,
+    .assemble_fragment = &CBS_FUNC(h2645_assemble_fragment),
 
     .flush             = &cbs_h265_flush,
     .close             = &cbs_h265_close,

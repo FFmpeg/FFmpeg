@@ -30,7 +30,7 @@
 
 #include "hevc/hevc.h"
 
-int ff_cbs_h2645_payload_extension_present(GetBitContext *gbc, uint32_t payload_size,
+int CBS_FUNC(h2645_payload_extension_present)(GetBitContext *gbc, uint32_t payload_size,
                                              int cur_pos)
 {
     int bits_left = payload_size * 8 - cur_pos;
@@ -38,7 +38,7 @@ int ff_cbs_h2645_payload_extension_present(GetBitContext *gbc, uint32_t payload_
             (bits_left > 7 || show_bits(gbc, bits_left) & MAX_UINT_BITS(bits_left - 1)));
 }
 
-int ff_cbs_read_ue_golomb(CodedBitstreamContext *ctx, GetBitContext *gbc,
+int CBS_FUNC(read_ue_golomb)(CodedBitstreamContext *ctx, GetBitContext *gbc,
                               const char *name, const int *subscripts,
                               uint32_t *write_to,
                               uint32_t range_min, uint32_t range_max)
@@ -87,7 +87,7 @@ int ff_cbs_read_ue_golomb(CodedBitstreamContext *ctx, GetBitContext *gbc,
     return 0;
 }
 
-int ff_cbs_read_se_golomb(CodedBitstreamContext *ctx, GetBitContext *gbc,
+int CBS_FUNC(read_se_golomb)(CodedBitstreamContext *ctx, GetBitContext *gbc,
                               const char *name, const int *subscripts,
                               int32_t *write_to,
                               int32_t range_min, int32_t range_max)
@@ -142,7 +142,7 @@ int ff_cbs_read_se_golomb(CodedBitstreamContext *ctx, GetBitContext *gbc,
     return 0;
 }
 
-int ff_cbs_write_ue_golomb(CodedBitstreamContext *ctx, PutBitContext *pbc,
+int CBS_FUNC(write_ue_golomb)(CodedBitstreamContext *ctx, PutBitContext *pbc,
                                const char *name, const int *subscripts,
                                uint32_t value,
                                uint32_t range_min, uint32_t range_max)
@@ -174,7 +174,7 @@ int ff_cbs_write_ue_golomb(CodedBitstreamContext *ctx, PutBitContext *pbc,
     return 0;
 }
 
-int ff_cbs_write_se_golomb(CodedBitstreamContext *ctx, PutBitContext *pbc,
+int CBS_FUNC(write_se_golomb)(CodedBitstreamContext *ctx, PutBitContext *pbc,
                                const char *name, const int *subscripts,
                                int32_t value,
                                int32_t range_min, int32_t range_max)
@@ -214,7 +214,7 @@ int ff_cbs_write_se_golomb(CodedBitstreamContext *ctx, PutBitContext *pbc,
     return 0;
 }
 
-int ff_cbs_h2645_read_more_rbsp_data(GetBitContext *gbc)
+int CBS_FUNC(h2645_read_more_rbsp_data)(GetBitContext *gbc)
 {
     int bits_left = get_bits_left(gbc);
     if (bits_left > 8)
@@ -226,7 +226,7 @@ int ff_cbs_h2645_read_more_rbsp_data(GetBitContext *gbc)
     return 0;
 }
 
-int ff_cbs_h2645_fragment_add_nals(CodedBitstreamContext *ctx,
+int CBS_FUNC(h2645_fragment_add_nals)(CodedBitstreamContext *ctx,
                                        CodedBitstreamFragment *frag,
                                        const H2645Packet *packet)
 {
@@ -253,7 +253,7 @@ int ff_cbs_h2645_fragment_add_nals(CodedBitstreamContext *ctx,
         ref = (nal->data == nal->raw_data) ? frag->data_ref
                                            : packet->rbsp.rbsp_buffer_ref;
 
-        err = ff_cbs_append_unit_data(frag, nal->type,
+        err = CBS_FUNC(append_unit_data)(frag, nal->type,
                             (uint8_t*)nal->data, size, ref);
         if (err < 0)
             return err;
@@ -262,7 +262,7 @@ int ff_cbs_h2645_fragment_add_nals(CodedBitstreamContext *ctx,
     return 0;
 }
 
-int ff_cbs_h2645_write_slice_data(CodedBitstreamContext *ctx,
+int CBS_FUNC(h2645_write_slice_data)(CodedBitstreamContext *ctx,
                                       PutBitContext *pbc, const uint8_t *data,
                                       size_t data_size, int data_bit_start)
 {
@@ -320,7 +320,7 @@ int ff_cbs_h2645_write_slice_data(CodedBitstreamContext *ctx,
     return 0;
 }
 
-int ff_cbs_h2645_assemble_fragment(CodedBitstreamContext *ctx,
+int CBS_FUNC(h2645_assemble_fragment)(CodedBitstreamContext *ctx,
                                        CodedBitstreamFragment *frag)
 {
     uint8_t *data;

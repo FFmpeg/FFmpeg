@@ -28,7 +28,7 @@
 #define MAX_FRAGMENT_SEI_MESSAGES 1024
 
 #define HEADER(name) do { \
-        ff_cbs_trace_header(ctx, name); \
+        CBS_FUNC(trace_header)(ctx, name); \
     } while (0)
 
 #define CHECK(call) do { \
@@ -39,10 +39,10 @@
 
 #define FUNC_NAME2(rw, codec, name) cbs_ ## codec ## _ ## rw ## _ ## name
 #define FUNC_NAME1(rw, codec, name) FUNC_NAME2(rw, codec, name)
-#define FUNC_NAME2_EXPORT(rw, codec, name) ff_cbs_ ## codec ## _ ## rw ## _ ## name
-#define FUNC_NAME1_EXPORT(rw, codec, name) FUNC_NAME2_EXPORT(rw, codec, name)
+#define FUNC_NAME2_EXPORT(prefix, rw, codec, name) ff_ ## prefix ## _ ## codec ## _ ## rw ## _ ## name
+#define FUNC_NAME1_EXPORT(prefix, rw, codec, name) FUNC_NAME2_EXPORT(prefix, rw, codec, name)
 #define FUNC_SEI(name)  FUNC_NAME1(READWRITE, sei,  name)
-#define FUNC_SEI_EXPORT(name)  FUNC_NAME1_EXPORT(READWRITE, sei,  name)
+#define FUNC_SEI_EXPORT(name)  FUNC_NAME1_EXPORT(CBS_PREFIX, READWRITE, sei,  name)
 
 #define SEI_FUNC(name, args) \
 static int FUNC_SEI(name) args;  \
@@ -95,34 +95,34 @@ static int FUNC_SEI(name) args
 
 #define ub(width, name) do { \
         uint32_t value; \
-        CHECK(ff_cbs_read_simple_unsigned(ctx, rw, width, #name, \
+        CHECK(CBS_FUNC(read_simple_unsigned)(ctx, rw, width, #name, \
                                           &value)); \
         current->name = value; \
     } while (0)
 #define xu(width, name, var, range_min, range_max, subs, ...) do { \
         uint32_t value; \
-        CHECK(ff_cbs_read_unsigned(ctx, rw, width, #name, \
+        CHECK(CBS_FUNC(read_unsigned)(ctx, rw, width, #name, \
                                    SUBSCRIPTS(subs, __VA_ARGS__), \
                                    &value, range_min, range_max)); \
         var = value; \
     } while (0)
 #define xue(name, var, range_min, range_max, subs, ...) do { \
         uint32_t value; \
-        CHECK(ff_cbs_read_ue_golomb(ctx, rw, #name, \
+        CHECK(CBS_FUNC(read_ue_golomb)(ctx, rw, #name, \
                                  SUBSCRIPTS(subs, __VA_ARGS__), \
                                  &value, range_min, range_max)); \
         var = value; \
     } while (0)
 #define xi(width, name, var, range_min, range_max, subs, ...) do { \
         int32_t value; \
-        CHECK(ff_cbs_read_signed(ctx, rw, width, #name, \
+        CHECK(CBS_FUNC(read_signed)(ctx, rw, width, #name, \
                                  SUBSCRIPTS(subs, __VA_ARGS__), \
                                  &value, range_min, range_max)); \
         var = value; \
     } while (0)
 #define xse(name, var, range_min, range_max, subs, ...) do { \
         int32_t value; \
-        CHECK(ff_cbs_read_se_golomb(ctx, rw, #name, \
+        CHECK(CBS_FUNC(read_se_golomb)(ctx, rw, #name, \
                                  SUBSCRIPTS(subs, __VA_ARGS__), \
                                  &value, range_min, range_max)); \
         var = value; \
@@ -133,7 +133,7 @@ static int FUNC_SEI(name) args
         current->name = value; \
     } while (0)
 
-#define more_rbsp_data(var) ((var) = ff_cbs_h2645_read_more_rbsp_data(rw))
+#define more_rbsp_data(var) ((var) = CBS_FUNC(h2645_read_more_rbsp_data)(rw))
 
 #define bit_position(rw)   (get_bits_count(rw))
 #define byte_alignment(rw) (get_bits_count(rw) % 8)
@@ -172,30 +172,30 @@ static int FUNC_SEI(name) args
 
 #define ub(width, name) do { \
         uint32_t value = current->name; \
-        CHECK(ff_cbs_write_simple_unsigned(ctx, rw, width, #name, \
+        CHECK(CBS_FUNC(write_simple_unsigned)(ctx, rw, width, #name, \
                                            value)); \
     } while (0)
 #define xu(width, name, var, range_min, range_max, subs, ...) do { \
         uint32_t value = var; \
-        CHECK(ff_cbs_write_unsigned(ctx, rw, width, #name, \
+        CHECK(CBS_FUNC(write_unsigned)(ctx, rw, width, #name, \
                                     SUBSCRIPTS(subs, __VA_ARGS__), \
                                     value, range_min, range_max)); \
     } while (0)
 #define xue(name, var, range_min, range_max, subs, ...) do { \
         uint32_t value = var; \
-        CHECK(ff_cbs_write_ue_golomb(ctx, rw, #name, \
+        CHECK(CBS_FUNC(write_ue_golomb)(ctx, rw, #name, \
                                   SUBSCRIPTS(subs, __VA_ARGS__), \
                                   value, range_min, range_max)); \
     } while (0)
 #define xi(width, name, var, range_min, range_max, subs, ...) do { \
         int32_t value = var; \
-        CHECK(ff_cbs_write_signed(ctx, rw, width, #name, \
+        CHECK(CBS_FUNC(write_signed)(ctx, rw, width, #name, \
                                   SUBSCRIPTS(subs, __VA_ARGS__), \
                                   value, range_min, range_max)); \
     } while (0)
 #define xse(name, var, range_min, range_max, subs, ...) do { \
         int32_t value = var; \
-        CHECK(ff_cbs_write_se_golomb(ctx, rw, #name, \
+        CHECK(CBS_FUNC(write_se_golomb)(ctx, rw, #name, \
                                   SUBSCRIPTS(subs, __VA_ARGS__), \
                                   value, range_min, range_max)); \
     } while (0)
@@ -239,7 +239,7 @@ static void cbs_free_user_data_unregistered(AVRefStructOpaque unused, void *obj)
     av_refstruct_unref(&udu->data_ref);
 }
 
-int ff_cbs_sei_alloc_message_payload(SEIRawMessage *message,
+int CBS_FUNC(sei_alloc_message_payload)(SEIRawMessage *message,
                                      const SEIMessageTypeDescriptor *desc)
 {
     void (*free_func)(AVRefStructOpaque, void*);
@@ -265,7 +265,7 @@ int ff_cbs_sei_alloc_message_payload(SEIRawMessage *message,
     return 0;
 }
 
-int ff_cbs_sei_list_add(SEIRawMessageList *list)
+int CBS_FUNC(sei_list_add)(SEIRawMessageList *list)
 {
     void *ptr;
     int old_count = list->nb_messages_allocated;
@@ -287,7 +287,7 @@ int ff_cbs_sei_list_add(SEIRawMessageList *list)
     return 0;
 }
 
-void ff_cbs_sei_free_message_list(SEIRawMessageList *list)
+void CBS_FUNC(sei_free_message_list)(SEIRawMessageList *list)
 {
     for (int i = 0; i < list->nb_messages; i++) {
         SEIRawMessage *message = &list->messages[i];
@@ -370,14 +370,14 @@ static int cbs_sei_get_unit(CodedBitstreamContext *ctx,
         }
     }
 
-    err = ff_cbs_insert_unit_content(au, position, sei_type,
+    err = CBS_FUNC(insert_unit_content)(au, position, sei_type,
                                      NULL, NULL);
     if (err < 0)
         return err;
     unit = &au->units[position];
     unit->type = sei_type;
 
-    err = ff_cbs_alloc_unit_content(ctx, unit);
+    err = CBS_FUNC(alloc_unit_content)(ctx, unit);
     if (err < 0)
         return err;
 
@@ -463,7 +463,7 @@ static int cbs_sei_get_message_list(CodedBitstreamContext *ctx,
     return 0;
 }
 
-int ff_cbs_sei_add_message(CodedBitstreamContext *ctx,
+int CBS_FUNC(sei_add_message)(CodedBitstreamContext *ctx,
                            CodedBitstreamFragment *au,
                            int prefix,
                            uint32_t     payload_type,
@@ -476,7 +476,7 @@ int ff_cbs_sei_add_message(CodedBitstreamContext *ctx,
     SEIRawMessage *message;
     int err;
 
-    desc = ff_cbs_sei_find_type(ctx, payload_type);
+    desc = CBS_FUNC(sei_find_type)(ctx, payload_type);
     if (!desc)
         return AVERROR(EINVAL);
 
@@ -491,7 +491,7 @@ int ff_cbs_sei_add_message(CodedBitstreamContext *ctx,
         return err;
 
     // Add a new message to the message list.
-    err = ff_cbs_sei_list_add(list);
+    err = CBS_FUNC(sei_list_add)(list);
     if (err < 0)
         return err;
 
@@ -510,7 +510,7 @@ int ff_cbs_sei_add_message(CodedBitstreamContext *ctx,
     return 0;
 }
 
-int ff_cbs_sei_find_message(CodedBitstreamContext *ctx,
+int CBS_FUNC(sei_find_message)(CodedBitstreamContext *ctx,
                             CodedBitstreamFragment *au,
                             uint32_t payload_type,
                             SEIRawMessage **iter)
@@ -563,7 +563,7 @@ static void cbs_sei_delete_message(SEIRawMessageList *list,
     }
 }
 
-void ff_cbs_sei_delete_message_type(CodedBitstreamContext *ctx,
+void CBS_FUNC(sei_delete_message_type)(CodedBitstreamContext *ctx,
                                     CodedBitstreamFragment *au,
                                     uint32_t payload_type)
 {
@@ -669,7 +669,7 @@ static const SEIMessageTypeDescriptor cbs_sei_h274_types[] = {
     SEI_MESSAGE_TYPE_END,
 };
 
-const SEIMessageTypeDescriptor *ff_cbs_sei_find_type(CodedBitstreamContext *ctx,
+const SEIMessageTypeDescriptor *CBS_FUNC(sei_find_type)(CodedBitstreamContext *ctx,
                                                      int payload_type)
 {
     const SEIMessageTypeDescriptor *codec_list = NULL;
@@ -678,12 +678,12 @@ const SEIMessageTypeDescriptor *ff_cbs_sei_find_type(CodedBitstreamContext *ctx,
     switch (ctx->codec->codec_id) {
 #if CBS_H264
     case AV_CODEC_ID_H264:
-        codec_list = ff_cbs_sei_h264_types;
+        codec_list = CBS_FUNC(sei_h264_types);
         break;
 #endif
 #if CBS_H265
     case AV_CODEC_ID_H265:
-        codec_list = ff_cbs_sei_h265_types;
+        codec_list = CBS_FUNC(sei_h265_types);
         break;
 #endif
     case AV_CODEC_ID_H266:
