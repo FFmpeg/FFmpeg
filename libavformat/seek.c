@@ -892,6 +892,8 @@ void ff_read_frame_flush(AVFormatContext *s)
 int avformat_flush(AVFormatContext *s)
 {
     ff_read_frame_flush(s);
+    if (s->iformat && (ffifmt(s->iformat)->flags_internal & FF_INFMT_FLAG_READ_FLUSH))
+        return ffifmt(s->iformat)->read_flush(s);
     return 0;
 }
 

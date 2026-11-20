@@ -45,6 +45,13 @@ struct AVDeviceInfoList;
 #define FF_INFMT_FLAG_ID3V2_AUTO                               (1 << 2)
 
 /**
+ * The demuxer implements FFInputFormat.read_flush. The field must not be
+ * accessed without this flag, as the FFInputFormats of an older libavdevice
+ * end before it.
+ */
+#define FF_INFMT_FLAG_READ_FLUSH                               (1 << 3)
+
+/**
  * Input format stream state
  * The stream states to be used for FFInputFormat::read_set_state
  */
@@ -190,6 +197,19 @@ typedef struct FFInputFormat {
      * @see avdevice_list_devices() for more details.
      */
     int (*get_device_list)(struct AVFormatContext *s, struct AVDeviceInfoList *device_list);
+
+    /**
+     * Discard the demuxer's private read state, as after a discontinuity in
+     * the byte stream. Called by avformat_flush() after ff_read_frame_flush(),
+     * with s->pb at the position to continue reading from, which may be the
+     * position where the last read stopped; a demuxer can then keep its state.
+     * It should not read from s->pb; a demuxer that has to resynchronize
+     * should do so in the next read_packet() call. Only called if
+     * FF_INFMT_FLAG_READ_FLUSH is set.
+     *
+     * @return >= 0 on success, a negative AVERROR code on failure
+     */
+    int (*read_flush)(struct AVFormatContext *s);
 } FFInputFormat;
 
 static inline const FFInputFormat *ffifmt(const AVInputFormat *fmt)
