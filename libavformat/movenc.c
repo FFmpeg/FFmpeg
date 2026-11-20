@@ -4716,7 +4716,7 @@ static int mov_write_track_udta_tag(AVIOContext *pb, MOVMuxContext *mov,
     int ret, size;
     uint8_t *buf;
 
-    if (!st)
+    if (!st || !(mov->mode & (MODE_MP4 | MODE_MOV)))
         return 0;
 
     ret = avio_open_dyn_buf(&pb_buf);
@@ -4794,12 +4794,11 @@ static int mov_write_trak_tag(AVFormatContext *s, AVIOContext *pb, MOVMuxContext
             mov_write_tapt_tag(pb, track);
         }
     }
-    if ((ret = mov_write_track_udta_tag(pb, mov, st)) < 0)
-        return ret;
+    ret = mov_write_track_udta_tag(pb, mov, st);
     track->entry = entry_backup;
     track->chunkCount = chunk_backup;
     track->sample_count = sample_count_backup;
-    return update_size(pb, pos);
+    return ret < 0 ? ret : update_size(pb, pos);
 }
 
 static int mov_write_iods_tag(AVIOContext *pb, MOVMuxContext *mov)
@@ -5871,6 +5870,32 @@ static int mov_write_moov_tag(AVIOContext *pb, MOVMuxContext *mov,
         mov_write_pssh_tag(pb, mov->tracks[i].st);
 
     return update_size(pb, pos);
+}
+
+static int mov_write_initial_moov_tag(AVIOContext *pb, MOVMuxContext *mov,
+                                      AVFormatContext *s)
+{
+    AVIOContext *buf;
+    uint8_t *data;
+    int ret, size;
+
+    if (pb->seekable & AVIO_SEEKABLE_NORMAL)
+        return mov_write_moov_tag(pb, mov, s);
+
+    /* its sizes cannot be patched once it exceeds the output buffer */
+    ret = avio_open_dyn_buf(&buf);
+    if (ret < 0)
+        return ret;
+    ret = mov_write_moov_tag(buf, mov, s);
+    if (ret >= 0) {
+        size = mov_get_dyn_buf(buf, &data);
+        if (size < 0)
+            ret = size;
+        else
+            avio_write(pb, data, size);
+    }
+    ffio_free_dyn_buf(&buf);
+    return ret;
 }
 
 static void param_write_int(AVIOContext *pb, const char *name, int value)
@@ -7298,7 +7323,7 @@ static int mov_flush_fragment_internal(AVFormatContext *s, int force)
         if (mov->flags & FF_MOV_FLAG_DELAY_MOOV &&
             !(mov->flags & FF_MOV_FLAG_HYBRID_FRAGMENTED))
             mov_write_identification(s->pb, s);
-        if ((ret = mov_write_moov_tag(s->pb, mov, s)) < 0)
+        if ((ret = mov_write_initial_moov_tag(s->pb, mov, s)) < 0)
             return ret;
         if (mov->moov_end)
             *mov->moov_end = avio_tell(s->pb);
@@ -9818,7 +9843,7 @@ static int mov_write_header(AVFormatContext *s)
 
     if (mov->flags & FF_MOV_FLAG_EMPTY_MOOV &&
         !(mov->flags & FF_MOV_FLAG_DELAY_MOOV)) {
-        if ((ret = mov_write_moov_tag(pb, mov, s)) < 0)
+        if ((ret = mov_write_initial_moov_tag(pb, mov, s)) < 0)
             return ret;
         mov->moov_written = 1;
         if (mov->moov_end)
