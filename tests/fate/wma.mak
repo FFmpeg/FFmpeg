@@ -13,6 +13,18 @@ fate-wmapro-ism: CMD = pcm -i $(TARGET_SAMPLES)/isom/vc1-wmapro.ism -vn
 fate-wmapro-ism: REF = $(SAMPLES)/isom/vc1-wmapro.pcm
 fate-wmapro-ism: SIZE_TOLERANCE = 4784
 
+FATE_WMAPRO-$(call PCM, ASF, WMAPRO, ARESAMPLE_FILTER) += fate-wmapro-8ch
+fate-wmapro-8ch: CMD = pcm -i $(TARGET_SAMPLES)/wmapro/8ch_nolfe.wma -frames 10
+fate-wmapro-8ch: REF = $(SAMPLES)/wmapro/8ch_nolfe.pcm
+
+FATE_WMAPRO-$(call PCM, ASF, WMAPRO, ARESAMPLE_FILTER) += fate-wmapro-postproc
+fate-wmapro-postproc: CMD = pcm -i $(TARGET_SAMPLES)/wmapro/Classical_96_24_6_Q75_2_13_cut.wma -frames 10
+fate-wmapro-postproc: REF = $(SAMPLES)/wmapro/Classical_96_24_6_Q75_2_13_cut.pcm
+
+FATE_WMAPRO-$(call PCM, ASF, WMAPRO, ARESAMPLE_FILTER) += fate-wmapro-phantom-center
+fate-wmapro-phantom-center: CMD = pcm -i $(TARGET_SAMPLES)/wmapro/phantom_center.wma -frames 10
+fate-wmapro-phantom-center: REF = $(SAMPLES)/wmapro/phantom_center.pcm
+
 $(FATE_WMAPRO-yes): CMP = oneoff
 
 FATE_SAMPLES_AVCONV += $(FATE_WMAPRO-yes)
