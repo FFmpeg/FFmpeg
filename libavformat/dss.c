@@ -63,18 +63,14 @@
 #define DSS_COMMENT_SIZE              64
 
 #define DSS_BLOCK_KEEP_BEFORE         6
-#define DSS_FRAME_SIZE                42
-#define DSS_SP_SHORT_FRAME_SIZE       9
 
 static const uint8_t frame_size[4] = { 24, 20, 4, 1 };
 
 typedef struct DSSDemuxContext {
     AVClass *class;
     unsigned int audio_codec;
-    int swap;
     int64_t block_pos;      /* offset of the current audio block header */
     int frames_left;        /* frames still to come from that block */
-    int dss_sp_swap_byte;
     AVPacket *seek_pkt;     /* frame a seek stopped at, returned next */
     int seek_end;           /* then what ended the read past it, if anything */
     int lost;               /* a seek failed: go back to the first block */
@@ -84,7 +80,6 @@ typedef struct DSSDemuxContext {
 
     /* Grundig variant: the frames run through the block payloads as one bit
      * stream of little-endian 16-bit words, read MSB first. */
-    int      grundig;
     unsigned grundig_word;  /* payload word being read */
     int      grundig_bits;  /* bits of it still to read */
 
@@ -125,11 +120,11 @@ static int dss_block_start_bits(const uint8_t *header)
 
 static int dss_frame_samples(const DSSDemuxContext *ctx)
 {
-    if (ctx->grundig)
-        return DSS_GRUNDIG_SAMPLES_PER_FRAME;
     if (ctx->audio_codec == DSS_ACODEC_QP)
         return DSS_QP_SAMPLES_PER_FRAME;
-    return ctx->audio_codec == DSS_ACODEC_G723_1 ? 240 : 264;
+    if (ctx->audio_codec == DSS_ACODEC_G723_1)
+        return 240;
+    return DSS_GRUNDIG_SAMPLES_PER_FRAME;
 }
 
 static int dss_part_format(int format)
@@ -176,11 +171,7 @@ static int dss_part_ticks(int format)
 static void dss_set_part(DSSDemuxContext *ctx, int format)
 {
     ctx->audio_codec      = format;
-    ctx->grundig          = format == DSS_ACODEC_DSS_SP ||
-                            format == DSS_ACODEC_DSS_SP_VR;
     ctx->frames_left      = 0;
-    ctx->swap             = 0;
-    ctx->dss_sp_swap_byte = -1;
 }
 
 static void dss_start_part(DSSDemuxContext *ctx, int format)
@@ -329,13 +320,11 @@ static int dss_rewind(AVFormatContext *s)
         return (int)ret;
 
     ctx->lost        = 0;
-    ctx->swap        = 0;
     ctx->frames_left = 0;
     ctx->frames_read = 0;
     ctx->frames_out  = 0;
     ctx->skipped     = 0;
-    ctx->dss_sp_swap_byte = -1;
-    /* dss_next_block steps forward first, so start one block short. */
+    /* The block readers step forward first, so start one block short. */
     ctx->block_pos   = ctx->dss_header_size - DSS_BLOCK_SIZE;
     ctx->pts         = 0;
     ctx->stated_pts  = 0;
@@ -539,7 +528,6 @@ static int dss_read_header(AVFormatContext *s)
         st->codecpar->sample_rate = dss_part_rate(ctx->audio_codec);
     } else if (format == DSS_ACODEC_DSS_SP || format == DSS_ACODEC_DSS_SP_VR) {
         ctx->audio_codec = format;
-        ctx->grundig = 1;
         st->codecpar->codec_id    = AV_CODEC_ID_DSS_SP;
         st->codecpar->sample_rate = DSS_GRUNDIG_SAMPLE_RATE;
         /* The decoder reads the format to tell variable rate SP apart. */
@@ -653,17 +641,9 @@ static int dss_read_payload(AVFormatContext *s, uint8_t *buf, int size)
     return 0;
 }
 
-/* Move to the next audio block and take its framing from its header.
- *
- * Each block states the length of the frame fragment carried over from the
- * previous block, the byte-swap parity of its first whole frame, and how many
- * frames it holds. Deriving the framing by running on from the previous frame
- * instead gives the same answer for as long as nothing disturbs the recording,
- * which is why most files decode; but a paused or edited recording restates
- * them, and a running walk then reads every remaining frame a byte out of
- * phase. Believing the block keeps the walk in step, and costs nothing when
- * the two agree. */
-static int dss_next_block(AVFormatContext *s)
+/* Move to the next LP block and take the first frame offset and count from
+ * its header. */
+static int dss_lp_next_block(AVFormatContext *s)
 {
     DSSDemuxContext *ctx = s->priv_data;
     AVIOContext *pb = ctx->pb;
@@ -692,8 +672,7 @@ static int dss_next_block(AVFormatContext *s)
         }
 
         start     = dss_block_start_bits(header) >> 3;
-        ctx->swap = ctx->audio_codec != DSS_ACODEC_G723_1 && start & 1;
-        cont      = start + ctx->swap - DSS_AUDIO_BLOCK_HEADER_SIZE;
+        cont      = start - DSS_AUDIO_BLOCK_HEADER_SIZE;
         if (cont < 0 || cont > DSS_BLOCK_SIZE - DSS_AUDIO_BLOCK_HEADER_SIZE)
             cont = 0;
 
@@ -701,27 +680,6 @@ static int dss_next_block(AVFormatContext *s)
         ctx->stated_pts += (int64_t)ret * dss_part_ticks(ctx->audio_codec);
         if (!ctx->frames_left)
             continue;
-
-        /* A swapped frame takes one byte from the frame before it, two bytes
-         * before its own start, in this block or at the end of the previous
-         * one. Read it from there rather than carry it over: after a seek, at
-         * the start of a cut file, or where a block restarts the framing, the
-         * frame before has not been read. */
-        if (ctx->swap) {
-            int64_t at = ctx->block_pos + cont - 2;
-
-            if (cont >= 2)
-                at += DSS_AUDIO_BLOCK_HEADER_SIZE;
-            if (at >= ctx->dss_header_size + DSS_AUDIO_BLOCK_HEADER_SIZE) {
-                if ((ret = dss_seek_to(pb, at)) < 0)
-                    goto fail;
-                ctx->dss_sp_swap_byte = avio_r8(pb);
-                if (pb->error < 0) {
-                    ret = pb->error;
-                    goto fail;
-                }
-            }
-        }
 
         ret = dss_seek_to(pb, ctx->block_pos + DSS_AUDIO_BLOCK_HEADER_SIZE + cont);
         if (ret < 0)
@@ -749,89 +707,6 @@ static int64_t dss_frame_pos(AVFormatContext *s)
     return pos;
 }
 
-/* size is the frame length in bytes, 41 or 9; both are odd, so the parity
- * flips after every frame. */
-static void dss_sp_byte_swap(DSSDemuxContext *ctx, uint8_t *data, int size)
-{
-    int i;
-
-    if (ctx->swap) {
-        for (i = 0; i < size - 1; i += 2)
-            data[i] = data[i + 4];
-
-        data[1] = ctx->dss_sp_swap_byte;
-    } else {
-        ctx->dss_sp_swap_byte = data[size - 1];
-    }
-
-    /* Zero the padding, and make sure the byte past the frame is 0. */
-    memset(data + size + 1, 0, DSS_FRAME_SIZE - size);
-    data[size - 1] = 0;
-    ctx->swap     ^= 1;
-}
-
-static int dss_sp_read_packet(AVFormatContext *s, AVPacket *pkt)
-{
-    DSSDemuxContext *ctx = s->priv_data;
-    int size = DSS_FRAME_SIZE - 1;
-    int ret, done = 0;
-    int64_t pos;
-
-    if (ctx->frames_left <= 0) {
-        ret = dss_next_block(s);
-        if (ret < 0)
-            return ret;
-    }
-    pos = dss_frame_pos(s);
-
-    ret = av_new_packet(pkt, DSS_FRAME_SIZE);
-    if (ret < 0)
-        return ret;
-
-    pkt->duration     = 264;
-    pkt->pts          = ctx->frames_read++ * 264;
-    pkt->pos = pos;
-    pkt->stream_index = 0;
-
-    /* In variable rate SP the top bit of the frame's first byte, in 16-bit
-     * word order, is clear for a short frame. A swapped frame starts with the
-     * byte carried over from the previous frame; otherwise it is the second
-     * byte read. */
-    if (ctx->audio_codec == DSS_ACODEC_DSS_SP_VR) {
-        if (ctx->swap) {
-            if (ctx->dss_sp_swap_byte >= 0 && !(ctx->dss_sp_swap_byte & 0x80))
-                size = DSS_SP_SHORT_FRAME_SIZE;
-        } else {
-            ret = dss_read_payload(s, pkt->data, 2);
-            if (ret < 0)
-                return ret;
-            done = 2;
-            if (!(pkt->data[1] & 0x80))
-                size = DSS_SP_SHORT_FRAME_SIZE;
-        }
-    }
-
-    /* A swapped frame reads one byte less than its size, starting at offset
-     * 3, which writes one byte into pkt's padding for a long frame; an
-     * unswapped one reads one byte more. */
-    if (ctx->swap)
-        ret = dss_read_payload(s, pkt->data + 3, size - 1);
-    else
-        ret = dss_read_payload(s, pkt->data + done, size + 1 - done);
-    if (ret < 0)
-        return ret;
-
-    ctx->frames_left--;
-
-    dss_sp_byte_swap(ctx, pkt->data, size);
-
-    if (ctx->dss_sp_swap_byte < 0) {
-        return FFERROR_REDO;
-    }
-
-    return 0;
-}
-
 static int dss_723_1_read_packet(AVFormatContext *s, AVPacket *pkt)
 {
     DSSDemuxContext *ctx = s->priv_data;
@@ -840,7 +715,7 @@ static int dss_723_1_read_packet(AVFormatContext *s, AVPacket *pkt)
     int64_t pos;
 
     if (ctx->frames_left <= 0) {
-        ret = dss_next_block(s);
+        ret = dss_lp_next_block(s);
         if (ret < 0)
             return ret;
     }
@@ -1181,12 +1056,10 @@ static int dss_read_frame(AVFormatContext *s, AVPacket *pkt)
         frames_read = ctx->frames_read;
         if (ctx->audio_codec == DSS_ACODEC_QP)
             ret = dss_qp_read_packet(s, pkt);
-        else if (ctx->grundig)
-            ret = dss_grundig_read_packet(s, pkt);
-        else if (ctx->audio_codec != DSS_ACODEC_G723_1)
-            ret = dss_sp_read_packet(s, pkt);
-        else
+        else if (ctx->audio_codec == DSS_ACODEC_G723_1)
             ret = dss_723_1_read_packet(s, pkt);
+        else
+            ret = dss_grundig_read_packet(s, pkt);
         if (ret != DSS_PART_END)
             break;
 
