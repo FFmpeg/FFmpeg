@@ -323,12 +323,13 @@ int ff_iamf_read_packet(AVFormatContext *s, IAMFDemuxContext *c,
         size = avio_read(pb, header, FFMIN(MAX_IAMF_OBU_HEADER_SIZE, max_size));
         if (size < 0)
             return size;
-        if (size != FFMIN(MAX_IAMF_OBU_HEADER_SIZE, max_size))
-            return AVERROR_INVALIDDATA;
 
+        /* Near EOF a complete OBU can be shorter than the lookahead.
+         * Parse the actual header length and read its payload separately. */
         len = ff_iamf_parse_obu_header(header, size, &obu_size, &start_pos, &type,
                                        &skip_samples, &discard_padding);
-        if (len < 0 || obu_size > max_size || len > INT_MAX - read) {
+        if (len < 0 || len > max_size || obu_size > len || start_pos > size ||
+            len > INT_MAX - read) {
             av_log(s, AV_LOG_ERROR, "Failed to read obu\n");
             return len < 0 ? len : AVERROR_INVALIDDATA;
         }

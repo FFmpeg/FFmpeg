@@ -1,0 +1,6 @@
+[STREAM]
+codec_name=pcm_s16le
+sample_rate=44100
+channels=2
+nb_read_packets=1
+[/STREAM]

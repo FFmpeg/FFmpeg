@@ -7,6 +7,17 @@ fate-iamf-stereo: CMD = transcode wav $(SRC) iamf " \
   -streamid 0:0 -c:a flac -t 1" "-c:a copy -map 0" \
   "-show_entries stream_group=index,id,nb_streams,type:stream_group_components:stream_group_stream=index,id:stream_group_stream_disposition"
 
+FATE_IAMF-$(call ALLYES, IAMF_MUXER IAMF_DEMUXER WAV_DEMUXER PCM_S16LE_DECODER PCM_S16LE_ENCODER FILE_PROTOCOL) += fate-iamf-short-final-packet
+fate-iamf-short-final-packet: tests/data/iamf-short-final-packet.iamf
+fate-iamf-short-final-packet: CMD = probe -count_packets -show_entries stream=codec_name,sample_rate,channels,nb_read_packets $(TARGET_PATH)/tests/data/iamf-short-final-packet.iamf
+
+tests/data/iamf-short-final-packet.iamf: TAG = GEN
+tests/data/iamf-short-final-packet.iamf: tests/data/asynth-44100-2.wav ffmpeg$(PROGSSUF)$(EXESUF) | tests/data
+	$(M)$(TARGET_EXEC) $(TARGET_PATH)/ffmpeg$(PROGSSUF)$(EXESUF) -nostdin -v error -y -i $(TARGET_PATH)/$< -t 0.00002 -c:a pcm_s16le -frame_size 1 -streamid 0:0 \
+	    -stream_group type=iamf_audio_element:id=1:st=0,layer=ch_layout=stereo \
+	    -stream_group 'type=iamf_mix_presentation:id=2:stg=0,submix=parameter_id=100:parameter_rate=44100|element=stg=0:parameter_id=101:parameter_rate=44100|layout=sound_system=stereo' \
+	    $(TARGET_PATH)/$@
+
 FATE_IAMF-$(call TRANSCODE, FLAC, IAMF, WAV_DEMUXER PCM_S16LE_DECODER ARESAMPLE_FILTER CHANNELMAP_FILTER) += fate-iamf-5_1_4
 fate-iamf-5_1_4: tests/data/asynth-44100-10.wav tests/data/filtergraphs/iamf_5_1_4 tests/data/streamgroups/audio_element-5_1_4 tests/data/streamgroups/mix_presentation-5_1_4
 fate-iamf-5_1_4: SRC = $(TARGET_PATH)/tests/data/asynth-44100-10.wav
