@@ -144,6 +144,7 @@ static int ogg_restore(AVFormatContext *s)
         avio_seek(bc, ost->pos, SEEK_SET);
         ogg->page_pos = -1;
         ogg->curidx   = ost->curidx;
+        ogg->read_pos = ost->pos;
         ogg->nstreams = ost->nstreams;
         if ((err = av_reallocp_array(&ogg->streams, ogg->nstreams,
                                      sizeof(*ogg->streams))) < 0) {
@@ -189,6 +190,7 @@ static int ogg_reset(AVFormatContext *s)
         os->new_extradata_size = 0;
     }
 
+    ogg->read_pos = start_pos;
     ogg->page_pos = -1;
     ogg->curidx = -1;
 
@@ -492,6 +494,7 @@ static int ogg_read_page(AVFormatContext *s, int *sid, int probing)
 
     /* This function is always called with sid != NULL */
     *sid = idx;
+    ogg->read_pos = avio_tell(bc);
 
     return 0;
 }
@@ -986,6 +989,26 @@ static int ogg_read_seek(AVFormatContext *s, int stream_index,
     return ret;
 }
 
+static int ogg_read_flush(AVFormatContext *s)
+{
+    struct ogg *ogg = s->priv_data;
+    int got_data;
+
+    /* without a discontinuity the buffered page is still valid */
+    if (avio_tell(s->pb) == ogg->read_pos)
+        return 0;
+
+    got_data = data_packets_seen(ogg);
+    ogg_reset(s);
+
+    /* flushing must not add streams: the next link of a chain still has to
+     * replace the current stream */
+    if (got_data)
+        ogg->streams[0].got_data = 1;
+
+    return 0;
+}
+
 static int ogg_probe(const AVProbeData *p)
 {
     if (!memcmp("OggS", p->buf, 5) && p->buf[5] <= 0x7)
@@ -999,11 +1022,12 @@ const FFInputFormat ff_ogg_demuxer = {
     .p.extensions   = "ogg",
     .p.flags        = AVFMT_GENERIC_INDEX | AVFMT_TS_DISCONT | AVFMT_NOBINSEARCH,
     .priv_data_size = sizeof(struct ogg),
-    .flags_internal = FF_INFMT_FLAG_INIT_CLEANUP,
+    .flags_internal = FF_INFMT_FLAG_INIT_CLEANUP | FF_INFMT_FLAG_READ_FLUSH,
     .read_probe     = ogg_probe,
     .read_header    = ogg_read_header,
     .read_packet    = ogg_read_packet,
     .read_close     = ogg_read_close,
     .read_seek      = ogg_read_seek,
+    .read_flush     = ogg_read_flush,
     .read_timestamp = ogg_read_timestamp,
 };

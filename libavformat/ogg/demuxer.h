@@ -115,6 +115,7 @@ struct ogg {
     int headers;
     int curidx;
     int64_t page_pos;                   ///< file offset of the current page
+    int64_t read_pos;                   ///< input position at which the current read state is valid
     struct ogg_state *state;
 };
 
