@@ -684,10 +684,11 @@ typedef struct AVPacket {
  */
 #define AV_PKT_FLAG_EOS        0x0020
 /**
- * Decode this packet as a newly opened decoder would, without the state that
- * earlier packets left. A demuxer sets this on the first packet after a part
- * of the stream it skipped. Decoders that keep no state from packet to packet
- * ignore it.
+ * Request that the decoder discard state from earlier packets before
+ * decoding this packet. A demuxer may set this on the first packet after
+ * a part of the stream it skipped. Only decoders that explicitly support
+ * this flag act on it; it is not a general substitute for
+ * avcodec_flush_buffers().
  */
 #define AV_PKT_FLAG_DECODER_RESET 0x0040
 
