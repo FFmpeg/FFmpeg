@@ -316,7 +316,12 @@ starts mid-frame or contains damaged frames, use @code{-f dra}. A
 
 Olympus, Philips and Grundig DSS and DS2 dictation demuxers.
 
-SP recordings are decoded by the @code{dss_sp} decoder, at 12000 Hz.
+Single-format SP recordings on seekable inputs use @code{dss_sp}, at 12000 Hz.
+The packets passed to this decoder carry the frame bits in byte order, without
+the 16-bit word swapping or padding of the former 42-byte packet layout. A
+full frame is 41 bytes; a variable-rate SP noise frame is 9 bytes. Use the
+stream codec parameters, including extradata, when opening the decoder.
+Applications that supply their own SP packets must use the new layout.
 
 A recording that changes between SP, variable-rate SP, LP and QP is decoded
 by the @code{dss_mixed} decoder, which passes each part to the decoder of its
@@ -324,7 +329,9 @@ format. Its output sample rate changes with the format: 12000 Hz for SP,
 8000 Hz for LP and 16000 Hz for QP. Applications have to follow the
 @code{sample_rate} of each decoded frame. An input that cannot seek, such as
 a pipe, cannot be scanned for a change of format before it is read, so it is
-always read this way, even when the whole recording is in one format.
+always read this way, even when the whole recording is in one format. Let
+FFmpeg select the decoder in this case; forcing @code{dss_sp} on packets from
+@code{dss_mixed} does not decode them correctly.
 
 @subsection Options
 
@@ -341,9 +348,9 @@ comments recorded into the main dictation. Possible values:
 @item all
 The whole recording, with the annotations in place. This is the default.
 @item main
-The main dictation only, without the annotations.
+The main dictation only, with the annotations and their time removed.
 @item annotations
-The annotations only.
+The annotations only, without gaps for the omitted dictation.
 @end table
 Extraction of the main dictation or annotations is not supported for
 recordings that change between SP, variable-rate SP, LP and QP.
