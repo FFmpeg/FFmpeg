@@ -152,12 +152,12 @@ static void truespeech_filters_merge(TSContext *dec)
     if(!dec->flag){
         for(i = 0; i < 8; i++){
             dec->filters[i + 0] = dec->prevfilt[i];
-            dec->filters[i + 8] = dec->prevfilt[i];
+            dec->filters[i + 8] = dec->cvector[i];
         }
     }else{
         for(i = 0; i < 8; i++){
-            dec->filters[i + 0]=(dec->cvector[i] * 21846 + dec->prevfilt[i] * 10923 + 16384) >> 15;
-            dec->filters[i + 8]=(dec->cvector[i] * 10923 + dec->prevfilt[i] * 21846 + 16384) >> 15;
+            dec->filters[i + 0]=(dec->cvector[i] * 10923 + dec->prevfilt[i] * 21846 + 16384) >> 15;
+            dec->filters[i + 8]=(dec->cvector[i] * 21846 + dec->prevfilt[i] * 10923 + 16384) >> 15;
         }
     }
     for(i = 0; i < 8; i++){
@@ -241,7 +241,7 @@ static void truespeech_update_filters(TSContext *dec, int16_t *out, int quart)
 
     memmove(dec->filtbuf, &dec->filtbuf[60], 86 * sizeof(*dec->filtbuf));
     for(i = 0; i < 60; i++){
-        dec->filtbuf[i + 86] = out[i] + dec->newvec[i] - (dec->newvec[i] >> 3);
+        dec->filtbuf[i + 86] = out[i] + dec->newvec[i] - (out[i] >> 3);
         out[i] += dec->newvec[i];
     }
 }

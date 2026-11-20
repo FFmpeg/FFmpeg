@@ -108,10 +108,8 @@ fate-qcelp: CMP = oneoff
 fate-qcelp: REF = $(SAMPLES)/qcp/0036580847-is733.pcm
 fate-qcelp: FUZZ = 2
 
-FATE_VOICE-$(call PCM, WAV, TRUESPEECH) += fate-truespeech
-fate-truespeech: CMD = pcm -i $(TARGET_SAMPLES)/truespeech/a6.wav
-fate-truespeech: CMP = oneoff
-fate-truespeech: REF = $(SAMPLES)/truespeech/a6.pcm
+FATE_VOICE-$(call DEMDEC, WAV, TRUESPEECH, PCM_S16LE_ENCODER PCM_S16LE_MUXER) += fate-truespeech
+fate-truespeech: CMD = md5 -i $(TARGET_SAMPLES)/truespeech/a6.wav -bitexact -f s16le
 
 # This test reproduces a float-cast-overflow in the comfortnoise decoder
 # (cngdec.c) when fed with a 24-byte all-zero G.723.1 frame.
