@@ -309,8 +309,7 @@ static av_cold int dss_sp_decode_init(AVCodecContext *avctx)
     av_channel_layout_uninit(&avctx->ch_layout);
     avctx->ch_layout      = (AVChannelLayout)AV_CHANNEL_LAYOUT_MONO;
     avctx->sample_fmt     = AV_SAMPLE_FMT_S16;
-    if (!avctx->sample_rate)
-        avctx->sample_rate = 12000;
+    avctx->sample_rate     = 12000;
 
     dss_sp_reset(avctx);
     p->variable_rate = avctx->extradata_size >= 1 && avctx->extradata[0] == DSS_ACODEC_DSS_SP_VR;
