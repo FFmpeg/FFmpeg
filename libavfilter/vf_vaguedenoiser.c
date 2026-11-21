@@ -164,7 +164,7 @@ static int config_input(AVFilterLink *inlink)
             break;
     }
 
-    s->nsteps = FFMIN(s->nsteps, nsteps_max - 2);
+    s->nsteps = FFMIN(s->nsteps, FFMAX(nsteps_max - 2, 0));
 
     for (p = 0; p < 4; p++) {
         s->hlowsize[p][0]  = (s->planewidth[p] + 1) >> 1;
