@@ -4670,6 +4670,7 @@ static int decode_nal_units(HEVCContext *s, const uint8_t *buf, int length)
     s->last_eos = s->eos;
     s->eos = 0;
     s->slice_initialized = 0;
+    s->finish_setup_nal_idx = UINT_MAX;
     if (s->last_eos)
         decode_reset_recovery_point(s);
 
