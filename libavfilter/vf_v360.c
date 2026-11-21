@@ -309,7 +309,8 @@ static int remap##ws##_##bits##bit_slice(AVFilterContext *ctx, void *arg, int jo
             const int height = s->pr_height[plane];                                                        \
                                                                                                            \
             const int slice_start = ff_slice_pos(height, jobnr, nb_jobs);                                  \
-            const int slice_end   = ff_slice_pos(height, jobnr + 1, nb_jobs);                              \
+            const int slice_end   = FFMIN(ff_slice_pos(height, jobnr + 1, nb_jobs),                        \
+                                          s->planeheight[plane] - out_offset_h);                           \
                                                                                                            \
             for (int y = slice_start; y < slice_end && !mask; y++) {                                       \
                 const int16_t *const u = r->u[map] + (y - slice_start) * (int64_t)uv_linesize * ws * ws;    \
