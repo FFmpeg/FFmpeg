@@ -1208,6 +1208,15 @@ fate-filter-xfade-slideup16: CMD = framecrc -filter_complex "color=c=red:s=8x8:r
 FATE_FILTER-$(call FILTERFRAMECRC, COLOR XFADE FORMAT) += fate-filter-xfade-duration0
 fate-filter-xfade-duration0: CMD = framecrc -filter_complex "color=c=red:s=8x8:r=8:d=4,format=yuv444p[a];color=c=0x0000ff:s=8x8:r=8:d=4,format=yuv444p[b];[a][b]xfade=transition=squeezeh:offset=1:duration=0"
 
+# Top-bottom stereo with an odd view height: the second view has to stay inside
+# the chroma planes of the input and of the output frame. With vflip, a row
+# written past the end of a plane is in front of the buffer.
+FATE_FILTER-$(call FILTERFRAMECRC, COLOR FORMAT V360) += fate-filter-v360-in-tb-odd
+fate-filter-v360-in-tb-odd: CMD = framecrc -filter_complex "color=c=red:s=256x38:r=1:d=1,format=yuv420p,v360=e:e:in_stereo=tb:out_stereo=sbs"
+
+FATE_FILTER-$(call FILTERFRAMECRC, COLOR FORMAT V360 VFLIP) += fate-filter-v360-out-tb-odd
+fate-filter-v360-out-tb-odd: CMD = framecrc -filter_complex "color=c=red:s=256x35:r=1:d=1,format=yuv420p,v360=e:e:out_stereo=tb,vflip"
+
 FATE_SAMPLES_FFPROBE += $(FATE_METADATA_FILTER-yes)
 FATE_SAMPLES_FFMPEG += $(FATE_FILTER_SAMPLES-yes)
 FATE_FFPROBE += $(FATE_FILTER_FFPROBE-yes)
