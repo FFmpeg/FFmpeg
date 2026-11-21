@@ -472,8 +472,8 @@ static int convert_coeffs(AVFilterContext *ctx, AVFilterLink *inlink)
 
             s->hrir_map[i] = idx;
             if (s->type == TIME_DOMAIN) {
-                float *data_ir_l = s->data_ir[0] + idx * s->air_len;
-                float *data_ir_r = s->data_ir[1] + idx * s->air_len;
+                float *data_ir_l = s->data_ir[0] + idx * s->air_len + ir_len - len;
+                float *data_ir_r = s->data_ir[1] + idx * s->air_len + ir_len - len;
 
                 for (j = 0; j < len; j++) {
                     data_ir_l[j] = ptr[len * 2 - j * 2 - 2] * gain_lin;
