@@ -3894,6 +3894,8 @@ static int decode_slice_data(HEVCContext *s, const HEVCLayerContext *l,
     bind_current_slice(s, &s->local_ctx[0]);
 
     s->local_ctx[0].sub.first_qp_group = !s->sh.dependent_slice_segment_flag;
+    if (!s->sh.dependent_slice_segment_flag)
+        s->local_ctx[0].sub.qPy_pred = s->sh.slice_qp;
 
     if (!pps->cu_qp_delta_enabled_flag)
         s->local_ctx[0].sub.qp_y = s->sh.slice_qp;
