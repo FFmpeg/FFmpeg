@@ -571,6 +571,11 @@ fate-filter-framesync-rate-nearest: FSYNC_OPTS = ts_sync_mode=nearest
 FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_PHASE_FILTER) += fate-filter-phase
 fate-filter-phase: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf phase
 
+# reverse makes vflip flip frames it did not allocate itself, so that phase gets negative linesizes
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 REVERSE VFLIP PHASE) += fate-filter-phase-bottom-up fate-filter-phase-bottom-up-2rows
+fate-filter-phase-bottom-up:       CMD = framecrc -lavfi "testsrc2=s=64x24:r=5:d=1,phase=t,reverse,vflip,phase"
+fate-filter-phase-bottom-up-2rows: CMD = framecrc -lavfi "testsrc2=s=64x2:r=3:d=1,reverse,vflip,phase"
+
 FATE_FILTER-$(call FILTERFRAMECRC, COLOR CONCAT FORMAT PHOTOSENSITIVITY) += fate-filter-photosensitivity-blend
 fate-filter-photosensitivity-blend: CMD = framecrc -lavfi "color=black:s=16x16:r=1:d=1[black];color=white:s=16x16:r=1:d=2[white];[black][white]concat=n=2:v=1:a=0,format=rgb24,photosensitivity=frames=2:threshold=95:blend=0.5" -pix_fmt rgb24
 
