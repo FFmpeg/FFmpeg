@@ -886,6 +886,10 @@ FATE_STEREO3D-$(call FILTERDEMDEC, STEREO3D VFLIP, IMAGE2, PGMYUV) += $(FATE_STE
 fate-filter-stereo3d: $(FATE_STEREO3D-yes)
 FATE_FILTER_VSYNTH-yes += $(FATE_STEREO3D-yes)
 
+# vflip makes stereo3d write its output into frames with negative linesize
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 STEREO3D VFLIP) += fate-filter-stereo3d-hdmi-vflip
+fate-filter-stereo3d-hdmi-vflip: CMD = framecrc -lavfi testsrc2=s=64x720:r=5:d=0.4,stereo3d=sbsl:hdmi,vflip -pix_fmt yuv420p
+
 FATE_FILTER_VSYNTH_VIDEO_FILTER-$(call ALLYES, SCALE_FILTER THUMBNAIL_FILTER) += fate-filter-thumbnail
 fate-filter-thumbnail: CMD = video_filter "scale,thumbnail=10"
 
