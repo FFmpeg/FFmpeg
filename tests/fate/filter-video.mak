@@ -264,6 +264,13 @@ fate-filter-waveform_column: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf waveform -
 FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_WAVEFORM_FILTER) += fate-filter-waveform_row
 fate-filter-waveform_row: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf waveform=m=row -flags +bitexact -sws_flags +accurate_rnd+bitexact
 
+FATE_FILTER-$(call FILTERFRAMECRC, COLOR FORMAT WAVEFORM) += fate-filter-waveform_row_low
+fate-filter-waveform_row_low: CMD = framecrc -lavfi "color=s=64x20:r=1:d=1,format=yuv444p,waveform=m=row:c=7:d=parade:g=green:o=1;color=s=64x19:r=1:d=1,format=yuv444p,waveform=m=row:c=7:d=parade:g=green:o=1" -flags +bitexact
+
+FATE_WAVEFORM_ROW_LOW10 = format=yuv444p10le,scale,format=yuv444p10,waveform=m=row:c=7:d=parade:g=green:o=1:b=0,scale=in_range=full:out_range=full,format=yuv444p10le
+FATE_FILTER-$(call FILTERFRAMECRC, COLOR FORMAT SCALE WAVEFORM) += fate-filter-waveform_row_low10
+fate-filter-waveform_row_low10: CMD = framecrc -lavfi "color=s=64x20:r=1:d=1,$(FATE_WAVEFORM_ROW_LOW10);color=s=64x19:r=1:d=1,$(FATE_WAVEFORM_ROW_LOW10)" -pix_fmt yuv444p10le -flags +bitexact
+
 FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_WAVEFORM_FILTER) += fate-filter-waveform_envelope
 fate-filter-waveform_envelope: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf waveform=e=3 -flags +bitexact -sws_flags +accurate_rnd+bitexact
 
