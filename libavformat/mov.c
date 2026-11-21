@@ -3224,7 +3224,7 @@ static int mov_parse_stsd_audio(MOVContext *c, AVIOContext *pb,
         sc->bytes_per_frame   = 1 * st->codecpar->ch_layout.nb_channels;
         break;
     case AV_CODEC_ID_ADPCM_IMA_QT:
-        sc->samples_per_frame = 64;
+        sc->samples_per_frame = st->codecpar->frame_size = 64;
         sc->bytes_per_frame   = 34 * st->codecpar->ch_layout.nb_channels;
         break;
     case AV_CODEC_ID_GSM:

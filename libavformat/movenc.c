@@ -7817,20 +7817,23 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
             coded_samples = par->frame_size;
     }
     if (coded_samples > 0) {
-        /* fragments have an open-ended edit list, their durations carry the end trim */
-        int adpcm_fragment = (par->codec_id == AV_CODEC_ID_ADPCM_MS ||
-                              par->codec_id == AV_CODEC_ID_ADPCM_IMA_WAV) &&
-                             !mov_packet_uses_stbl(mov);
+        /* An edit list rounds to the movie clock, which can be coarser than
+         * the track's, so IMA4 keeps its trim in the sample duration. The
+         * open-ended edit list of a fragment needs it for all ADPCM. */
+        int adpcm_short_sample = par->codec_id == AV_CODEC_ID_ADPCM_IMA_QT ||
+                                 ((par->codec_id == AV_CODEC_ID_ADPCM_MS ||
+                                   par->codec_id == AV_CODEC_ID_ADPCM_IMA_WAV) &&
+                                  !mov_packet_uses_stbl(mov));
 
         duration = FFMAX(av_rescale_q(coded_samples, (AVRational){ 1, trk->par->sample_rate },
                                       trk->st->time_base), pkt->duration);
-        if (mov->use_editlist && !adpcm_fragment)
+        if (mov->use_editlist && !adpcm_short_sample)
             pkt->duration = duration;
         duration -= av_rescale_q(discard, (AVRational){ 1, trk->par->sample_rate },
                                  trk->st->time_base);
         if (duration < 0)
             return AVERROR_INVALIDDATA;
-        if (adpcm_fragment)
+        if (adpcm_short_sample)
             pkt->duration = duration;
     } else
         duration = pkt->duration;

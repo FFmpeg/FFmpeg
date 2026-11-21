@@ -1,4 +1,4 @@
-f054476614cb9eced6947eb388b913a1 *tests/data/fate/mov-adpcm-ima-qt-flat-trim.mov
+4e623936757776bb481e93b43287bdfc *tests/data/fate/mov-adpcm-ima-qt-flat-trim.mov
 1153 tests/data/fate/mov-adpcm-ima-qt-flat-trim.mov
 #tb 0: 1/44100
 #media_type 0: audio
@@ -18,7 +18,7 @@ f054476614cb9eced6947eb388b913a1 *tests/data/fate/mov-adpcm-ima-qt-flat-trim.mov
 0,        640,        640,       64,       34, 0xe2c60cc2
 0,        704,        704,       64,       34, 0x18c310dc
 0,        768,        768,       64,       34, 0xf2470dd4
-0,        832,        832,       50,       34, 0xf3720d42
+0,        832,        832,       50,       34, 0xf3720d42, S=1, Skip Samples,       10, 0x0054000e
 [STREAM]
 duration_ts=882
 [/STREAM]
