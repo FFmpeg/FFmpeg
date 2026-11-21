@@ -454,6 +454,9 @@ FATE_AFILTER-$(call ALLYES, SINE_FILTER ALOOP_FILTER ASETNSAMPLES_FILTER PCM_S16
 fate-filter-anullsink: CMD = framecrc -f lavfi -i "sine=d=1" -af "aresample=22050,asplit[a][b];[a]anullsink;[b]atrim=end_sample=256"
 FATE_AFILTER-$(call ALLYES, LAVFI_INDEV SINE_FILTER ARESAMPLE_FILTER ASPLIT_FILTER ANULLSINK_FILTER ATRIM_FILTER PCM_S16LE_ENCODER FRAMECRC_MUXER PIPE_PROTOCOL) += fate-filter-anullsink
 
+fate-filter-headphone-mono-hrir: CMD = framecrc -auto_conversion_filters -filter_complex "aevalsrc=0|eq(n\,0):d=0.02[in];aevalsrc=0|0:d=0.01[l];aevalsrc=0.5:d=0.01[r];[in][l][r]headphone=FL|FR:type=time"
+FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC ARESAMPLE HEADPHONE) += fate-filter-headphone-mono-hrir
+
 fate-filter-crazychannels: tests/data/filtergraphs/crazychannels
 fate-filter-crazychannels: CMD = framecrc -auto_conversion_filters -/filter_complex $(TARGET_PATH)/tests/data/filtergraphs/crazychannels
 FATE_AFILTER-$(call FILTERFRAMECRC, ARESAMPLE SINE JOIN ATRIM CHANNELMAP CHANNELSPLIT, FILE_PROTOCOL) += fate-filter-crazychannels
