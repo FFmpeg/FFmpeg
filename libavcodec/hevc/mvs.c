@@ -227,7 +227,7 @@ static int temporal_luma_motion_vector(const HEVCContext *s,
     const MvField *tab_mvf;
     MvField temp_col;
     int x, y, x_pu, y_pu;
-    int min_pu_width = sps->min_pu_width;
+    int min_pu_width, log2_min_pu_size;
     int availableFlagLXCol = 0;
     int colPic;
 
@@ -240,6 +240,8 @@ static int temporal_luma_motion_vector(const HEVCContext *s,
 
     tab_mvf = ref->tab_mvf;
     colPic  = ref->poc;
+    min_pu_width     = ref->pps->sps->min_pu_width;
+    log2_min_pu_size = ref->pps->sps->log2_min_pu_size;
 
     //bottom right collocated motion vector
     x = x0 + nPbW;
@@ -253,8 +255,8 @@ static int temporal_luma_motion_vector(const HEVCContext *s,
         y                 &= ~15;
         if (s->avctx->active_thread_type == FF_THREAD_FRAME)
             ff_progress_frame_await(&ref->tf, y);
-        x_pu               = x >> sps->log2_min_pu_size;
-        y_pu               = y >> sps->log2_min_pu_size;
+        x_pu               = x >> log2_min_pu_size;
+        y_pu               = y >> log2_min_pu_size;
         temp_col           = TAB_MVF(x_pu, y_pu);
         availableFlagLXCol = DERIVE_TEMPORAL_COLOCATED_MVS;
     }
@@ -267,8 +269,8 @@ static int temporal_luma_motion_vector(const HEVCContext *s,
         y                 &= ~15;
         if (s->avctx->active_thread_type == FF_THREAD_FRAME)
             ff_progress_frame_await(&ref->tf, y);
-        x_pu               = x >> sps->log2_min_pu_size;
-        y_pu               = y >> sps->log2_min_pu_size;
+        x_pu               = x >> log2_min_pu_size;
+        y_pu               = y >> log2_min_pu_size;
         temp_col           = TAB_MVF(x_pu, y_pu);
         availableFlagLXCol = DERIVE_TEMPORAL_COLOCATED_MVS;
     }
