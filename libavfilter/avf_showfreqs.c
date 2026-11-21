@@ -284,7 +284,7 @@ static float get_bsize(ShowFreqsContext *s, int f)
     return 1.;
 }
 
-static inline void plot_freq(ShowFreqsContext *s, int ch,
+static inline void plot_freq(ShowFreqsContext *s, int ch, int draw_ch,
                              double a, int f, uint8_t fg[4], int *prev_y,
                              AVFrame *out, AVFilterLink *outlink)
 {
@@ -317,8 +317,8 @@ static inline void plot_freq(ShowFreqsContext *s, int ch,
         y = a * outlink->h - 1;
         break;
     case SEPARATE:
-        end = (outlink->h / s->nb_draw_channels) * (ch + 1);
-        y = (outlink->h / s->nb_draw_channels) * ch + a * (outlink->h / s->nb_draw_channels) - 1;
+        end = (outlink->h / s->nb_draw_channels) * (draw_ch + 1);
+        y = (outlink->h / s->nb_draw_channels) * draw_ch + a * (outlink->h / s->nb_draw_channels) - 1;
         break;
     default:
         av_assert0(0);
@@ -377,7 +377,7 @@ static int plot_freqs(AVFilterLink *inlink, int64_t pts)
     const int win_size = s->win_size;
     char *colors, *color, *saveptr = NULL;
     AVFrame *out;
-    int ch, n;
+    int ch, n, draw_ch = 0;
 
     /* fill FFT input with the number of samples available */
     for (ch = 0; ch < s->nb_channels; ch++) {
@@ -440,14 +440,14 @@ static int plot_freqs(AVFilterLink *inlink, int64_t pts)
             for (f = 0; f < s->nb_freq; f++) {
                 a = av_clipd(M(RE(f, ch), IM(f, ch)) / s->scale, 0, 1);
 
-                plot_freq(s, ch, a, f, fg, &prev_y, out, outlink);
+                plot_freq(s, ch, draw_ch, a, f, fg, &prev_y, out, outlink);
             }
             break;
         case PHASE:
             for (f = 0; f < s->nb_freq; f++) {
                 a = av_clipd((M_PI + P(RE(f, ch), IM(f, ch))) / (2. * M_PI), 0, 1);
 
-                plot_freq(s, ch, a, f, fg, &prev_y, out, outlink);
+                plot_freq(s, ch, draw_ch, a, f, fg, &prev_y, out, outlink);
             }
             break;
         case DELAY:
@@ -455,10 +455,11 @@ static int plot_freqs(AVFilterLink *inlink, int64_t pts)
                 a = av_clipd((M_PI - P(IM(f, ch) * RE(f-1, ch) - IM(f-1, ch) * RE(f, ch),
                                        RE(f, ch) * RE(f-1, ch) + IM(f, ch) * IM(f-1, ch))) / (2. * M_PI), 0, 1);
 
-                plot_freq(s, ch, a, f, fg, &prev_y, out, outlink);
+                plot_freq(s, ch, draw_ch, a, f, fg, &prev_y, out, outlink);
             }
             break;
         }
+        draw_ch++;
     }
 
     av_free(colors);
