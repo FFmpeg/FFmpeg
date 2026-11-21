@@ -108,6 +108,34 @@ typedef struct MOVStsc {
     int id;
 } MOVStsc;
 
+typedef enum MOVComponentType {
+    /* ISO/IEC 23001-17 Table 1 */
+    MOV_CMPD_TYPE_MONOCHROME = 0,
+} MOVComponentType;
+
+typedef struct MOVCmpd {
+    uint32_t component_count;
+    uint16_t *component_types;
+} MOVCmpd;
+
+typedef struct MOVUnccComponent {
+    uint16_t component_index;
+    uint16_t component_bit_depth;
+    uint8_t component_format;
+    uint8_t component_align_size;
+} MOVUnccComponent;
+
+typedef struct MOVUncc {
+    uint8_t version;
+    uint32_t profile;
+    uint32_t component_count;
+    MOVUnccComponent *components;
+    uint8_t sampling_type, interleave_type, block_size;
+    uint32_t pixel_size, row_align_size, tile_align_size;
+    uint32_t num_tile_cols_minus_one, num_tile_rows_minus_one;
+    uint8_t block_flags;
+} MOVUncc;
+
 typedef struct MOVElst {
     int64_t duration;
     int64_t time;
@@ -242,6 +270,8 @@ typedef struct MOVStreamContext {
     int stsc_sample;
     unsigned int stps_count;
     unsigned *stps_data;  ///< partial sync sample for mpeg-2 open gop
+    MOVCmpd *cmpd;
+    MOVUncc *uncc;
     MOVElst *elst_data;
     unsigned int elst_count;
     int tts_index;

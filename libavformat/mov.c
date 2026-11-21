@@ -3437,6 +3437,190 @@ static int mov_init_vorbis_parse(MOVStreamContext *sc)
     return 0;
 }
 
+static int mov_uncv_set_pix_fmt(AVFormatContext *fc, AVStream *st,
+                                MOVStreamContext *sc)
+{
+    const MOVUncc *uncc = sc->uncc;
+    const MOVCmpd *cmpd = sc->cmpd;
+    const MOVUnccComponent *comp;
+    MOVComponentType type;
+    uint32_t component_index;
+
+    if (!uncc) {
+        av_log(fc, AV_LOG_ERROR, "uncC box is missing\n");
+        return AVERROR_INVALIDDATA;
+    }
+
+    if (uncc->version == 1) {
+        switch (uncc->profile) {
+        case MKTAG('r','g','b','3'):
+            st->codecpar->format = AV_PIX_FMT_RGB24;
+            break;
+        case MKTAG('r','g','b','a'):
+            st->codecpar->format = AV_PIX_FMT_RGBA;
+            break;
+        default:
+            avpriv_request_sample(fc, "Unknown uncC profile %s",
+                av_fourcc2str(uncc->profile));
+            return AVERROR_PATCHWELCOME;
+        }
+    } else if (uncc->version == 0) {
+        if (!cmpd) {
+            av_log(fc, AV_LOG_ERROR, "cmpd box is missing\n");
+            return AVERROR_INVALIDDATA;
+        }
+
+        for (uint32_t i = 0; i < uncc->component_count; i++) {
+            comp = &uncc->components[i];
+
+            if (comp->component_index >= cmpd->component_count) {
+                av_log(fc, AV_LOG_ERROR, "Component index out of range\n");
+                return AVERROR_INVALIDDATA;
+            }
+
+            component_index = uncc->components[i].component_index;
+            type = cmpd->component_types[component_index];
+
+            if (type != MOV_CMPD_TYPE_MONOCHROME) {
+                avpriv_request_sample(fc, "cmpd: unsupported component type %u", type);
+                return AVERROR_PATCHWELCOME;
+            }
+
+            switch (comp->component_format) {
+            case 0:
+                /* unsigned_integer */
+                break;
+            case 1:
+                avpriv_request_sample(fc, "uncC: floating point component");
+                return AVERROR_PATCHWELCOME;
+            case 2:
+                avpriv_request_sample(fc,
+                    "uncC: complex floating point component");
+                return AVERROR_PATCHWELCOME;
+            case 3:
+                avpriv_request_sample(fc, "uncC: signed integer component");
+                return AVERROR_PATCHWELCOME;
+            default:
+                av_log(fc, AV_LOG_ERROR,
+                    "uncC: Unknown component format %"PRIu8"\n",
+                    comp->component_format);
+                return AVERROR_INVALIDDATA;
+            }
+
+            if (comp->component_align_size) {
+                /* If 0, the component value is coded on bit_depth bits exactly */
+                avpriv_request_sample(fc, "uncC: align_size %u",
+                    comp->component_align_size);
+                return AVERROR_PATCHWELCOME;
+            }
+        }
+
+        switch (uncc->sampling_type) {
+        case 0:
+            /* 444 (No subsampling) */
+            break;
+        case 1:
+            avpriv_request_sample(fc, "uncC: 422 sampling");
+            return AVERROR_PATCHWELCOME;
+        case 2:
+            avpriv_request_sample(fc, "uncC: 420 sampling");
+            return AVERROR_PATCHWELCOME;
+        case 3:
+            avpriv_request_sample(fc, "uncC: 411 sampling");
+            return AVERROR_PATCHWELCOME;
+        default:
+            av_log(fc, AV_LOG_ERROR, "uncC: Unknown sampling type %u\n",
+                uncc->sampling_type);
+            return AVERROR_INVALIDDATA;
+        }
+
+        switch (uncc->interleave_type) {
+        case 0:
+            /* Component Interleaving (planar) */
+            break;
+        case 1:
+            /* Pixel Interleaving (packed) */
+            break;
+        case 2:
+            /* Mixed Interleaving */
+            avpriv_request_sample(fc, "uncC: Mixed Interleaving");
+            return AVERROR_PATCHWELCOME;
+        case 3:
+            /* Row Interleaving */
+            avpriv_request_sample(fc, "uncC: Row Interleaving");
+            return AVERROR_PATCHWELCOME;
+        case 4:
+            /* Tile-component Interleaving */
+            avpriv_request_sample(fc, "uncC: Tile-component Interleaving");
+            return AVERROR_PATCHWELCOME;
+        case 5:
+            /* Multi-Y pixel Interleaving */
+            avpriv_request_sample(fc, "uncC: Multi-Y pixel Interleaving");
+            return AVERROR_PATCHWELCOME;
+        default:
+            av_log(fc, AV_LOG_ERROR, "uncC: Unknown interleave type %u\n",
+                uncc->interleave_type);
+            return AVERROR_INVALIDDATA;
+        }
+
+        if (uncc->block_size) {
+            /* If block_size is 0, then blocking is not used */
+            avpriv_request_sample(fc, "uncC: Block size handling");
+            return AVERROR_PATCHWELCOME;
+        }
+
+        if (uncc->block_flags) {
+            avpriv_request_sample(fc, "uncC: block flags");
+            return AVERROR_PATCHWELCOME;
+        }
+
+        if (uncc->pixel_size) {
+            /* If 0, then no additional padding is present after each pixel */
+            avpriv_request_sample(fc, "uncC: Pixel size handling");
+            return AVERROR_PATCHWELCOME;
+        }
+        if (uncc->row_align_size) {
+            /* Indicates the padding between rows */
+            avpriv_request_sample(fc, "uncC: Row alignment handling");
+            return AVERROR_PATCHWELCOME;
+        }
+        if (uncc->tile_align_size) {
+            /* Indicates the padding between tiles */
+            avpriv_request_sample(fc, "uncC: Tile alignment handling");
+            return AVERROR_PATCHWELCOME;
+        }
+        if (uncc->num_tile_cols_minus_one || uncc->num_tile_rows_minus_one) {
+            avpriv_request_sample(fc, "uncC: tiling");
+            return AVERROR_PATCHWELCOME;
+        }
+
+        switch (uncc->component_count) {
+        case 1:
+            comp = &uncc->components[0];
+            if (comp->component_bit_depth == 8) {
+                st->codecpar->format = AV_PIX_FMT_GRAY8;
+            } else {
+                avpriv_request_sample(fc,
+                    "uncC: Unsupported monochrome format");
+                return AVERROR_PATCHWELCOME;
+            }
+            break;
+        case 0:
+            av_log(fc, AV_LOG_ERROR, "uncC: component count is 0\n");
+            return AVERROR_INVALIDDATA;
+        default:
+            avpriv_request_sample(fc,
+                "uncC: component count: %"PRIu32, uncc->component_count);
+            return AVERROR_PATCHWELCOME;
+        }
+    } else {
+        av_log(fc, AV_LOG_ERROR, "uncC version: %"PRIu8"\n", uncc->version);
+        return AVERROR_INVALIDDATA;
+    }
+
+    return 0;
+}
+
 static int mov_finalize_stsd_codec(MOVContext *c, AVIOContext *pb,
                                    AVStream *st, MOVStreamContext *sc)
 {
@@ -3538,6 +3722,11 @@ static int mov_finalize_stsd_codec(MOVContext *c, AVIOContext *pb,
         break;
     case AV_CODEC_ID_VORBIS:
         return mov_init_vorbis_parse(sc);
+    case AV_CODEC_ID_RAWVIDEO:
+        if (st->codecpar->codec_tag == MKTAG('u','n','c','v')) {
+            return mov_uncv_set_pix_fmt(c->fc, st, sc);
+        }
+        break;
     default:
         break;
     }
@@ -10955,38 +11144,143 @@ static int mov_read_mhac(MOVContext *c, AVIOContext *pb, MOVAtom atom)
 static int mov_read_uncc(MOVContext *c, AVIOContext *pb, MOVAtom atom)
 {
     AVStream *st;
-    int version;
-    uint32_t profile;
+    MOVStreamContext *sc;
+    MOVUncc *uncc;
+    MOVUnccComponent *comp;
+    int64_t expected_size;
 
     if (c->fc->nb_streams < 1)
         return 0;
     st = c->fc->streams[c->fc->nb_streams - 1];
+    sc = st->priv_data;
+
+    if (sc->uncc) {
+        av_log(c->fc, AV_LOG_ERROR, "uncC: duplicate atom\n");
+        return AVERROR_INVALIDDATA;
+    }
 
     if (atom.size < 8)
         return AVERROR_INVALIDDATA;
 
-    version = avio_r8(pb);
-    avio_rb24(pb); /* flags */
-    profile = avio_rl32(pb);
+    sc->uncc = av_mallocz(sizeof(*sc->uncc));
+    if (!sc->uncc)
+        return AVERROR(ENOMEM);
 
-    if (version == 1) {
-        switch (profile) {
-            case MKTAG('r','g','b','3'):
-                st->codecpar->format = AV_PIX_FMT_RGB24;
-                break;
-            case MKTAG('r','g','b','a'):
-                st->codecpar->format = AV_PIX_FMT_RGBA;
-                break;
-            default:
-                avpriv_request_sample(c->fc, "Unknown uncC profile %s", av_fourcc2str(profile));
-                return AVERROR_INVALIDDATA;
+    uncc = sc->uncc;
+    uncc->version = avio_r8(pb);
+    avio_rb24(pb); /* flags */
+    uncc->profile = avio_rl32(pb);
+
+    if (uncc->version == 1) {
+        if (atom.size > 8) {
+            av_log(c->fc, AV_LOG_ERROR, "uncC: version 1 contains extra data\n");
+            return AVERROR_INVALIDDATA;
         }
-    } else if (version == 0) {
-        avpriv_request_sample(c->fc, "uncC version 0 not yet implemented");
-        return AVERROR_PATCHWELCOME;
+    } else if (uncc->version == 0) {
+        if (atom.size < 12)
+            return AVERROR_INVALIDDATA;
+
+        uncc->component_count = avio_rb32(pb);
+
+        if (uncc->component_count == 0) {
+            av_log(c->fc, AV_LOG_ERROR, "uncC: component_count is zero\n");
+            return AVERROR_INVALIDDATA;
+        }
+
+        expected_size = 36 + (int64_t)uncc->component_count * 5;
+        if (atom.size != expected_size) {
+            av_log(c->fc, AV_LOG_ERROR,
+                  "uncC: expected size: %"PRId64", actual size: %"PRId64"\n",
+                  expected_size, atom.size);
+            return AVERROR_INVALIDDATA;
+        }
+
+        uncc->components = av_calloc(uncc->component_count, sizeof(*uncc->components));
+        if (!uncc->components)
+            return AVERROR(ENOMEM);
+
+        for (uint32_t i = 0; i < uncc->component_count; i++) {
+            comp = &uncc->components[i];
+            comp->component_index = avio_rb16(pb);
+            comp->component_bit_depth = avio_r8(pb) + 1;
+            comp->component_format = avio_r8(pb);
+            comp->component_align_size = avio_r8(pb);
+        }
+
+        uncc->sampling_type = avio_r8(pb);
+        uncc->interleave_type = avio_r8(pb);
+        uncc->block_size = avio_r8(pb);
+
+        uncc->block_flags = avio_r8(pb);
+
+        uncc->pixel_size = avio_rb32(pb);
+        uncc->row_align_size = avio_rb32(pb);
+        uncc->tile_align_size = avio_rb32(pb);
+        uncc->num_tile_cols_minus_one = avio_rb32(pb);
+        uncc->num_tile_rows_minus_one = avio_rb32(pb);
     } else {
-        av_log(c->fc, AV_LOG_WARNING, "Unknown uncC version %d\n", version);
+        av_log(c->fc, AV_LOG_ERROR, "uncC: unknown version: %"PRIu8"\n", uncc->version);
         return AVERROR_INVALIDDATA;
+    }
+
+    return 0;
+}
+
+static int mov_read_cmpd(MOVContext *c, AVIOContext *pb, MOVAtom atom)
+{
+    AVStream *st;
+    MOVStreamContext *sc;
+    uint32_t comp_count;
+    MOVCmpd *cmpd;
+    uint16_t *types;
+    int64_t minimum_size;
+
+    if (c->fc->nb_streams < 1)
+        return 0;
+    st = c->fc->streams[c->fc->nb_streams - 1];
+    sc = st->priv_data;
+
+    if (sc->cmpd) {
+        av_log(c->fc, AV_LOG_ERROR, "cmpd: Multiple cmpd boxes found\n");
+        return AVERROR_INVALIDDATA;
+    }
+
+    if (atom.size < 4) {
+        av_log(c->fc, AV_LOG_ERROR, "cmpd: box too small\n");
+        return AVERROR_INVALIDDATA;
+    }
+
+    sc->cmpd = av_mallocz(sizeof(*sc->cmpd));
+    if (!sc->cmpd)
+        return AVERROR(ENOMEM);
+    cmpd = sc->cmpd;
+
+    cmpd->component_count = avio_rb32(pb);
+    comp_count = cmpd->component_count;
+
+    if (comp_count == 0) {
+        av_log(c->fc, AV_LOG_ERROR, "cmpd: component_count is zero\n");
+        return AVERROR_INVALIDDATA;
+    }
+
+    minimum_size = 4 + (int64_t)comp_count * sizeof(*types);
+
+    if (atom.size < minimum_size) {
+        av_log(c->fc, AV_LOG_ERROR, "cmpd: box too small\n");
+        return AVERROR_INVALIDDATA;
+    }
+
+    cmpd->component_types = av_calloc(comp_count, sizeof(*types));
+    if (!cmpd->component_types)
+        return AVERROR(ENOMEM);
+    types = cmpd->component_types;
+
+    for (uint32_t i = 0; i < comp_count; i++) {
+        types[i] = avio_rb16(pb);
+        if (types[i] >= 0x8000) {
+            avpriv_request_sample(c->fc, "cmpd: component_type_uri");
+            return AVERROR_PATCHWELCOME;
+        }
     }
 
     return 0;
@@ -11030,6 +11324,7 @@ static const MOVParseTableEntry mov_default_parse_table[] = {
 { MKTAG('a','l','a','c'), mov_read_alac }, /* alac specific atom */
 { MKTAG('a','v','c','C'), mov_read_glbl },
 { MKTAG('u','n','c','C'), mov_read_uncc },
+{ MKTAG('c','m','p','d'), mov_read_cmpd },
 { MKTAG('p','a','s','p'), mov_read_pasp },
 { MKTAG('c','l','a','p'), mov_read_clap },
 { MKTAG('c','d','s','c'), mov_read_cdsc_rndr },
@@ -11611,6 +11906,15 @@ static void mov_free_stream_context(AVFormatContext *s, AVStream *st)
     av_freep(&sc->mastering);
     av_freep(&sc->coll);
     av_freep(&sc->ambient);
+
+    if (sc->uncc) {
+        av_freep(&sc->uncc->components);
+        av_freep(&sc->uncc);
+    }
+    if (sc->cmpd) {
+        av_freep(&sc->cmpd->component_types);
+        av_freep(&sc->cmpd);
+    }
 
 #if CONFIG_IAMFDEC
     if (sc->iamf)
