@@ -30,9 +30,11 @@
 
 #include "libavutil/avassert.h"
 #include "libavutil/eval.h"
+#include "libavutil/imgutils.h"
 #include "libavutil/mem.h"
 #include "libavutil/mem_internal.h"
 #include "libavutil/opt.h"
+#include "libavutil/pixdesc.h"
 
 #include "filters.h"
 #include "video.h"
@@ -757,33 +759,26 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *in)
                          s->pr_width, s->pr_height);
 
     if (!direct) {
-        int y;
-        uint8_t *dst = out->data[0];
-        const uint8_t *src = in->data[0];
-        const int dst_linesize = out->linesize[0];
-        const int src_linesize = in->linesize[0];
-        const int hpad = (inlink->w - s->pr_width) * 3;
+        const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(inlink->format);
+        const int nb_planes = av_pix_fmt_count_planes(inlink->format);
+        const int pixstep = desc->comp[0].step;
+        const int hpad = (inlink->w - s->pr_width) * pixstep;
         const int vpad = (inlink->h - s->pr_height);
 
-        if (hpad) {
-            uint8_t       *dstp = dst + s->pr_width * 3;
-            const uint8_t *srcp = src + s->pr_width * 3;
+        for (plane = 0; plane < nb_planes; plane++) {
+            uint8_t *dst = out->data[plane];
+            const uint8_t *src = in->data[plane];
+            const int dst_linesize = out->linesize[plane];
+            const int src_linesize = in->linesize[plane];
 
-            for (y = 0; y < s->pr_height; y++) {
-                memcpy(dstp, srcp, hpad);
-                dstp += dst_linesize;
-                srcp += src_linesize;
-            }
-        }
-        if (vpad) {
-            uint8_t       *dstp = dst + s->pr_height * dst_linesize;
-            const uint8_t *srcp = src + s->pr_height * src_linesize;
-
-            for (y = 0; y < vpad; y++) {
-                memcpy(dstp, srcp, inlink->w * 3);
-                dstp += dst_linesize;
-                srcp += src_linesize;
-            }
+            if (hpad)
+                av_image_copy_plane(dst + s->pr_width * pixstep, dst_linesize,
+                                    src + s->pr_width * pixstep, src_linesize,
+                                    hpad, s->pr_height);
+            if (vpad)
+                av_image_copy_plane(dst + s->pr_height * dst_linesize, dst_linesize,
+                                    src + s->pr_height * src_linesize, src_linesize,
+                                    inlink->w * pixstep, vpad);
         }
 
         av_frame_free(&in);
