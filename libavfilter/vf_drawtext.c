@@ -1644,7 +1644,10 @@ static int draw_text(AVFilterContext *ctx, AVFrame *frame)
             return ret;
         break;
     case EXP_STRFTIME:
-        localtime_r(&now, &ltime);
+        if (!localtime_r(&now, &ltime)) {
+            av_log(ctx, AV_LOG_ERROR, "Cannot convert time %"PRId64" to localtime\n", (int64_t)now);
+            return AVERROR(EINVAL);
+        }
         av_bprint_strftime(bp, s->text, &ltime);
         break;
     }
