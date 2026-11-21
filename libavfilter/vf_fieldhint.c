@@ -245,18 +245,24 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *in)
     }
 
     for (p = 0; p < s->nb_planes; p++) {
+        int last_line = s->planeheight[p] - 1;
+
         av_image_copy_plane(out->data[p],
                             out->linesize[p] * 2,
                             top->data[p] + tfactor * top->linesize[p],
                             top->linesize[p] * 2,
                             s->planewidth[p],
-                            (s->planeheight[p] + 1) / 2);
+                            (s->planeheight[p] + 1 - tfactor) / 2);
+        if (tfactor && !(last_line & 1))
+            memcpy(out->data[p] + last_line * out->linesize[p],
+                   top->data[p] + FFMAX(last_line - 1, 0) * top->linesize[p],
+                   s->planewidth[p]);
         av_image_copy_plane(out->data[p] + out->linesize[p],
                             out->linesize[p] * 2,
                             bottom->data[p] + bfactor * bottom->linesize[p],
                             bottom->linesize[p] * 2,
                             s->planewidth[p],
-                            (s->planeheight[p] + 1) / 2);
+                            s->planeheight[p] / 2);
     }
 
     return ff_filter_frame(outlink, out);
