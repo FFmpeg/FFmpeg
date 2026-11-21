@@ -269,6 +269,7 @@ static int cbs_h265_split_fragment(CodedBitstreamContext *ctx,
     int err;
 
     av_assert0(frag->data && frag->nb_units == 0);
+    h2645->nb_sei_messages = 0;
     if (frag->data_size == 0)
         return 0;
 
