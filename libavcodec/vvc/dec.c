@@ -1244,10 +1244,9 @@ static av_cold void vvc_decode_flush(AVCodecContext *avctx)
     while (s->nb_delayed)
         wait_delayed_frame(s, NULL, &got_output);
 
-    if (s->fcs) {
-        VVCFrameContext *last = get_frame_context(s, s->fcs, s->nb_frames - 1);
-        ff_vvc_sei_reset(&last->sei);
-        ff_vvc_flush_dpb(last);
+    for (int i = 0; s->fcs && i < s->nb_fcs; i++) {
+        ff_vvc_sei_reset(&s->fcs[i].sei);
+        ff_vvc_flush_dpb(&s->fcs[i]);
     }
 
     s->ps.sps_id_used = 0;
