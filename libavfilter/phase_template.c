@@ -76,13 +76,13 @@ static enum PhaseMode fn(analyze_plane)(void *ctx, enum PhaseMode mode, AVFrame 
         double scale;
 
         int top = 0, t;
-        const pixel *rend, *end = nptr + (h - 2) * ns;
+        const pixel *rend;
 
         bdiff = pdiff = tdiff = 0.0;
 
         nptr += ns;
         optr += os;
-        while (nptr < end) {
+        for (int y = 1; y < h - 2; y++) {
             pdif = tdif = bdif = 0;
 
             switch (mode) {
