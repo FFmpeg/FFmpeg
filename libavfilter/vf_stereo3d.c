@@ -584,6 +584,11 @@ static int config_output(AVFilterLink *outlink)
         return AVERROR(EINVAL);
     }
 
+    if (s->out.height == 2 * s->height && AV_CEIL_RSHIFT(s->out.height, desc->log2_chroma_h) & 1) {
+        av_log(ctx, AV_LOG_ERROR, "output chroma height must be even\n");
+        return AVERROR_INVALIDDATA;
+    }
+
     if (s->in.format == INTERLEAVE_COLS_LR || s->in.format == INTERLEAVE_COLS_RL) {
         if ((s->in.format & 1) != (s->out.format & 1)) {
             FFSWAP(int, s->in.row_left,   s->in.row_right);
