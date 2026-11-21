@@ -1618,6 +1618,9 @@ FATE_FILTER_VSYNTH_VIDEO_FILTER-$(CONFIG_COLORMATRIX_FILTER) += fate-filter-colo
 fate-filter-colormatrix1: CMD = video_filter "colormatrix=bt601:smpte240m,colormatrix=smpte240m:fcc,colormatrix=fcc:bt601,colormatrix=bt601:fcc,colormatrix=fcc:smpte240m,colormatrix=smpte240m:bt709"
 fate-filter-colormatrix2: CMD = video_filter "colormatrix=bt709:fcc,colormatrix=fcc:bt709,colormatrix=bt709:bt601,colormatrix=bt601:bt709,colormatrix=bt709:smpte240m,colormatrix=smpte240m:bt601"
 
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT CROP VFLIP COLORMATRIX) += fate-filter-colormatrix-odd-height
+fate-filter-colormatrix-odd-height: CMD = framecrc -lavfi testsrc2=s=68x36:r=3:d=1,format=yuv420p,crop=67:35:0:0:exact=1,vflip,colormatrix=bt709:bt601,vflip
+
 FATE_FILTER_VSYNTH_VIDEO_FILTER-$(call ALLYES, CROP_FILTER VFLIP_FILTER) += fate-filter-vflip_crop
 fate-filter-vflip_crop: CMD = video_filter "vflip,crop=iw-100:ih-100:100:100"
 
