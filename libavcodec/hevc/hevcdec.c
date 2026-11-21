@@ -4034,10 +4034,6 @@ static int find_finish_setup_nal(const HEVCContext *s)
         const int  layer_id = nal->nuh_layer_id;
         GetBitContext    gb = nal->gb;
 
-        if (layer_id > HEVC_MAX_NUH_LAYER_ID || s->vps->layer_idx[layer_id] < 0 ||
-            !(s->layers_active_decode & (1 << s->vps->layer_idx[layer_id])))
-            continue;
-
         switch (nal->type) {
         case HEVC_NAL_TRAIL_R:
         case HEVC_NAL_TRAIL_N:
@@ -4055,6 +4051,9 @@ static int find_finish_setup_nal(const HEVCContext *s)
         case HEVC_NAL_RADL_R:
         case HEVC_NAL_RASL_N:
         case HEVC_NAL_RASL_R:
+            if (layer_id > HEVC_MAX_NUH_LAYER_ID || s->vps->layer_idx[layer_id] < 0 ||
+                !(s->layers_active_decode & (1 << s->vps->layer_idx[layer_id])))
+                continue;
             if (!get_bits1(&gb)) // first_slice_segment_in_pic_flag
                 continue;
             av_fallthrough;
