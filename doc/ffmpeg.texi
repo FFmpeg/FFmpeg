@@ -2700,6 +2700,9 @@ on input or output - that would change if transcoding was happening.
 
 @item -tag[:@var{stream_specifier}] @var{codec_tag} (@emph{input/output,per-stream})
 Force a tag/fourcc for matching streams.
+DASH can use the segment muxer's default tag even when an output tag is
+forced, including in strict mode. For example, in normal mode DASH can
+write @code{.mp3} for MP3 even with @code{-tag:a mp4a}.
 
 @item -timecode @var{hh}:@var{mm}:@var{ss}SEP@var{ff}
 Specify Timecode for writing. @var{SEP} is ':' for non drop timecode and ';'

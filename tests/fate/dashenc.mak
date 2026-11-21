@@ -129,6 +129,32 @@ fate-dash-one-range-seek: tests/data/dash_one_range.mpd
 fate-dash-one-range-seek: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -bitexact -read_intervals 2.5%+\#2,0.3%+\#2 \
     -show_entries packet=pts,data_hash -show_data_hash CRC32 -of compact $(TARGET_PATH)/tests/data/dash_one_range.mpd
 
+# MP3 copied from mp4a has to get the .mp3 sample entry.
+FATE_DASHENC_FFPROBE_SAMPLES-$(call DEMMUX, MOV, DASH, FFMPEG FFPROBE) += fate-dash-mp3-copy
+fate-dash-mp3-copy: CLEANFILES = tests/data/fate/dash-mp3-copy.dir/*
+fate-dash-mp3-copy: CMD = mkdir -p tests/data/fate/dash-mp3-copy.dir && \
+	ffmpeg -i $(TARGET_SAMPLES)/mpegaudio/packed_maindata.mp3.mp4 -c copy -f dash -hls_playlist 1 \
+	-init_seg_name init.mp4 -media_seg_name seg-\$$Number\$$.m4s \
+	$(TARGET_PATH)/tests/data/fate/dash-mp3-copy.dir/out.mpd && \
+	sed -n "s/.*\(codecs=[^ >]*\).*/\1/p" tests/data/fate/dash-mp3-copy.dir/out.mpd && \
+	sed -n "s/.*\(CODECS=[^,]*\).*/\1/p" tests/data/fate/dash-mp3-copy.dir/master.m3u8 && \
+	run ffprobe$(PROGSSUF)$(EXESUF) -show_entries stream=codec_name,codec_tag_string -of compact \
+	$(TARGET_PATH)/tests/data/fate/dash-mp3-copy.dir/init.mp4 && \
+	ffmpeg -i $(TARGET_SAMPLES)/mpegaudio/packed_maindata.mp3.mp4 -c copy -strict strict -f dash \
+	-init_seg_name strict-init.mp4 $(TARGET_PATH)/tests/data/fate/dash-mp3-copy.dir/strict.mpd && \
+	run ffprobe$(PROGSSUF)$(EXESUF) -show_entries stream=codec_tag_string -of compact \
+	$(TARGET_PATH)/tests/data/fate/dash-mp3-copy.dir/strict-init.mp4
+
+FATE_DASHENC_FFPROBE_SAMPLES-$(call DEMMUX, AVI MOV, DASH, FFMPEG FFPROBE MPEG4_UNPACK_BFRAMES_BSF) += fate-dash-mpeg4-tag-fallback
+fate-dash-mpeg4-tag-fallback: CLEANFILES = tests/data/fate/dash-mpeg4-tag-fallback.mpd \
+	tests/data/fate/dash-mpeg4-tag-fallback-*.mp4
+fate-dash-mpeg4-tag-fallback: CMD = ffmpeg -fflags +genpts -i $(TARGET_SAMPLES)/mpeg4/packed_bframes.avi \
+	-map 0:v:0 -map 0:v:0 -c copy -bsf:v mpeg4_unpack_bframes -tag:v:1 avc1 -single_file 1 -f dash \
+	$(TARGET_PATH)/tests/data/fate/dash-mpeg4-tag-fallback.mpd && \
+	probe -show_entries stream=codec_tag_string -of compact $(TARGET_PATH)/tests/data/fate/dash-mpeg4-tag-fallback-stream0.mp4 && \
+	probe -show_entries stream=codec_tag_string -of compact $(TARGET_PATH)/tests/data/fate/dash-mpeg4-tag-fallback-stream1.mp4
+
 FATE_FFMPEG += $(FATE_DASHENC_LAVFI-yes)
 FATE_FFMPEG_FFPROBE += $(FATE_DASHENC_FFPROBE-yes)
-fate-dashenc: $(FATE_DASHENC_LAVFI-yes) $(FATE_DASHENC_FFPROBE-yes)
+FATE_SAMPLES_FFMPEG_FFPROBE += $(FATE_DASHENC_FFPROBE_SAMPLES-yes)
+fate-dashenc: $(FATE_DASHENC_LAVFI-yes) $(FATE_DASHENC_FFPROBE-yes) $(if $(SAMPLES),$(FATE_DASHENC_FFPROBE_SAMPLES-yes))
