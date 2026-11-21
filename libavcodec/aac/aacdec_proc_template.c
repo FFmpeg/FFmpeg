@@ -442,6 +442,7 @@ static av_cold void AAC_RENAME(aac_proc_init)(AACDecProc *aac_proc)
 #define SET(member) aac_proc->member = AV_JOIN(ff_aac_, AAC_RENAME(member));
     SET(sbr_ctx_alloc_init);
     SET(sbr_decode_extension);
+    SET(sbr_repeat);
     SET(sbr_apply);
     SET(sbr_ctx_close);
     SET(sbr_ctx_reset);

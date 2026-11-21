@@ -455,6 +455,8 @@ typedef struct AACDecProc {
     int (*sbr_ctx_alloc_init)(AACDecContext *ac, ChannelElement **che, int id_aac);
     int (*sbr_decode_extension)(AACDecContext *ac, ChannelElement *che,
                                 GetBitContext *gb, int crc, int cnt, int id_aac, int fl960);
+    int (*sbr_repeat)(AACDecContext *ac, ChannelElement *che, int id_aac, int fl960,
+                      void **scratch);
     void (*sbr_apply)(AACDecContext *ac, ChannelElement *che, int id_aac, int fl960,
                       void /* INTFLOAT */ *L, void /* INTFLOAT */ *R);
     void (*sbr_ctx_close)(ChannelElement *che);

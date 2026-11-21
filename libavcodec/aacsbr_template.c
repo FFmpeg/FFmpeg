@@ -1746,6 +1746,57 @@ static void sbr_env_estimate(AAC_FLOAT (*e_curr)[48], INTFLOAT X_high[64][40][2]
     }
 }
 
+static void sbr_repeat(AACDecContext *ac, SpectralBandReplication *sbr,
+                       int id_aac, int fl960)
+{
+    PSCommonContext *ps = &sbr->ps.common;
+    int numTimeSlots = fl960 ? 15 : 16;
+    int ch;
+
+    if (!sbr->start || sbr->id_aac != id_aac)
+        return;
+
+    sbr->reset = 0;
+    /* One envelope and noise floor with the last values, without transient. */
+    for (ch = 0; ch < (id_aac == TYPE_CPE) + 1; ch++) {
+        SBRData *d   = &sbr->data[ch];
+        unsigned old = d->bs_num_env;
+
+        memcpy(d->bs_invf_mode[1], d->bs_invf_mode[0], sizeof(d->bs_invf_mode[1]));
+        d->bs_freq_res[0]    = d->bs_freq_res[old];
+        d->bs_freq_res[1]    = d->bs_freq_res[old];
+        d->t_env_num_env_old = d->t_env[old];
+        if (old > 1)
+            memcpy(d->env_facs_q[1], d->env_facs_q[old], sizeof(d->env_facs_q[1]));
+        if (d->bs_num_noise > 1)
+            memcpy(d->noise_facs_q[1], d->noise_facs_q[d->bs_num_noise],
+                   sizeof(d->noise_facs_q[1]));
+        d->bs_num_env     = 1;
+        d->bs_num_noise   = 1;
+        d->bs_frame_class = FIXFIX;
+        d->t_env[0] = d->t_q[0] = FFMAX(d->t_env_num_env_old - numTimeSlots, 0);
+        d->t_env[1] = d->t_q[1] = numTimeSlots;
+        d->e_a[0] = -(d->e_a[1] != old);
+        d->e_a[1] = -1;
+    }
+    sbr->ready_for_dequant = 1;
+
+    if (ac->oc[1].m4ac.ps == 1 && ps->start && ps->num_env > 0) {
+        int last = ps->num_env - 1;
+        if (last) {
+            memcpy(ps->iid_par[0], ps->iid_par[last], sizeof(ps->iid_par[0]));
+            memcpy(ps->icc_par[0], ps->icc_par[last], sizeof(ps->icc_par[0]));
+            memcpy(ps->ipd_par[0], ps->ipd_par[last], sizeof(ps->ipd_par[0]));
+            memcpy(ps->opd_par[0], ps->opd_par[last], sizeof(ps->opd_par[0]));
+        }
+        ps->num_env_old        = ps->num_env;
+        ps->is34bands_old      = ps->is34bands;
+        ps->num_env            = 1;
+        ps->border_position[0] = -1;
+        ps->border_position[1] = 2 * numTimeSlots - 1;
+    }
+}
+
 #if USE_FIXED
 void AAC_RENAME(ff_sbr_apply)(SpectralBandReplication *sbr, AVFixedDSPContext *fdsp,
 #else
@@ -1845,14 +1896,37 @@ void AAC_RENAME(ff_sbr_apply)(SpectralBandReplication *sbr, AVFloatDSPContext *f
                           numTimeSlots, downsampled);
 }
 
-void AAC_RENAME(ff_aac_sbr_apply)(AACDecContext *ac, ChannelElement *che,
-                                  int id_aac, int fl960, void *L, void *R)
+static void apply_sbr(AACDecContext *ac, SpectralBandReplication *sbr,
+                      int id_aac, int fl960, void *L, void *R)
 {
-    SpectralBandReplication *sbr = get_sbr(che);
     int downsampled = ac->oc[1].m4ac.ext_sample_rate < sbr->sample_rate;
 
     AAC_RENAME(ff_sbr_apply)(sbr, ac->fdsp, id_aac, fl960, downsampled,
                              ac->oc[1].m4ac.ps == 1, L, R);
+}
+
+void AAC_RENAME(ff_aac_sbr_apply)(AACDecContext *ac, ChannelElement *che,
+                                  int id_aac, int fl960, void *L, void *R)
+{
+    apply_sbr(ac, get_sbr(che), id_aac, fl960, L, R);
+}
+
+int AAC_RENAME(ff_aac_sbr_repeat)(AACDecContext *ac, ChannelElement *che,
+                                  int id_aac, int fl960, void **scratch)
+{
+    SpectralBandReplication *sbr = get_sbr(che);
+
+    /* Borrow the transform contexts; only the copied filter history advances. */
+    if (scratch) {
+        if (!*scratch)
+            *scratch = av_malloc(sizeof(*sbr));
+        if (!*scratch)
+            return AVERROR(ENOMEM);
+        sbr = memcpy(*scratch, sbr, sizeof(*sbr));
+    }
+    sbr_repeat(ac, sbr, id_aac, fl960);
+    apply_sbr(ac, sbr, id_aac, fl960, che->ch[0].output, che->ch[1].output);
+    return 0;
 }
 
 static void aacsbr_func_ptr_init(AACSBRContext *c)

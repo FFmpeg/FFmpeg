@@ -106,6 +106,13 @@ int ff_aac_sbr_decode_usac_data(AACDecContext *ac, ChannelElement *che,
                                 AACUsacElemConfig *ue, GetBitContext *gb,
                                 int sbr_ch, int indep_flag);
 
+/** Repeat the last SBR data and apply it; optionally render from a copy in
+ * caller-owned scratch space, leaving the live synthesis state unchanged. */
+int ff_aac_sbr_repeat(AACDecContext *ac, ChannelElement *che, int id_aac, int fl960,
+                      void **scratch);
+int ff_aac_sbr_repeat_fixed(AACDecContext *ac, ChannelElement *che, int id_aac, int fl960,
+                            void **scratch);
+
 /** Apply one SBR element to one AAC element. */
 void ff_aac_sbr_apply(AACDecContext *ac, ChannelElement *che,
                       int id_aac, int fl960,
