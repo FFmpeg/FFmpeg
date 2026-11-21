@@ -1960,10 +1960,12 @@ static int vgs_eval(
 
             case ARG_EXPR:
                 numerics[arg] = av_expr_eval(a->expr, state->vars, state);
+                color_reset(&colors[arg]);
                 break;
 
             case ARG_LITERAL:
                 numerics[arg] = a->literal;
+                color_reset(&colors[arg]);
                 break;
 
             case ARG_VARIABLE:
@@ -1979,6 +1981,7 @@ static int vgs_eval(
 
             default:
                 numerics[arg] = NAN;
+                color_reset(&colors[arg]);
                 break;
             }
         }
