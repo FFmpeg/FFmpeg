@@ -521,12 +521,11 @@ static int setup_multilayer(HEVCContext *s, const HEVCVPS *vps)
     unsigned layers_active_output;
     int nb_decode_layers;
 
-    s->layers_active_output = 1;
-    s->layers_active_decode = 1;
-
     if (ff_hevc_is_alpha_video(s)) {
         const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(s->avctx->pix_fmt);
 
+        s->layers_active_output = 1;
+        s->layers_active_decode = 1;
         if (!(desc->flags & AV_PIX_FMT_FLAG_ALPHA))
             return 0;
 
