@@ -255,6 +255,14 @@ fate-filter-negate: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf perms=random,negate
 FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_HISTOGRAM_FILTER) += fate-filter-histogram-levels
 fate-filter-histogram-levels: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf histogram -flags +bitexact -sws_flags +accurate_rnd+bitexact
 
+# The first key is missing from the 25th frame on. The colors read the same in
+# both byte orders. drawgraph keeps drawing into the frames it has output,
+# hence the copy.
+FATE_FILTER_DRAWGRAPH_SRC = color=s=16x16:r=25:d=2,metadata=add:key=a:value=3:enable=not(floor(n/24)),metadata=add:key=b:value=7,metadata=add:key=c:value=12
+FATE_FILTER_DRAWGRAPH = drawgraph=m1=a:fg1=0xff0000ff:m2=b:fg2=0xff8080ff:m3=c:fg3=0xff4040ff:min=0:max=16:s=16x17:slide=replace
+FATE_FILTER-$(call FILTERFRAMECRC, COLOR METADATA DRAWGRAPH COPY) += $(addprefix fate-filter-drawgraph-, bar dot line)
+fate-filter-drawgraph-%: CMD = framecrc -lavfi "$(FATE_FILTER_DRAWGRAPH_SRC),$(FATE_FILTER_DRAWGRAPH):mode=$(word 4, $(subst -, ,$(@))),copy"
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT THISTOGRAM) += fate-filter-thistogram-scroll
 fate-filter-thistogram-scroll: CMD = framecrc -lavfi testsrc2=s=65x49:r=1:d=1,format=yuv420p,thistogram=display_mode=parade:components=7:slide=scroll -flags +bitexact
 
