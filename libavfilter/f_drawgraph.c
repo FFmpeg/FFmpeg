@@ -353,7 +353,7 @@ static int request_frame(AVFilterLink *outlink)
 
     if (s->slide == 4 && ret == AVERROR_EOF && s->nb_values > 0) {
         s->x = l = 0;
-        step = ceil(s->nb_values / (float)s->w);
+        step = (s->nb_values + s->w - 1) / s->w;
 
         for (k = 0; k < s->nb_values; k++) {
             for (i = 0; i < 4; i++) {
