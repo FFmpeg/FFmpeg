@@ -376,8 +376,8 @@ static int process_slice_yuv420p(AVFilterContext *ctx, void *arg, int jobnr, int
             dstpU[x >> 1] = CB((c4 * u + c5 * v + 8421376) >> 16);
             dstpV[x >> 1] = CB((c6 * u + c7 * v + 8421376) >> 16);
         }
-        srcpY += src_pitchY << 1;
-        dstpY += dst_pitchY << 1;
+        srcpY += src_pitchY * 2;
+        dstpY += dst_pitchY * 2;
         srcpU += src_pitchUV;
         srcpV += src_pitchUV;
         dstpU += dst_pitchUV;
