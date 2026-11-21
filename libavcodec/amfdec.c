@@ -571,7 +571,7 @@ static int amf_amfsurface_to_avframe(AVCodecContext *avctx, AMFSurface* surface,
         frame->buf[0] = av_buffer_create((uint8_t *)surface, sizeof(surface),
                                     amf_free_amfsurface, (void*)avctx,
                                     AV_BUFFER_FLAG_READONLY);
-        AMF_RETURN_IF_FALSE(avctx, !!frame->buf[0], AVERROR(ENOMEM), "av_buffer_create for amf surface failed.");
+        AMF_RETURN_IF_FALSE(avctx, !!frame->buf[0], AVERROR(ENOMEM), "av_buffer_create for amf surface failed.\n");
 
         frame->data[0] = (uint8_t *)surface;
         frame->format =  AV_PIX_FMT_AMF_SURFACE;
@@ -593,7 +593,7 @@ static int amf_amfsurface_to_avframe(AVCodecContext *avctx, AMFSurface* surface,
         frame->buf[0] = av_buffer_create((uint8_t *)surface, sizeof(surface),
                                      amf_free_amfsurface, (void*)avctx,
                                      AV_BUFFER_FLAG_READONLY);
-        AMF_RETURN_IF_FALSE(avctx, !!frame->buf[0], AVERROR(ENOMEM), "av_buffer_create for amf surface failed.");
+        AMF_RETURN_IF_FALSE(avctx, !!frame->buf[0], AVERROR(ENOMEM), "av_buffer_create for amf surface failed.\n");
 
         format_amf = surface->pVtbl->GetFormat(surface);
         frame->format = av_amf_to_av_format(format_amf);
@@ -671,7 +671,7 @@ static AMF_RESULT amf_update_buffer_properties(AVCodecContext *avctx, AMFBuffer*
     buffer->pVtbl->SetDuration(buffer, pkt->duration);
     AMF_ASSIGN_PROPERTY_INT64(res, buffer, L"FFMPEG:dts", pkt->dts);
     if (res != AMF_OK)
-        av_log(avctx, AV_LOG_VERBOSE, "Failed to assign dts value.");
+        av_log(avctx, AV_LOG_VERBOSE, "Failed to assign dts value.\n");
     return AMF_OK;
 }
 
