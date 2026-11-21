@@ -510,10 +510,10 @@ typedef struct H266RawPPS {
     uint16_t pps_conf_win_bottom_offset;
 
     uint8_t  pps_scaling_window_explicit_signalling_flag;
-    int16_t  pps_scaling_win_left_offset;
-    int16_t  pps_scaling_win_right_offset;
-    int16_t  pps_scaling_win_top_offset;
-    int16_t  pps_scaling_win_bottom_offset;
+    int32_t  pps_scaling_win_left_offset;
+    int32_t  pps_scaling_win_right_offset;
+    int32_t  pps_scaling_win_top_offset;
+    int32_t  pps_scaling_win_bottom_offset;
 
     uint8_t  pps_output_flag_present_flag;
     uint8_t  pps_no_pic_partition_flag;
