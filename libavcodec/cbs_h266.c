@@ -731,6 +731,7 @@ static av_cold void cbs_h266_flush(CodedBitstreamContext *ctx)
     for (int i = 0; i < FF_ARRAY_ELEMS(h266->pps); i++)
         av_refstruct_unref(&h266->pps[i]);
     av_refstruct_unref(&h266->ph_ref);
+    h266->ph = NULL;
 }
 
 static av_cold void cbs_h266_close(CodedBitstreamContext *ctx)
