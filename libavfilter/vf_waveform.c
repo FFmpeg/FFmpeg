@@ -2912,7 +2912,8 @@ static void graticule_row(WaveformContext *s, AVFrame *out)
             if (x < 0)
                 x = 4;
 
-            s->draw_text(out, x, offset_y + 2, 1, o1, o2, name, s->grat_yuva_color);
+            if (offset_y + 10 * strlen(name) <= out->height)
+                s->draw_text(out, x, offset_y + 2, 1, o1, o2, name, s->grat_yuva_color);
         }
 
         offset_x += s->size * (s->display == STACK);
@@ -2954,7 +2955,8 @@ static void graticule16_row(WaveformContext *s, AVFrame *out)
             if (x < 0)
                 x = 4;
 
-            s->draw_text(out, x, offset_y + 2, mult, o1, o2, name, s->grat_yuva_color);
+            if (offset_y + 10 * strlen(name) <= out->height)
+                s->draw_text(out, x, offset_y + 2, mult, o1, o2, name, s->grat_yuva_color);
         }
 
         offset_x += s->size * (s->display == STACK);
