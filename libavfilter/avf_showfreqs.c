@@ -451,7 +451,9 @@ static int plot_freqs(AVFilterLink *inlink, int64_t pts)
             }
             break;
         case DELAY:
-            for (f = 0; f < s->nb_freq; f++) {
+            plot_freq(s, ch, draw_ch, 0, 0, fg, &prev_y, out, outlink);
+
+            for (f = 1; f < s->nb_freq; f++) {
                 a = av_clipd((M_PI - P(IM(f, ch) * RE(f-1, ch) - IM(f-1, ch) * RE(f, ch),
                                        RE(f, ch) * RE(f-1, ch) + IM(f, ch) * IM(f-1, ch))) / (2. * M_PI), 0, 1);
 
