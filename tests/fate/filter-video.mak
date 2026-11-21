@@ -273,6 +273,14 @@ fate-filter-interlace: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf interlace
 FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_INTERLACE_FILTER) += fate-filter-interlace-complex
 fate-filter-interlace-complex: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf interlace=lowpass=complex
 
+# fields of a single line (and of two lines for the complex filter): the
+# low-pass filter must not read beyond the first and last line of a plane
+FATE_FILTER-$(call FILTERFRAMECRC, INTERLACE TESTSRC2 FORMAT) += fate-filter-interlace-small
+fate-filter-interlace-small: CMD = framecrc -lavfi testsrc2=s=64x2:r=25:d=1,format=yuv420p,interlace -frames:v 2
+
+FATE_FILTER-$(call FILTERFRAMECRC, INTERLACE TESTSRC2 FORMAT) += fate-filter-interlace-complex-small
+fate-filter-interlace-complex-small: CMD = framecrc -lavfi testsrc2=s=64x4:r=25:d=1,format=yuv420p,interlace=lowpass=complex -frames:v 2
+
 FATE_FILTER_VSYNTH_PGMYUV-$(call ALLYES, NEGATE_FILTER PERMS_FILTER) += fate-filter-negate
 fate-filter-negate: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf perms=random,negate
 
