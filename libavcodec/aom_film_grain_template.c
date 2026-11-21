@@ -244,7 +244,8 @@ static void FUNC(fgy_32x32xn_c)(pixel *const dst_row, const pixel *const src_row
 #define add_noise_y(x, y, grain)                                                \
         src = (const pixel*)((const char*)src_row + (y) * stride) + (x) + bx;   \
         dst = (pixel*)((char*)dst_row + (y) * stride) + (x) + bx;               \
-        noise = round2(scaling[ *src ] * (grain), data->scaling_shift);         \
+        noise = round2(scaling[ *src & bitdepth_max ] * (grain),                \
+                       data->scaling_shift);                                    \
         *dst = av_clip(*src + noise, min_value, max_value);
 
         for (int y = ystart; y < bh; y++) {
@@ -376,7 +377,8 @@ FUNC(fguv_32x32xn_c)(pixel *const dst_row, const pixel *const src_row,
                                (data->uv_offset[uv] * (1 << bitdepth_min_8)),   \
                                0, bitdepth_max );                               \
             }                                                                   \
-            noise = round2(scaling[ val ] * (grain), data->scaling_shift);      \
+            noise = round2(scaling[ val & bitdepth_max ] * (grain),             \
+                           data->scaling_shift);                                \
             *dst = av_clip(*src + noise, min_value, max_value);
 
         for (int y = ystart; y < bh; y++) {
