@@ -262,7 +262,7 @@ static int get_sx(ShowFreqsContext *s, int f)
     case FS_LOG:
         return s->w-pow(s->w, (s->nb_freq-f-1)/(s->nb_freq-1.));
     case FS_RLOG:
-        return pow(s->w, f/(s->nb_freq-1.));
+        return pow(s->w, f/(s->nb_freq-1.)) - 1;
     }
 
     return 0;
