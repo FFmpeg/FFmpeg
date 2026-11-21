@@ -818,6 +818,19 @@ FATE_FILTER-$(call ALLYES, SCALE_FILTER COLOR_FILTER LAVFI_INDEV WRAPPED_AVFRAME
 fate-filter-scale-zero-dim: CMD = ! run $(FFMPEG) -nostdin -hide_banner -f lavfi -i "color=c=red:s=3000x2:d=1" -vf "scale=iw/2:-2,scale=iw/3:-2,scale=iw/2:-2" -f null none
 fate-filter-scale-zero-dim: CMP = null
 
+# Regression test: for a video narrower than one block and a reduced overlap,
+# dctdnoiz computed a processing width beyond the frame and accessed memory
+# outside of it. Verify that such a video is rejected for both block sizes,
+# and that a video exactly one block wide is still accepted.
+FATE_DCTDNOIZ = fate-filter-dctdnoiz-narrow fate-filter-dctdnoiz-narrow-n4 fate-filter-dctdnoiz-min-width
+FATE_FILTER-$(call ALLYES, DCTDNOIZ_FILTER TESTSRC_FILTER LAVFI_INDEV \
+                           WRAPPED_AVFRAME_DECODER WRAPPED_AVFRAME_ENCODER \
+                           NULL_MUXER) += $(FATE_DCTDNOIZ)
+fate-filter-dctdnoiz-narrow:    CMD = ! run $(FFMPEG) -nostdin -hide_banner -f lavfi -i "testsrc=s=6x64:d=0.04" -vf "dctdnoiz=overlap=4" -f null none
+fate-filter-dctdnoiz-narrow-n4: CMD = ! run $(FFMPEG) -nostdin -hide_banner -f lavfi -i "testsrc=s=12x64:d=0.04" -vf "dctdnoiz=n=4:overlap=8" -f null none
+fate-filter-dctdnoiz-min-width: CMD = run $(FFMPEG) -nostdin -hide_banner -f lavfi -i "testsrc=s=8x64:d=0.04" -vf "dctdnoiz=overlap=4" -f null none
+$(FATE_DCTDNOIZ): CMP = null
+
 FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER FORMAT_FILTER SETPARAMS_FILTER ZSCALE_FILTER) += fate-filter-zscale-passthrough
 fate-filter-zscale-passthrough: CMD = probe -print_format compact -show_entries frame=color_primaries,color_transfer -f lavfi "testsrc2=s=64x64:r=2:d=2,format=gbrp,setparams=color_primaries=bt709:color_trc=bt709,zscale=primariesin=bt470bg:primaries=bt470bg:transferin=smpte170m:transfer=smpte170m"
 
