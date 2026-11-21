@@ -638,7 +638,7 @@ static int query_formats(const AVFilterContext *ctx,
             return ret;
     } else {
         for (i = 1; i <= s->nb_hrir_inputs; i++) {
-            ret = ff_channel_layouts_ref(stereo_layout, &cfg_in[1]->channel_layouts);
+            ret = ff_channel_layouts_ref(stereo_layout, &cfg_in[i]->channel_layouts);
             if (ret)
                 return ret;
         }
