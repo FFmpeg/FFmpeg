@@ -377,6 +377,11 @@ static int config_output(AVFilterLink *outlink)
     if (!strcmp(ctx->filter->name, "thistogram"))
         s->thistogram = 1;
 
+    s->odesc = av_pix_fmt_desc_get(outlink->format);
+    s->dncomp = s->odesc->nb_components;
+    if (s->thistogram || !s->display_mode)
+        s->ncomp = FFMIN(s->ncomp, s->dncomp);
+
     for (i = 0; i < s->ncomp; i++) {
         if ((1 << i) & s->components)
             ncomp++;
@@ -392,8 +397,6 @@ static int config_output(AVFilterLink *outlink)
         outlink->h = (s->level_height + s->scale_height) * FFMAX(ncomp * (s->display_mode == 2), 1);
     }
 
-    s->odesc = av_pix_fmt_desc_get(outlink->format);
-    s->dncomp = s->odesc->nb_components;
     outlink->sample_aspect_ratio = (AVRational){1,1};
 
     return 0;
