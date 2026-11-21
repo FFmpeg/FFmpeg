@@ -730,6 +730,7 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *inpicref)
          s->in.format == ABOVE_BELOW_2_RL ||
          s->in.format == INTERLEAVE_ROWS_LR ||
          s->in.format == INTERLEAVE_ROWS_RL)) {
+        ileft  = iright = s->prev;
         oright = av_frame_clone(s->prev);
         oleft  = av_frame_clone(s->prev);
         if (!oright || !oleft) {
