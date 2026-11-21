@@ -463,7 +463,7 @@ static int filter_frame(AVFilterLink *link, AVFrame *in)
                           FFMIN(in->height, ff_filter_get_nb_threads(ctx)));
     else if (in->format == AV_PIX_FMT_YUV420P)
         ff_filter_execute(ctx, process_slice_yuv420p, &td, NULL,
-                          FFMIN(in->height / 2, ff_filter_get_nb_threads(ctx)));
+                          FFMIN((in->height + 1) / 2, ff_filter_get_nb_threads(ctx)));
     else
         ff_filter_execute(ctx, process_slice_uyvy422, &td, NULL,
                           FFMIN(in->height, ff_filter_get_nb_threads(ctx)));
