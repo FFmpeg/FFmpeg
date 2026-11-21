@@ -454,7 +454,7 @@ static int check_candidate_ref(const VVCFrame *frame, const VVCRefPic *refp)
     return CHECK_SAMPLES(width) && CHECK_SAMPLES(height);
 }
 
-#define RPR_SCALE(f) (((ref->f << 14) + (fc->ref->f >> 1)) / fc->ref->f)
+#define RPR_SCALE(f) ((((int64_t)ref->f << 14) + (fc->ref->f >> 1)) / fc->ref->f)
 /* add a reference with the given poc to the list and mark it as used in DPB */
 static int add_candidate_ref(VVCContext *s, VVCFrameContext *fc, RefPicList *list,
                              int poc, int ref_flag, uint8_t use_msb)
