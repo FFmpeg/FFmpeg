@@ -3222,9 +3222,11 @@ static int decode_tiles_row_major(HEVCContext *s, const HEVCLayerContext *l,
 
         bind_slice_ctx(lc, t->seg->sh, t->seg->rpl, t->seg->collocated_ref);
 
-        if (enter)
+        if (enter) {
             substream_load(&lc->sub, t->seg->data, t->seg->size,
                            t->seg->qp_y_seed);
+            lc->sub.qPy_pred = t->seg->sh->slice_qp;
+        }
 
         ret = decode_ctb(s, l, lc, rs);
         if (ret < 0)
