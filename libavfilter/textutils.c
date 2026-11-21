@@ -187,8 +187,9 @@ int ff_print_pts(void *log_ctx, AVBPrint *bp, double pts, const char *delta,
     } else if (!strcmp(fmt, "localtime") ||
                !strcmp(fmt, "gmtime")) {
         struct tm tm;
-        time_t ms = (time_t)pts;
-        if (!(strcmp(fmt, "localtime") ? gmtime_r(&ms, &tm) : localtime_r(&ms, &tm))) {
+        time_t ms = pts >= -0x1p63 && pts < 0x1p63 ? (int64_t)pts : 0;
+        if (ms != trunc(pts) ||
+            !(strcmp(fmt, "localtime") ? gmtime_r(&ms, &tm) : localtime_r(&ms, &tm))) {
             av_log(log_ctx, AV_LOG_ERROR, "Cannot convert pts %f to %s\n", pts, fmt);
             return AVERROR(EINVAL);
         }
