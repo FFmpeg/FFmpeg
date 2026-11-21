@@ -56,6 +56,7 @@
 
 typedef struct AMFDevicePriv {
     AVAMFDeviceContext p;
+    int                own_context;
 #if CONFIG_VULKAN
     AMFVulkanDevice    vk_dev;
 #endif
@@ -540,14 +541,16 @@ static int amf_transfer_data_from(AVHWFramesContext *ctx, AVFrame *dst,
 
 static void amf_device_uninit(AVHWDeviceContext *device_ctx)
 {
-    AVAMFDeviceContext *amf_ctx = device_ctx->hwctx;
+    AMFDevicePriv      *priv = device_ctx->hwctx;
+    AVAMFDeviceContext *amf_ctx = &priv->p;
     AMF_RESULT          res = AMF_NOT_INITIALIZED;
     AMFTrace           *trace;
 
     if (amf_ctx->context) {
         if (amf_ctx->lock)
             amf_ctx->lock(amf_ctx->lock_ctx);
-        amf_ctx->context->pVtbl->Terminate(amf_ctx->context);
+        if (priv->own_context)
+            amf_ctx->context->pVtbl->Terminate(amf_ctx->context);
         amf_ctx->context->pVtbl->Release(amf_ctx->context);
         if (amf_ctx->unlock)
             amf_ctx->unlock(amf_ctx->lock_ctx);
@@ -633,6 +636,52 @@ enum AMF_MEMORY_TYPE av_amf_get_memory_type(AVAMFDeviceContext *amf_ctx)
     return AMF_MEMORY_UNKNOWN;
 }
 
+static int amf_load_library(AVAMFDeviceContext* amf_ctx,  void* avcl)
+{
+    AMFInit_Fn         init_fun;
+    AMFQueryVersion_Fn version_fun;
+    AMFFactory        *factory;
+    amf_uint64         version;
+    AMF_RESULT         res;
+    void              *library;
+
+    library = dlopen(AMF_DLL_NAMEA, RTLD_NOW | RTLD_LOCAL);
+    AMF_RETURN_IF_FALSE(avcl, library != NULL,
+        AVERROR_UNKNOWN, "DLL %s failed to open\n", AMF_DLL_NAMEA);
+
+    init_fun = (AMFInit_Fn)dlsym(library, AMF_INIT_FUNCTION_NAME);
+    if (!init_fun) {
+        av_log(avcl, AV_LOG_ERROR, "DLL %s failed to find function %s\n", AMF_DLL_NAMEA, AMF_INIT_FUNCTION_NAME);
+        goto fail;
+    }
+
+    version_fun = (AMFQueryVersion_Fn)dlsym(library, AMF_QUERY_VERSION_FUNCTION_NAME);
+    if (!version_fun) {
+        av_log(avcl, AV_LOG_ERROR, "DLL %s failed to find function %s\n", AMF_DLL_NAMEA, AMF_QUERY_VERSION_FUNCTION_NAME);
+        goto fail;
+    }
+
+    res = version_fun(&version);
+    if (res != AMF_OK) {
+        av_log(avcl, AV_LOG_ERROR, "%s failed with error %d\n", AMF_QUERY_VERSION_FUNCTION_NAME, res);
+        goto fail;
+    }
+    res = init_fun(AMF_FULL_VERSION, &factory);
+    if (res != AMF_OK) {
+        av_log(avcl, AV_LOG_ERROR, "%s failed with error %d\n", AMF_INIT_FUNCTION_NAME, res);
+        goto fail;
+    }
+
+    amf_ctx->library = library;
+    amf_ctx->factory = factory;
+    amf_ctx->version = version;
+    return 0;
+
+fail:
+    dlclose(library);
+    return AVERROR_UNKNOWN;
+}
+
 static int amf_device_init(AVHWDeviceContext *ctx)
 {
     AVAMFDeviceContext *amf_ctx = ctx->hwctx;
@@ -648,6 +697,20 @@ static int amf_device_init(AVHWDeviceContext *ctx)
         0x99, 0x68, 0x93, 0xe0, 0x7e, 0xa2, 0x98, 0x4d
     };
 #endif
+
+    if (!context) {
+        av_log(ctx, AV_LOG_ERROR, "No AMF context was set.\n");
+        return AVERROR(EINVAL);
+    }
+
+    if (!amf_ctx->factory) {
+        int ret = amf_load_library(amf_ctx, ctx);
+        if (ret < 0)
+            return ret;
+    } else if (!amf_ctx->version) {
+        av_log(ctx, AV_LOG_ERROR, "The AMF runtime version must be set together with the factory.\n");
+        return AVERROR(EINVAL);
+    }
 
     if (!amf_ctx->lock) {
         amf_ctx->lock_ctx = av_mallocz(sizeof(AVMutex));
@@ -715,31 +778,6 @@ static int amf_device_init(AVHWDeviceContext *ctx)
     return 0;
 }
 
-static int amf_load_library(AVAMFDeviceContext* amf_ctx,  void* avcl)
-{
-    AMFInit_Fn         init_fun;
-    AMFQueryVersion_Fn version_fun;
-    AMF_RESULT         res;
-
-    amf_ctx->library = dlopen(AMF_DLL_NAMEA, RTLD_NOW | RTLD_LOCAL);
-    AMF_RETURN_IF_FALSE(avcl, amf_ctx->library != NULL,
-        AVERROR_UNKNOWN, "DLL %s failed to open\n", AMF_DLL_NAMEA);
-
-    init_fun = (AMFInit_Fn)dlsym(amf_ctx->library, AMF_INIT_FUNCTION_NAME);
-    AMF_RETURN_IF_FALSE(avcl, init_fun != NULL, AVERROR_UNKNOWN, "DLL %s failed to find function %s\n", AMF_DLL_NAMEA, AMF_INIT_FUNCTION_NAME);
-
-    version_fun = (AMFQueryVersion_Fn)dlsym(amf_ctx->library, AMF_QUERY_VERSION_FUNCTION_NAME);
-    AMF_RETURN_IF_FALSE(avcl, version_fun != NULL, AVERROR_UNKNOWN, "DLL %s failed to find function %s\n", AMF_DLL_NAMEA, AMF_QUERY_VERSION_FUNCTION_NAME);
-
-    amf_uint64 version;
-    res = version_fun(&version);
-    AMF_RETURN_IF_FALSE(avcl, res == AMF_OK, AVERROR_UNKNOWN, "%s failed with error %d\n", AMF_QUERY_VERSION_FUNCTION_NAME, res);
-    amf_ctx->version = version;
-    res = init_fun(AMF_FULL_VERSION, &amf_ctx->factory);
-    AMF_RETURN_IF_FALSE(avcl, res == AMF_OK, AVERROR_UNKNOWN, "%s failed with error %d\n", AMF_INIT_FUNCTION_NAME, res);
-    return 0;
-}
-
 static int amf_device_create(AVHWDeviceContext *device_ctx,
                               const char *device,
                               AVDictionary *opts, int flags)
@@ -800,6 +838,7 @@ static int amf_device_create(AVHWDeviceContext *device_ctx,
 
         ret = ctx->factory->pVtbl->CreateContext(ctx->factory, &ctx->context);
         if (ret == AMF_OK) {
+            ((AMFDevicePriv *)device_ctx->hwctx)->own_context = 1;
             AMF_ASSIGN_PROPERTY_INT64(ret, ctx->context, L"DeviceSurfaceCacheSize", 50 );
             return 0;
         }

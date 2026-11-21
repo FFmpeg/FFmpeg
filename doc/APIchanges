@@ -2,6 +2,13 @@ The last version increases of all libraries were on 2026-06-23.
 
 API changes, most recent first:
 
+2026-12-xx - xxxxxxxxxx - lavu 61.22.101 - hwcontext_amf.h
+  An AMFContext set by the caller in AVAMFDeviceContext.context is no longer
+  terminated when the device is freed. av_hwdevice_ctx_init() loads the AMF
+  runtime and sets AVAMFDeviceContext.factory and .version if the caller
+  left the factory unset, and fails with AVERROR(EINVAL) if no context is
+  set or the factory is set without the version.
+
 2026-12-xx - xxxxxxxxxx - lavu 61.22.100 - avstring.h
   Add AV_ESCAPE_MODE_JSON.
 
