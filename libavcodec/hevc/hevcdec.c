@@ -3875,7 +3875,7 @@ static int decode_slice_data(HEVCContext *s, const HEVCLayerContext *l,
     if (ff_decode_skip_all_pixels(s->avctx))
         return 0;
 
-    if (s->avctx->profile == AV_PROFILE_HEVC_SCC) {
+    if (s->avctx->profile == AV_PROFILE_HEVC_SCC || pps->pps_curr_pic_ref_enabled_flag) {
         av_log(s->avctx, AV_LOG_ERROR,
                "SCC profile is not yet implemented in hevc native decoder.\n");
         return AVERROR_PATCHWELCOME;
