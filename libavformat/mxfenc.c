@@ -100,6 +100,8 @@ typedef struct j2k_info_t {
     uint32_t j2k_yt0siz;     ///< j2k vertical offset from the origin of the reference grid to the left side of the first tile (YT0siz)
     uint16_t j2k_csiz;       ///< number of coded components (Csiz)
     uint8_t  j2k_comp_desc[12]; ///< j2k components descriptor (Ssiz(i), XRsiz(i), YRsiz(i))
+    uint8_t  picture_component_depth; ///< coded depth for directly represented components
+    uint8_t  layout[16];              ///< J2CLayout of directly represented components
 } j2k_info_t;
 
 typedef struct MXFStreamContext {
@@ -469,7 +471,7 @@ static const MXFLocalTagPair mxf_local_tag_batch[] = {
     { 0x8409, {0x06,0x0e,0x2b,0x34,0x01,0x01,0x01,0x0a,0x04,0x01,0x06,0x03,0x09,0x00,0x00,0x00}}, /* YT0siz: Vertical offset from the origin of the reference grid to the left side of the first tile */
     { 0x840A, {0x06,0x0e,0x2b,0x34,0x01,0x01,0x01,0x0a,0x04,0x01,0x06,0x03,0x0A,0x00,0x00,0x00}}, /* Csiz: The number of components in the picture */
     { 0x840B, {0x06,0x0e,0x2b,0x34,0x01,0x01,0x01,0x0a,0x04,0x01,0x06,0x03,0x0B,0x00,0x00,0x00}}, /* Ssizi, XRSizi, YRSizi: Array of picture components where each component comprises 3 bytes named Ssizi, XRSizi, YRSizi.  The array of 3-byte groups is preceded by the array header comprising a 4-byte value of the number of components followed by a 4-byte value of 3. */
-    { 0x840C, {0x06,0x0e,0x2b,0x34,0x01,0x01,0x01,0x0a,0x04,0x01,0x06,0x03,0x0E,0x00,0x00,0x00}}, /* The nature and order of the image components in the compressed domain as carried in the J2C codestream. */
+    { 0x840C, {0x06,0x0e,0x2b,0x34,0x01,0x01,0x01,0x0e,0x04,0x01,0x06,0x03,0x0E,0x00,0x00,0x00}}, /* The nature and order of the image components in the compressed domain as carried in the J2C codestream. */
 };
 
 #define MXF_NUM_TAGS FF_ARRAY_ELEMS(mxf_local_tag_batch)
@@ -1391,15 +1393,23 @@ static int64_t mxf_write_generic_picture_desc(AVFormatContext *s, AVStream *st)
         avio_wb32(pb, sc->display_f2_offset);
     }
 
+    if (sc->sub_descriptor == JPEG2000SubDescriptor &&
+        sc->j2k_info.picture_component_depth)
+        component_depth = sc->j2k_info.picture_component_depth;
+
     if (sc->picture_descriptor_key == &mxf_rgba_descriptor_key) {
         uint8_t rgb_layout[16] = {
             'R', component_depth,
             'G', component_depth,
             'B', component_depth,
         };
+
         // pixel layout
         mxf_write_local_tag(s, 16, 0x3401);
-        avio_write(pb, rgb_layout, 16);
+        if (sc->sub_descriptor == JPEG2000SubDescriptor && sc->j2k_info.layout[0])
+            avio_write(pb, sc->j2k_info.layout, 16);
+        else
+            avio_write(pb, rgb_layout, 16);
 
         /* unknown DNxHD range is not assumed to be full range */
         if (!(pix_desc->flags & AV_PIX_FMT_FLAG_FLOAT) &&
@@ -1669,6 +1679,10 @@ static int mxf_write_jpeg2000_subdesc(AVFormatContext *s, AVStream *st)
     avio_wb32(pb, ncomponents);
     avio_wb32(pb, 3);
     avio_write(pb, sc->j2k_info.j2k_comp_desc, 3 * ncomponents);
+    if (sc->j2k_info.layout[0]) {
+        mxf_write_local_tag(s, 16, 0x840C);
+        avio_write(pb, sc->j2k_info.layout, 16);
+    }
 
     mxf_update_klv_size(pb, pos);
     return 0;
@@ -2952,32 +2966,6 @@ static int mxf_parse_ffv1_frame(AVFormatContext *s, AVStream *st, AVPacket *pkt)
     return 1;
 }
 
-/* Position the reader within the first Contiguous Codestream box (T.800, I.5.4). */
-static int mxf_jp2_find_codestream(GetByteContext *g)
-{
-    while (bytestream2_get_bytes_left(g) >= 8) {
-        unsigned int remaining = bytestream2_get_bytes_left(g);
-        uint64_t size = bytestream2_get_be32u(g);
-        uint32_t type = bytestream2_get_be32u(g);
-        unsigned int header_size = 8;
-
-        if (size == 1) {
-            size = bytestream2_get_be64(g);
-            header_size = 16;
-        } else if (!size) {
-            size = remaining;
-        }
-        if (size < header_size || size > remaining)
-            return AVERROR_INVALIDDATA;
-        if (type == MKBETAG('j', 'p', '2', 'c')) {
-            bytestream2_init(g, g->buffer, size - header_size);
-            return 0;
-        }
-        bytestream2_skipu(g, size - header_size);
-    }
-    return AVERROR_INVALIDDATA;
-}
-
 static int mxf_parse_jpeg2000_frame(AVFormatContext *s, AVStream *st, AVPacket *pkt)
 {
     MXFContext *mxf = s->priv_data;
@@ -2985,28 +2973,14 @@ static int mxf_parse_jpeg2000_frame(AVFormatContext *s, AVStream *st, AVPacket *
     const AVPixFmtDescriptor *pix_desc = av_pix_fmt_desc_get(st->codecpar->format);
     GetByteContext g;
     unsigned int j2k_ncomponents;
-    int is_jp2;
 
-    if (mxf->header_written)
-        return 1;
-
-    bytestream2_init(&g,pkt->data,pkt->size);
-
-    is_jp2 = bytestream2_peek_be64(&g) == 0x0000000c6a502020;
-    if (is_jp2) {
-        if (mxf_jp2_find_codestream(&g) < 0) {
-            av_log(s, AV_LOG_ERROR, "Could not locate JPEG 2000 codestream box\n");
-            return AVERROR_INVALIDDATA;
-        }
-    } else {
-        while (bytestream2_get_bytes_left(&g) >= 3 && bytestream2_peek_be16(&g) != JPEG2000_SOC)
-            bytestream2_skip(&g, 1);
-    }
-
+    bytestream2_init(&g, pkt->data, pkt->size);
     if (bytestream2_get_be16(&g) != JPEG2000_SOC) {
-        av_log(s, AV_LOG_ERROR, "Mandatory SOC marker is not present\n");
+        av_log(s, AV_LOG_ERROR, "MXF requires a raw JPEG 2000 codestream starting with SOC\n");
         return AVERROR_INVALIDDATA;
     }
+    if (mxf->header_written)
+        return 1;
 
     /* Extract useful size information from the SIZ marker */
     if (bytestream2_get_be16(&g) != JPEG2000_SIZ) {
@@ -3032,8 +3006,7 @@ static int mxf_parse_jpeg2000_frame(AVFormatContext *s, AVStream *st, AVPacket *
         av_log(s, AV_LOG_ERROR, "Unsupported JPEG 2000 component count: %u\n", j2k_ncomponents);
         return AVERROR_INVALIDDATA;
     }
-    /* JP2 component mapping can change the decoded channel count. */
-    if (!is_jp2 && j2k_ncomponents != pix_desc->nb_components) {
+    if (j2k_ncomponents != pix_desc->nb_components) {
         av_log(s, AV_LOG_ERROR, "Incoherence about components image number.\n");
         return AVERROR_INVALIDDATA;
     }
@@ -3046,6 +3019,47 @@ static int mxf_parse_jpeg2000_frame(AVFormatContext *s, AVStream *st, AVPacket *
     sc->j2k_info.j2k_csiz = j2k_ncomponents;
     sc->frame_size = pkt->size;
     sc->sub_descriptor = JPEG2000SubDescriptor;
+    sc->j2k_info.picture_component_depth = 0;
+    memset(sc->j2k_info.layout, 0, sizeof(sc->j2k_info.layout));
+    if (j2k_ncomponents == 3) {
+        const uint8_t *comp = sc->j2k_info.j2k_comp_desc;
+        const char *codes = "YUV";
+        int depth[3], min_depth = INT_MAX, max_depth = 0;
+
+        for (int i = 0; i < 3; i++) {
+            depth[i] = (comp[3 * i] & 0x7f) + 1;
+            min_depth = FFMIN(min_depth, depth[i]);
+            max_depth = FFMAX(max_depth, depth[i]);
+        }
+
+        /* PixelLayout describes the coded depth independently of signedness. */
+        if (pix_desc->flags & (AV_PIX_FMT_FLAG_RGB | AV_PIX_FMT_FLAG_XYZ)) {
+            int xyz = pix_desc->flags & AV_PIX_FMT_FLAG_XYZ;
+
+            if (max_depth > (xyz ? 12 : 16) ||
+                (min_depth < 8 && (st->codecpar->color_range == AVCOL_RANGE_MPEG || xyz))) {
+                avpriv_report_missing_feature(s, "JPEG 2000 %s component precisions %d/%d/%d",
+                                              xyz ? "XYZ" : "RGB", depth[0], depth[1], depth[2]);
+                return AVERROR_PATCHWELCOME;
+            }
+            sc->picture_descriptor_key = &mxf_rgba_descriptor_key;
+            sc->j2k_info.picture_component_depth = max_depth;
+            if (xyz)
+                codes = "\xD8\xD9\xDA"; // ST 429-4
+            else if (st->codecpar->format == AV_PIX_FMT_BGR24 ||
+                     st->codecpar->format == AV_PIX_FMT_BGR48BE ||
+                     st->codecpar->format == AV_PIX_FMT_BGR48LE)
+                codes = "BGR";
+            else
+                codes = "RGB";
+        } else if (min_depth == max_depth && max_depth >= 8 && max_depth <= 16) {
+            sc->j2k_info.picture_component_depth = max_depth;
+        }
+        for (int i = 0; i < 3; i++) {
+            sc->j2k_info.layout[2 * i]     = codes[i];
+            sc->j2k_info.layout[2 * i + 1] = depth[i];
+        }
+    }
 
     return 1;
 }

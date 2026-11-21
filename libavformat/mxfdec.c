@@ -116,6 +116,7 @@ typedef struct MXFPartition {
 } MXFPartition;
 
 typedef struct MXFMetadataSet {
+    UID key;
     UID uid;
     uint64_t partition_score;
 } MXFMetadataSet;
@@ -198,6 +199,9 @@ typedef struct {
 #define MXF_COMPONENT_MAX_REF_PRESENT (1 << 3)
 #define MXF_COMPONENT_MIN_REF_PRESENT (1 << 4)
 
+#define MXF_CDCI_DESCRIPTOR_CLASS 0x28
+#define MXF_RGBA_DESCRIPTOR_CLASS 0x29
+
 typedef struct MXFDescriptor {
     MXFMetadataSet meta;
     UID essence_container_ul;
@@ -236,6 +240,7 @@ typedef struct MXFDescriptor {
     uint8_t *extradata;
     int extradata_size;
     enum AVPixelFormat pix_fmt;
+    char pixel_layout[16];
     UID color_primaries_ul;
     UID color_trc_ul;
     UID color_space_ul;
@@ -256,6 +261,16 @@ typedef struct MXFMCASubDescriptor {
     int mca_channel_id;
     char *language;
 } MXFMCASubDescriptor;
+
+typedef struct MXFJPEG2000SubDescriptor {
+    MXFMetadataSet meta;
+    unsigned csiz;
+    unsigned rsiz;
+    unsigned has_rsiz;
+    unsigned component_count;
+    unsigned component_depth;
+    uint8_t layout[16];
+} MXFJPEG2000SubDescriptor;
 
 typedef struct MXFFFV1SubDescriptor {
     MXFMetadataSet meta;
@@ -364,7 +379,6 @@ static const uint8_t mxf_encrypted_essence_container[]     = { 0x06,0x0e,0x2b,0x
 static const uint8_t mxf_sony_mpeg4_extradata[]            = { 0x06,0x0e,0x2b,0x34,0x04,0x01,0x01,0x01,0x0e,0x06,0x06,0x02,0x02,0x01,0x00,0x00 };
 static const uint8_t mxf_ffv1_extradata[]                  = { 0x06,0x0e,0x2b,0x34,0x01,0x01,0x01,0x0e,0x04,0x01,0x06,0x0c,0x01,0x00,0x00,0x00 }; // FFV1InitializationMetadata
 static const uint8_t mxf_avid_project_name[]               = { 0xa5,0xfb,0x7b,0x25,0xf6,0x15,0x94,0xb9,0x62,0xfc,0x37,0x17,0x49,0x2d,0x42,0xbf };
-static const uint8_t mxf_jp2k_rsiz[]                       = { 0x06,0x0e,0x2b,0x34,0x01,0x01,0x01,0x0a,0x04,0x01,0x06,0x03,0x01,0x00,0x00,0x00 };
 static const uint8_t mxf_indirect_value_utf16le[]          = { 0x4c,0x00,0x02,0x10,0x01,0x00,0x00,0x00,0x00,0x06,0x0e,0x2b,0x34,0x01,0x04,0x01,0x01 };
 static const uint8_t mxf_indirect_value_utf16be[]          = { 0x42,0x01,0x10,0x02,0x00,0x00,0x00,0x00,0x00,0x06,0x0e,0x2b,0x34,0x01,0x04,0x01,0x01 };
 static const uint8_t mxf_apple_coll_max_cll[]              = { 0x06,0x0e,0x2b,0x34,0x01,0x01,0x01,0x0e,0x0e,0x20,0x04,0x01,0x05,0x03,0x01,0x01 };
@@ -379,6 +393,10 @@ static const uint8_t mxf_mca_channel_id[]                  = { 0x06,0x0e,0x2b,0x
 static const uint8_t mxf_soundfield_group_link_id[]        = { 0x06,0x0e,0x2b,0x34,0x01,0x01,0x01,0x0e,0x01,0x03,0x07,0x01,0x06,0x00,0x00,0x00 };
 static const uint8_t mxf_mca_rfc5646_spoken_language[]     = { 0x06,0x0e,0x2b,0x34,0x01,0x01,0x01,0x0d,0x03,0x01,0x01,0x02,0x03,0x15,0x00,0x00 };
 
+static const uint8_t mxf_jpeg2000_rsiz[]                   = { 0x06,0x0e,0x2b,0x34,0x01,0x01,0x01,0x0a,0x04,0x01,0x06,0x03,0x01,0x00,0x00,0x00 };
+static const uint8_t mxf_jpeg2000_component_sizing[]       = { 0x06,0x0e,0x2b,0x34,0x01,0x01,0x01,0x0a,0x04,0x01,0x06,0x03,0x0b,0x00,0x00,0x00 };
+static const uint8_t mxf_jpeg2000_csiz[]                   = { 0x06,0x0e,0x2b,0x34,0x01,0x01,0x01,0x0a,0x04,0x01,0x06,0x03,0x0a,0x00,0x00,0x00 };
+static const uint8_t mxf_jpeg2000_layout[]                 = { 0x06,0x0e,0x2b,0x34,0x01,0x01,0x01,0x0e,0x04,0x01,0x06,0x03,0x0e,0x00,0x00,0x00 };
 static const uint8_t mxf_sub_descriptor[]                  = { 0x06,0x0e,0x2b,0x34,0x01,0x01,0x01,0x09,0x06,0x01,0x01,0x04,0x06,0x10,0x00,0x00 };
 
 static const uint8_t mxf_mastering_display_prefix[13]      = { FF_MXF_MasteringDisplay_PREFIX };
@@ -1334,30 +1352,31 @@ static int mxf_read_index_table_segment(void *arg, AVIOContext *pb, int tag, int
     return 0;
 }
 
-static void mxf_read_pixel_layout(AVIOContext *pb, MXFDescriptor *descriptor)
+static void mxf_read_pixel_layout(AVIOContext *pb, MXFDescriptor *descriptor, int size)
 {
     unsigned depth[3] = { 0 };
-    int code, value, ofs = 0;
-    char layout[16] = {0}; /* not for printing, may end up not terminated on purpose */
+    unsigned xyz_depth = 0;
+    char *layout = descriptor->pixel_layout;
 
-    do {
-        code = avio_r8(pb);
-        value = avio_r8(pb);
+    memset(layout, 0, sizeof(descriptor->pixel_layout));
+    for (int i = 0; i < sizeof(descriptor->pixel_layout) && i + 1 < size; i += 2) {
+        int code = avio_r8(pb);
+        int value = avio_r8(pb);
         av_log(NULL, AV_LOG_TRACE, "pixel layout: code %#x\n", code);
-
-        if (ofs <= 14) {
-            layout[ofs++] = code;
-            layout[ofs++] = value;
-            switch (code) {
-            case 'R': case 'r': depth[0] += value; break;
-            case 'G': case 'g': depth[1] += value; break;
-            case 'B': case 'b': depth[2] += value; break;
-            }
-        } else
-            break;  /* don't read byte by byte on sneaky files filled with lots of non-zeroes */
-    } while (code != 0); /* SMPTE 377M E.2.46 */
-
-    descriptor->rgb_depth = FFMAX3(depth[0], depth[1], depth[2]);
+        layout[i] = code;
+        layout[i + 1] = value;
+        switch (code) {
+        case 'R': case 'r': depth[0] += value; break;
+        case 'G': case 'g': depth[1] += value; break;
+        case 'B': case 'b': depth[2] += value; break;
+        case 0xD8: case 0xD9: case 0xDA:
+            xyz_depth = FFMAX(xyz_depth, value);
+            break;
+        }
+        if (!code)
+            break;
+    }
+    descriptor->rgb_depth = FFMAX(xyz_depth, FFMAX3(depth[0], depth[1], depth[2]));
     ff_mxf_decode_pixel_layout(layout, &descriptor->pix_fmt);
 }
 
@@ -1452,7 +1471,7 @@ static int mxf_read_generic_descriptor(void *arg, AVIOContext *pb, int tag, int 
         descriptor->bits_per_sample = avio_rb32(pb);
         break;
     case 0x3401:
-        mxf_read_pixel_layout(pb, descriptor);
+        mxf_read_pixel_layout(pb, descriptor, size);
         break;
     case 0x3406:
         if (size != 4)
@@ -1478,12 +1497,6 @@ static int mxf_read_generic_descriptor(void *arg, AVIOContext *pb, int tag, int 
                 return AVERROR(ENOMEM);
             descriptor->extradata_size = size;
             avio_read(pb, descriptor->extradata, size);
-        }
-        if (IS_KLV_KEY(uid, mxf_jp2k_rsiz)) {
-            uint32_t rsiz = avio_rb16(pb);
-            if (rsiz == AV_PROFILE_JPEG2000_DCINEMA_2K ||
-                rsiz == AV_PROFILE_JPEG2000_DCINEMA_4K)
-                descriptor->pix_fmt = AV_PIX_FMT_XYZ12;
         }
         if (IS_KLV_KEY(uid, mxf_mastering_display_prefix)) {
             if (!descriptor->mastering) {
@@ -1632,6 +1645,37 @@ static int mxf_match_uid(const UID key, const uint8_t uid_prefix[], int len)
             return 0;
     }
     return 1;
+}
+
+static int mxf_read_jpeg2000_sub_descriptor(void *arg, AVIOContext *pb, int tag, int size, UID uid, int64_t klv_offset)
+{
+    MXFJPEG2000SubDescriptor *descriptor = arg;
+
+    if (IS_KLV_KEY(uid, mxf_jpeg2000_csiz)) {
+        descriptor->csiz = avio_rb16(pb);
+    } else if (IS_KLV_KEY(uid, mxf_jpeg2000_rsiz)) {
+        descriptor->rsiz = avio_rb16(pb);
+        descriptor->has_rsiz = 1;
+    } else if (size >= 11 && IS_KLV_KEY(uid, mxf_jpeg2000_component_sizing)) {
+        unsigned count = avio_rb32(pb);
+        unsigned item_size = avio_rb32(pb);
+        unsigned depth;
+
+        if (item_size != 3 || (size - 8) % 3 || count != (size - 8) / 3)
+            return 0;
+        depth = 0;
+        for (unsigned i = 0; i < count; i++) {
+            unsigned component_depth = (avio_r8(pb) & 0x7f) + 1;
+
+            depth = FFMAX(depth, component_depth);
+            avio_skip(pb, 2);
+        }
+        descriptor->component_count = count;
+        descriptor->component_depth = depth;
+    } else if (mxf_match_uid(uid, mxf_jpeg2000_layout, sizeof(mxf_jpeg2000_layout))) {
+        avio_read(pb, descriptor->layout, 16);
+    }
+    return 0;
 }
 
 static const MXFCodecUL *mxf_get_codec_ul(const MXFCodecUL *uls, UID *uid)
@@ -2798,6 +2842,84 @@ static enum AVFieldOrder mxf_get_field_order(const MXFDescriptor *descriptor,
            AV_FIELD_TT : AV_FIELD_BB;
 }
 
+static const MXFJPEG2000SubDescriptor *mxf_get_jpeg2000_subdescriptor(MXFContext *mxf,
+                                                                     const MXFDescriptor *descriptor)
+{
+    for (int i = 0; i < descriptor->sub_descriptors_count; i++) {
+        const MXFJPEG2000SubDescriptor *sub =
+            mxf_resolve_strong_ref(mxf, &descriptor->sub_descriptors_refs[i], JPEG2000SubDescriptor);
+        if (sub)
+            return sub;
+    }
+    return NULL;
+}
+
+static enum AVPixelFormat mxf_get_full_resolution_pixel_format(MXFContext *mxf,
+                                                              const MXFDescriptor *descriptor,
+                                                              const MXFJPEG2000SubDescriptor *sub)
+{
+    const uint8_t *layout = (const uint8_t *)descriptor->pixel_layout;
+    unsigned int depth = 0;
+    int i;
+
+    if (descriptor->meta.key[14] == MXF_RGBA_DESCRIPTOR_CLASS) {
+        uint8_t component[3];
+        unsigned int n = 0;
+
+        /* Fill bits do not change the order of the coded components. */
+        for (i = 0; i < sizeof(descriptor->pixel_layout) && layout[i]; i += 2) {
+            if (layout[i] == 'F')
+                continue;
+            if (n == FF_ARRAY_ELEMS(component) || !layout[i + 1])
+                return AV_PIX_FMT_NONE;
+            depth = FFMAX(depth, layout[i + 1]);
+            component[n++] = layout[i];
+        }
+        if (n != FF_ARRAY_ELEMS(component))
+            return AV_PIX_FMT_NONE;
+
+        /* ST 429-4 uses these codes for 12-bit cinema essence. */
+        if (component[0] == 0xD8 && component[1] == 0xD9 && component[2] == 0xDA &&
+            depth <= 12)
+            return AV_PIX_FMT_XYZ12;
+        if (component[0] == 'R' && component[1] == 'G' && component[2] == 'B' &&
+            depth <= 16)
+            return depth <= 8 ? AV_PIX_FMT_RGB24 : AV_PIX_FMT_RGB48;
+        if (component[0] == 'B' && component[1] == 'G' && component[2] == 'R' &&
+            depth <= 16)
+            return depth <= 8 ? AV_PIX_FMT_BGR24 : AV_PIX_FMT_BGR48;
+
+        return AV_PIX_FMT_NONE;
+    }
+
+    /* CDCI vertical subsampling defaults to 1 when absent. */
+    if (descriptor->meta.key[14] != MXF_CDCI_DESCRIPTOR_CLASS ||
+        descriptor->horiz_subsampling != 1 || descriptor->vert_subsampling > 1)
+        return AV_PIX_FMT_NONE;
+
+    /* Older FFmpeg muxers wrapped RGB and XYZ essence in CDCI, without a J2CLayout. */
+    if (!sub || sub->layout[0] != 'Y' || sub->layout[2] != 'U' || sub->layout[4] != 'V' ||
+        sub->layout[6] || !sub->layout[1] || !sub->layout[3] || !sub->layout[5])
+        return AV_PIX_FMT_NONE;
+
+    depth = FFMAX3(sub->layout[1], sub->layout[3], sub->layout[5]);
+    switch (depth) {
+    case  7:
+    case  8: return AV_PIX_FMT_YUV444P;
+    case  9: return AV_PIX_FMT_YUV444P9;
+    case 10: return AV_PIX_FMT_YUV444P10;
+    case 11:
+    case 12: return AV_PIX_FMT_YUV444P12;
+    case 13:
+    case 14: return AV_PIX_FMT_YUV444P14;
+    case 15:
+    case 16: return AV_PIX_FMT_YUV444P16;
+    default:
+        avpriv_request_sample(mxf->fc, "JPEG 2000 YUV 4:4:4 depth %u", depth);
+        return AV_PIX_FMT_NONE;
+    }
+}
+
 static int mxf_parse_structural_metadata(MXFContext *mxf)
 {
     MXFPackage *material_package = NULL;
@@ -3089,7 +3211,18 @@ static int mxf_parse_structural_metadata(MXFContext *mxf)
                 }
             }
 
-            if (st->codecpar->codec_id == AV_CODEC_ID_RAWVIDEO) {
+            if (st->codecpar->codec_id == AV_CODEC_ID_JPEG2000) {
+                const MXFJPEG2000SubDescriptor *sub = mxf_get_jpeg2000_subdescriptor(mxf, descriptor);
+
+                /* Full-resolution codestream components need a color interpretation. */
+                st->codecpar->format = mxf_get_full_resolution_pixel_format(mxf, descriptor, sub);
+                if (sub) {
+                    if (sub->has_rsiz)
+                        st->codecpar->profile = sub->rsiz;
+                    if (sub->csiz && sub->component_count == sub->csiz)
+                        st->codecpar->bits_per_raw_sample = sub->component_depth;
+                }
+            } else if (st->codecpar->codec_id == AV_CODEC_ID_RAWVIDEO) {
                 st->codecpar->format = descriptor->pix_fmt;
                 if (st->codecpar->format == AV_PIX_FMT_NONE) {
                     pix_fmt_ul = mxf_get_codec_ul(ff_mxf_pixel_format_uls,
@@ -3388,6 +3521,7 @@ static const MXFMetadataReadTableEntry mxf_metadata_read_table[] = {
     { { 0x06,0x0e,0x2b,0x34,0x02,0x53,0x01,0x01,0x0d,0x01,0x01,0x01,0x01,0x01,0x48,0x00 }, mxf_read_generic_descriptor, sizeof(MXFDescriptor), Descriptor }, /* Wave */
     { { 0x06,0x0e,0x2b,0x34,0x02,0x53,0x01,0x01,0x0d,0x01,0x01,0x01,0x01,0x01,0x47,0x00 }, mxf_read_generic_descriptor, sizeof(MXFDescriptor), Descriptor }, /* AES3 */
     { { 0x06,0x0e,0x2b,0x34,0x02,0x53,0x01,0x01,0x0d,0x01,0x01,0x01,0x01,0x01,0x51,0x00 }, mxf_read_generic_descriptor, sizeof(MXFDescriptor), Descriptor }, /* MPEG2VideoDescriptor */
+    { { 0x06,0x0e,0x2b,0x34,0x02,0x53,0x01,0x01,0x0d,0x01,0x01,0x01,0x01,0x01,0x5a,0x00 }, mxf_read_jpeg2000_sub_descriptor, sizeof(MXFJPEG2000SubDescriptor), JPEG2000SubDescriptor },
     { { 0x06,0x0e,0x2b,0x34,0x02,0x53,0x01,0x01,0x0d,0x01,0x01,0x01,0x01,0x01,0x5b,0x00 }, mxf_read_generic_descriptor, sizeof(MXFDescriptor), Descriptor }, /* VBI - SMPTE 436M */
     { { 0x06,0x0e,0x2b,0x34,0x02,0x53,0x01,0x01,0x0d,0x01,0x01,0x01,0x01,0x01,0x5c,0x00 }, mxf_read_generic_descriptor, sizeof(MXFDescriptor), Descriptor }, /* VANC/VBI - SMPTE 436M */
     { { 0x06,0x0e,0x2b,0x34,0x02,0x53,0x01,0x01,0x0d,0x01,0x01,0x01,0x01,0x01,0x5e,0x00 }, mxf_read_generic_descriptor, sizeof(MXFDescriptor), Descriptor }, /* MPEG2AudioDescriptor */
@@ -3433,6 +3567,7 @@ static int mxf_read_local_tags(MXFContext *mxf, KLVPacket *klv, MXFMetadataReadF
         if (!meta)
             return AVERROR(ENOMEM);
         ctx  = meta;
+        memcpy(meta->key, klv->key, sizeof(meta->key));
         mxf_metadataset_init(meta, type, mxf->current_partition);
     } else {
         meta = NULL;

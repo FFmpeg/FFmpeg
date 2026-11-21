@@ -191,6 +191,42 @@ fate-mxf-non-vbi-512: CMD = md5 -filter_complex color=s=512x512:r=25 -frames:v 1
 
 FATE_FFMPEG += $(FATE_MXF_NON_VBI-yes)
 
+# Three-component codestreams need the picture descriptor to distinguish
+# RGB from YUV 4:4:4.
+MXF_JPEG2000_TEST_DEPS = FFMPEG MXF_MUXER LAVFI_INDEV FORMAT_FILTER WRAPPED_AVFRAME_DECODER JPEG2000_ENCODER
+FATE_MXF_GENERATED-$(call DEMDEC, MXF, JPEG2000, FFPROBE RGBTESTSRC_FILTER $(MXF_JPEG2000_TEST_DEPS)) += fate-mxf-jpeg2000-rgb
+fate-mxf-jpeg2000-rgb: CMD = run_with_temp \
+    "$(FFMPEG) -nostdin -v error -noauto_conversion_filters -f lavfi -i rgbtestsrc=s=64x64:r=25,format=rgb24 -frames:v 1 -c:v jpeg2000 -format j2k -pred 1 -y" \
+    "ffprobe$(PROGSSUF)$(EXESUF) -v error -nofind_stream_info -show_entries stream=pix_fmt,color_range -of csv=p=0" mxf
+fate-mxf-jpeg2000-rgb: CMP = oneline
+fate-mxf-jpeg2000-rgb: REF = rgb24,pc
+
+# Check that the linked subdescriptor supplies layout, profile and coded depth.
+MXF_JPEG2000_YUV_DEPS = YUVTESTSRC_FILTER $(MXF_JPEG2000_TEST_DEPS)
+MXF_JPEG2000_YUV_FORMAT = yuv444p10$(if $(filter yes,$(HAVE_BIGENDIAN)),be,le)
+
+tests/data/mxf-jpeg2000-yuv444.mxf: TAG = GEN
+tests/data/mxf-jpeg2000-yuv444.mxf: ffmpeg$(PROGSSUF)$(EXESUF) | tests/data
+	$(M)$(TARGET_EXEC) $(TARGET_PATH)/$< -nostdin -v error -noauto_conversion_filters -f lavfi \
+	    -i yuvtestsrc=s=64x64:r=25,format=$(MXF_JPEG2000_YUV_FORMAT) \
+	    -frames:v 1 -c:v jpeg2000 -format j2k -pred 1 -y $(TARGET_PATH)/$@
+
+FATE_MXF_GENERATED-$(call DEMDEC, MXF, JPEG2000, FFPROBE $(MXF_JPEG2000_YUV_DEPS)) += fate-mxf-jpeg2000-yuv444
+fate-mxf-jpeg2000-yuv444: tests/data/mxf-jpeg2000-yuv444.mxf
+fate-mxf-jpeg2000-yuv444: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -v error -bitexact -nofind_stream_info \
+    -show_entries stream=profile,pix_fmt,bits_per_raw_sample -of csv=p=0 $(TARGET_PATH)/tests/data/mxf-jpeg2000-yuv444.mxf
+fate-mxf-jpeg2000-yuv444: CMP = oneline
+fate-mxf-jpeg2000-yuv444: REF = 0,yuv444p10,10
+
+FATE_MXF_GENERATED_FFMPEG-$(call DEMDEC, MXF, JPEG2000, $(MXF_JPEG2000_YUV_DEPS) RAWVIDEO_ENCODER CRC_MUXER PIPE_PROTOCOL) += fate-mxf-jpeg2000-yuv444-pixels
+fate-mxf-jpeg2000-yuv444-pixels: tests/data/mxf-jpeg2000-yuv444.mxf
+fate-mxf-jpeg2000-yuv444-pixels: CMD = crc -noauto_conversion_filters -i $(TARGET_PATH)/tests/data/mxf-jpeg2000-yuv444.mxf -c:v rawvideo
+fate-mxf-jpeg2000-yuv444-pixels: CMP = oneline
+fate-mxf-jpeg2000-yuv444-pixels: REF = CRC=$(if $(filter yes,$(HAVE_BIGENDIAN)),0xfe2bd86a,0x26a3d86a)
+
+FATE_FFMPEG += $(FATE_MXF_GENERATED_FFMPEG-yes)
+FATE_FFMPEG_FFPROBE += $(FATE_MXF_GENERATED-yes)
+
 FATE_SAMPLES_FFMPEG += $(FATE_MXF-yes)
 FATE_SAMPLES_FFMPEG_FFPROBE += $(FATE_MXF_FFMPEG_FFPROBE-yes)
 FATE_SAMPLES_FFPROBE += $(FATE_MXF_PROBE-yes)
@@ -226,6 +262,8 @@ fate-mxf-vbe-fill-audio: CMD = transcode lavfi "testsrc2=s=128x96:r=30000/1001[o
 
 FATE_FFMPEG_FFPROBE += $(FATE_MXF_INDEX_FFPROBE-yes)
 
-fate-mxf: $(if $(CONFIG_FFMPEG),$(FATE_MXF-yes) $(FATE_MXF_INDEX-yes) $(FATE_MXF_NON_VBI-yes))
+fate-mxf: $(if $(CONFIG_FFMPEG),$(FATE_MXF-yes) $(FATE_MXF_INDEX-yes) $(FATE_MXF_NON_VBI-yes) $(FATE_MXF_GENERATED_FFMPEG-yes))
 fate-mxf: $(if $(CONFIG_FFPROBE),$(FATE_MXF_PROBE-yes))
-fate-mxf: $(if $(call ALLYES, FFMPEG FFPROBE),$(FATE_MXF_FFMPEG_FFPROBE-yes) $(FATE_MXF_INDEX_FFPROBE-yes) $(FATE_MXF_PRORES_FIELDS-yes) $(FATE_MXF_GENERATED_FFPROBE-yes) $(FATE_MXF_FFV1-yes))
+fate-mxf: $(if $(call ALLYES, FFMPEG FFPROBE),$(FATE_MXF_GENERATED-yes) \
+              $(FATE_MXF_FFMPEG_FFPROBE-yes) $(FATE_MXF_INDEX_FFPROBE-yes) $(FATE_MXF_PRORES_FIELDS-yes) \
+              $(FATE_MXF_GENERATED_FFPROBE-yes) $(FATE_MXF_FFV1-yes))
