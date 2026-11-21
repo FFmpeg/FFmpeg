@@ -579,7 +579,7 @@ static int decode_vps_ext(GetBitContext *gb, AVCodecContext *avctx, HEVCVPS *vps
 
     if (get_bits1(gb)) { /* vps_nuh_layer_id_present_flag */
         int layer_id_in_nuh = get_bits(gb, 6);
-        if (layer_id_in_nuh >= FF_ARRAY_ELEMS(vps->layer_idx)) {
+        if (!layer_id_in_nuh || layer_id_in_nuh >= FF_ARRAY_ELEMS(vps->layer_idx)) {
             av_log(avctx, AV_LOG_ERROR, "Invalid layer_id_in_nuh[1]: %d\n",
                    layer_id_in_nuh);
             return AVERROR_INVALIDDATA;
