@@ -354,6 +354,10 @@ FATE_REMOVEGRAIN-$(call FILTERDEMDEC, REMOVEGRAIN, IMAGE2, PGMYUV) += $(FATE_REM
 fate-filter-removegrain: $(FATE_REMOVEGRAIN-yes)
 FATE_FILTER_VSYNTH-yes += $(FATE_REMOVEGRAIN-yes)
 
+# planes without a whole SIMD block: 2 columns of luma, 1 column of chroma
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 REMOVEGRAIN) += fate-filter-removegrain-narrow
+fate-filter-removegrain-narrow: CMD = framecrc -lavfi testsrc2=s=2x8:r=1:d=1,removegrain=1:1:1 -pix_fmt yuv420p
+
 FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_SEPARATEFIELDS_FILTER) += fate-filter-separatefields
 fate-filter-separatefields: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf separatefields
 
