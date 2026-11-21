@@ -1,4 +1,4 @@
-36c7ef72d4eb195cf954971368833b76 *tests/data/fate/adtstoasc_ticket3715.mov
+694dac62260ad7efde387a2d71f3a850 *tests/data/fate/adtstoasc_ticket3715.mov
 33324 tests/data/fate/adtstoasc_ticket3715.mov
 #extradata 0:        2, 0x00340022
 #tb 0: 1/44100

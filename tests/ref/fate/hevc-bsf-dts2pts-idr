@@ -1,4 +1,4 @@
-beb27042e44bef23da8f151244f288a0 *tests/data/fate/hevc-bsf-dts2pts-idr.mov
+5e016257a72ef5d5b75dd53ef93727c5 *tests/data/fate/hevc-bsf-dts2pts-idr.mov
 346603 tests/data/fate/hevc-bsf-dts2pts-idr.mov
 #extradata 0:      699, 0x9c810c10
 #tb 0: 1/1200000

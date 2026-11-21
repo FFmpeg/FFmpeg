@@ -23,6 +23,7 @@
 
 #include "amr.h"
 #include "avformat.h"
+#include "avlanguage.h"
 #include "demux.h"
 #include "internal.h"
 #include "isom.h"
@@ -89,17 +90,17 @@ const AVCodecTag ff_codec_movdata_tags[] = {
     { AV_CODEC_ID_NONE, 0 },
 };
 
-/* map numeric codes from mdhd atom to ISO 639 */
-/* cf. QTFileFormat.pdf p253, qtff.pdf p205 */
-/* http://developer.apple.com/documentation/mac/Text/Text-368.html */
-/* deprecated by putting the code as 3*5 bits ASCII */
+/*
+ * Macintosh language codes mapped to ISO 639-2/B. See the QuickTime table:
+ * https://developer.apple.com/documentation/quicktime-file-format/language_code_values
+ */
 static const char mov_mdhd_language_map[][4] = {
     "eng",    /*   0 English */
-    "fra",    /*   1 French */
+    "fre",    /*   1 French */
     "ger",    /*   2 German */
     "ita",    /*   3 Italian */
     "dut",    /*   4 Dutch */
-    "sve",    /*   5 Swedish */
+    "swe",    /*   5 Swedish */
     "spa",    /*   6 Spanish */
     "dan",    /*   7 Danish */
     "por",    /*   8 Portuguese */
@@ -112,7 +113,7 @@ static const char mov_mdhd_language_map[][4] = {
     "ice",    /*  15 Icelandic */
     "mlt",    /*  16 Maltese */
     "tur",    /*  17 Turkish */
-    "hr ",    /*  18 Croatian */
+    "hrv",    /*  18 Croatian */
     "chi",    /*  19 Traditional Chinese */
     "urd",    /*  20 Urdu */
     "hin",    /*  21 Hindi */
@@ -124,19 +125,19 @@ static const char mov_mdhd_language_map[][4] = {
     "est",    /*  27 Estonian */
     "lav",    /*  28 Latvian */
     "smi",    /*  29 Sami */
-    "fo ",    /*  30 Faroese */
+    "fao",    /*  30 Faroese */
     "per",    /*  31 Farsi */
     "rus",    /*  32 Russian */
     "chi",    /*  33 Simplified Chinese */
-       "",    /*  34 Flemish */
-    "iri",    /*  35 Irish */
+    "dut",    /*  34 Flemish */
+    "gle",    /*  35 Irish */
     "alb",    /*  36 Albanian */
-    "ron",    /*  37 Romanian */
-    "ces",    /*  38 Czech */
-    "slk",    /*  39 Slovak */
+    "rum",    /*  37 Romanian */
+    "cze",    /*  38 Czech */
+    "slo",    /*  39 Slovak */
     "slv",    /*  40 Slovenian */
     "yid",    /*  41 Yiddish */
-    "sr ",    /*  42 Serbian */
+    "srp",    /*  42 Serbian */
     "mac",    /*  43 Macedonian */
     "bul",    /*  44 Bulgarian */
     "ukr",    /*  45 Ukrainian */
@@ -147,12 +148,12 @@ static const char mov_mdhd_language_map[][4] = {
     "aze",    /*  50 AzerbaijanAr */
     "arm",    /*  51 Armenian */
     "geo",    /*  52 Georgian */
-    "mol",    /*  53 Moldavian */
+    "rum",    /*  53 Moldavian */
     "kir",    /*  54 Kirghiz */
     "tgk",    /*  55 Tajiki */
     "tuk",    /*  56 Turkmen */
     "mon",    /*  57 Mongolian */
-       "",    /*  58 MongolianCyr */
+    "mon",    /*  58 MongolianCyr */
     "pus",    /*  59 Pashto */
     "kur",    /*  60 Kurdish */
     "kas",    /*  61 Kashmiri */
@@ -164,7 +165,7 @@ static const char mov_mdhd_language_map[][4] = {
     "ben",    /*  67 Bengali */
     "asm",    /*  68 Assamese */
     "guj",    /*  69 Gujarati */
-    "pa ",    /*  70 Punjabi */
+    "pan",    /*  70 Punjabi */
     "ori",    /*  71 Oriya */
     "mal",    /*  72 Malayalam */
     "kan",    /*  73 Kannada */
@@ -180,8 +181,8 @@ static const char mov_mdhd_language_map[][4] = {
     "may",    /*  83 MalayRoman */
     "may",    /*  84 MalayArabic */
     "amh",    /*  85 Amharic */
-    "tir",    /*  86 Galla */
-    "orm",    /*  87 Oromo */
+    "tir",    /*  86 Tigrinya */
+    "orm",    /*  87 Galla (Oromo) */
     "som",    /*  88 Somali */
     "swa",    /*  89 Swahili */
     "kin",    /*  90 Kinyarwanda */
@@ -233,33 +234,46 @@ static const char mov_mdhd_language_map[][4] = {
     "uig",    /* 136 Uighur */
     "dzo",    /* 137 Dzongkha */
     "jav",    /* 138 JavaneseRom */
+    /* 139-151 come from Apple's Script Manager constants in Script.h. */
+    "sun",    /* 139 SundaneseRom */
+    "glg",    /* 140 Galician */
+    "afr",    /* 141 Afrikaans */
+    "bre",    /* 142 Breton */
+    "iku",    /* 143 Inuktitut */
+    "gla",    /* 144 ScottishGaelic */
+    "glv",    /* 145 ManxGaelic */
+    "gle",    /* 146 IrishGaelicScript */
+    "ton",    /* 147 Tongan */
+    "grc",    /* 148 GreekAncient */
+    "kal",    /* 149 Greenlandic */
+    "aze",    /* 150 AzerbaijanRoman */
+    "nno",    /* 151 Nynorsk */
 };
 
-int ff_mov_iso639_to_lang(const char lang[4], int mp4)
+int ff_mov_pack_lang(const char lang[4])
 {
-    int i, code = 0;
+    const char *term;
+    size_t len = strspn(lang, "abcdefghijklmnopqrstuvwxyz");
 
-    /* old way, only for QT? */
-    for (i = 0; lang[0] && !mp4 && i < FF_ARRAY_ELEMS(mov_mdhd_language_map); i++) {
-        if (!strcmp(lang, mov_mdhd_language_map[i]))
-            return i;
-    }
-    /* XXX:can we do that in mov too? */
-    if (!mp4)
+    if ((len != 2 && len != 3) || lang[len])
         return -1;
-    /* handle undefined as such */
-    if (lang[0] == '\0')
-        lang = "und";
-    /* 5 bits ASCII */
-    for (i = 0; i < 3; i++) {
-        uint8_t c = lang[i];
-        c -= 0x60;
-        if (c > 0x1f)
-            return -1;
-        code <<= 5;
-        code |= c;
-    }
-    return code;
+    /* Normalize two-letter and bibliographic codes to terminology codes. */
+    if ((term = ff_convert_lang_to(lang, AV_LANG_ISO639_2_TERM)))
+        lang = term;
+    /* Normalize retired ISO 639-2 codes from existing metadata. */
+    else if (!strcmp(lang, "jaw"))
+        lang = "jav";
+    else if (!strcmp(lang, "scc"))
+        lang = "srp";
+    else if (!strcmp(lang, "scr"))
+        lang = "hrv";
+    else if (!strcmp(lang, "mol"))
+        lang = "ron";
+    /* assigned (cnr, zgh) or local use (qaa-qtz) codes, unknown to avlanguage.c */
+    else if (len != 3 || (strcmp(lang, "cnr") && strcmp(lang, "zgh") &&
+                         (strcmp(lang, "qaa") < 0 || strcmp(lang, "qtz") > 0)))
+        return -1;
+    return (lang[0] - 0x60) << 10 | (lang[1] - 0x60) << 5 | (lang[2] - 0x60);
 }
 
 int ff_mov_lang_to_iso639(unsigned code, char to[4])
@@ -269,10 +283,15 @@ int ff_mov_lang_to_iso639(unsigned code, char to[4])
     /* is it the mangled iso code? */
     /* see http://www.geocities.com/xhelmboyx/quicktime/formats/mp4-layout.txt */
     if (code >= 0x400 && code != 0x7fff) {
+        const char *bibl;
+
         for (i = 2; i >= 0; i--) {
             to[i] = 0x60 + (code & 0x1f);
             code >>= 5;
         }
+        bibl = ff_convert_lang_to(to, AV_LANG_ISO639_2_BIBL);
+        if (bibl)
+            memcpy(to, bibl, 4);
         return 1;
     }
     /* old fashion apple lang code */

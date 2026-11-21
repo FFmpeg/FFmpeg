@@ -1,4 +1,4 @@
-dbf2cb7713c27bda032cbd162fbdf030 *tests/data/fate/vsynth_lena-vc2-420p12.mov
+45b54285a7df33065818ca297aefbee2 *tests/data/fate/vsynth_lena-vc2-420p12.mov
 1516759 tests/data/fate/vsynth_lena-vc2-420p12.mov
 b1c660113acab8eb4075f3d9fbb9cee9 *tests/data/fate/vsynth_lena-vc2-420p12.out.rawvideo
 stddev:    0.00 PSNR:999.99 MAXDIFF:    0 bytes:  7603200/   760320

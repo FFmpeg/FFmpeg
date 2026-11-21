@@ -45,7 +45,21 @@ extern const AVCodecTag ff_codec_movaudio_tags[];
 extern const AVCodecTag ff_codec_movsubtitle_tags[];
 extern const AVCodecTag ff_codec_movdata_tags[];
 
-int ff_mov_iso639_to_lang(const char lang[4], int mp4);
+#define MOV_LANG_UND 0x55c4 /* packed "und" */
+
+/**
+ * Pack a lowercase ISO 639-1 or ISO 639-2 code as ISO 639-2/T.
+ *
+ * @return the packed 15-bit code, or -1 if the input cannot be packed.
+ */
+int ff_mov_pack_lang(const char lang[4]);
+
+/**
+ * Map a Macintosh or packed language code to ISO 639-2/B when known.
+ *
+ * @param to receives the null-terminated three-letter code, or an empty string.
+ * @return 1 if the code was mapped or unpacked, or 0 otherwise.
+ */
 int ff_mov_lang_to_iso639(unsigned code, char to[4]);
 
 #define FF_AMR_CONFIG_ATOM_SIZE 17

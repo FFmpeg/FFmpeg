@@ -1,4 +1,4 @@
-b5e19ae55908c45886de2a395a91e448 *tests/data/fate/vsynth2-vc2-thaar.mov
+f399cec567c486c97b48d5f179482e02 *tests/data/fate/vsynth2-vc2-thaar.mov
 1470300 tests/data/fate/vsynth2-vc2-thaar.mov
 8f629e5cea24cc804d6aeadceacf0b2a *tests/data/fate/vsynth2-vc2-thaar.out.rawvideo
 stddev:    0.37 PSNR: 56.66 MAXDIFF:    7 bytes:  7603200/   760320

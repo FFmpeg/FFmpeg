@@ -1,4 +1,4 @@
-7d3d3d403eb7eba001e35230dd12fac2 *tests/data/fate/vsynth1-vc2-422p12.mov
+ee348eec30a97dff878b3042b98cfd01 *tests/data/fate/vsynth1-vc2-422p12.mov
 2135131 tests/data/fate/vsynth1-vc2-422p12.mov
 1b56b3d127320c0e6c643e3430b7ffd1 *tests/data/fate/vsynth1-vc2-422p12.out.rawvideo
 stddev:    1.88 PSNR: 42.62 MAXDIFF:   23 bytes:  7603200/   760320

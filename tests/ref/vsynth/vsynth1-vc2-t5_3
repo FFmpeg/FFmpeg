@@ -1,4 +1,4 @@
-a90ed3e7087ff8e3724e69a4f1d14c3a *tests/data/fate/vsynth1-vc2-t5_3.mov
+dd541e2b562d13abadc86ec0af4d6c77 *tests/data/fate/vsynth1-vc2-t5_3.mov
 1604316 tests/data/fate/vsynth1-vc2-t5_3.mov
 f35dd1c1df4726bb1d75d95e321b0698 *tests/data/fate/vsynth1-vc2-t5_3.out.rawvideo
 stddev:    1.88 PSNR: 42.61 MAXDIFF:   23 bytes:  7603200/   760320

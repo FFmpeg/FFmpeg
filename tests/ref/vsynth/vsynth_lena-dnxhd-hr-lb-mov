@@ -1,4 +1,4 @@
-365ed8ad47fa233dac85f1571cce2296 *tests/data/fate/vsynth_lena-dnxhd-hr-lb-mov.mov
+008d3364a8c3b836b7d2d01cba7bbbad *tests/data/fate/vsynth_lena-dnxhd-hr-lb-mov.mov
 3748599 tests/data/fate/vsynth_lena-dnxhd-hr-lb-mov.mov
 0951de00b90d1bf34d2ff10a51db705d *tests/data/fate/vsynth_lena-dnxhd-hr-lb-mov.out.rawvideo
 stddev:    1.31 PSNR: 45.72 MAXDIFF:   21 bytes:  7603200/   760320

@@ -1,4 +1,4 @@
-cd119af18f219bd991cdbac7ff9dbe04 *tests/data/fate/mov-adpcm-ms-mov-remux.mov
+6e3852485668e7d1164e031d2343ef19 *tests/data/fate/mov-adpcm-ms-mov-remux.mov
 5819 tests/data/fate/mov-adpcm-ms-mov-remux.mov
 #tb 0: 1/44100
 #media_type 0: audio

@@ -1,5 +1,5 @@
-331d2eb81759784fdc90c62c9fff5412 *tests/data/fate/mov-3gp-udta-metadata.3gp
-939 tests/data/fate/mov-3gp-udta-metadata.3gp
+c54ffc694bb90669ef7a16af4573d14a *tests/data/fate/mov-3gp-udta-metadata.3gp
+967 tests/data/fate/mov-3gp-udta-metadata.3gp
 #extradata 0:       30, 0x4299048c
 #tb 0: 1/16384
 #media_type 0: video
@@ -7,6 +7,11 @@
 #dimensions 0: 32x32
 #sar 0: 1/1
 0,          0,          0,    16384,       26, 0x4a08091f
+[STREAM]
+TAG:language=fil
+TAG:title=Video
+TAG:title-fre=Video
+[/STREAM]
 [FORMAT]
 TAG:major_brand=3gp4
 TAG:minor_version=512
@@ -18,7 +23,7 @@ TAG:title-eng=Title
 TAG:author=Author
 TAG:author-eng=Author
 TAG:genre=Genre
-TAG:genre-eng=Genre
+TAG:genre-fre=Genre
 TAG:comment=Comment
 TAG:comment-eng=Comment
 TAG:album=Album

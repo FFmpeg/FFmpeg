@@ -285,11 +285,12 @@ static int mov_read_covr(MOVContext *c, AVIOContext *pb, int type, int len)
     return 0;
 }
 
-// 3GPP TS 26.244
 static int mov_metadata_loci(MOVContext *c, AVIOContext *pb, unsigned len)
 {
     char language[4] = { 0 };
-    char buf[200], place[100];
+    /* Keep the 99-byte limit plus a byte to check the UTF-8 boundary. */
+    char buf[200], place[101];
+    size_t prefix_len;
     uint16_t langcode = 0;
     int32_t longitude, latitude, altitude;
     int64_t lat, lon, alt;
@@ -306,6 +307,10 @@ static int mov_metadata_loci(MOVContext *c, AVIOContext *pb, unsigned len)
     len -= 6;
 
     len -= avio_get_str(pb, len, place, sizeof(place));
+    prefix_len = av_strnlen(place, sizeof(place) - 2);
+    while (prefix_len > 0 && ((uint8_t)place[prefix_len] & 0xc0) == 0x80)
+        prefix_len--;
+    place[prefix_len] = 0;
     if (len < 1) {
         av_log(c->fc, AV_LOG_ERROR, "place name too long\n");
         return AVERROR_INVALIDDATA;

@@ -155,6 +155,18 @@ static int utf8len(const uint8_t *b)
     return len;
 }
 
+static int mov_valid_utf8(const char *str)
+{
+    const uint8_t *p = (const uint8_t *)str;
+    const uint8_t *end = p + strlen(str);
+    int32_t cp;
+
+    while (p < end)
+        if (av_utf8_decode(&cp, &p, end, AV_UTF8_FLAG_ACCEPT_NON_CHARACTERS) < 0)
+            return 0;
+    return 1;
+}
+
 //FIXME support 64 bit variant with wide placeholders
 static int64_t update_size(AVIOContext *pb, int64_t pos)
 {
@@ -4642,17 +4654,56 @@ static int mov_write_udta_sdp(AVIOContext *pb, MOVTrack *track)
     return len + 24;
 }
 
-static int mov_write_track_metadata(AVIOContext *pb, AVStream *st,
-                                    const char *tag, const char *str)
+static AVDictionaryEntry *get_metadata_lang(AVDictionary *m,
+                                            const char *tag, int *lang)
+{
+    int l, len, len2;
+    AVDictionaryEntry *t, *t2 = NULL;
+    char tag2[16];
+
+    *lang = MOV_LANG_UND;
+
+    if (!(t = av_dict_get(m, tag, NULL, 0)))
+        return NULL;
+
+    len = strlen(t->key);
+    snprintf(tag2, sizeof(tag2), "%s-", tag);
+    while ((t2 = av_dict_get(m, tag2, t2, AV_DICT_IGNORE_SUFFIX))) {
+        len2 = strlen(t2->key);
+        if (len2 == len + 4 && !strcmp(t->value, t2->value)
+            && (l = ff_mov_pack_lang(&t2->key[len2 - 3])) >= 0) {
+            *lang = l;
+            return t;
+        }
+    }
+    return t;
+}
+
+static int mov_write_3gp_udta_tag(AVIOContext *pb, AVDictionary *m,
+                                  const char *tag, const char *str)
 {
     int64_t pos = avio_tell(pb);
-    AVDictionaryEntry *t = av_dict_get(st->metadata, str, NULL, 0);
-    if (!t || !utf8len(t->value))
+    int lang;
+    AVDictionaryEntry *t = get_metadata_lang(m, str, &lang);
+    if (!t || !*t->value || !mov_valid_utf8(t->value))
         return 0;
-
     avio_wb32(pb, 0);   /* size */
     ffio_wfourcc(pb, tag); /* type */
-    avio_write(pb, t->value, strlen(t->value)); /* UTF8 string value */
+    avio_wb32(pb, 0);   /* version + flags */
+    if (!strcmp(tag, "yrrc"))
+        avio_wb16(pb, atoi(t->value));
+    else {
+        avio_wb16(pb, lang); /* language */
+        avio_write(pb, t->value, strlen(t->value) + 1); /* UTF8 string value */
+        if (!strcmp(tag, "albm") &&
+            (t = av_dict_get(m, "track", NULL, 0))) {
+            char *end;
+            long track = strtol(t->value, &end, 10);
+            if (end != t->value && (!*end || *end == '/') &&
+                track >= 0 && track <= UINT8_MAX)
+                avio_w8(pb, track);
+        }
+    }
     return update_size(pb, pos);
 }
 
@@ -4716,15 +4767,17 @@ static int mov_write_track_udta_tag(AVIOContext *pb, MOVMuxContext *mov,
     int ret, size;
     uint8_t *buf;
 
-    if (!st || !(mov->mode & (MODE_MP4 | MODE_MOV)))
+    if (!st || !(mov->mode & (MODE_MP4 | MODE_MOV | MODE_3GP)))
+        return 0;
+    if ((mov->mode & MODE_3GP) && !av_dict_get(st->metadata, "title", NULL, 0))
         return 0;
 
     ret = avio_open_dyn_buf(&pb_buf);
     if (ret < 0)
         return ret;
 
-    if (mov->mode & (MODE_MP4|MODE_MOV))
-        mov_write_track_metadata(pb_buf, st, "name", "title");
+    mov_write_3gp_udta_tag(pb_buf, st->metadata,
+                          mov->mode == MODE_MOV ? "tnam" : "titl", "title");
 
     if (mov->mode & MODE_MP4) {
         if ((ret = mov_write_track_kinds(pb_buf, st)) < 0)
@@ -4948,8 +5001,6 @@ static int mov_write_string_data_tag(AVIOContext *pb, const char *data, int lang
         return size;
     } else {
         avio_wb16(pb, data_len); /* string length */
-        if (!lang)
-            lang = ff_mov_iso639_to_lang("und", 1);
         avio_wb16(pb, lang);
         avio_write(pb, data, data_len);
         return data_len + 4;
@@ -4999,37 +5050,12 @@ static int mov_write_freeform_tag(AVIOContext *pb, const char *mean,
     return update_size(pb, entry_pos);
 }
 
-static AVDictionaryEntry *get_metadata_lang(AVFormatContext *s,
-                                            const char *tag, int *lang)
-{
-    int l, len, len2;
-    AVDictionaryEntry *t, *t2 = NULL;
-    char tag2[16];
-
-    *lang = 0;
-
-    if (!(t = av_dict_get(s->metadata, tag, NULL, 0)))
-        return NULL;
-
-    len = strlen(t->key);
-    snprintf(tag2, sizeof(tag2), "%s-", tag);
-    while ((t2 = av_dict_get(s->metadata, tag2, t2, AV_DICT_IGNORE_SUFFIX))) {
-        len2 = strlen(t2->key);
-        if (len2 == len + 4 && !strcmp(t->value, t2->value)
-            && (l = ff_mov_iso639_to_lang(&t2->key[len2 - 3], 1)) >= 0) {
-            *lang = l;
-            return t;
-        }
-    }
-    return t;
-}
-
 static int mov_write_string_metadata(AVFormatContext *s, AVIOContext *pb,
                                      const char *name, const char *tag,
                                      int long_style)
 {
     int lang;
-    AVDictionaryEntry *t = get_metadata_lang(s, tag, &lang);
+    AVDictionaryEntry *t = get_metadata_lang(s->metadata, tag, &lang);
     if (!t)
         return 0;
     return mov_write_string_tag(pb, name, t->value, lang, long_style);
@@ -5070,7 +5096,7 @@ static int mov_write_loci_tag(AVFormatContext *s, AVIOContext *pb)
     int64_t pos = avio_tell(pb);
     double latitude, longitude, altitude = 0;
     int32_t latitude_fix, longitude_fix, altitude_fix;
-    AVDictionaryEntry *t = get_metadata_lang(s, "location", &lang);
+    AVDictionaryEntry *t = get_metadata_lang(s->metadata, "location", &lang);
     const char *ptr, *place = "";
     int n = 0;
     static const char *astronomical_body = "earth";
@@ -5088,6 +5114,8 @@ static int mov_write_loci_tag(AVFormatContext *s, AVIOContext *pb)
         ptr += n;
     if (*ptr == '/')
         place = ptr + 1;
+    if (!mov_valid_utf8(place))
+        place = "";
 
     latitude_fix  = lrint(av_clipd((1 << 16) * latitude,  INT32_MIN, INT32_MAX));
     longitude_fix = lrint(av_clipd((1 << 16) * longitude, INT32_MIN, INT32_MAX));
@@ -5415,40 +5443,6 @@ static int ascii_to_wc(AVIOContext *pb, const uint8_t *b)
     return 0;
 }
 
-static uint16_t language_code(const char *str)
-{
-    return (((str[0] - 0x60) & 0x1F) << 10) +
-           (((str[1] - 0x60) & 0x1F) <<  5) +
-           (( str[2] - 0x60) & 0x1F);
-}
-
-static int mov_write_3gp_udta_tag(AVIOContext *pb, AVFormatContext *s,
-                                  const char *tag, const char *str)
-{
-    int64_t pos = avio_tell(pb);
-    AVDictionaryEntry *t = av_dict_get(s->metadata, str, NULL, 0);
-    if (!t || !utf8len(t->value))
-        return 0;
-    avio_wb32(pb, 0);   /* size */
-    ffio_wfourcc(pb, tag); /* type */
-    avio_wb32(pb, 0);   /* version + flags */
-    if (!strcmp(tag, "yrrc"))
-        avio_wb16(pb, atoi(t->value));
-    else {
-        avio_wb16(pb, language_code("eng")); /* language */
-        avio_write(pb, t->value, strlen(t->value) + 1); /* UTF8 string value */
-        if (!strcmp(tag, "albm") &&
-            (t = av_dict_get(s->metadata, "track", NULL, 0))) {
-            char *end;
-            long track = strtol(t->value, &end, 10);
-            if (end != t->value && (!*end || *end == '/') &&
-                track >= 0 && track <= UINT8_MAX)
-                avio_w8(pb, track);
-        }
-    }
-    return update_size(pb, pos);
-}
-
 static int mov_write_chpl_tag(AVIOContext *pb, AVFormatContext *s)
 {
     int64_t pos = avio_tell(pb);
@@ -5489,14 +5483,14 @@ static int mov_write_udta_tag(AVIOContext *pb, MOVMuxContext *mov,
         return ret;
 
     if (mov->mode & MODE_3GP) {
-        mov_write_3gp_udta_tag(pb_buf, s, "perf", "artist");
-        mov_write_3gp_udta_tag(pb_buf, s, "titl", "title");
-        mov_write_3gp_udta_tag(pb_buf, s, "auth", "author");
-        mov_write_3gp_udta_tag(pb_buf, s, "gnre", "genre");
-        mov_write_3gp_udta_tag(pb_buf, s, "dscp", "comment");
-        mov_write_3gp_udta_tag(pb_buf, s, "albm", "album");
-        mov_write_3gp_udta_tag(pb_buf, s, "cprt", "copyright");
-        mov_write_3gp_udta_tag(pb_buf, s, "yrrc", "date");
+        mov_write_3gp_udta_tag(pb_buf, s->metadata, "perf", "artist");
+        mov_write_3gp_udta_tag(pb_buf, s->metadata, "titl", "title");
+        mov_write_3gp_udta_tag(pb_buf, s->metadata, "auth", "author");
+        mov_write_3gp_udta_tag(pb_buf, s->metadata, "gnre", "genre");
+        mov_write_3gp_udta_tag(pb_buf, s->metadata, "dscp", "comment");
+        mov_write_3gp_udta_tag(pb_buf, s->metadata, "albm", "album");
+        mov_write_3gp_udta_tag(pb_buf, s->metadata, "cprt", "copyright");
+        mov_write_3gp_udta_tag(pb_buf, s->metadata, "yrrc", "date");
         mov_write_loci_tag(s, pb_buf);
     } else if (mov->mode == MODE_MOV && !(mov->flags & FF_MOV_FLAG_USE_MDTA)) { // the title field breaks gtkpod with mp4 and my suspicion is that stuff is not valid in mp4
         mov_write_string_metadata(s, pb_buf, "\251ART", "artist",      0);
@@ -5546,7 +5540,7 @@ static void mov_write_psp_udta_tag(AVIOContext *pb,
         return;
     avio_wb16(pb, len * 2 + 10);        /* size */
     avio_wb32(pb, type);                /* type */
-    avio_wb16(pb, language_code(lang)); /* language */
+    avio_wb16(pb, ff_mov_pack_lang(lang)); /* language */
     avio_wb16(pb, 0x01);                /* ? */
     ascii_to_wc(pb, str);
 }
@@ -5573,7 +5567,7 @@ static int mov_write_uuidusmt_tag(AVIOContext *pb, AVFormatContext *s)
         // ?
         avio_wb16(pb, 0x0C);                 /* size */
         avio_wb32(pb, 0x0B);                 /* type */
-        avio_wb16(pb, language_code("und")); /* language */
+        avio_wb16(pb, MOV_LANG_UND);         /* language */
         avio_wb16(pb, 0x0);                  /* ? */
         avio_wb16(pb, 0x021C);               /* data */
 
@@ -8649,6 +8643,7 @@ static int mov_create_chapter_track(AVFormatContext *s, int tracknum)
 
     track->mode = mov->mode;
     track->tag = MKTAG('t','e','x','t');
+    track->language = MOV_LANG_UND;
     track->timescale = mov->movie_timescale;
     track->par = avcodec_parameters_alloc();
     if (!track->par)
@@ -8731,6 +8726,7 @@ static int mov_create_timecode_track(AVFormatContext *s, int index, int src_inde
     /* tmcd track based on video stream */
     track->mode      = mov->mode;
     track->tag       = MKTAG('t','m','c','d');
+    track->language  = MOV_LANG_UND;
     track->src_track = av_malloc(sizeof(*track->src_track));
     if (!track->src_track)
         return AVERROR(ENOMEM);
@@ -9374,13 +9370,19 @@ static int mov_init(AVFormatContext *s)
         AVStream *st= s->streams[i];
         MOVTrack *track = st->priv_data;
         AVDictionaryEntry *lang = av_dict_get(st->metadata, "language", NULL,0);
+        size_t lang_len = lang ? strcspn(lang->value, ",-") : 0;
+        char primary[4] = { 0 };
 
         if (!track)
             continue;
 
-        track->language = ff_mov_iso639_to_lang(lang?lang->value:"und", mov->mode!=MODE_MOV);
+        /* Use the primary subtag of the first language. */
+        if (lang_len < sizeof(primary))
+            for (size_t j = 0; j < lang_len; j++)
+                primary[j] = av_tolower(lang->value[j]);
+        track->language = ff_mov_pack_lang(primary);
         if (track->language < 0)
-            track->language = 32767;  // Unspecified Macintosh language code
+            track->language = MOV_LANG_UND;
         track->mode = mov->mode;
         if (track->mode == MODE_MP4 &&
             s->strict_std_compliance >= FF_COMPLIANCE_STRICT &&

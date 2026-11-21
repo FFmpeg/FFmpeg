@@ -1,4 +1,4 @@
-fbbe9c25e316a413bb9ede4903e5536a *tests/data/fate/vsynth3-prores_444.mov
+66004c595d7f6aedd0daf73ea194edcc *tests/data/fate/vsynth3-prores_444.mov
 159127 tests/data/fate/vsynth3-prores_444.mov
 025b48feb3d9a9652983ef71e6cb7e7c *tests/data/fate/vsynth3-prores_444.out.rawvideo
 stddev:    3.21 PSNR: 37.98 MAXDIFF:   41 bytes:    86700/    86700

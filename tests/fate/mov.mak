@@ -564,7 +564,7 @@ fate-mov-vfr: CMD = md5 -filter_complex testsrc=size=2x2:duration=1,setpts=N*N:s
 FATE_MOV_FFMPEG-$(call TRANSCODE, DFPWM, MOV, LAVFI_INDEV SINE_FILTER ATRIM_FILTER PCM_S16LE_DECODER ARESAMPLE_FILTER) += fate-mov-dfpwm-last-packet
 fate-mov-dfpwm-last-packet: CMD = transcode lavfi "sine=r=48000,atrim=end_sample=85" mov "-auto_conversion_filters -c:a dfpwm -movie_timescale 48000" "-c copy"
 fate-mov-vfr: CMP = oneline
-fate-mov-vfr: REF = 54167f70fb0c2d164587b6af1aad9623
+fate-mov-vfr: REF = d9879ba6d2a4764aca8387bde1a2870c
 
 # The QuickTime user data list has to carry the composer atom the demuxer
 # already reads: without it a mov to mov remux dropped the tag.
@@ -574,14 +574,19 @@ fate-mov-composer-metadata: CMD = transcode wav ./tests/data/asynth-44100-2.wav 
     "-af aresample -c:a pcm_s16le -t 0.05 -metadata composer=Bach" \
     "-af aresample -c:a pcm_s16le" "-show_entries format_tags"
 
-# 3GPP loci location: ties rounded to even, the altitude clipped to its
-# 16.16 range, and a missing altitude written as zero.
+# 3GPP loci location: coordinate rounding, altitude clipping and UTF-8 truncation.
+tests/data/mov-loci-location.txt: TAG = GEN
+tests/data/mov-loci-location.txt: | tests/data
+	$(M){ printf 'location=+00.03125-000.15625+32767.999999/'; \
+	    i=0; while test $$i -lt 50; do printf '\303\251'; i=$$((i + 1)); done; } > $@
+
 FATE_MOV_FFMPEG_FFPROBE-$(call TRANSCODE, PCM_S16LE, MP4 MOV, WAV_DEMUXER ARESAMPLE_FILTER) \
                        += fate-mov-mp4-loci fate-mov-mp4-loci-no-altitude
 fate-mov-mp4-loci fate-mov-mp4-loci-no-altitude: tests/data/asynth-44100-2.wav
+fate-mov-mp4-loci: tests/data/mov-loci-location.txt
 fate-mov-mp4-loci: CMD = transcode wav ./tests/data/asynth-44100-2.wav mp4 \
-    "-af aresample -c:a pcm_s16le -t 0.05 -metadata location=+00.03125-000.15625+32767.999999/Place" \
-    "-af aresample -c:a pcm_s16le" "-show_entries format_tags=location"
+    "-af aresample -c:a pcm_s16le -t 0.05 -/metadata $(TARGET_PATH)/tests/data/mov-loci-location.txt -metadata:s:a language=scc" \
+    "-af aresample -c:a pcm_s16le" "-show_entries format_tags=location:stream_tags=language"
 fate-mov-mp4-loci-no-altitude: CMD = transcode wav ./tests/data/asynth-44100-2.wav mp4 \
     "-af aresample -c:a pcm_s16le -t 0.05 -metadata location=-33.8568+151.2153/" \
     "-af aresample -c:a pcm_s16le" "-show_entries format_tags=location"
@@ -598,13 +603,14 @@ fate-mov-frag-large-comment: CMD = md5pipe -filter_complex color=s=2x2:r=1 -fram
 # The 3GPP TS 26.244 user data boxes have to be read back with their languages.
 FATE_MOV_FFMPEG_FFPROBE-$(call TRANSCODE, MPEG4, TGP MOV, LAVFI_INDEV COLOR_FILTER WRAPPED_AVFRAME_DECODER) += fate-mov-3gp-udta-metadata
 fate-mov-3gp-udta-metadata: CMD = transcode lavfi "color=s=32x32:r=1:d=1" 3gp \
-    "-c:v mpeg4 -metadata title=Title -metadata artist=Artist -metadata author=Author \
+    "-c:v mpeg4 -metadata:s:v language=fil-PH -metadata:s:v title=Video -metadata:s:v title-fre=Video \
+     -metadata title=Title -metadata artist=Artist -metadata author=Author \
      -metadata genre=Genre -metadata comment=Comment -metadata album=Album -metadata track=7 \
      -metadata copyright=Copyright -metadata date=2024 \
      -metadata title-eng=Title -metadata artist-eng=Artist -metadata author-eng=Author \
-     -metadata genre-eng=Genre -metadata comment-eng=Comment -metadata album-eng=Album \
+     -metadata genre-fre=Genre -metadata comment-eng=Comment -metadata album-eng=Album \
      -metadata copyright-eng=Copyright" \
-    "-c copy" "-show_entries format_tags"
+    "-c copy" "-show_entries format_tags:stream_tags=language,title,title-fre"
 
 # yuv2 defaults to full range BT.601; a colr matrix or a decoder option still takes precedence.
 MOV_YUV2_FILTERS = COLOR FORMAT SCALE

@@ -1,4 +1,4 @@
-b29d126f88d1d896c7910189de8f946f *tests/data/fate/mov-adpcm-ima-wav-mov-remux.mov
+0d13620a8e418b373d7c64bc70689ce3 *tests/data/fate/mov-adpcm-ima-wav-mov-remux.mov
 5821 tests/data/fate/mov-adpcm-ima-wav-mov-remux.mov
 #tb 0: 1/44100
 #media_type 0: audio

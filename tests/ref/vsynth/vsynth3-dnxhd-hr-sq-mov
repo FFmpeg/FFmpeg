@@ -1,4 +1,4 @@
-7f2faa5d288d56c2522408f849369939 *tests/data/fate/vsynth3-dnxhd-hr-sq-mov.mov
+27d2ed4c7b90ff04849ba92efbe0123e *tests/data/fate/vsynth3-dnxhd-hr-sq-mov.mov
 2560763 tests/data/fate/vsynth3-dnxhd-hr-sq-mov.mov
 730c00cc5a24e13ee99a75789806cb28 *tests/data/fate/vsynth3-dnxhd-hr-sq-mov.out.rawvideo
 stddev:    6.91 PSNR: 31.33 MAXDIFF:   50 bytes:    86700/     8670

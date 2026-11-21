@@ -1,4 +1,4 @@
-88fa2418e0f0331cc047011551270991 *tests/data/fate/vsynth2-dnxhd-1080i-10bit.mov
+87c489d9f5464005078ab55f7290a983 *tests/data/fate/vsynth2-dnxhd-1080i-10bit.mov
 4588391 tests/data/fate/vsynth2-dnxhd-1080i-10bit.mov
 e4ca9be476869afb94962d945f90bdf6 *tests/data/fate/vsynth2-dnxhd-1080i-10bit.out.rawvideo
 stddev:    1.57 PSNR: 44.18 MAXDIFF:   33 bytes:  7603200/   760320

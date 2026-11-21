@@ -1,4 +1,4 @@
-8560b9a8020f9da1b4d4f0a45ab84f3b *tests/data/fate/mov-pcm-delay-moov.mov
+4c6c5c2a872d2ba35013a1b5088350ae *tests/data/fate/mov-pcm-delay-moov.mov
 9664 tests/data/fate/mov-pcm-delay-moov.mov
 #tb 0: 1/44100
 #media_type 0: audio

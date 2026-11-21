@@ -1,4 +1,4 @@
-2c6b7236fb5a64f6c94afc7e7b3b6446 *tests/data/fate/vsynth_lena-vc2-thaar.mov
+a54880cd89ab032709c3c4b348d3d79c *tests/data/fate/vsynth_lena-vc2-thaar.mov
 1431772 tests/data/fate/vsynth_lena-vc2-thaar.mov
 e5ea17416bda234ae58f27dea27e8135 *tests/data/fate/vsynth_lena-vc2-thaar.out.rawvideo
 stddev:    0.30 PSNR: 58.58 MAXDIFF:    5 bytes:  7603200/   760320

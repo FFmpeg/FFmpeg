@@ -1,4 +1,4 @@
-13880adadc9ad9c9bf55c9af7566edd6 *tests/data/fate/acodec-pcm-s8.mov
+4eabb2e82005493e897ca0b0ef5b37ea *tests/data/fate/acodec-pcm-s8.mov
 529853 tests/data/fate/acodec-pcm-s8.mov
 652edf30f35ad89bf27bcc9d2f9c7b53 *tests/data/fate/acodec-pcm-s8.out.wav
 stddev:  147.89 PSNR: 52.93 MAXDIFF:  255 bytes:  1058400/  1058400
