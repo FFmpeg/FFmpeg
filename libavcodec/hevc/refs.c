@@ -85,14 +85,15 @@ void ff_hevc_flush_dpb(HEVCContext *s)
 static int replace_alpha_plane(AVFrame *alpha, AVFrame *base)
 {
     AVBufferRef *base_a = av_frame_get_plane_buffer(base, 3);
-    uintptr_t data = (uintptr_t)alpha->data[0];
+    AVBufferRef *luma_only = av_frame_get_plane_buffer(alpha, 0);
     int ret;
 
-    for (int i = 0; i < FF_ARRAY_ELEMS(alpha->buf) && alpha->buf[i]; i++) {
-        AVBufferRef *buf = alpha->buf[i];
-        uintptr_t buf_begin = (uintptr_t)buf->data;
+    for (int i = 1; i < 4; i++)
+        if (av_frame_get_plane_buffer(alpha, i) == luma_only)
+            luma_only = NULL;
 
-        if (data >=  buf_begin && data < buf_begin + buf->size) {
+    for (int i = 0; i < FF_ARRAY_ELEMS(alpha->buf); i++) {
+        if (alpha->buf[i] == luma_only) {
             ret = av_buffer_replace(&alpha->buf[i], base_a);
             if (ret < 0)
                 return ret;
