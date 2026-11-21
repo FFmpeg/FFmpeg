@@ -385,6 +385,10 @@ static int config_output(AVFilterLink *outlink)
             av_log(ctx, AV_LOG_ERROR, "width must be even\n");
             return AVERROR_INVALIDDATA;
         }
+        if (AV_CEIL_RSHIFT(inlink->w, desc->log2_chroma_w) & 1) {
+            av_log(ctx, AV_LOG_ERROR, "chroma width must be even\n");
+            return AVERROR_INVALIDDATA;
+        }
         break;
     case INTERLEAVE_ROWS_LR:
     case INTERLEAVE_ROWS_RL:
