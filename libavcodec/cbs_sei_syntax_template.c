@@ -429,6 +429,8 @@ int FUNC(message_list)(CodedBitstreamContext *ctx, RWContext *rw,
     int err, k;
 
 #ifdef READ
+    CodedBitstreamH2645Context *h2645 = ctx->priv_data;
+
     for (k = 0;; k++) {
         uint32_t payload_type = 0;
         uint32_t payload_size = 0;
@@ -460,6 +462,12 @@ int FUNC(message_list)(CodedBitstreamContext *ctx, RWContext *rw,
         CHECK(init_get_bits(&payload_gbc, rw->buffer,
                             get_bits_count(rw) + 8 * payload_size));
         skip_bits_long(&payload_gbc, get_bits_count(rw));
+
+        if (h2645->nb_sei_messages++ >= MAX_FRAGMENT_SEI_MESSAGES) {
+            av_log(ctx->log_ctx, AV_LOG_ERROR,
+                   "Too many SEI messages in a fragment.\n");
+            return AVERROR_PATCHWELCOME;
+        }
 
         CHECK(ff_cbs_sei_list_add(current));
         message = &current->messages[k];
