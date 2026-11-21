@@ -403,6 +403,11 @@ fate-filter-tblend: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf tblend=all_mode=dif
 FATE_FILTER-$(call FILTERFRAMECRC, BLEND FORMAT NULLSRC SCALE SPLIT) += fate-filter-blend-expr-clipping
 fate-filter-blend-expr-clipping: CMD = framecrc -lavfi "nullsrc=s=1x1:d=1:r=1,format=gray10,split[a][b];[a][b]blend=c0_expr=1024,scale" -pix_fmt gray10le
 
+# the frame kept for hstack is not writable, so the unprocessed right and bottom borders have to be copied
+FATE_FILTER_DCTDNOIZ_BORDER = fate-filter-dctdnoiz-border-gbrp fate-filter-dctdnoiz-border-rgb24
+$(FATE_FILTER_DCTDNOIZ_BORDER): CMD = framecrc -lavfi "testsrc2=s=64x64:r=1:d=2,format=$(@:fate-filter-dctdnoiz-border-%=%),split[a][b];[a]dctdnoiz=overlap=5[c];[b][c]hstack,split[d][e];[d]crop=2:64:126:0[right];[e]crop=64:2:64:62[bottom]" -map "[right]" -map "[bottom]"
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT SPLIT DCTDNOIZ HSTACK CROP) += $(FATE_FILTER_DCTDNOIZ_BORDER)
+
 FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_TELECINE_FILTER) += fate-filter-telecine
 fate-filter-telecine: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf telecine
 
