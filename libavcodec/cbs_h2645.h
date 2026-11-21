@@ -31,6 +31,8 @@ typedef struct CodedBitstreamH2645Context {
     int nal_length_size;
     // Packet reader.
     H2645Packet read_packet;
+    // Number of SEI messages read from the current fragment.
+    int nb_sei_messages;
 } CodedBitstreamH2645Context;
 
 struct GetBitContext;

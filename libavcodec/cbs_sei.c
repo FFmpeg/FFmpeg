@@ -25,6 +25,8 @@
 #include "cbs_sei.h"
 #include "libavutil/refstruct.h"
 
+#define MAX_FRAGMENT_SEI_MESSAGES 1024
+
 #define HEADER(name) do { \
         ff_cbs_trace_header(ctx, name); \
     } while (0)
