@@ -3394,7 +3394,7 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *in)
     int i, j, k;
 
     s->intensity = s->fintensity * (s->max - 1);
-    s->bg_color[3] = s->bgopacity * (s->max - 1);
+    s->bg_color[3] = s->bgopacity * 255;
     s->tint[0] = .5f * (s->ftint[0] + 1.f) * (s->size - 1);
     s->tint[1] = .5f * (s->ftint[1] + 1.f) * (s->size - 1);
 
