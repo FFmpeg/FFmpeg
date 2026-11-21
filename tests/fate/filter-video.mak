@@ -57,6 +57,11 @@ fate-filter-mcdeint-slow-edge: CMD = framecrc -auto_conversion_filters -flags bi
 FATE_FILTER-$(call FILTERFRAMECRC, MCDEINT TESTSRC, SNOW_ENCODER SCALE_FILTER) += fate-filter-mcdeint-slow
 fate-filter-mcdeint-slow: CMD = framecrc -auto_conversion_filters -flags bitexact -lavfi testsrc=s=128x2:r=25:d=1,mcdeint=mode=slow -frames:v 3
 
+# planes of 1 or 2 samples in width or height allow no wavelet step at all
+FATE_FILTER-$(call FILTERFRAMECRC, VAGUEDENOISER TESTSRC2 FORMAT) += fate-filter-vaguedenoiser-small-gray fate-filter-vaguedenoiser-small-yuv420p
+fate-filter-vaguedenoiser-small-gray: CMD = framecrc -flags bitexact -lavfi testsrc2=s=64x2:r=1:d=1,format=gray,vaguedenoiser -frames:v 1
+fate-filter-vaguedenoiser-small-yuv420p: CMD = framecrc -flags bitexact -lavfi testsrc2=s=4x4:r=1:d=1,format=yuv420p,vaguedenoiser -frames:v 1
+
 FATE_FILTER_SAMPLES-$(call FILTERDEMDEC, CODECVIEW, RM, RV40) += fate-filter-codecview-mvs
 fate-filter-codecview-mvs: CMD = framecrc -flags2 +export_mvs -i $(TARGET_SAMPLES)/real/spygames-2MB.rmvb -vf codecview=mv=pf+bf+bb -frames:v 60 -an
 
