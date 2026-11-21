@@ -444,6 +444,9 @@ static int check_candidate_ref(const VVCFrame *frame, const VVCRefPic *refp)
 {
     const VVCFrame *ref = refp->ref;
 
+    if (ref->sps != frame->sps)
+        return 0;
+
     if (refp->is_scaled) {
         const int max = FFMAX(8, frame->sps->min_cb_size_y);
         return frame->ref_width * 2 >= ref->ref_width &&
