@@ -557,6 +557,12 @@ static int config_input(AVFilterLink *inlink)
         av_assert0(0);
     }
 
+    if (inlink->w < bsize) {
+        av_log(ctx, AV_LOG_ERROR, "Video width %d is smaller than the "
+               "block size %d\n", inlink->w, bsize);
+        return AVERROR(EINVAL);
+    }
+
     s->pr_width  = inlink->w - (inlink->w - bsize) % s->step;
     s->pr_height = inlink->h - (inlink->h - bsize) % s->step;
     if (s->pr_width != inlink->w)
