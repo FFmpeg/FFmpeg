@@ -547,7 +547,8 @@ static int filter_slice(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
 
         *dst++ = *src++;
 
-        if (s->fl[i]) {
+        /* The SIMD functions process at least one block, whatever the width. */
+        if (s->fl[i] && s->planewidth[i] - 2 >= 16) {
             int w_asm = (s->planewidth[i] - 2) & ~15;
 
             s->fl[i](dst, src, in->linesize[i], w_asm);
