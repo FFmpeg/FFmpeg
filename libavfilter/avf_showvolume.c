@@ -191,6 +191,9 @@ static int config_output(AVFilterLink *outlink)
     AVFilterLink *inlink = outlink->src->inputs[0];
     int ch;
 
+    if (inlink->ch_layout.nb_channels > INT_MAX / (s->h + s->b))
+        return AVERROR(EINVAL);
+
     if (s->orientation) {
         outlink->h = s->w;
         outlink->w = s->h * inlink->ch_layout.nb_channels + (inlink->ch_layout.nb_channels - 1) * s->b;
