@@ -234,6 +234,8 @@ static void drawtext(AVFrame *pic, int x, int y, const char *txt, int o)
         int char_y, mask;
 
         if (o) { /* vertical orientation */
+            if (y + i * 10 + 8 > pic->height)
+                break;
             for (char_y = font_height - 1; char_y >= 0; char_y--) {
                 uint8_t *p = pic->data[0] + (y + i * 10) * pic->linesize[0] + x * 4;
                 for (mask = 0x80; mask; mask >>= 1) {
