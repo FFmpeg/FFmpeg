@@ -877,6 +877,12 @@ FATE_STEREO3D_ANAGLYPH := $(addprefix fate-filter-stereo3d-sbsl-, $(FATE_STEREO3
 $(FATE_STEREO3D_ANAGLYPH): CMD = framecrc -c:v pgmyuv -i $(SRC) -frames:v 5 -flags +bitexact -sws_flags +accurate_rnd+bitexact -vf scale,stereo3d=$(word 4, $(subst -, ,$(@))):$(word 5, $(subst -, ,$(@)))
 FATE_STEREO3D-$(call FILTERDEMDEC, SCALE STEREO3D, IMAGE2, PGMYUV) += $(FATE_STEREO3D_ANAGLYPH)
 
+# vflip negates the linesizes, so their sign changes with every frame
+FATE_STEREO3D_LINESIZE := abl-al abr-al
+FATE_STEREO3D_LINESIZE := $(addprefix fate-filter-stereo3d-linesize-, $(FATE_STEREO3D_LINESIZE))
+$(FATE_STEREO3D_LINESIZE): CMD = framecrc -c:v pgmyuv -i $(SRC) -frames:v 5 -flags +bitexact -vf "vflip=enable=mod(n\,2),stereo3d=$(word 5, $(subst -, ,$(@))):$(word 6, $(subst -, ,$(@)))"
+FATE_STEREO3D-$(call FILTERDEMDEC, STEREO3D VFLIP, IMAGE2, PGMYUV) += $(FATE_STEREO3D_LINESIZE)
+
 fate-filter-stereo3d: $(FATE_STEREO3D-yes)
 FATE_FILTER_VSYNTH-yes += $(FATE_STEREO3D-yes)
 
