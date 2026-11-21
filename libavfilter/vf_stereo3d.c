@@ -857,7 +857,7 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *inpicref)
             int b = (s->blanks) >> ((i == 1 || i == 2) ? s->vsub : 0);
 
             for (j = h; j < h + b; j++)
-                memset(oleft->data[i] + j * s->linesize[i], 0, s->linesize[i]);
+                memset(oleft->data[i] + j * oleft->linesize[i], 0, s->linesize[i]);
         }
         av_fallthrough;
     case SIDE_BY_SIDE_LR:
