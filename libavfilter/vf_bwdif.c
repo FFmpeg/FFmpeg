@@ -86,7 +86,7 @@ static int filter_slice(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
                 s->dsp.filter_edge(dst, prev, cur, next, td->w,
                                (y + 1) < td->h ? refs : -refs,
                                y > 0 ? -refs : refs,
-                               refs << 1, -(refs << 1),
+                               refs * 2, -(refs * 2),
                                td->parity ^ td->tff, clip_max,
                                (y < 2) || ((y + 3) > td->h) ? 0 : 1);
             } else if (s->dsp.filter_line3 && y + 2 < slice_end && y + 6 < td->h) {
@@ -96,8 +96,8 @@ static int filter_slice(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
                 y += 2;
             } else {
                 s->dsp.filter_line(dst, prev, cur, next, td->w,
-                               refs, -refs, refs << 1, -(refs << 1),
-                               3 * refs, -3 * refs, refs << 2, -(refs << 2),
+                               refs, -refs, refs * 2, -(refs * 2),
+                               3 * refs, -3 * refs, refs * 4, -(refs * 4),
                                td->parity ^ td->tff, clip_max);
             }
         } else {
