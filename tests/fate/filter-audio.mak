@@ -464,6 +464,20 @@ FATE_AFILTER-$(call FILTERFRAMECRC, ARESAMPLE SINE JOIN ATRIM CHANNELMAP CHANNEL
 FATE_AFILTER-$(call FILTERFRAMECRC, AVSYNCTEST ARESAMPLE NULL) += fate-filter-avsynctest-cycle
 fate-filter-avsynctest-cycle: CMD = framecrc -lavfi "avsynctest=s=64x48:fr=10:sr=8000:d=2:c=1:dl=4:p=1[a][v];[a]aresample;[v]null"
 
+# The third pair of HRIR channels has no entry in the map and has to be ignored.
+FATE_FILTER_HEADPHONE += fate-filter-headphone-multich
+fate-filter-headphone-multich: CMD = framecrc -auto_conversion_filters -filter_complex "aevalsrc=mod(n\,64)/128|-mod(n\,32)/64:d=0.1[in];aevalsrc=eq(n\,0)|0|0|eq(n\,0)|0|0:d=0.01[hrir];[in][hrir]headphone=FL|FR:gain=6:hrir=multich"
+
+# The third entry of the map has no pair of HRIR channels and has to be ignored.
+FATE_FILTER_HEADPHONE += fate-filter-headphone-multich-long-map
+fate-filter-headphone-multich-long-map: CMD = framecrc -auto_conversion_filters -filter_complex "aevalsrc=mod(n\,64)/128|-mod(n\,32)/64:d=0.1[in];aevalsrc=eq(n\,1)|0|0|eq(n\,0):d=0.01[hrir];[in][hrir]headphone=FC|FR|FL:gain=6:hrir=multich"
+
+# 36 of the 100 pairs of HRIR channels are beyond the 64 entries of the map.
+FATE_FILTER_HEADPHONE += fate-filter-headphone-multich-200ch
+fate-filter-headphone-multich-200ch: CMD = framecrc -auto_conversion_filters -filter_complex "aevalsrc=mod(n\,64)/128|-mod(n\,32)/64:d=0.1[in];anullsrc=cl=200C:d=0.01[hrir];[in][hrir]headphone=FL|FR:gain=6:hrir=multich"
+
+FATE_AFILTER-$(call FILTERFRAMECRC, ARESAMPLE AEVALSRC ANULLSRC HEADPHONE) += $(FATE_FILTER_HEADPHONE)
+
 FATE_AFILTER_API-$(CONFIG_AMIX_FILTER) += fate-filter-amix-pts
 fate-filter-amix-pts: libavfilter/tests/amix$(EXESUF)
 fate-filter-amix-pts: CMD = run libavfilter/tests/amix$(EXESUF)
