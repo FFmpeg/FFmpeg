@@ -485,6 +485,8 @@ static int convert_coeffs(AVFilterContext *ctx, AVFilterLink *inlink)
                 AVComplexFloat *fft_in_l = s->in_fft[0];
                 AVComplexFloat *fft_in_r = s->in_fft[1];
 
+                memset(fft_in_l, 0, n_fft * sizeof(*fft_in_l));
+                memset(fft_in_r, 0, n_fft * sizeof(*fft_in_r));
                 for (j = 0; j < len; j++) {
                     fft_in_l[j].re = ptr[j * 2    ] * gain_lin;
                     fft_in_r[j].re = ptr[j * 2 + 1] * gain_lin;
