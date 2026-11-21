@@ -496,7 +496,7 @@ static int convert_coeffs(AVFilterContext *ctx, AVFilterLink *inlink)
         } else {
             int I, N = ctx->inputs[1]->ch_layout.nb_channels;
 
-            for (k = 0; k < N / 2; k++) {
+            for (k = 0; k < FFMIN(N / 2, s->nb_irs); k++) {
                 int idx = av_channel_layout_index_from_channel(&inlink->ch_layout,
                                                               s->mapping[k]);
                 if (idx < 0)
