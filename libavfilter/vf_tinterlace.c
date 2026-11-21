@@ -363,7 +363,7 @@ void copy_picture_field(TInterlaceContext *tinterlace,
                 ptrdiff_t pref = src_linesize[plane];
                 ptrdiff_t mref = -pref;
                 if (h >= (lines - x))  mref = 0; // there is no line above
-                else if (h <= (1 + x)) pref = 0; // there is no line below
+                if (h <= (1 + x))      pref = 0; // there is no line below
 
                 tinterlace->lowpass_line(dstp, cols, srcp, mref, pref, clip_max);
                 dstp += dstp_linesize;
