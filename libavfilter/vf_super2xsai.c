@@ -68,7 +68,7 @@ static int super2xsai(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
     const int dst_linesize = out->linesize[0];
     const int width = in->width;
     const int height = in->height;
-    unsigned int x, y;
+    int x, y;
     uint32_t color[4][4];
     const uint8_t *src_line[4];
     const int bpp = s->bpp;
