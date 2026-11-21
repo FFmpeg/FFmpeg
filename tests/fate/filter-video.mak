@@ -706,6 +706,20 @@ fate-filter-tinterlace-merge-odd:   CMD = framecrc -lavfi testsrc2=s=64x18:r=4:d
 fate-filter-tinterlace-mergex2-odd: CMD = framecrc -lavfi testsrc2=s=64x18:r=4:d=1,format=yuv420p,crop=64:17:0:0:exact=1,tinterlace=mergex2,vflip
 fate-filter-tinterlace-pad-odd:     CMD = framecrc -lavfi testsrc2=s=64x18:r=4:d=1,format=yuv420p,crop=64:17:0:0:exact=1,tinterlace=pad,vflip
 
+tests/data/fieldhint.txt: TAG = GEN
+tests/data/fieldhint.txt: | tests/data
+	$(M)printf '0,0\n0,0 t\n0,0 b\n' > $@
+
+FIELDHINT = fieldhint=hint=$(subst :,\\\\:,$(TARGET_PATH))/tests/data/fieldhint.txt:mode=pattern
+# null prevents hflip from allocating its output through vflip.
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT CROP HFLIP NULL VFLIP FIELDHINT) += fate-filter-fieldhint-odd-height
+fate-filter-fieldhint-odd-height: tests/data/fieldhint.txt
+fate-filter-fieldhint-odd-height: CMD = framecrc -lavfi "testsrc2=s=64x64:r=3:d=1,format=yuv420p,crop=64:34:0:14,hflip,null,vflip,$(FIELDHINT),vflip"
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT FIELDHINT) += fate-filter-fieldhint-one-row
+fate-filter-fieldhint-one-row: tests/data/fieldhint.txt
+fate-filter-fieldhint-one-row: CMD = framecrc -lavfi "testsrc2=s=64x1:r=3:d=1,format=gray,$(FIELDHINT)"
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 TPAD) += fate-filter-tpad-add fate-filter-tpad-clone fate-filter-tpad-add-duration
 fate-filter-tpad-add:   CMD = framecrc -lavfi testsrc2=d=1:r=2,tpad=start=1:stop=3:color=gray
 fate-filter-tpad-clone: CMD = framecrc -lavfi testsrc2=d=1:r=2,tpad=start=1:stop=2:stop_mode=clone:color=black
