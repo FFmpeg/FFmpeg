@@ -35,6 +35,16 @@ fate-filter-yadif16: CMD = framecrc -ec 0 -flags bitexact -idct simple -i $(TARG
 
 FATE_FILTER_SAMPLES-yes += $(FATE_YADIF-yes)
 
+# 5 lines of 4:1:0 have 2 lines of chroma, the least that yadif can interpolate
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT CROP SETFIELD YADIF) += fate-filter-yadif-chroma-2-lines
+fate-filter-yadif-chroma-2-lines: CMD = framecrc -lavfi testsrc2=s=64x8:r=5:d=1,format=yuv410p,crop=16:5:4*n:0:exact=1,setfield=bff,yadif
+
+# 4 lines of 4:1:0 have 1 line of chroma, which yadif has to copy. They are
+# cropped out of the middle of a picture so that without this the lines
+# around them exist and the test fails in the same way in every build.
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT CROP SETFIELD YADIF) += fate-filter-yadif-chroma-1-line
+fate-filter-yadif-chroma-1-line: CMD = framecrc -lavfi testsrc2=s=64x24:r=5:d=1,format=yuv410p,crop=16:4:4*n:8,setfield=bff,yadif
+
 FATE_W3FDIF += fate-filter-w3fdif-simple
 fate-filter-w3fdif-simple: CMD = framecrc -flags bitexact -idct simple -i $(TARGET_SAMPLES)/mpeg2/mpeg2_field_encoding.ts -frames:v 30 -vf w3fdif=0
 
