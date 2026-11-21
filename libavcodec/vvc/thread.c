@@ -233,11 +233,10 @@ static void frame_thread_add_score(VVCContext *s, VVCFrameThread *ft,
 
 static void sheduled_done(VVCFrameThread *ft, atomic_int *scheduled)
 {
-    if (atomic_fetch_sub(scheduled, 1) == 1) {
-        ff_mutex_lock(&ft->lock);
+    ff_mutex_lock(&ft->lock);
+    if (atomic_fetch_sub(scheduled, 1) == 1)
         ff_cond_signal(&ft->cond);
-        ff_mutex_unlock(&ft->lock);
-    }
+    ff_mutex_unlock(&ft->lock);
 }
 
 static void progress_done(VVCProgressListener *_l, const int type)
