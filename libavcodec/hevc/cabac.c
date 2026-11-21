@@ -971,7 +971,7 @@ static int cabac_bypass_bits(CABACContext *c, int n)
             bytestream += CABAC_BITS / 8;
     }
 
-    if (x < r << n) {
+    if (n <= CABAC_BITS && x < r << n) {
         c->low = x % r;
         c->bytestream = bytestream;
         return x / r;
