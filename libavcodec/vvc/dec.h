@@ -64,10 +64,10 @@ typedef struct RefPicListTab {
 } RefPicListTab;
 
 typedef struct VVCWindow {
-    int16_t left_offset;
-    int16_t right_offset;
-    int16_t top_offset;
-    int16_t bottom_offset;
+    int left_offset;
+    int right_offset;
+    int top_offset;
+    int bottom_offset;
 } VVCWindow;
 
 typedef struct VVCFrame {
