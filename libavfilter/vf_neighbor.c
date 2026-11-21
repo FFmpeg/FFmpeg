@@ -268,6 +268,7 @@ static int filter_slice(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
         const int dstride = out->linesize[plane];
         const int height = s->planeheight[plane];
         const int width  = s->planewidth[plane];
+        const int right  = (width > 1) * bpc;
         const int slice_start = ff_slice_pos(height, jobnr, nb_jobs);
         const int slice_end = ff_slice_pos(height, jobnr + 1, nb_jobs);
         const uint8_t *src = (const uint8_t *)in->data[plane] + slice_start * stride;
@@ -285,9 +286,9 @@ static int filter_slice(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
                                              src,                                            src + 2 * bpc,
                                              src + ph * stride, src + 1 * bpc + ph * stride, src + 2 * bpc + ph * stride};
 
-            const uint8_t *coordinateslb[] = { src + 1 * bpc - nh * stride, src - nh * stride, src + 1 * bpc - nh * stride,
-                                               src + 1 * bpc,                                  src + 1 * bpc,
-                                               src + 1 * bpc + ph * stride, src + ph * stride, src + 1 * bpc + ph * stride};
+            const uint8_t *coordinateslb[] = { src + right - nh * stride, src - nh * stride, src + right - nh * stride,
+                                               src + right,                                  src + right,
+                                               src + right + ph * stride, src + ph * stride, src + right + ph * stride};
 
             const uint8_t *coordinatesrb[] = { src + (width - 2) * bpc - nh * stride, src + (width - 1) * bpc - nh * stride, src + (width - 2) * bpc - nh * stride,
                                                src + (width - 2) * bpc,                                                      src + (width - 2) * bpc,
