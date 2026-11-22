@@ -665,12 +665,16 @@ static int dvvideo_decode_frame(AVCodecContext *avctx, AVFrame *frame,
 
     /* Determine the codec's field order from the packet */
     if ( *vsc_pack == DV_VIDEO_CONTROL ) {
-        if (avctx->height == 720) {
+        if (sys->height == 720) {
             frame->flags &= ~AV_FRAME_FLAG_INTERLACED;
             frame->flags &= ~AV_FRAME_FLAG_TOP_FIELD_FIRST;
-        } else if (avctx->height == 1080) {
-            frame->flags |= AV_FRAME_FLAG_INTERLACED;
-            frame->flags |= AV_FRAME_FLAG_TOP_FIELD_FIRST * ((vsc_pack[3] & 0x40) == 0x40);
+        } else if (sys->height == 1080) {
+            /* SMPTE 370M has no interlace flag, progressive frames are
+             * coded as two fields and only signaled by the container */
+            if (avctx->field_order != AV_FIELD_PROGRESSIVE) {
+                frame->flags |= AV_FRAME_FLAG_INTERLACED;
+                frame->flags |= AV_FRAME_FLAG_TOP_FIELD_FIRST * ((vsc_pack[3] & 0x40) == 0x40);
+            }
         } else {
             frame->flags |= AV_FRAME_FLAG_INTERLACED * ((vsc_pack[3] & 0x10) == 0x10);
             frame->flags |= AV_FRAME_FLAG_TOP_FIELD_FIRST * !(vsc_pack[3] & 0x40);
