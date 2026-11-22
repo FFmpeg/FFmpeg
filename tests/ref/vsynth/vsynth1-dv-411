@@ -1,4 +1,4 @@
-a2a0d0c750707a1b8facbe6ebf3cc446 *tests/data/fate/vsynth1-dv-411.dv
+0bd663aafcacb9b154983d2924af1431 *tests/data/fate/vsynth1-dv-411.dv
 7200000 tests/data/fate/vsynth1-dv-411.dv
 4e294ecbb5ad48ce776fea99ef35d89e *tests/data/fate/vsynth1-dv-411.out.rawvideo
 stddev:    9.43 PSNR: 28.63 MAXDIFF:   84 bytes:  7603200/  7603200

@@ -41,6 +41,7 @@ enum DVPackType {
     DV_HEADER525     = 0x3f,  /* see dv_write_pack for important details on */
     DV_HEADER625     = 0xbf,  /* these two packs */
     DV_TIMECODE      = 0x13,
+    DV_BINARY_GROUP  = 0x14,
     DV_AUDIO_SOURCE  = 0x50,
     DV_AUDIO_CONTROL = 0x51,
     DV_AUDIO_RECDATE = 0x52,
@@ -51,6 +52,17 @@ enum DVPackType {
     DV_VIDEO_RECTIME = 0x63,
     DV_UNKNOWN_PACK  = 0xff,
 };
+
+static inline void ff_dv_write_ssyb_id(uint8_t *buf, int number, int first_half,
+                                       int apt, int ap3)
+{
+    /* AP3 in SSYBs 0 and 6, APT in 11, reserved elsewhere. */
+    int id = number == 0 || number == 6 ? ap3 : number == 11 ? apt : 7;
+
+    buf[0] = (first_half << 7) | (id << 4) | 0x0f;
+    buf[1] = 0xf0 | number;
+    buf[2] = 0xff;
+}
 
 /**
  * Check the display select mode of a VAUX source control pack for 16:9.

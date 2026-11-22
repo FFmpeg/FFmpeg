@@ -337,6 +337,35 @@ transcode(){
         run ffprobe${PROGSUF}${EXECSUF} -bitexact -threads $threads $ffprobe_opts $tencfile || return
 }
 
+dv_720p_sparse_audio(){
+    full="${outdir}/${test}-full.dv"
+    sparse="${outdir}/${test}-sparse.dv"
+    joined="${outdir}/${test}-joined.dv"
+    remuxed="${outdir}/${test}-remuxed.dv"
+    graph='testsrc2=s=960x720:r=24,format=yuv422p[out0]'
+    test "$keep" -ge 1 || cleanfiles="$cleanfiles $full $sparse $joined $remuxed"
+    for i in 1 2 3 4; do
+        graph="$graph;sine=r=48000:f=$((997*i)),aformat=sample_fmts=s16:channel_layouts=stereo[out$i]"
+    done
+    ffmpeg -f lavfi -i "$graph" -map 0 -frames:v 2 -c:v dvvideo -threads:v 1 \
+           -dct int -enc_time_base:v 1/50 -c:a pcm_s16le $FLAGS -f dv -y "$(target_path "$full")" || return
+    ffmpeg -i "$(target_path "$full")" -map 0:v -map 0:a:0 -map 0:a:1 -c copy \
+           $FLAGS -f dv -y "$(target_path "$sparse")" || return
+    cat "$full" "$sparse" > "$joined" || return
+    # In a second sparse pair, mark the first picture's two stereo pairs
+    # invalid without changing AF SIZE. The second picture is still empty.
+    seq=0
+    while test "$seq" -lt 24; do
+        aaux_mode=$((seq * 12000 + 6 * 80 + 5 + (1 - seq % 2) * 3 * 16 * 80))
+        patch_bytes "$sparse" "$aaux_mode" '\0037' || return
+        seq=$((seq + 1))
+    done
+    cat "$sparse" "$full" >> "$joined" || return
+    ffmpeg -i "$(target_path "$joined")" -map 0 -c copy $FLAGS -f dv \
+           -y "$(target_path "$remuxed")" || return
+    framecrc -i "$(target_path "$remuxed")" -map 0 -c copy
+}
+
 stream_demux(){
     src_fmt=$1
     srcfile=$2

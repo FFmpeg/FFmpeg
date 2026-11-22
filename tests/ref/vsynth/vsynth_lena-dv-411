@@ -1,4 +1,4 @@
-d7c8447eb7b5ff54109b6c789f099f55 *tests/data/fate/vsynth_lena-dv-411.dv
+660aa42911f0f9f6f58a18fb7ca40c31 *tests/data/fate/vsynth_lena-dv-411.dv
 7200000 tests/data/fate/vsynth_lena-dv-411.dv
 a2e4189e19c8b1d1f68c8a75db14041a *tests/data/fate/vsynth_lena-dv-411.out.rawvideo
 stddev:    2.87 PSNR: 38.96 MAXDIFF:   45 bytes:  7603200/  7603200

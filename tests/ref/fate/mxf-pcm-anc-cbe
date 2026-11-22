@@ -1,4 +1,4 @@
-48cd94e1c59f187995ef2d7b0bc6e22d *tests/data/fate/mxf-pcm-anc-cbe.mxf
+b01af2b25a2ac601d06b51215a025f16 *tests/data/fate/mxf-pcm-anc-cbe.mxf
 447533 tests/data/fate/mxf-pcm-anc-cbe.mxf
 #tb 0: 1001/30000
 #media_type 0: video
@@ -13,14 +13,14 @@
 #tb 2: 1001/30000
 #media_type 2: data
 #codec_id 2: smpte_436m_anc
-0,          0,          0,        1,   120000, 0x7fc9c8da
+0,          0,          0,        1,   120000, 0x8a1e6e9d
 1,          0,          0,     1602,    24030, 0x00000000
 2,          0,          0,        1,      136, 0x9d18224f
-0,          1,          1,        1,   120000, 0x7e5fe0a5
+0,          1,          1,        1,   120000, 0x88b48668
 2,          1,          1,        1,      492, 0x49e2e054
 1,       1602,       1602,     1601,    24015, 0x00000000
 1,       3203,       3203,     1602,    24030, 0x00000000
-0,          2,          2,        1,   120000, 0x3e20d97c
+0,          2,          2,        1,   120000, 0x48757f3f
 2,          2,          2,        1,        2, 0x00000000
 packet|stream_index=0|size=120000|pos=8192
 packet|stream_index=1|size=24030|pos=128512

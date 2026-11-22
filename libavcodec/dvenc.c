@@ -334,8 +334,7 @@ static const uint8_t dv100_qlevels[DV100_NUM_QLEVELS] = {
     DV100_MAKE_QLEVEL(11,2), // 20*4=80
     DV100_MAKE_QLEVEL(12,2), // 22*4=88
     DV100_MAKE_QLEVEL(13,2), // 24*4=96
-    // ...
-    DV100_MAKE_QLEVEL(15,3), // 52*8=416
+    DV100_MAKE_QLEVEL(14,2), // 28*4=112, coarsest step allowed by SMPTE 370M Table 26
 };
 
 static const int dv100_min_bias = 0;
@@ -637,12 +636,29 @@ static int dv100_actual_quantize(EncBlockInfo *b, int qlevel)
     return b->bit_size[0];
 }
 
+/* Unlink small AC coefficients and recalculate VLC costs, including EOB. */
+static int dv_prune_ac(EncBlockInfo *b, int threshold, int prev)
+{
+    int size = 4;
+
+    for (int k = b->next[prev]; k < 64; k = b->next[k]) {
+        if (b->mb[k] < threshold && b->mb[k] > -threshold) {
+            b->next[prev] = b->next[k];
+        } else {
+            size += dv_rl2vlc_size(k - prev - 1, b->mb[k]);
+            prev = k;
+        }
+    }
+    return size;
+}
+
 static inline void dv_guess_qnos_hd(EncBlockInfo *blks, int *qnos)
 {
     EncBlockInfo *b;
     int min_qlevel[5];
     int qlevels[5];
     int size[5];
+    int total = 0;
     int i, j;
     /* cache block sizes at hypothetical qlevels */
     uint16_t size_cache[5*8][DV100_NUM_QLEVELS] = {{0}};
@@ -769,13 +785,16 @@ static inline void dv_guess_qnos_hd(EncBlockInfo *blks, int *qnos)
 
     /* now do the actual quantization */
     for (i = 0; i < 5; i++) {
-        /* for each block */
         b = &blks[8*i];
-        size[i] = 0;
-        for (j = 0; j < 8; j++, b++) {
-            /* accumulate block size into macroblock */
-            size[i] += dv100_actual_quantize(b, qlevels[i]);
-        } /* for each block */
+        for (j = 0; j < 8; j++, b++)
+            total += dv100_actual_quantize(b, qlevels[i]);
+    }
+
+    /* the coarsest step can still overflow, drop small AC coefficients */
+    for (int a = 2; total > vs_total_ac_bits_hd; a += a) {
+        total = 0;
+        for (i = 0; i < 5 * 8; i++)
+            total += dv_prune_ac(&blks[i], a, 0);
     }
 }
 
@@ -836,18 +855,9 @@ static inline void dv_guess_qnos(EncBlockInfo *blks, int *qnos)
 
     for (a = 2; a == 2 || vs_total_ac_bits < size[0]; a += a) {
         b       = blks;
-        size[0] = 5 * 6 * 4; // EOB
-        for (j = 0; j < 6 * 5; j++, b++) {
-            prev = b->prev[0];
-            for (k = b->next[prev]; k < 64; k = b->next[k]) {
-                if (b->mb[k] < a && b->mb[k] > -a) {
-                    b->next[prev] = b->next[k];
-                } else {
-                    size[0] += dv_rl2vlc_size(k - prev - 1, b->mb[k]);
-                    prev     = k;
-                }
-            }
-        }
+        size[0] = 0;
+        for (j = 0; j < 6 * 5; j++, b++)
+            size[0] += dv_prune_ac(b, a, b->prev[0]);
     }
 }
 
@@ -1021,7 +1031,7 @@ static int dv_encode_video_segment(AVCodecContext *avctx, void *arg)
     return 0;
 }
 
-static inline int dv_write_pack(enum DVPackType pack_id, DVEncContext *c,
+static inline int dv_write_pack(enum DVPackType pack_id, DVEncContext *c, int apt,
                                 uint8_t *buf)
 {
     /*
@@ -1043,7 +1053,6 @@ static inline int dv_write_pack(enum DVPackType pack_id, DVEncContext *c,
      *      compression scheme (if any).
      */
     uint8_t aspect = 0;
-    int apt = (c->sys->pix_fmt == AV_PIX_FMT_YUV420P ? 0 : 1);
     int fs;
 
     if (c->avctx->height >= 720)
@@ -1063,7 +1072,7 @@ static inline int dv_write_pack(enum DVPackType pack_id, DVEncContext *c,
     case DV_HEADER625: /* packs in SMPTE314M -- they definitely look like ones */
         buf[1] =  0xf8       | /* reserved -- always 1 */
                  (apt & 0x07); /* APT: Track application ID */
-        buf[2] = (0    << 7) | /* TF1: audio data is 0 - valid; 1 - invalid */
+        buf[2] = (apt  << 7) | /* TF1: SMPTE video-only output has no audio */
                  (0x0f << 3) | /* reserved -- always 1 */
                  (apt & 0x07); /* AP1: Audio application ID */
         buf[3] = (0    << 7) | /* TF2: video data is 0 - valid; 1 - invalid */
@@ -1082,7 +1091,9 @@ static inline int dv_write_pack(enum DVPackType pack_id, DVEncContext *c,
         buf[3] = (3 << 6)           | /* reserved -- always 1 */
                  (c->sys->dsf << 5) | /*  system: 60fields/50fields */
                  c->sys->video_stype; /* signal type video compression */
-        buf[4] = 0xff;         /* VISC: 0xff -- no information */
+        /* SMPTE 314M: VISC unavailable. SMPTE 370M: 0 and reserved ones.
+         * IEC 61834: tuner category unavailable. */
+        buf[4] = apt ? 0x7f : 0xff;
         break;
     case DV_VIDEO_CONTROL:
         buf[1] = (0 << 6) |    /* Copy generation management (CGMS) 0 -- free */
@@ -1092,7 +1103,7 @@ static inline int dv_write_pack(enum DVPackType pack_id, DVEncContext *c,
         buf[3] = (1 << 7) |    /* frame/field flag 1 -- frame, 0 -- field */
                  fs       |    /* first/second field flag 0 -- field 2, 1 -- field 1 */
                  (1 << 5) |    /* frame change flag 0 -- same picture as before, 1 -- different */
-                 (1 << 4) |    /* 1 - interlaced, 0 - noninterlaced */
+                 (1 << 4) |    /* SD: interlaced; SMPTE 370M: reserved */
                  0xc;          /* reserved -- always b1100 */
         buf[4] = 0xff;         /* reserved -- always 1 */
         break;
@@ -1121,31 +1132,13 @@ static inline int dv_write_dif_id(enum DVSectionType t, uint8_t chan_num,
     return 3;
 }
 
-static inline int dv_write_ssyb_id(uint8_t syb_num, uint8_t fr, uint8_t *buf)
-{
-    if (syb_num == 0 || syb_num == 6) {
-        buf[0] = (fr << 7) | /* FR ID 1 - first half of each channel; 0 - second */
-                 (0  << 4) | /* AP3 (Subcode application ID) */
-                 0x0f;       /* reserved -- always 1 */
-    } else if (syb_num == 11) {
-        buf[0] = (fr << 7) | /* FR ID 1 - first half of each channel; 0 - second */
-                 0x7f;       /* reserved -- always 1 */
-    } else {
-        buf[0] = (fr << 7) | /* FR ID 1 - first half of each channel; 0 - second */
-                 (0  << 4) | /* APT (Track application ID) */
-                 0x0f;       /* reserved -- always 1 */
-    }
-    buf[1] = 0xf0 |            /* reserved -- always 1 */
-             (syb_num & 0x0f); /* SSYB number 0 - 11   */
-    buf[2] = 0xff;             /* reserved -- always 1 */
-    return 3;
-}
-
 static void dv_format_frame(DVEncContext *c, uint8_t *buf)
 {
     int chan, i, j, k;
     /* We work with 720p frames split in half. The odd half-frame is chan 2,3 */
     int chan_offset = 2*(c->sys->height == 720 && c->avctx->frame_num & 1);
+    /* Track application ID 0 for IEC 61834 and 1 for SMPTE 314M/370M. */
+    int apt = c->sys->pix_fmt != AV_PIX_FMT_YUV420P;
 
     for (chan = 0; chan < c->sys->n_difchan; chan++) {
         for (i = 0; i < c->sys->difseg_size; i++) {
@@ -1154,26 +1147,28 @@ static void dv_format_frame(DVEncContext *c, uint8_t *buf)
             /* DV header: 1DIF */
             buf += dv_write_dif_id(DV_SECT_HEADER, chan+chan_offset, i, 0, buf);
             buf += dv_write_pack((c->sys->dsf ? DV_HEADER625 : DV_HEADER525),
-                                 c, buf);
+                                 c, apt, buf);
             buf += 72; /* unused bytes */
 
-            /* DV subcode: 2DIFs */
+            /* DV subcode: 2DIFs, SSYB 0-5 and 6-11 */
             for (j = 0; j < 2; j++) {
                 buf += dv_write_dif_id(DV_SECT_SUBCODE, chan+chan_offset, i, j, buf);
-                for (k = 0; k < 6; k++)
-                    buf += dv_write_ssyb_id(k, (i < c->sys->difseg_size / 2), buf) + 5;
+                for (k = 0; k < 6; k++, buf += 8)
+                    ff_dv_write_ssyb_id(buf, j * 6 + k, i < c->sys->difseg_size / 2,
+                                        apt, apt);
                 buf += 29; /* unused bytes */
             }
 
-            /* DV VAUX: 3DIFS */
+            /* DV VAUX: 3DIFS, the VS and VSC packs are pack numbers 39 and 40
+             * in even DIF sequences, 0 and 1 in odd ones */
             for (j = 0; j < 3; j++) {
                 buf += dv_write_dif_id(DV_SECT_VAUX, chan+chan_offset, i, j, buf);
-                buf += dv_write_pack(DV_VIDEO_SOURCE,  c, buf);
-                buf += dv_write_pack(DV_VIDEO_CONTROL, c, buf);
-                buf += 7 * 5;
-                buf += dv_write_pack(DV_VIDEO_SOURCE,  c, buf);
-                buf += dv_write_pack(DV_VIDEO_CONTROL, c, buf);
-                buf += 4 * 5 + 2; /* unused bytes */
+                if (j == (i & 1 ? 0 : 2)) {
+                    uint8_t *pack = buf + (i & 1 ? 0 : 9 * 5);
+                    dv_write_pack(DV_VIDEO_SOURCE,  c, apt, pack);
+                    dv_write_pack(DV_VIDEO_CONTROL, c, apt, pack + 5);
+                }
+                buf += 15 * 5 + 2;
             }
 
             /* DV Audio/Video: 135 Video DIFs + 9 Audio DIFs */

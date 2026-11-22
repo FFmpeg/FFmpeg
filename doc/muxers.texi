@@ -1464,10 +1464,16 @@ versions audio is automatically packetized to 36000 byte (2000 sample) packets.
 @section dv
 DV (Digital Video) muxer.
 
-It accepts exactly one @samp{dvvideo} video stream and at most two
-@samp{pcm_s16} audio streams. More constraints are defined by the
-property of the video, which must correspond to a DV video supported
-profile, and on the framerate.
+It accepts exactly one @samp{dvvideo} video stream and optional stereo
+@samp{pcm_s16le} audio streams. The video profile determines the audio
+limit: one stereo pair for DV25, two for DVCPRO50, and four for DVCPRO HD.
+Audio must be 48 kHz except for 625/50 4:2:0, which also accepts 32 kHz
+and 44.1 kHz. Supplied PCM replaces any audio embedded in the video packets.
+
+When audio streams are supplied with 720p video, the first picture must
+carry DIF channels 0 and 1, and the pictures must alternate between the
+two channel pairs. With three or four stereo streams, the last audio from
+every stream requires both pictures of the final pair.
 
 @subsection Example
 Use @command{ffmpeg} to convert the input:

@@ -1,4 +1,4 @@
-25cc6c3dc0c29374eb57446c31023313 *tests/data/fate/vsynth2-dv-fhd.dv
+506ba90da3d204e607aff9b7cced7f08 *tests/data/fate/vsynth2-dv-fhd.dv
 28800000 tests/data/fate/vsynth2-dv-fhd.dv
 247449892bb8dbc5be8147c670981c66 *tests/data/fate/vsynth2-dv-fhd.out.rawvideo
 stddev:    1.16 PSNR: 46.83 MAXDIFF:   21 bytes:  7603200/  7603200

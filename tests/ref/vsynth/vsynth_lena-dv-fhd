@@ -1,4 +1,4 @@
-a8a1070929f5016c7cdc5074a6d5739d *tests/data/fate/vsynth_lena-dv-fhd.dv
+07ea30a1ee518c2f15ddbc3deafff58e *tests/data/fate/vsynth_lena-dv-fhd.dv
 28800000 tests/data/fate/vsynth_lena-dv-fhd.dv
 fba140abe1d417f829c3bf20657d220d *tests/data/fate/vsynth_lena-dv-fhd.out.rawvideo
 stddev:    1.03 PSNR: 47.80 MAXDIFF:   14 bytes:  7603200/  7603200

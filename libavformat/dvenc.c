@@ -39,38 +39,52 @@
 #include "libavutil/fifo.h"
 #include "libavutil/mathematics.h"
 #include "libavutil/intreadwrite.h"
+#include "libavutil/intmath.h"
 #include "libavutil/pixdesc.h"
 #include "libavutil/timecode.h"
 
-#define MAX_AUDIO_FRAME_SIZE 192000 // 1 second of 48khz 32-bit audio
+#define DV_AUDIO_FRAME_BYTES (4 * 1920) /* Maximum PCM bytes per stereo pair */
+#define DV_AUDIO_FIFO_LIMIT (100 * 48000 * 4) /* 100 seconds of stereo PCM at 48 kHz */
 
 typedef struct DVMuxContext {
     AVClass          *av_class;
     const AVDVProfile*  sys;           /* current DV profile, e.g.: 525/60, 625/50 */
-    int               n_ast;         /* number of stereo audio streams (up to 2) */
-    AVStream         *ast[4];        /* stereo audio streams */
+    int               n_ast;         /* number of stereo audio streams (up to 4) */
+    AVStream         *ast[4];        /* stereo audio streams, one per DIF channel */
     AVFifo           *audio_data[4]; /* FIFO for storing excessive amounts of PCM */
-    int               frames;        /* current frame number */
+    int               frames;        /* number of DV frames written */
+    int               smpte;         /* SMPTE 314M/370M (APT != 0) or IEC 61834 data layout */
     int64_t           start_time;    /* recording start time */
-    int               has_audio;     /* frame under construction has audio */
-    int               has_video;     /* frame under construction has video */
-    uint8_t           frame_buf[DV_MAX_FRAME_SIZE]; /* frame under construction */
+    int               has_video;     /* number of queued video frames */
+    int               pair_phase;    /* initial 720p picture: 0 for channels 0-1, 1 for 2-3 */
+    uint8_t           frame_buf[DV_MAX_FRAME_SIZE]; /* queued video frames */
+    uint8_t           pcm[DV_AUDIO_FRAME_BYTES]; /* linearized PCM for one DIF channel */
     AVTimecode        tc;            /* timecode context */
 } DVMuxContext;
 
-static const int dv_aaux_packs_dist[12][9] = {
-    { 0xff, 0xff, 0xff, 0x50, 0x51, 0x52, 0x53, 0xff, 0xff },
-    { 0x50, 0x51, 0x52, 0x53, 0xff, 0xff, 0xff, 0xff, 0xff },
-    { 0xff, 0xff, 0xff, 0x50, 0x51, 0x52, 0x53, 0xff, 0xff },
-    { 0x50, 0x51, 0x52, 0x53, 0xff, 0xff, 0xff, 0xff, 0xff },
-    { 0xff, 0xff, 0xff, 0x50, 0x51, 0x52, 0x53, 0xff, 0xff },
-    { 0x50, 0x51, 0x52, 0x53, 0xff, 0xff, 0xff, 0xff, 0xff },
-    { 0xff, 0xff, 0xff, 0x50, 0x51, 0x52, 0x53, 0xff, 0xff },
-    { 0x50, 0x51, 0x52, 0x53, 0xff, 0xff, 0xff, 0xff, 0xff },
-    { 0xff, 0xff, 0xff, 0x50, 0x51, 0x52, 0x53, 0xff, 0xff },
-    { 0x50, 0x51, 0x52, 0x53, 0xff, 0xff, 0xff, 0xff, 0xff },
-    { 0xff, 0xff, 0xff, 0x50, 0x51, 0x52, 0x53, 0xff, 0xff },
-    { 0x50, 0x51, 0x52, 0x53, 0xff, 0xff, 0xff, 0xff, 0xff },
+/* AAUX packs, IEC 61834 main area: source, source control, rec date, rec time */
+static const uint8_t dv_aaux_packs_iec[2][9] = {
+    { 0xff, 0xff, 0xff, 0x50, 0x51, 0x52, 0x53, 0xff, 0xff }, /* even DIF sequence */
+    { 0x50, 0x51, 0x52, 0x53, 0xff, 0xff, 0xff, 0xff, 0xff }, /* odd DIF sequence */
+};
+
+/* AAUX packs, SMPTE 314M Table 15 and 370M Table 18, the others are reserved */
+static const uint8_t dv_aaux_packs_smpte[2][9] = {
+    { 0xff, 0xff, 0xff, 0x50, 0x51, 0xff, 0xff, 0xff, 0xff },
+    { 0x50, 0x51, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff },
+};
+
+/* Subcode packs per SSYB number */
+static const uint8_t dv_ssyb_packs_iec[2][12] = {
+    { 0x13, 0x13, 0x13, 0x13, 0x13, 0x13, 0x13, 0x13, 0x13, 0x13, 0x13, 0x13 }, /* first half */
+    { 0x13, 0x62, 0x63, 0x13, 0x62, 0x63, 0x13, 0x62, 0x63, 0x13, 0x62, 0x63 }, /* second half */
+};
+
+/* SMPTE 314M Table 9 and 370M Table 10, plus a time code pack in the
+ * reserved SSYB 0 and 6, the only ones Apple and older readers look at */
+static const uint8_t dv_ssyb_packs_smpte[2][12] = {
+    { 0x13, 0xff, 0xff, 0x13, 0x14, 0x13, 0x13, 0xff, 0xff, 0x13, 0x14, 0x13 },
+    { 0x13, 0xff, 0xff, 0x13, 0xff, 0xff, 0x13, 0xff, 0xff, 0x13, 0xff, 0xff },
 };
 
 static void brktimegm(time_t secs, struct tm *tm)
@@ -83,70 +97,64 @@ static void brktimegm(time_t secs, struct tm *tm)
 
 static int dv_audio_frame_size(const AVDVProfile* sys, int frame, int sample_rate)
 {
-    if ((sys->time_base.den == 25 || sys->time_base.den == 50) && sys->time_base.num == 1) {
-        if      (sample_rate == 32000) return 1280;
-        else if (sample_rate == 44100) return 1764;
-        else                           return 1920;
-    }
+    if (sys->dsf)
+        return sample_rate / 25;
 
     av_assert0(sample_rate == 48000);
 
-    return sys->audio_samples_dist[frame % (sizeof(sys->audio_samples_dist) /
-                                            sizeof(sys->audio_samples_dist[0]))];
+    return sys->audio_samples_dist[frame % FF_ARRAY_ELEMS(sys->audio_samples_dist)];
 }
 
-static int dv_write_pack(enum DVPackType pack_id, DVMuxContext *c, uint8_t* buf, int channel, int seq)
+static void dv_write_audio_source(const DVMuxContext *c, uint8_t *buf,
+                                  int sample_rate, int samples, int second_half)
+{
+    int audio_type = sample_rate == 32000 ? 2 : sample_rate == 44100;
+
+    buf[0] = DV_AUDIO_SOURCE;
+    buf[1] = ((audio_type == 1) << 7) | /* 44.1 kHz is unlocked */
+             (1 << 6) | /* reserved */
+             (samples - c->sys->audio_min_samples[audio_type]);
+    buf[2] = (c->smpte << 4) | /* IEC pair bit, reserved in SMPTE */
+             second_half;      /* first or second channel */
+    buf[3] = (3 << 6) | (c->sys->dsf << 5) |
+             (DV_PROFILE_IS_HD(c->sys) ? 3 : c->sys->video_stype ? 2 : 0);
+    buf[4] = (3 << 6) | (audio_type << 3); /* 16-bit linear audio */
+}
+
+static void dv_write_pack(enum DVPackType pack_id, DVMuxContext *c, uint8_t *buf,
+                          uint32_t timecode)
 {
     struct tm tc;
     time_t ct;
-    uint32_t timecode;
-    int audio_type = 0;
 
     buf[0] = (uint8_t)pack_id;
     switch (pack_id) {
     case DV_TIMECODE:
-        timecode  = av_timecode_get_smpte_from_framenum(&c->tc, c->frames);
-        timecode |= 1<<23 | 1<<15 | 1<<7 | 1<<6; // biphase and binary group flags
         AV_WB32(buf + 1, timecode);
         break;
-    case DV_AUDIO_SOURCE:  /* AAUX source pack */
-        if (c->ast[channel]->codecpar->sample_rate == 44100) {
-            audio_type = 1;
-        } else if (c->ast[channel]->codecpar->sample_rate == 32000)
-            audio_type = 2;
-        buf[1] = (1 << 7) | /* locked mode -- SMPTE only supports locked mode */
-                 (1 << 6) | /* reserved -- always 1 */
-                 (dv_audio_frame_size(c->sys, c->frames, c->ast[channel]->codecpar->sample_rate) -
-                  c->sys->audio_min_samples[audio_type]);
-                            /* # of samples      */
-        buf[2] = (0 << 7) | /* multi-stereo      */
-                 (0 << 5) | /* #of audio channels per block: 0 -- 1 channel */
-                 (0 << 4) | /* pair bit: 0 -- one pair of channels */
-                 (seq >= c->sys->difseg_size/2); /* audio mode (1st or 2nd channel) */
-        buf[3] = (1 << 7) | /* res               */
-                 (1 << 6) | /* multi-language flag */
-                 (c->sys->dsf << 5) | /*  system: 60fields/50fields */
-                 (DV_PROFILE_IS_HD(c->sys) ? 0x3 : c->sys->video_stype ? 2 : 0); /* stype */
-        buf[4] = (1 << 7) | /* emphasis: 1 -- off */
-                 (0 << 6) | /* emphasis time constant: 0 -- reserved */
-                 (audio_type << 3) | /* frequency: 0 -- 48kHz, 1 -- 44,1kHz, 2 -- 32kHz */
-                  0;        /* quantization: 0 -- 16-bit linear, 1 -- 12-bit nonlinear */
-
+    case DV_BINARY_GROUP:
+        AV_WB32(buf + 1, 0);
         break;
     case DV_AUDIO_CONTROL:
-        buf[1] = (0 << 6) | /* copy protection: 0 -- unrestricted */
-                 (1 << 4) | /* input source: 1 -- digital input */
-                 (3 << 2) | /* compression: 3 -- no information */
-                  0;        /* misc. info/SMPTE emphasis off */
+        if (c->smpte) {
+            buf[1] = (0 << 6) | /* copy protection: 0 -- unrestricted */
+                     0x3c     | /* reserved -- always 1 */
+                      0;        /* EFC: 0 -- emphasis off */
+        } else {
+            buf[1] = (0 << 6) | /* copy protection: 0 -- unrestricted */
+                     (1 << 4) | /* input source: 1 -- digital input */
+                     (3 << 2) | /* compression: 3 -- no information */
+                      3;        /* source situation: 3 -- no information */
+        }
         buf[2] = (1 << 7) | /* recording start point: 1 -- no */
                  (1 << 6) | /* recording end point: 1 -- no */
-                 (1 << 3) | /* recording mode: 1 -- original */
-                  7;
+                 (1 << 3) | /* IEC recording mode: original; SMPTE reserved */
+                  7;        /* IEC insert channel: none; SMPTE reserved */
         buf[3] = (1 << 7) | /* direction: 1 -- forward */
-                 (c->sys->pix_fmt == AV_PIX_FMT_YUV420P ? 0x20 : /* speed */
-                                                       c->sys->ltc_divisor * 4);
-        buf[4] = (1 << 7) | /* reserved -- always 1 */
-                  0x7f;     /* genre category */
+                 (!c->smpte ? 0x20 :         /* speed: normal */
+                  c->sys->dsf ? 100 : 120);  /* speed: 100/100 or 120/120 */
+        buf[4] = (1 << 7) | /* reserved in both layouts */
+                  0x7f;     /* IEC genre category; SMPTE reserved */
         break;
     case DV_AUDIO_RECDATE:
     case DV_VIDEO_RECDATE:  /* VAUX recording date */
@@ -158,7 +166,7 @@ static int dv_write_pack(enum DVPackType pack_id, DVMuxContext *c, uint8_t* buf,
         buf[2] = (3 << 6) | /* reserved -- always 1 */
                  ((tc.tm_mday / 10) << 4) | /* Tens of day */
                  (tc.tm_mday % 10);         /* Units of day */
-        buf[3] = /* we set high 4 bits to 0, shouldn't we set them to week? */
+        buf[3] = (tc.tm_wday << 5) |          /* Day of week */
                  ((tc.tm_mon / 10) << 4) |    /* Tens of month */
                  (tc.tm_mon  % 10);           /* Units of month */
         buf[4] = (((tc.tm_year % 100) / 10) << 4) | /* Tens of year */
@@ -184,80 +192,194 @@ static int dv_write_pack(enum DVPackType pack_id, DVMuxContext *c, uint8_t* buf,
     default:
         buf[1] = buf[2] = buf[3] = buf[4] = 0xff;
     }
-    return 5;
 }
 
-static void dv_inject_audio(DVMuxContext *c, int channel, uint8_t* frame_ptr)
+static void dv_inject_audio(DVMuxContext *c, int channel, int difchan, uint8_t* frame_ptr, int size)
 {
-    int i, j, d, of, size;
-    size = 4 * dv_audio_frame_size(c->sys, c->frames, c->ast[channel]->codecpar->sample_rate);
-    frame_ptr += channel * c->sys->difseg_size * 150 * 80;
-    for (i = 0; i < c->sys->difseg_size; i++) {
-        frame_ptr += 6 * 80; /* skip DIF segment header */
-        for (j = 0; j < 9; j++) {
-            dv_write_pack(dv_aaux_packs_dist[i][j], c, &frame_ptr[3], channel, i);
-            for (d = 8; d < 80; d+=2) {
-                of = c->sys->audio_shuffle[i][j] + (d - 8)/2 * c->sys->audio_stride;
-                if (of*2 >= size)
-                    continue;
+    const uint8_t (*packs)[9] = c->smpte ? dv_aaux_packs_smpte : dv_aaux_packs_iec;
+    int stride = 2 * c->sys->audio_stride;
 
-                // FIXME: maybe we have to admit that DV is a big-endian PCM
-                av_fifo_peek(c->audio_data[channel], frame_ptr + d, 2, of * 2);
-                FFSWAP(uint8_t, frame_ptr[d], frame_ptr[d + 1]);
+    /* dv_write_frame() has already checked that the entire unit is ready. */
+    av_assert0(size <= DV_AUDIO_FRAME_BYTES);
+    if (size)
+        av_fifo_peek(c->audio_data[channel], c->pcm, size, 0);
+
+    frame_ptr += difchan * c->sys->difseg_size * 150 * 80;
+    for (int i = 0; i < c->sys->difseg_size; i++) {
+        if (c->smpte)
+            frame_ptr[5] = (frame_ptr[5] & 0x7f) | (!size << 7); /* TF1 */
+        frame_ptr += 6 * 80; /* skip DIF segment header */
+        for (int j = 0; j < 9; j++, frame_ptr += 16 * 80) {
+            int offset = 2 * c->sys->audio_shuffle[i][j];
+
+            /* Clear the old AAUX and PCM, including unused sample words. */
+            memset(frame_ptr + 3, 0xff, 77);
+            if (!size)
+                continue;
+
+            if (packs[i & 1][j] == DV_AUDIO_SOURCE)
+                dv_write_audio_source(c, frame_ptr + 3, c->ast[channel]->codecpar->sample_rate,
+                                      size / 4, i >= c->sys->difseg_size / 2);
+            else
+                dv_write_pack(packs[i & 1][j], c, frame_ptr + 3, 0);
+            for (int d = 8; d < 80 && offset < size; d += 2, offset += stride) {
+                unsigned sample = AV_RL16(c->pcm + offset);
+
+                AV_WB16(frame_ptr + d, sample == 0x8000 ? 0x8001 : sample);
             }
-            frame_ptr += 16 * 80; /* 15 Video DIFs + 1 Audio DIF */
         }
     }
 }
 
-static void dv_inject_metadata(DVMuxContext *c, uint8_t* frame)
+static void dv_inject_metadata(DVMuxContext *c, uint8_t *frame, int frame_num)
 {
+    const uint8_t (*ssyb_packs)[12] = c->smpte ? dv_ssyb_packs_smpte : dv_ssyb_packs_iec;
+    uint32_t timecode = av_timecode_get_smpte_from_framenum(&c->tc, frame_num);
     int j, k;
     uint8_t* buf;
-    int seq = 0;
+    int seq;
 
-    for (buf = frame; buf < frame + c->sys->frame_size; buf += 150 * 80, seq++) {
-        /* DV subcode: 2nd and 3d DIFs */
-        for (j = 80; j < 80 * 3; j += 80) {
-            for (k = 6; k < 6 * 8; k += 8)
-                dv_write_pack(DV_TIMECODE, c, &buf[j+k], 0, seq);
+    if (c->smpte)
+        /* LTC polarity correction, with zero binary groups (ST 12-1 9.2.3). */
+        timecode |= (1U ^ (av_popcount(timecode) & 1)) << (c->sys->dsf ? 7 : 23);
+    else /* IEC 61834-4 title time code: BF, reserved bits and the PAL arbitrary bit. */
+        timecode |= 1U<<31 | c->sys->dsf<<30 | 1<<23 | 1<<15 | 1<<7 | 1<<6;
 
-            if (((long)(buf-frame)/(c->sys->frame_size/(c->sys->difseg_size*c->sys->n_difchan))%c->sys->difseg_size) > 5) { /* FIXME: is this really needed ? */
-                dv_write_pack(DV_VIDEO_RECDATE, c, &buf[j+14], 0, seq);
-                dv_write_pack(DV_VIDEO_RECTIME, c, &buf[j+22], 0, seq);
-                dv_write_pack(DV_VIDEO_RECDATE, c, &buf[j+38], 0, seq);
-                dv_write_pack(DV_VIDEO_RECTIME, c, &buf[j+46], 0, seq);
+    for (buf = frame; buf < frame + c->sys->frame_size; buf += 150 * 80) {
+        int rebuild = c->smpte && (buf[7] & 0x80); /* TF3 */
+        int second_half;
+
+        seq = (buf[1] >> 4) % c->sys->difseg_size;
+        second_half = seq >= c->sys->difseg_size / 2;
+
+        /* DV subcode: 2nd and 3d DIFs, SSYB 0-5 and 6-11 */
+        for (j = 0; j < 2; j++) {
+            uint8_t *block = buf + 80 * (j + 1);
+
+            if (rebuild) {
+                block[0] = DV_SECT_SUBCODE;
+                block[1] = buf[1];
+                block[2] = j;
+                memset(block + 51, 0xff, 29); /* reserved */
+            }
+            for (k = 0; k < 6; k++) {
+                int number = j * 6 + k;
+                uint8_t *ssyb = block + 3 + 8 * k;
+
+                if (c->smpte)
+                    ff_dv_write_ssyb_id(ssyb, number, !second_half, buf[4] & 7, buf[7] & 7);
+                else /* Number IEC SSYBs by slot, including blank IDs. */
+                    ssyb[1] = (ssyb[1] & 0xf0) | number;
+                dv_write_pack(ssyb_packs[second_half][number], c, ssyb + 3, timecode);
             }
         }
+        if (rebuild)
+            buf[7] &= 0x7f;
 
-        /* DV VAUX: 4th, 5th and 6th 3DIFs */
-        for (j = 80*3 + 3; j < 80*6; j += 80) {
-            dv_write_pack(DV_VIDEO_RECDATE, c, &buf[j+5* 2], 0, seq);
-            dv_write_pack(DV_VIDEO_RECTIME, c, &buf[j+5* 3], 0, seq);
-            dv_write_pack(DV_VIDEO_RECDATE, c, &buf[j+5*11], 0, seq);
-            dv_write_pack(DV_VIDEO_RECTIME, c, &buf[j+5*12], 0, seq);
+        /* DV VAUX: IEC 61834 main area, after the VS and VSC packs */
+        if (!c->smpte) {
+            uint8_t *p = seq & 1 ? &buf[80 * 3 + 3 + 5 * 2] : &buf[80 * 5 + 3 + 5 * 11];
+            dv_write_pack(DV_VIDEO_RECDATE, c, p,     0);
+            dv_write_pack(DV_VIDEO_RECTIME, c, p + 5, 0);
         }
     }
+}
+
+static int dv_init_timecode(AVFormatContext *s)
+{
+    DVMuxContext *dvc = s->priv_data;
+    AVDictionaryEntry *tcr = av_dict_get(s->metadata, "timecode", NULL, 0);
+    AVRational rate;
+
+    /* Interpret metadata and -timecode at the video rate, as before. */
+    rate.num = dvc->sys->ltc_divisor;
+    rate.den = 1;
+    if (!tcr) { // no global timecode, look into the streams
+        int i;
+        for (i = 0; i < s->nb_streams; i++) {
+            tcr = av_dict_get(s->streams[i]->metadata, "timecode", NULL, 0);
+            if (tcr)
+                break;
+        }
+    }
+    if (tcr && av_timecode_init_from_string(&dvc->tc, rate, tcr->value, s) >= 0) {
+        /* Both pictures carry the same LTC label without a field bit. */
+        if (dvc->sys->height == 720) {
+            if (dvc->tc.start & 1)
+                av_log(s, AV_LOG_WARNING, "Rounding 720p timecode down to picture-pair precision.\n");
+            dvc->tc.start &= ~1;
+        }
+        return 0;
+    }
+    return av_timecode_init(&dvc->tc, rate, 0, 0, s);
 }
 
 /*
  * The following 3 functions constitute our interface to the world
  */
 
-static int dv_assemble_frame(AVFormatContext *s,
-                             DVMuxContext *c, AVStream* st,
-                             const uint8_t *data, int data_size, uint8_t **frame)
+/* Write the frame once every participating DIF channel has enough audio. */
+static int dv_write_frame(AVFormatContext *s, DVMuxContext *c, uint8_t *frame)
 {
-    int i, reqasize;
+    /* 720p frames carry DIF channels 0-1 or 2-3 */
+    int is_720p = c->sys->height == 720;
+    int first_chan = is_720p && !(frame[1] & 0x04) ? 2 : 0;
+    int end_chan = FFMIN(first_chan + c->sys->n_difchan, c->n_ast);
+    /* Audio and time code span two 720p pictures (SMPTE 370M 3.1.4). */
+    int audio_frame = is_720p ? (c->frames + c->pair_phase) / 2 : c->frames;
+    int sizes[FF_ARRAY_ELEMS(c->ast)] = { 0 };
 
-    *frame = &c->frame_buf[0];
+    for (int i = first_chan; i < end_chan; i++) {
+        sizes[i] = 4 * dv_audio_frame_size(c->sys, audio_frame, c->ast[i]->codecpar->sample_rate);
+        if (av_fifo_can_read(c->audio_data[i]) < sizes[i])
+            return 0;
+    }
+
+    c->smpte = !!(frame[4] & 0x07); /* APT */
+    dv_inject_metadata(c, frame, is_720p ? 2 * audio_frame : audio_frame);
+    if (c->n_ast) {
+        for (int i = 0; i < c->sys->n_difchan; i++) {
+            int channel = first_chan + i;
+            int audio_size = sizes[channel];
+
+            dv_inject_audio(c, channel, i, frame, audio_size);
+            if (audio_size)
+                av_fifo_drain2(c->audio_data[channel], audio_size);
+        }
+    }
+
+    avio_write(s->pb, frame, c->sys->frame_size);
+
+    c->frames++;
+    return 1;
+}
+
+static int dv_write_packet(AVFormatContext *s, AVPacket *pkt)
+{
+    DVMuxContext *c = s->priv_data;
+    AVStream *st = s->streams[pkt->stream_index];
+    const uint8_t *data = pkt->data;
+    int data_size = pkt->size;
+    /* 720p audio frames span two video frames, so allow one more to be
+     * queued while waiting for the audio */
+    int max_video = c->sys->height == 720 ? 2 : 1;
+    int i, ret;
+
+    /* A rejected second-picture start must also block buffered packets. */
+    if (c->n_ast && c->pair_phase == 1)
+        return AVERROR_INVALIDDATA;
 
     switch (st->codecpar->codec_type) {
     case AVMEDIA_TYPE_VIDEO:
         /* FIXME: we have to have more sensible approach than this one */
-        if (c->has_video) {
+        if (c->has_video == max_video) {
             av_log(s, AV_LOG_ERROR, "Can't process DV frame #%d. Insufficient audio data or severe sync problem.\n", c->frames);
             return AVERROR(EINVAL);
+        }
+        if (c->sys->height == 720 && c->pair_phase < 0) {
+            const AVDVProfile *coded = av_dv_frame_profile(NULL, data, data_size);
+            if (coded && coded->height == 720 && coded->frame_size == data_size)
+                c->sys = coded;
         }
         if (data_size != c->sys->frame_size) {
             av_log(s, AV_LOG_ERROR, "Unexpected frame size, %d != %d\n",
@@ -265,45 +387,48 @@ static int dv_assemble_frame(AVFormatContext *s,
             return AVERROR(ENOSYS);
         }
 
-        memcpy(*frame, data, c->sys->frame_size);
-        c->has_video = 1;
+        if (c->sys->height == 720) {
+            int phase = !(data[1] & 0x04);
+            if (c->pair_phase < 0) {
+                if (phase && c->n_ast) {
+                    c->pair_phase = phase;
+                    av_log(s, AV_LOG_ERROR, "A second-picture 720p start with supplied audio requires timestamp alignment.\n");
+                    return AVERROR_INVALIDDATA;
+                }
+                ret = dv_init_timecode(s);
+                if (ret < 0)
+                    return ret;
+                c->pair_phase = phase;
+            }
+            /* Audio replacement needs alternating pairs and a first-picture start. */
+            if (c->n_ast && phase != ((c->frames + c->has_video) & 1)) {
+                av_log(s, AV_LOG_ERROR, "Nonalternating 720p DIF channel pairs cannot be muxed with audio.\n");
+                return AVERROR_INVALIDDATA;
+            }
+        }
+
+        memcpy(c->frame_buf + c->has_video * c->sys->frame_size, data, c->sys->frame_size);
+        c->has_video++;
         break;
     case AVMEDIA_TYPE_AUDIO:
         for (i = 0; i < c->n_ast && st != c->ast[i]; i++);
 
-          /* FIXME: we have to have more sensible approach than this one */
-        if (av_fifo_can_write(c->audio_data[i]) < data_size) {
+        ret = av_fifo_write(c->audio_data[i], data, data_size);
+        if (ret == AVERROR(ENOSPC)) {
             av_log(s, AV_LOG_ERROR, "Can't process DV frame #%d. Insufficient video data or severe sync problem.\n", c->frames);
             return AVERROR(EINVAL);
         }
-        av_fifo_write(c->audio_data[i], data, data_size);
-
-        reqasize = 4 * dv_audio_frame_size(c->sys, c->frames, st->codecpar->sample_rate);
-
-        /* Let us see if we've got enough audio for one DV frame. */
-        c->has_audio |= ((reqasize <= av_fifo_can_read(c->audio_data[i])) << i);
-
+        if (ret < 0)
+            return ret;
         break;
     default:
         break;
     }
 
-    /* Let us see if we have enough data to construct one DV frame. */
-    if (c->has_video == 1 && c->has_audio + 1 == 1 << c->n_ast) {
-        dv_inject_metadata(c, *frame);
-        c->has_audio = 0;
-        for (i=0; i < c->n_ast; i++) {
-            dv_inject_audio(c, i, *frame);
-            reqasize = 4 * dv_audio_frame_size(c->sys, c->frames, c->ast[i]->codecpar->sample_rate);
-            av_fifo_drain2(c->audio_data[i], reqasize);
-            c->has_audio |= ((reqasize <= av_fifo_can_read(c->audio_data[i])) << i);
-        }
-
-        c->has_video = 0;
-
-        c->frames++;
-
-        return c->sys->frame_size;
+    /* Let us see if we have enough data to construct DV frames. */
+    while (c->has_video && dv_write_frame(s, c, c->frame_buf)) {
+        if (--c->has_video)
+            memmove(c->frame_buf, c->frame_buf + c->sys->frame_size, c->sys->frame_size);
     }
 
     return 0;
@@ -313,14 +438,7 @@ static int dv_init_mux(AVFormatContext* s)
 {
     DVMuxContext *c = s->priv_data;
     AVStream *vst = NULL;
-    int i;
-
-    if (s->nb_streams > 5) {
-        av_log(s, AV_LOG_ERROR,
-               "Invalid number of streams %d, the muxer supports at most 1 video channel and 4 audio channels.\n",
-               s->nb_streams);
-        return AVERROR_INVALIDDATA;
-    }
+    int i, max_ast;
 
     /* We have to sort out where audio and where video stream is */
     for (i=0; i<s->nb_streams; i++) {
@@ -340,9 +458,8 @@ static int dv_init_mux(AVFormatContext* s)
             vst = st;
             break;
         case AVMEDIA_TYPE_AUDIO:
-            if (c->n_ast > 1) {
-                av_log(s, AV_LOG_ERROR,
-                       "More than two audio streams found, at most 2 are accepted.\n");
+            if (c->n_ast == FF_ARRAY_ELEMS(c->ast)) {
+                av_log(s, AV_LOG_ERROR, "Too many DV audio streams.\n");
                 return AVERROR_INVALIDDATA;
             }
             /* Some checks -- DV format is very picky about its incoming streams */
@@ -380,8 +497,11 @@ static int dv_init_mux(AVFormatContext* s)
         return AVERROR_INVALIDDATA;
     }
 
+    /* A container time base need not be the coded picture rate. */
     c->sys = av_dv_codec_profile2(vst->codecpar->width, vst->codecpar->height,
-                                  vst->codecpar->format, vst->time_base);
+                                vst->codecpar->format,
+                                vst->codecpar->framerate.num ? av_inv_q(vst->codecpar->framerate) :
+                                vst->avg_frame_rate.num ? av_inv_q(vst->avg_frame_rate) : vst->time_base);
     if (!c->sys) {
         av_log(s, AV_LOG_ERROR,
                "Could not find a valid video profile for size:%dx%d format:%s tb:%d%d\n",
@@ -391,9 +511,11 @@ static int dv_init_mux(AVFormatContext* s)
         return AVERROR_INVALIDDATA;
     }
 
-    if ((c->sys->time_base.den != 25 && c->sys->time_base.den != 50) || c->sys->time_base.num != 1) {
-        for (i = 0; i < 2; i++) {
-            if (c->ast[i] && c->ast[i]->codecpar->sample_rate != 48000) {
+    /* SMPTE profiles require 48kHz, other IEC sample rates are only
+     * supported for 625/50 4:2:0 */
+    if (!c->sys->dsf || c->sys->pix_fmt != AV_PIX_FMT_YUV420P) {
+        for (i = 0; i < c->n_ast; i++) {
+            if (c->ast[i]->codecpar->sample_rate != 48000) {
                 av_log(s, AV_LOG_ERROR,
                        "Invalid sample rate %d for audio stream #%d for this video profile, must be 48000.\n",
                        c->ast[i]->codecpar->sample_rate, i);
@@ -402,29 +524,27 @@ static int dv_init_mux(AVFormatContext* s)
         }
     }
 
-    for (i = 1; i < 2; i++) {
-        if (((c->n_ast > i) && (c->sys->n_difchan < (2 * i)))) {
-            const char *mode = c->n_ast > 1 ? "50Mps" : "25Mps";
-            av_log(s, AV_LOG_ERROR,
-                   "Invalid number of channels %d, only %d stereo pairs is allowed in %s mode.\n",
-                   c->n_ast, i, mode);
-            return AVERROR_INVALIDDATA;
-        }
+    /* one stereo pair per DIF channel, 720p has 4 DIF channels split in 2 frames */
+    max_ast = c->sys->height == 720 ? 4 : c->sys->n_difchan;
+    if (c->n_ast > max_ast) {
+        av_log(s, AV_LOG_ERROR,
+               "Invalid number of audio streams %d, only %d stereo pairs are allowed in this video profile.\n",
+               c->n_ast, max_ast);
+        return AVERROR_INVALIDDATA;
     }
 
     /* Ok, everything seems to be in working order */
     c->frames     = 0;
-    c->has_audio  = 0;
     c->has_video  = 0;
+    c->pair_phase = -1;
     ff_parse_creation_time_metadata(s, &c->start_time, 1);
 
     for (i=0; i < c->n_ast; i++) {
-        if (!c->ast[i])
-           continue;
-        c->audio_data[i] = av_fifo_alloc2(100 * MAX_AUDIO_FRAME_SIZE, 1, 0);
+        c->audio_data[i] = av_fifo_alloc2(DV_AUDIO_FRAME_BYTES, 1, AV_FIFO_FLAG_AUTO_GROW);
         if (!c->audio_data[i]) {
             return AVERROR(ENOMEM);
         }
+        av_fifo_auto_grow_limit(c->audio_data[i], DV_AUDIO_FIFO_LIMIT);
     }
 
     return 0;
@@ -432,52 +552,43 @@ static int dv_init_mux(AVFormatContext* s)
 
 static int dv_write_header(AVFormatContext *s)
 {
-    AVRational rate;
+    int ret;
     DVMuxContext *dvc = s->priv_data;
-    AVDictionaryEntry *tcr = av_dict_get(s->metadata, "timecode", NULL, 0);
 
-    if (dv_init_mux(s) < 0) {
+    if ((ret = dv_init_mux(s)) < 0) {
         av_log(s, AV_LOG_ERROR, "Can't initialize DV format!\n"
-                    "Make sure that you supply at least two streams:\n"
-                    "     video: 25fps or 29.97fps, audio: 2ch/48|44.1|32kHz/PCM\n"
-                    "     (50Mbps allows an optional second audio stream)\n");
-        return AVERROR_INVALIDDATA;
+                    "Make sure that you supply one DV video stream and\n"
+                    "optional stereo PCM audio streams\n");
+        return ret;
     }
-    rate.num = dvc->sys->ltc_divisor;
-    rate.den = 1;
-    if (!tcr) { // no global timecode, look into the streams
-        int i;
-        for (i = 0; i < s->nb_streams; i++) {
-            tcr = av_dict_get(s->streams[i]->metadata, "timecode", NULL, 0);
-            if (tcr)
-                break;
-        }
-    }
-    if (tcr && av_timecode_init_from_string(&dvc->tc, rate, tcr->value, s) >= 0)
-        return 0;
-    return av_timecode_init(&dvc->tc, rate, 0, 0, s);
+    /* Both 720p families have the same constraints at init; the first
+     * packet can determine the actual coded rate for the timecode. */
+    return dvc->sys->height == 720 ? 0 : dv_init_timecode(s);
 }
 
-static int dv_write_packet(struct AVFormatContext *s, AVPacket *pkt)
+static int dv_write_trailer(AVFormatContext *s)
 {
-    uint8_t* frame;
-    int fsize;
+    DVMuxContext *c = s->priv_data;
 
-    fsize = dv_assemble_frame(s, s->priv_data, s->streams[pkt->stream_index],
-                              pkt->data, pkt->size, &frame);
-    if (fsize < 0) {
-        return fsize;
+    if (c->has_video) {
+        av_log(s, c->frames ? AV_LOG_WARNING : AV_LOG_ERROR,
+               "Discarding %d DV picture(s) with insufficient audio data.\n",
+               c->has_video);
+        if (!c->frames)
+            return AVERROR(EINVAL);
+    } else if (c->sys->height == 720 && (c->frames & 1)) {
+        for (int i = 2; i < c->n_ast; i++) {
+            if (av_fifo_can_read(c->audio_data[i])) {
+                av_log(s, AV_LOG_WARNING,
+                       "Discarding audio for an absent final second 720p picture.\n");
+                break;
+            }
+        }
     }
-    avio_write(s->pb, frame, fsize);
+
     return 0;
 }
 
-/*
- * We might end up with some extra A/V data without matching counterpart.
- * E.g. video data without enough audio to write the complete frame.
- * Currently we simply drop the last frame. I don't know whether this
- * is the best strategy of all
- */
 static void dv_deinit(AVFormatContext *s)
 {
     DVMuxContext *c = s->priv_data;
@@ -496,5 +607,6 @@ const FFOutputFormat ff_dv_muxer = {
     .flags_internal    = FF_OFMT_FLAG_ONLY_DEFAULT_CODECS,
     .write_header      = dv_write_header,
     .write_packet      = dv_write_packet,
+    .write_trailer     = dv_write_trailer,
     .deinit            = dv_deinit,
 };
