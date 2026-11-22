@@ -401,6 +401,7 @@ static int raw_decode(AVCodecContext *avctx, AVFrame *frame,
         avctx->pix_fmt==AV_PIX_FMT_MONOWHITE ||
         avctx->pix_fmt==AV_PIX_FMT_MONOBLACK ||
         avctx->pix_fmt==AV_PIX_FMT_PAL8) &&
+        avctx->codec_tag != MKTAG('u', 'n', 'c', 'v') &&
         FFALIGN(frame->linesize[0], linesize_align) * avctx->height <= buf_size)
         frame->linesize[0] = FFALIGN(frame->linesize[0], linesize_align);
 
