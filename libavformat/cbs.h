@@ -33,7 +33,7 @@
 #define CBS_LCEVC 0
 #define CBS_MPEG2 0
 #define CBS_VP8 0
-#define CBS_VP9 0
+#define CBS_VP9 CONFIG_CBS_VP9_LAVF
 
 #include "libavcodec/cbs.h"
 
