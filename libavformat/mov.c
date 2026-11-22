@@ -3478,6 +3478,13 @@ static int mov_finalize_stsd_entry(MOVContext *c, AVStream *st)
                return ret;
         }
         break;
+    case AV_CODEC_ID_DVVIDEO:
+        /* The 1080p DVCPRO HD tags signal progressive scan without a fiel atom. */
+        if (st->codecpar->field_order == AV_FIELD_UNKNOWN &&
+            (st->codecpar->codec_tag == MKTAG('d', 'v', 'h', '2') ||
+             st->codecpar->codec_tag == MKTAG('d', 'v', 'h', '3')))
+            st->codecpar->field_order = AV_FIELD_PROGRESSIVE;
+        break;
     default:
         break;
     }

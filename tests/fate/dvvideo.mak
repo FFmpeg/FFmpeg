@@ -11,8 +11,13 @@ fate-bsf-dv-error-marker: CMP = oneline
 fate-bsf-dv-error-marker: REF = 3190a334b1ceef2d9fd050a1590da7c6
 FATE_DVVIDEO-$(call ALLYES, MOV_DEMUXER DV_ERROR_MARKER_BSF NOISE_BSF AVI_MUXER) += fate-bsf-dv-error-marker
 
+# 1080-line progressive frames are only signaled by the container; lowres
+# also checks that the profile height is used, not the scaled one.
+FATE_DVVIDEO_FFPROBE-$(call DEMDEC, MOV, DVVIDEO, FFPROBE) += fate-dvvideo-1080p-field-order
+fate-dvvideo-1080p-field-order: CMD = probeframes -lowres 1 -show_entries frame=interlaced_frame,top_field_first $(TARGET_SAMPLES)/dv/dvcprohd_1080p25.mov
+
 FATE_SAMPLES_FFMPEG += $(FATE_DVVIDEO-yes)
-fate-dvvideo: $(FATE_DVVIDEO-yes)
+FATE_SAMPLES_FFPROBE += $(FATE_DVVIDEO_FFPROBE-yes)
 
 # Three workers give an odd-sized task ring; seven frames cross its wraparound.
 FATE_DVVIDEO_SYNTH-$(call ALLYES, LAVFI_INDEV TESTSRC2_FILTER FORMAT_FILTER WRAPPED_AVFRAME_DECODER DVVIDEO_ENCODER FRAMECRC_MUXER PIPE_PROTOCOL FRAME_THREAD_ENCODER) += fate-dvvideo-720p50-frame-threads fate-dvvideo-720p60-frame-threads
@@ -28,4 +33,4 @@ FATE_DVVIDEO_SYNTH-$(call ALLYES, FFMPEG LAVFI_INDEV TESTSRC2_FILTER SINE_FILTER
 fate-dv-720p50-audio: CMD = dv_720p_sparse_audio
 
 FATE_FFMPEG += $(FATE_DVVIDEO_SYNTH-yes)
-fate-dvvideo: $(FATE_DVVIDEO_SYNTH-yes)
+fate-dvvideo: $(FATE_DVVIDEO_FFPROBE-yes) $(if $(CONFIG_FFMPEG),$(FATE_DVVIDEO-yes) $(FATE_DVVIDEO_SYNTH-yes))
