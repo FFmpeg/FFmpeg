@@ -28,8 +28,8 @@
 
 /**
  * Retrieve the palette (or "color table" in QuickTime terms), either
- * from the video sample description, or from the default Macintosh
- * palette.
+ * from the video sample description or from a named or depth-default
+ * Macintosh color table.
  *
  * @param pb Positioned at the depth field of the video sample description.
  * @param depth Receives the depth field, masked to the bit depth if palettized.

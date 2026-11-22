@@ -24,6 +24,7 @@
 #include <stdio.h>
 #include <stdint.h>
 
+#include "libavutil/macros.h"
 #include "libavcodec/codec_id.h"
 #include "avio.h"
 #include "qtpalette.h"
@@ -31,6 +32,18 @@
 static const uint8_t qt_default_palette_2[2 * 3] = {
   0xFF, 0xFF, 0xFF,
   0x00, 0x00, 0x00
+};
+
+/* The eight QuickDraw colors, 'clut' 127, as in QuickTime 7 */
+static const uint8_t qt_default_palette_8[8 * 3] = {
+  0x00, 0x00, 0x00,
+  0xFC, 0xF3, 0x05,
+  0xF2, 0x08, 0x84,
+  0xDD, 0x08, 0x06,
+  0x02, 0xAB, 0xEA,
+  0x00, 0x80, 0x11,
+  0x00, 0x00, 0xD4,
+  0xFF, 0xFF, 0xFF
 };
 
 /* From a screenshot of the "Monitors & Sound" control panel in Mac OS 7.5.5 */
@@ -341,14 +354,24 @@ int ff_get_qtpalette(int codec_id, AVIOContext *pb, int *depth, uint32_t *palett
         uint32_t color_count, color_start, color_end;
         uint32_t r, g, b;
 
-        /* Ignore the greyscale bit for 1-bit video and sample
-         * descriptions containing a color table. */
-        if (greyscale && bit_depth > 1 && color_table_id) {
+        /* A non-zero color table ID is the ID of a standard Macintosh
+         * color table: the depth for color, 32 + depth for greyscale,
+         * 127 for the eight QuickDraw colors. -1 and unrecognized IDs
+         * use the default table for the depth. The greyscale bit is
+         * ignored for 1-bit video. */
+        int table_id = color_table_id, table_size;
+        if (table_id != 1  && table_id != 2  && table_id != 4  && table_id != 8 &&
+            table_id != 33 && table_id != 34 && table_id != 36 && table_id != 40 &&
+            table_id != 127)
+            table_id = bit_depth | (greyscale && bit_depth > 1 ? 32 : 0);
+        table_size  = table_id == 127 ? 8 : 1 << (table_id & 31);
+        color_count = FFMIN(1 << bit_depth, table_size);
+
+        if (color_table_id && table_id > 33 && table_id <= 40) {
             int color_index, color_dec;
             /* compute the greyscale palette */
-            color_count = 1 << bit_depth;
             color_index = 255;
-            color_dec   = 256 / (color_count - 1);
+            color_dec   = 256 / (table_size - 1);
             for (i = 0; i < color_count; i++) {
                 r = g = b = color_index;
                 palette[i] = (0xFFU << 24) | (r << 16) | (g << 8) | (b);
@@ -357,16 +380,14 @@ int ff_get_qtpalette(int codec_id, AVIOContext *pb, int *depth, uint32_t *palett
                     color_index = 0;
             }
         } else if (color_table_id) {
-            /* The color table ID is non-zero. Interpret this as
-             * being -1, which means use the default Macintosh
-             * color table */
             const uint8_t *color_table;
-            color_count = 1 << bit_depth;
-            if (bit_depth == 1)
+            if (table_id == 127)
+                color_table = qt_default_palette_8;
+            else if (table_size == 2)
                 color_table = qt_default_palette_2;
-            else if (bit_depth == 2)
+            else if (table_size == 4)
                 color_table = qt_default_palette_4;
-            else if (bit_depth == 4)
+            else if (table_size == 16)
                 color_table = qt_default_palette_16;
             else
                 color_table = qt_default_palette_256;

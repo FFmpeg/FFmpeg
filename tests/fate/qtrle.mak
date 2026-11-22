@@ -7,6 +7,9 @@ fate-qtrle-2bit: CMD = framecrc -i $(TARGET_SAMPLES)/qtrle/Animation-4Greys.mov 
 FATE_QTRLE_SCALE += fate-qtrle-4bit
 fate-qtrle-4bit: CMD = framecrc -i $(TARGET_SAMPLES)/qtrle/Animation-16Greys.mov -pix_fmt rgb24 -an -vf scale
 
+FATE_QTRLE_SCALE += fate-qtrle-4bit-clut36
+fate-qtrle-4bit-clut36: CMD = framecrc -i $(TARGET_SAMPLES)/qtrle/Animation-4bit-clut36.mov -pix_fmt rgb24 -an -vf scale
+
 FATE_QTRLE_SCALE += fate-qtrle-4bit-palette-nokey
 fate-qtrle-4bit-palette-nokey: CMD = framecrc -discard:v nokey -i $(TARGET_SAMPLES)/qtrle/Animation-4bit-palette-change.mov -pix_fmt rgb24 -an -vf scale
 
