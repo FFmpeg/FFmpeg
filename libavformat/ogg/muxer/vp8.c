@@ -92,14 +92,14 @@ static int vp8_init(AVFormatContext *s, AVStream *st)
     return 0;
 }
 
-static int64_t vp8_packet_granule(AVStream *st, const AVPacket *pkt)
+static int64_t vp8_packet_granule(AVStream *st, const AVPacket *pkt, int64_t pts)
 {
     const OGGStreamContext *oggstream = st->priv_data;
-    int64_t pts, invcnt, dist;
+    int64_t invcnt, dist;
     int visible;
 
     visible = (pkt->data[0] >> 4) & 1;
-    pts     = pkt->pts + pkt->duration;
+    pts    += pkt->duration;
     invcnt  = (oggstream->last_granule >> 30) & 3;
     invcnt  = visible ? 3 : (invcnt == 3 ? 0 : invcnt + 1);
     dist    = (pkt->flags & AV_PKT_FLAG_KEY) ? 0 : ((oggstream->last_granule >> 3) & 0x07ffffff) + 1;

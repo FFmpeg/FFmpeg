@@ -89,13 +89,14 @@ static const char *theora_new_link_refused(const AVStream *st, const AVPacket *p
     return NULL;
 }
 
-static int64_t theora_packet_granule(AVStream *st, const AVPacket *pkt)
+static int64_t theora_packet_granule(AVStream *st, const AVPacket *pkt, int64_t pts)
 {
     OGGStreamContext *oggstream = st->priv_data;
     TheoraMuxerContext *theora = oggstream->priv_data;
-    int64_t pts = theora->vrev < 1 ? pkt->pts : pkt->pts + pkt->duration;
     int pframe_count;
 
+    if (theora->vrev >= 1)
+        pts += pkt->duration;
     if (pkt->flags & AV_PKT_FLAG_KEY)
         theora->last_kf_pts = pts;
     pframe_count = pts - theora->last_kf_pts;

@@ -62,6 +62,10 @@ typedef struct OGGStreamContext {
     unsigned serial_num; ///< serial number
     int64_t last_granule; ///< last packet granule
     int packet_seen; ///< true when packets have been submitted
+    int link_start_pending; ///< the next packet sets link_pts_offset
+    int64_t link_pts_offset; ///< input timestamp at which the current link starts presenting
+    /** End of the first packet of a later link, which the second one anchors to. */
+    int64_t link_anchor;
 } OGGStreamContext;
 
 /**
@@ -86,10 +90,11 @@ struct OGGMuxerMapping {
     const char *(*new_link_refused)(const AVStream *st, const AVPacket *pkt,
                                     const uint8_t *new_extradata, size_t size);
     /**
+     * @param pts the packet timestamp within its link
      * @return the granule of a packet. When NULL, the granule is the
      *         packet's end timestamp plus OGGStreamContext.packet_granule_offset.
      */
-    int64_t (*packet_granule)(AVStream *st, const AVPacket *pkt);
+    int64_t (*packet_granule)(AVStream *st, const AVPacket *pkt, int64_t pts);
 };
 
 /**

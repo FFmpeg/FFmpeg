@@ -12,4 +12,4 @@
 0,       4488,       4488,      312,      315, 0x111b9206, F=0x21, S=1, Skip Samples,       10, 0x033a008a
 streams.stream.0.initial_padding=312
 streams.stream.0.start_time="0.000000"
-decoded copy: 20496 bytes, decoded source: 19200 bytes
+decoded copy: 19200 bytes, decoded source: 19200 bytes

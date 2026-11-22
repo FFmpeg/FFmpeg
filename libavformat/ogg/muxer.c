@@ -425,6 +425,7 @@ static int ogg_init(AVFormatContext *s)
 
         oggstream->page.stream_index = i;
         oggstream->mapping = mapping;
+        oggstream->link_anchor = AV_NOPTS_VALUE;
         if (mapping->priv_data_size) {
             oggstream->priv_data = av_mallocz(mapping->priv_data_size);
             if (!oggstream->priv_data)
@@ -575,6 +576,9 @@ static int ogg_check_new_link(AVFormatContext *s, AVPacket *pkt)
     if (ret < 0)
         goto end;
 
+    /* Each link restarts its timestamps, the input packets do not. */
+    oggstream->link_start_pending = par->codec_type == AVMEDIA_TYPE_AUDIO;
+
     ret = ogg_write_header(s);
 
 end:
@@ -582,13 +586,37 @@ end:
     return ret;
 }
 
+/**
+ * Input timestamp at which a link starting with pkt starts presenting.
+ */
+static int64_t ogg_link_start(const AVPacket *pkt)
+{
+    size_t size;
+    const uint8_t *skip = av_packet_get_side_data(pkt, AV_PKT_DATA_SKIP_SAMPLES, &size);
+    int64_t start = pkt->pts;
+
+    if (skip && size >= 10)
+        start += AV_RL32(skip);
+
+    return start;
+}
+
+/**
+ * Largest error of timestamps rounded by the input: Matroska rounds them to
+ * the millisecond.
+ */
+static int64_t ogg_timestamp_rounding(const AVStream *st)
+{
+    return av_rescale_q(1, (AVRational){ 1, 1000 }, st->time_base);
+}
+
 static int ogg_write_packet_internal(AVFormatContext *s, AVPacket *pkt)
 {
     AVStream *st = s->streams[pkt->stream_index];
     OGGContext *oggcontext = s->priv_data;
     OGGStreamContext *oggstream = st->priv_data;
-    int ret;
-    int64_t granule;
+    int ret, new_link = 0;
+    int64_t granule, link_pts;
 
     if (oggcontext->failed)
         return AVERROR_INVALIDDATA;
@@ -599,17 +627,35 @@ static int ogg_write_packet_internal(AVFormatContext *s, AVPacket *pkt)
     if (ret < 0 || oggcontext->ended)
         return ret;
 
+    if (oggstream->link_start_pending) {
+        oggstream->link_pts_offset    = ogg_link_start(pkt);
+        oggstream->link_start_pending = 0;
+        new_link = 1;
+    }
+    link_pts = pkt->pts - oggstream->link_pts_offset;
+    /* The first packet of a later link may carry the timestamps of the
+     * previous link. */
+    if (oggstream->link_anchor != AV_NOPTS_VALUE) {
+        if (FFABS(link_pts - oggstream->link_anchor) > ogg_timestamp_rounding(st)) {
+            oggstream->link_pts_offset = pkt->pts - oggstream->link_anchor;
+            link_pts = oggstream->link_anchor;
+        }
+        oggstream->link_anchor = AV_NOPTS_VALUE;
+    }
+
     if (oggstream->mapping->packet_granule)
-        granule = oggstream->mapping->packet_granule(st, pkt);
+        granule = oggstream->mapping->packet_granule(st, pkt, link_pts);
     else
-        granule = pkt->pts + pkt->duration + oggstream->packet_granule_offset;
+        granule = link_pts + pkt->duration + oggstream->packet_granule_offset;
 
     if (oggstream->page.start_granule == AV_NOPTS_VALUE)
-        oggstream->page.start_granule = pkt->pts;
+        oggstream->page.start_granule = link_pts;
 
     ret = ogg_buffer_data(s, st, pkt->data, pkt->size, granule, 0);
     if (ret < 0)
         return ret;
+    if (new_link && pkt->duration > 0)
+        oggstream->link_anchor = link_pts + pkt->duration;
 
     ogg_write_pages(s, 0);
 
