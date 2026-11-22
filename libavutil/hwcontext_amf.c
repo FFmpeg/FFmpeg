@@ -810,8 +810,8 @@ static int amf_device_create(AVHWDeviceContext *device_ctx,
             return 0;
         }
         av_log(device_ctx, AV_LOG_ERROR, "CreateContext() failed with error %d.\n", ret);
+        ret = AVERROR_EXTERNAL;
     }
-    amf_device_uninit(device_ctx);
     return ret;
 }
 
