@@ -71,42 +71,33 @@ static void amf_unlock_default(void *opaque)
     ff_mutex_unlock((AVMutex*)opaque);
 }
 
-typedef struct AmfTraceWriter {
-    AMFTraceWriterVtbl *vtblp;
-    void               *avctx;
-    AMFTraceWriterVtbl  vtbl;
-} AmfTraceWriter;
+static const AVClass amf_trace_class = {
+    .class_name = "AMF",
+    .item_name  = av_default_item_name,
+    .category   = AV_CLASS_CATEGORY_HWDEVICE,
+    .version    = LIBAVUTIL_VERSION_INT,
+};
+
+static const AVClass *amf_trace_log_ctx = &amf_trace_class;
 
 static void AMF_CDECL_CALL AMFTraceWriter_Write(AMFTraceWriter *pThis,
     const wchar_t *scope, const wchar_t *message)
 {
-    AmfTraceWriter *tracer = (AmfTraceWriter*)pThis;
-    av_log(tracer->avctx, AV_LOG_DEBUG, "%ls: %ls", scope, message); // \n is provided from AMF
+    av_log(&amf_trace_log_ctx, AV_LOG_DEBUG, "%ls: %ls", scope, message); // \n is provided from AMF
 }
 
 static void AMF_CDECL_CALL AMFTraceWriter_Flush(AMFTraceWriter *pThis)
 {
 }
 
-static AmfTraceWriter * amf_writer_alloc(void  *avctx)
-{
-    AmfTraceWriter * writer = av_mallocz(sizeof(AmfTraceWriter));
-    if (!writer)
-        return NULL;
+static const AMFTraceWriterVtbl amf_trace_writer_vtbl = {
+    .Write = AMFTraceWriter_Write,
+    .Flush = AMFTraceWriter_Flush,
+};
 
-    writer->vtblp = &writer->vtbl;
-    writer->vtblp->Write = AMFTraceWriter_Write;
-    writer->vtblp->Flush = AMFTraceWriter_Flush;
-    writer->avctx = avctx;
-
-    return writer;
-}
-
-static void amf_writer_free(void  *opaque)
-{
-    AmfTraceWriter *writer = (AmfTraceWriter *)opaque;
-    av_freep(&writer);
-}
+static AMFTraceWriter amf_trace_writer = { &amf_trace_writer_vtbl };
+static AVMutex        amf_trace_lock   = AV_MUTEX_INITIALIZER;
+static int            amf_trace_users;
 
 /**
  * We still need AVHWFramesContext to utilize our hardware memory
@@ -563,21 +554,21 @@ static void amf_device_uninit(AVHWDeviceContext *device_ctx)
         amf_ctx->context = NULL;
     }
 
-    if (amf_ctx->factory)
-        res = amf_ctx->factory->pVtbl->GetTrace(amf_ctx->factory, &trace);
+    if (amf_ctx->trace_writer == &amf_trace_writer) {
+        if (amf_ctx->factory)
+            res = amf_ctx->factory->pVtbl->GetTrace(amf_ctx->factory, &trace);
 
-    if (res == AMF_OK) {
-        trace->pVtbl->UnregisterWriter(trace, FFMPEG_AMF_WRITER_ID);
+        ff_mutex_lock(&amf_trace_lock);
+        if (!--amf_trace_users && res == AMF_OK)
+            trace->pVtbl->UnregisterWriter(trace, FFMPEG_AMF_WRITER_ID);
+        ff_mutex_unlock(&amf_trace_lock);
+        amf_ctx->trace_writer = NULL;
     }
 
     if(amf_ctx->library) {
         dlclose(amf_ctx->library);
         amf_ctx->library = NULL;
     }
-    if (amf_ctx->trace_writer) {
-        amf_writer_free(amf_ctx->trace_writer);
-    }
-
     if (amf_ctx->lock == amf_lock_default) {
         ff_mutex_destroy((AVMutex*)amf_ctx->lock_ctx);
         av_freep(&amf_ctx->lock_ctx);
@@ -795,10 +786,13 @@ static int amf_device_create(AVHWDeviceContext *device_ctx,
             trace->pVtbl->SetGlobalLevel(trace, level_amf);
 
             // connect AMF logger to av_log
-            ctx->trace_writer = amf_writer_alloc(device_ctx);
-            trace->pVtbl->RegisterWriter(trace, FFMPEG_AMF_WRITER_ID, (AMFTraceWriter*)ctx->trace_writer, 1);
+            ff_mutex_lock(&amf_trace_lock);
+            if (!amf_trace_users++)
+                trace->pVtbl->RegisterWriter(trace, FFMPEG_AMF_WRITER_ID, &amf_trace_writer, 1);
             trace->pVtbl->SetWriterLevel(trace, FFMPEG_AMF_WRITER_ID, level_amf);
             trace->pVtbl->EnableWriter(trace, FFMPEG_AMF_WRITER_ID, enable_log);
+            ff_mutex_unlock(&amf_trace_lock);
+            ctx->trace_writer = &amf_trace_writer;
             trace->pVtbl->SetWriterLevel(trace, AMF_TRACE_WRITER_DEBUG_OUTPUT, level_amf);
             trace->pVtbl->EnableWriter(trace, AMF_TRACE_WRITER_DEBUG_OUTPUT, enable_log);
         }
@@ -816,8 +810,9 @@ static int amf_device_create(AVHWDeviceContext *device_ctx,
 }
 
 #if CONFIG_DXVA2
-static int amf_init_from_dxva2_device(AVAMFDeviceContext * amf_ctx, AVHWDeviceContext *child_device_ctx)
+static int amf_init_from_dxva2_device(AMFDevicePriv *priv, AVHWDeviceContext *child_device_ctx)
 {
+    AVAMFDeviceContext *amf_ctx = &priv->p;
     AVDXVA2DeviceContext *hwctx = child_device_ctx->hwctx;
     IDirect3DDevice9    *device;
     HANDLE              device_handle;
@@ -863,8 +858,9 @@ static int amf_init_from_dxva2_device(AVAMFDeviceContext * amf_ctx, AVHWDeviceCo
 #endif
 
 #if CONFIG_D3D11VA
-static int amf_init_from_d3d11_device(AVAMFDeviceContext* amf_ctx, AVHWDeviceContext *child_device_ctx)
+static int amf_init_from_d3d11_device(AMFDevicePriv *priv, AVHWDeviceContext *child_device_ctx)
 {
+    AVAMFDeviceContext *amf_ctx = &priv->p;
     AMF_RESULT res;
     AVD3D11VADeviceContext *hwctx = child_device_ctx->hwctx;
     res = amf_ctx->context->pVtbl->InitDX11(amf_ctx->context, hwctx->device, AMF_DX11_1);
@@ -882,8 +878,9 @@ static int amf_init_from_d3d11_device(AVAMFDeviceContext* amf_ctx, AVHWDeviceCon
 #endif
 
 #if CONFIG_D3D12VA
-static int amf_init_from_d3d12_device(AVAMFDeviceContext* amf_ctx, AVHWDeviceContext *child_device_ctx)
+static int amf_init_from_d3d12_device(AMFDevicePriv *priv, AVHWDeviceContext *child_device_ctx)
 {
+    AVAMFDeviceContext *amf_ctx = &priv->p;
     AVD3D12VADeviceContext *hwctx = child_device_ctx->hwctx;
     AMF_RESULT res;
     AMFContext2 *context2 = NULL;
@@ -1051,37 +1048,41 @@ static int amf_device_derive(AVHWDeviceContext *device_ctx,
                               AVHWDeviceContext *child_device_ctx, AVDictionary *opts,
                               int flags)
 {
-#if CONFIG_DXVA2 || CONFIG_D3D11VA || CONFIG_D3D12VA
-    AVAMFDeviceContext        *amf_ctx = device_ctx->hwctx;
-#endif
+    int (*init_from_device)(AMFDevicePriv *, AVHWDeviceContext *);
     int ret;
-
-    ret = amf_device_create(device_ctx, "", opts, flags);
-    if(ret < 0)
-        return ret;
 
     switch (child_device_ctx->type) {
 #if CONFIG_DXVA2
     case AV_HWDEVICE_TYPE_DXVA2:
-        return amf_init_from_dxva2_device(amf_ctx, child_device_ctx);
+        init_from_device = amf_init_from_dxva2_device;
+        break;
 #endif
 #if CONFIG_D3D11VA
     case AV_HWDEVICE_TYPE_D3D11VA:
-        return amf_init_from_d3d11_device(amf_ctx, child_device_ctx);
+        init_from_device = amf_init_from_d3d11_device;
+        break;
 #endif
 #if CONFIG_D3D12VA
     case AV_HWDEVICE_TYPE_D3D12VA:
-        return amf_init_from_d3d12_device(amf_ctx, child_device_ctx);
+        init_from_device = amf_init_from_d3d12_device;
+        break;
 #endif
 #if CONFIG_VULKAN
     case AV_HWDEVICE_TYPE_VULKAN:
-        return amf_init_from_vulkan_device(device_ctx->hwctx, child_device_ctx);
+        init_from_device = amf_init_from_vulkan_device;
+        break;
 #endif
     default:
         av_log(child_device_ctx, AV_LOG_ERROR, "AMF initialisation from a %s device is not supported.\n",
                av_hwdevice_get_type_name(child_device_ctx->type));
         return AVERROR(ENOSYS);
     }
+
+    ret = amf_device_create(device_ctx, "", opts, flags);
+    if (ret < 0)
+        return ret;
+
+    return init_from_device(device_ctx->hwctx, child_device_ctx);
 }
 
 static void amf_unmap_frame(AVHWFramesContext *ctx, HWMapDescriptor *hwmap)
