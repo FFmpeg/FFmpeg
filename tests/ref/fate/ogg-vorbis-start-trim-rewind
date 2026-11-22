@@ -1,10 +1,10 @@
-packet|pts=-128
-packet|pts=0
-frame|pts=0|nb_samples=576
+packet|pts=-228
+packet|pts=-100
+frame|pts=0|nb_samples=476
 packet|pts=476
 frame|pts=476|nb_samples=1024
-packet|pts=-128
-packet|pts=0
-frame|pts=0|nb_samples=576
+packet|pts=-228
+packet|pts=-100
+frame|pts=0|nb_samples=476
 packet|pts=476
 frame|pts=476|nb_samples=1024
