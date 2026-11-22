@@ -66,8 +66,24 @@ fate-jpeg2000dec-ds0_ht_01_b11: CMD = framecrc -flags +bitexact -i $(TARGET_SAMP
 FATE_JPEG2000DEC_FFPROBE-$(call DEMDEC, MXF, JPEG2000) += fate-jpeg2000dec-timestamps
 fate-jpeg2000dec-timestamps: CMD = probeframes -of compact -show_entries frame=pts,pkt_dts $(TARGET_SAMPLES)/jpeg2000/chiens_dcinema2K.mxf
 
+FATE_JPEG2000_GENERATED-$(call DEMDEC, IMAGE_J2K_PIPE, JPEG2000, FFMPEG IMAGE2PIPE_MUXER JPEG2000_ENCODER LAVFI_INDEV \
+    YUVTESTSRC_FILTER SCALE_FILTER FORMAT_FILTER WRAPPED_AVFRAME_DECODER RAWVIDEO_ENCODER CRC_MUXER PIPE_PROTOCOL) += fate-jpeg2000dec-yuv440p12
+# Use a seekable input so the decoder test also runs without the JPEG 2000 parser.
+tests/data/jpeg2000-yuv440p12.jp2: TAG = GEN
+tests/data/jpeg2000-yuv440p12.jp2: ffmpeg$(PROGSSUF)$(EXESUF) | tests/data
+	$(M)$(TARGET_EXEC) $(TARGET_PATH)/$< -nostdin -v error -noauto_conversion_filters -f lavfi \
+	    -i yuvtestsrc=s=64x64:r=25,scale=flags=bitexact,format=yuv440p12$(if $(HAVE_BIGENDIAN),be,le) \
+	    -frames:v 1 -c:v jpeg2000 -pred 1 -format jp2 -f image2pipe -y $(TARGET_PATH)/$@
+
+fate-jpeg2000dec-yuv440p12: tests/data/jpeg2000-yuv440p12.jp2
+fate-jpeg2000dec-yuv440p12: CMD = crc -i $(TARGET_PATH)/tests/data/jpeg2000-yuv440p12.jp2 -c:v rawvideo
+fate-jpeg2000dec-yuv440p12: CMP = oneline
+fate-jpeg2000dec-yuv440p12: REF = CRC=$(if $(HAVE_BIGENDIAN),0x9c67bc3c,0x64c5bc3c)
+
+FATE_FFMPEG += $(FATE_JPEG2000_GENERATED-yes)
+
 FATE_JPEG2000DEC += $(FATE_JPEG2000DEC-yes)
 
 FATE_SAMPLES_FFMPEG-$(call FRAMECRC, IMAGE_J2K_PIPE, JPEG2000) += $(FATE_JPEG2000DEC)
 FATE_SAMPLES_FFPROBE += $(FATE_JPEG2000DEC_FFPROBE-yes)
-fate-jpeg2000dec: $(FATE_JPEG2000DEC) $(FATE_JPEG2000DEC_FFPROBE-yes)
+fate-jpeg2000dec: $(FATE_JPEG2000DEC) $(FATE_JPEG2000DEC_FFPROBE-yes) $(FATE_JPEG2000_GENERATED-yes)

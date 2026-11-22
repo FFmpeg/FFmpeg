@@ -120,6 +120,9 @@ typedef struct Jpeg2000DecoderContext {
 
     /*options parameters*/
     int             reduction_factor;
+
+    enum AVPixelFormat input_pix_fmt;
+    enum AVColorRange input_color_range;
 } Jpeg2000DecoderContext;
 
 #endif //AVCODEC_JPEG2000DEC_H

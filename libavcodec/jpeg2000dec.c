@@ -172,18 +172,20 @@ static int pix_fmt_match(enum AVPixelFormat pix_fmt, int components,
 // pix_fmts with lower bpp have to be listed before
 // similar pix_fmts with higher bpp.
 #define RGB_PIXEL_FORMATS   AV_PIX_FMT_PAL8,AV_PIX_FMT_RGB24,AV_PIX_FMT_RGBA,AV_PIX_FMT_RGB48,AV_PIX_FMT_RGBA64
-#define GRAY_PIXEL_FORMATS  AV_PIX_FMT_GRAY8,AV_PIX_FMT_GRAY8A,AV_PIX_FMT_GRAY16,AV_PIX_FMT_YA16
+#define GRAY_PIXEL_FORMATS  AV_PIX_FMT_GRAY8,AV_PIX_FMT_GRAY8A,AV_PIX_FMT_GRAY16,AV_PIX_FMT_YA16, \
+                            AV_PIX_FMT_GRAY9,AV_PIX_FMT_GRAY10,AV_PIX_FMT_GRAY12,AV_PIX_FMT_GRAY14
 #define YUV_PIXEL_FORMATS   AV_PIX_FMT_YUV410P,AV_PIX_FMT_YUV411P,AV_PIX_FMT_YUVA420P, \
                             AV_PIX_FMT_YUV420P,AV_PIX_FMT_YUV422P,AV_PIX_FMT_YUVA422P, \
                             AV_PIX_FMT_YUV440P,AV_PIX_FMT_YUV444P,AV_PIX_FMT_YUVA444P, \
                             AV_PIX_FMT_YUV420P9,AV_PIX_FMT_YUV422P9,AV_PIX_FMT_YUV444P9, \
                             AV_PIX_FMT_YUVA420P9,AV_PIX_FMT_YUVA422P9,AV_PIX_FMT_YUVA444P9, \
-                            AV_PIX_FMT_YUV420P10,AV_PIX_FMT_YUV422P10,AV_PIX_FMT_YUV444P10, \
+                            AV_PIX_FMT_YUV420P10,AV_PIX_FMT_YUV422P10,AV_PIX_FMT_YUV440P10,AV_PIX_FMT_YUV444P10, \
                             AV_PIX_FMT_YUVA420P10,AV_PIX_FMT_YUVA422P10,AV_PIX_FMT_YUVA444P10, \
-                            AV_PIX_FMT_YUV420P12,AV_PIX_FMT_YUV422P12,AV_PIX_FMT_YUV444P12, \
+                            AV_PIX_FMT_YUV420P12,AV_PIX_FMT_YUV422P12,AV_PIX_FMT_YUV440P12,AV_PIX_FMT_YUV444P12, \
                             AV_PIX_FMT_YUV420P14,AV_PIX_FMT_YUV422P14,AV_PIX_FMT_YUV444P14, \
                             AV_PIX_FMT_YUV420P16,AV_PIX_FMT_YUV422P16,AV_PIX_FMT_YUV444P16, \
-                            AV_PIX_FMT_YUVA420P16,AV_PIX_FMT_YUVA422P16,AV_PIX_FMT_YUVA444P16
+                            AV_PIX_FMT_YUVA420P16,AV_PIX_FMT_YUVA422P16,AV_PIX_FMT_YUVA444P16, \
+                            AV_PIX_FMT_YUVA422P12,AV_PIX_FMT_YUVA444P12
 #define XYZ_PIXEL_FORMATS   AV_PIX_FMT_XYZ12
 
 static const enum AVPixelFormat rgb_pix_fmts[]  = {RGB_PIXEL_FORMATS};
@@ -200,6 +202,7 @@ static const enum AVPixelFormat all_pix_fmts[]  = {RGB_PIXEL_FORMATS,
 /* get sizes and offsets of image, tiles; number of components */
 static int get_siz(Jpeg2000DecoderContext *s)
 {
+    enum AVPixelFormat hint = s->input_pix_fmt;
     int i;
     int ncomponents;
     uint32_t log2_chroma_wh = 0;
@@ -352,33 +355,58 @@ static int get_siz(Jpeg2000DecoderContext *s)
     if (ret < 0)
         return ret;
 
-    if (s->avctx->profile == AV_PROFILE_JPEG2000_DCINEMA_2K ||
-        s->avctx->profile == AV_PROFILE_JPEG2000_DCINEMA_4K) {
-        possible_fmts = xyz_pix_fmts;
-        possible_fmts_nb = FF_ARRAY_ELEMS(xyz_pix_fmts);
-    } else {
-        switch (s->colour_space) {
-        case 16:
-            possible_fmts = rgb_pix_fmts;
-            possible_fmts_nb = FF_ARRAY_ELEMS(rgb_pix_fmts);
-            break;
-        case 17:
-            possible_fmts = gray_pix_fmts;
-            possible_fmts_nb = FF_ARRAY_ELEMS(gray_pix_fmts);
-            break;
-        case 18:
-            possible_fmts = yuv_pix_fmts;
-            possible_fmts_nb = FF_ARRAY_ELEMS(yuv_pix_fmts);
-            break;
-        default:
+    switch (s->colour_space) {
+    case 16:
+        possible_fmts = rgb_pix_fmts;
+        possible_fmts_nb = FF_ARRAY_ELEMS(rgb_pix_fmts);
+        break;
+    case 17:
+        possible_fmts = gray_pix_fmts;
+        possible_fmts_nb = FF_ARRAY_ELEMS(gray_pix_fmts);
+        break;
+    case 18:
+        possible_fmts = yuv_pix_fmts;
+        possible_fmts_nb = FF_ARRAY_ELEMS(yuv_pix_fmts);
+        break;
+    default:
+        if (s->avctx->profile == AV_PROFILE_JPEG2000_DCINEMA_2K ||
+            s->avctx->profile == AV_PROFILE_JPEG2000_DCINEMA_4K) {
+            possible_fmts = xyz_pix_fmts;
+            possible_fmts_nb = FF_ARRAY_ELEMS(xyz_pix_fmts);
+        } else {
             possible_fmts = all_pix_fmts;
             possible_fmts_nb = FF_ARRAY_ELEMS(all_pix_fmts);
-            break;
         }
+        break;
     }
-    if (   s->avctx->pix_fmt != AV_PIX_FMT_NONE
-        && !pix_fmt_match(s->avctx->pix_fmt, ncomponents, s->precision, log2_chroma_wh, s->pal8))
-            s->avctx->pix_fmt = AV_PIX_FMT_NONE;
+    /* Express a legacy full-range hint as a layout and a separate range. */
+    switch (hint) {
+    case AV_PIX_FMT_YUVJ411P: hint = AV_PIX_FMT_YUV411P; break;
+    case AV_PIX_FMT_YUVJ420P: hint = AV_PIX_FMT_YUV420P; break;
+    case AV_PIX_FMT_YUVJ422P: hint = AV_PIX_FMT_YUV422P; break;
+    case AV_PIX_FMT_YUVJ440P: hint = AV_PIX_FMT_YUV440P; break;
+    case AV_PIX_FMT_YUVJ444P: hint = AV_PIX_FMT_YUV444P; break;
+    default: break;
+    }
+
+    /* The writers expect the channel order and packing in these lists. */
+    if (hint != AV_PIX_FMT_NONE &&
+        (possible_fmts == rgb_pix_fmts || possible_fmts == gray_pix_fmts ||
+         possible_fmts == yuv_pix_fmts)) {
+        int j;
+
+        for (j = 0; j < possible_fmts_nb; j++)
+            if (possible_fmts[j] == hint)
+                break;
+        if (j == possible_fmts_nb)
+            hint = AV_PIX_FMT_NONE;
+    }
+    if (hint != AV_PIX_FMT_NONE &&
+        !pix_fmt_match(hint, ncomponents, s->precision, log2_chroma_wh, s->pal8))
+        hint = AV_PIX_FMT_NONE;
+    s->avctx->color_range = hint != AV_PIX_FMT_NONE && hint != s->input_pix_fmt ?
+                           AVCOL_RANGE_JPEG : s->input_color_range;
+    s->avctx->pix_fmt = hint;
     if (s->avctx->pix_fmt == AV_PIX_FMT_NONE)
         for (i = 0; i < possible_fmts_nb; ++i) {
             if (pix_fmt_match(possible_fmts[i], ncomponents, s->precision, log2_chroma_wh, s->pal8)) {
@@ -387,7 +415,7 @@ static int get_siz(Jpeg2000DecoderContext *s)
             }
         }
 
-    if (i == possible_fmts_nb) {
+    if (s->avctx->pix_fmt == AV_PIX_FMT_NONE) {
         if (ncomponents == 4 &&
             s->cdy[0] == 1 && s->cdx[0] == 1 &&
             s->cdy[1] == 1 && s->cdx[1] == 1 &&
@@ -398,32 +426,26 @@ static int get_siz(Jpeg2000DecoderContext *s)
                 s->cdef[1] = 1;
                 s->cdef[2] = 2;
                 s->cdef[3] = 3;
-                i = 0;
             }
         } else if (ncomponents == 3 && s->precision == 8 &&
                    s->cdx[0] == s->cdx[1] && s->cdx[0] == s->cdx[2] &&
                    s->cdy[0] == s->cdy[1] && s->cdy[0] == s->cdy[2]) {
             s->avctx->pix_fmt = AV_PIX_FMT_RGB24;
-            i = 0;
         } else if (ncomponents == 2 && s->precision == 8 &&
                    s->cdx[0] == s->cdx[1] && s->cdy[0] == s->cdy[1]) {
             s->avctx->pix_fmt = AV_PIX_FMT_YA8;
-            i = 0;
         } else if (ncomponents == 2 && s->precision == 16 &&
                    s->cdx[0] == s->cdx[1] && s->cdy[0] == s->cdy[1]) {
             s->avctx->pix_fmt = AV_PIX_FMT_YA16;
-            i = 0;
         } else if (ncomponents == 1 && s->precision == 8) {
             s->avctx->pix_fmt = AV_PIX_FMT_GRAY8;
-            i = 0;
         } else if (ncomponents == 1 && s->precision == 12) {
             s->avctx->pix_fmt = AV_PIX_FMT_GRAY16LE;
-            i = 0;
         }
     }
 
 
-    if (i == possible_fmts_nb) {
+    if (s->avctx->pix_fmt == AV_PIX_FMT_NONE) {
         av_log(s->avctx, AV_LOG_ERROR,
                "Unknown pix_fmt, profile: %d, colour_space: %d, "
                "components: %d, precision: %d\n"
@@ -2398,6 +2420,8 @@ static int jpeg2000_decode_tile(AVCodecContext *avctx, void *td,
 {
     const Jpeg2000DecoderContext *s = avctx->priv_data;
     AVFrame *picture = td;
+    const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(picture->format);
+    const int depth = desc->comp[0].depth + desc->comp[0].shift;
     Jpeg2000Tile *tile = s->tile + jobnr;
 
     int ret = tile_codeblocks(s, tile);
@@ -2408,16 +2432,11 @@ static int jpeg2000_decode_tile(AVCodecContext *avctx, void *td,
     if (tile->codsty[0].mct)
         mct_decode(s, tile);
 
-    if (s->precision <= 8) {
+    /* Align samples to the depth of the output format. */
+    if (depth <= 8)
         write_frame_8(s, tile, picture, 8);
-    } else {
-        int precision = picture->format == AV_PIX_FMT_XYZ12 ||
-                        picture->format == AV_PIX_FMT_RGB48 ||
-                        picture->format == AV_PIX_FMT_RGBA64 ||
-                        picture->format == AV_PIX_FMT_GRAY16 ? 16 : s->precision;
-
-        write_frame_16(s, tile, picture, precision);
-    }
+    else
+        write_frame_16(s, tile, picture, depth);
 
     return 0;
 }
@@ -2693,6 +2712,7 @@ static int jp2_find_codestream(Jpeg2000DecoderContext *s)
 {
     uint32_t atom_size, atom, atom_end;
     int search_range = 10;
+    int colr_seen = 0;
 
     while (search_range
            &&
@@ -2722,23 +2742,52 @@ static int jp2_find_codestream(Jpeg2000DecoderContext *s)
 
         if (atom == JP2_HEADER &&
                    atom_size >= 16) {
-            uint32_t atom2_size, atom2, atom2_end;
+            uint32_t atom2_end;
             do {
-                if (bytestream2_get_bytes_left(&s->g) < 8)
+                const uint32_t start = bytestream2_tell(&s->g);
+                const uint32_t remaining = atom_end - start;
+                uint32_t header_size = 8;
+                uint32_t atom2, atom2_size;
+                uint64_t box_size;
+
+                if (remaining < header_size)
                     break;
-                atom2_size = bytestream2_get_be32u(&s->g);
-                atom2      = bytestream2_get_be32u(&s->g);
-                atom2_end  = bytestream2_tell(&s->g) + atom2_size - 8;
-                if (atom2_size < 8 || atom2_end > atom_end || atom2_end < atom2_size)
+                box_size = bytestream2_get_be32u(&s->g);
+                atom2    = bytestream2_get_be32u(&s->g);
+                if (box_size == 1) {
+                    header_size = 16;
+                    if (remaining < header_size)
+                        break;
+                    box_size = bytestream2_get_be64u(&s->g);
+                }
+                if (box_size < header_size || box_size > remaining)
                     break;
-                atom2_size -= 8;
+                atom2_end  = start + box_size;
+                atom2_size = box_size - header_size;
                 if (atom2 == JP2_CODESTREAM) {
                     return 1;
-                } else if (atom2 == MKBETAG('c','o','l','r') && atom2_size >= 7) {
-                    int method = bytestream2_get_byteu(&s->g);
-                    bytestream2_skipu(&s->g, 2);
-                    if (method == 1) {
+                } else if (atom2 == MKBETAG('c','o','l','r') && !colr_seen) {
+                    int method = atom2_size >= 3 ? bytestream2_peek_byte(&s->g) : 0;
+
+                    /* T.800 I.5.3.3: only the first Colour Specification box applies. */
+                    colr_seen = 1;
+                    if (method == 1 && atom2_size >= 7) {
+                        bytestream2_skipu(&s->g, 3);
                         s->colour_space = bytestream2_get_be32u(&s->g);
+                    } else if (method == 2 && atom2_size >= 3 + 128) {
+                        const uint8_t *profile = s->g.buffer + 3;
+
+                        /* Use the input color model for pixel format selection. */
+                        if (AV_RB32(profile + 36) == MKBETAG('a','c','s','p')) {
+                            switch (AV_RB32(profile + 16)) {
+                            case MKBETAG('R','G','B',' '):
+                                s->colour_space = 16;
+                                break;
+                            case MKBETAG('G','R','A','Y'):
+                                s->colour_space = 17;
+                                break;
+                            }
+                        }
                     }
                 } else if (atom2 == MKBETAG('p','c','l','r') && atom2_size >= 6) {
                     int i, size, colour_count, colour_channels, colour_depth[3];
@@ -2842,6 +2891,9 @@ static av_cold int jpeg2000_decode_init(AVCodecContext *avctx)
 {
     Jpeg2000DecoderContext *s = avctx->priv_data;
 
+    s->input_pix_fmt     = avctx->pix_fmt;
+    s->input_color_range = avctx->color_range;
+
     if (avctx->lowres)
         av_log(avctx, AV_LOG_WARNING, "lowres is overridden by reduction_factor but set anyway\n");
     if (!s->reduction_factor && avctx->lowres < JPEG2000_MAX_RESLEVELS) {
@@ -2897,6 +2949,11 @@ static int jpeg2000_decode_frame(AVCodecContext *avctx, AVFrame *picture,
     }
     if (ret = jpeg2000_read_main_headers(s))
         goto end;
+    if (!s->ncomponents) {
+        av_log(avctx, AV_LOG_ERROR, "Missing SIZ\n");
+        ret = AVERROR_INVALIDDATA;
+        goto end;
+    }
 
     if (s->sar.num && s->sar.den)
         avctx->sample_aspect_ratio = s->sar;
