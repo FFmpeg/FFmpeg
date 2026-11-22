@@ -64,7 +64,7 @@ void main()
         return;
 
     if (single_plane) {
-        distort_rgba(pos, pos);
+        distort_rgba(pos, size);
     } else {
         vec2 npos = vec2(pos)/vec2(size);
         vec4 res = texture(input_img[0], npos);

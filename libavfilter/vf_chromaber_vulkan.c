@@ -106,6 +106,7 @@ static int chromaber_vulkan_filter_frame(AVFilterLink *link, AVFrame *in)
     AVFilterContext *ctx = link->dst;
     ChromaticAberrationVulkanContext *s = ctx->priv;
     AVFilterLink *outlink = ctx->outputs[0];
+    const int planes = av_pix_fmt_count_planes(s->vkctx.output_format);
 
     AVFrame *out = ff_get_video_buffer(outlink, outlink->w, outlink->h);
     if (!out) {
@@ -117,7 +118,7 @@ static int chromaber_vulkan_filter_frame(AVFilterLink *link, AVFrame *in)
         RET(init_filter(ctx, in));
 
     RET(ff_vk_filter_process_simple(&s->vkctx, &s->e, &s->shd, out, in,
-                                    s->sampler, 1, &s->opts, sizeof(s->opts)));
+                                    s->sampler, planes, &s->opts, sizeof(s->opts)));
 
     err = av_frame_copy_props(out, in);
     if (err < 0)
