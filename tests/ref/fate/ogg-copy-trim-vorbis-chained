@@ -1,0 +1,15 @@
+#extradata 0:     3244, 0x21fbfdf4
+#tb 0: 1/44100
+#media_type 0: audio
+#codec_id 0: vorbis
+#sample_rate 0: 44100
+#channel_layout_name 0: mono
+0,       -128,       -128,      128,       28, 0xa5cb0b38, S=1, Strings Metadata,       51, 0xaec210c6
+0,          0,          0,      576,       59, 0xf30f1b21
+0,        576,        576,     1024,       85, 0x34322b3b
+0,       1600,       1600,      128,       28, 0xa5cb0b38, S=2, Strings Metadata,       52, 0xbfe6111a, New Extradata,     3302, 0xe4d01005
+0,       1728,       1728,      576,       59, 0xf30f1b21
+0,       2304,       2304,     1024,       85, 0x34322b3b
+streams.stream.0.initial_padding=0
+streams.stream.0.start_time="0.000000"
+decoded copy: 6400 bytes, decoded source: 5292 bytes

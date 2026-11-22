@@ -1,0 +1,15 @@
+#extradata 0:       34, 0x8f590b9b
+#tb 0: 1/44100
+#media_type 0: audio
+#codec_id 0: flac
+#sample_rate 0: 44100
+#channel_layout_name 0: stereo
+0,          0,          0,     4096,    11736, 0xdb0073ee
+0,       4096,       4096,     4096,    12370, 0xca19a21f
+0,       8192,       8192,     4096,    11903, 0xb493bd69
+0,      12288,      12288,     4096,    11242, 0x3240cab4
+0,      16384,      16384,     4096,    11372, 0x96b59721
+0,      16384,      16384,     4096,    10645, 0x05b74a79
+streams.stream.0.initial_padding=0
+streams.stream.0.start_time="0.000000"
+decoded copy: 360448 bytes, decoded source: 131128 bytes

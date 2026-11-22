@@ -1,0 +1,15 @@
+#extradata 0:       19, 0x3a04048f
+#tb 0: 1/48000
+#media_type 0: audio
+#codec_id 0: opus
+#sample_rate 0: 48000
+#channel_layout_name 0: mono
+0,       -312,       -312,      960,      320, 0x58b9a88d, S=1, Skip Samples,       10, 0x02390039
+0,        648,        648,      960,      159, 0x6c9c4b4c
+0,       1608,       1608,      960,      148, 0x0caf4b5d
+0,       2568,       2568,      960,      139, 0xc5624226
+0,       3528,       3528,      960,      146, 0x633c4937
+0,       4488,       4488,      960,      153, 0x3d0b4f93
+streams.stream.0.initial_padding=312
+streams.stream.0.start_time="0.000500"
+decoded copy: 99216 bytes, decoded source: 97804 bytes
