@@ -16,11 +16,51 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#include <errno.h>
+#include <inttypes.h>
 #include <stdio.h>
 
 #include "libavutil/common.h"
+#include "libavutil/intfloat.h"
 #include "libavutil/mem.h"
 #include "libavutil/avstring.h"
+
+static void test_av_sscanf(void)
+{
+    static const char *const tests[] = {
+        "0.4999999850988388",             /* x87 double rounding at a float midpoint */
+        "-7.006492321624086e-46",          /* float subnormal just above a midpoint */
+        "-2.4703282292062328e-324",       /* double subnormal just above a midpoint */
+        "2.2250738585072013e-308",        /* carry into the smallest normal double */
+        "0x1.fffffeffffffffffffffffffp-2", /* x87 double rounding, hex */
+        "0x1.3adfa3f0000070000cp12",       /* digits beyond the 32nd bit */
+        "0x1.00000000000008001p0",         /* sticky bit breaks the tie */
+        "0x1p-1074",                      /* exact double subnormal */
+        "-0x1p-1075",                     /* inexact double underflow to zero */
+        "0x1.8p-1074",                    /* inexact double subnormal */
+        "0x1.fffffep-127",                /* carry into the smallest normal float */
+        "0x1.ffffffp127",                 /* overflow from rounding carry */
+        "0x1p128",                        /* overflow before rounding */
+        "-0",
+        "-0x0p0",
+    };
+
+    printf("Testing av_sscanf()\n");
+    for (int i = 0; i < FF_ARRAY_ELEMS(tests); i++) {
+        float f = -1.0f;
+        double d = -1.0;
+        int float_erange, double_erange;
+
+        errno = 0;
+        av_sscanf(tests[i], "%f", &f);
+        float_erange = errno == ERANGE;
+        errno = 0;
+        av_sscanf(tests[i], "%lf", &d);
+        double_erange = errno == ERANGE;
+        printf("%08"PRIx32" %d %016"PRIx64" %d %s\n",
+               av_float2int(f), float_erange, av_double2int(d), double_erange, tests[i]);
+    }
+}
 
 int main(void)
 {
@@ -108,6 +148,8 @@ int main(void)
     TEST_STRIREPLACE(haystack, needle [1], "Education consists mainly in what we have instead");
     TEST_STRIREPLACE(haystack, needle [2], "Education consists mainly in what we have instead.");
     TEST_STRIREPLACE(haystack, needle [1], "Education consists mainly in what we have instead");
+
+    test_av_sscanf();
 
     return 0;
 }
