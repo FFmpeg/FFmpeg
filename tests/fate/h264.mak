@@ -262,7 +262,9 @@ FATE_H264_FFPROBE-$(call PARSERDEMDEC, H264, H264, H264) += fate-h264-skip-pred 
 
 FATE_SAMPLES_AVCONV += $(FATE_H264-yes)
 FATE_SAMPLES_FFPROBE += $(FATE_H264_FFPROBE-yes)
-fate-h264: $(FATE_H264-yes) $(FATE_H264_FFPROBE-yes)
+FATE_H264_GENERATED-$(call ALLYES, FFPROBE H264_DEMUXER H264_PARSER H264_DECODER FILE_PROTOCOL) += fate-h264-field-order-poc
+FATE_FFPROBE += $(FATE_H264_GENERATED-yes)
+fate-h264: $(FATE_H264-yes) $(FATE_H264_FFPROBE-yes) $(FATE_H264_GENERATED-yes)
 
 fate-h264-conformance-aud_mw_e:                   CMD = framecrc -i $(TARGET_SAMPLES)/h264-conformance/AUD_MW_E.264
 
@@ -531,3 +533,17 @@ FATE_SAMPLES_DUMP_DATA += fate-h264-encparams
 fate-h264-twofields-packet-probe: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -bitexact -v 0 -select_streams v \
                                           -show_entries stream=field_order,avg_frame_rate \
                                           $(TARGET_SAMPLES)/h264/twofields_packet.mp4
+
+# SPS, PPS, picture timing SEI (pic_struct 3) and a 16x32 MBAFF IDR
+# with delta_pic_order_cnt_bottom = -1. The parser must report BFF.
+tests/data/h264-pic-struct-mismatch.h264: TAG = GEN
+tests/data/h264-pic-struct-mismatch.h264: | tests/data
+	$(M){ printf '\000\000\000\001\147\144\000\025\254\331\133\140\042\000\000\003\000\002\000\000\003\000\144\076\050\123\054' && \
+	      printf '\000\000\000\001\150\373\243\313\042\300' && \
+	      printf '\000\000\000\001\006\001\001\062\200' && \
+	      printf '\000\000\000\001\145\210\202\013\002\277\366\366\163\174\012\153\155\260\365\037'; } > $@
+
+fate-h264-field-order-poc: tests/data/h264-pic-struct-mismatch.h264
+fate-h264-field-order-poc: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -v error -bitexact \
+    -show_entries stream=field_order:frame=interlaced_frame,top_field_first -of compact \
+    $(TARGET_PATH)/tests/data/h264-pic-struct-mismatch.h264

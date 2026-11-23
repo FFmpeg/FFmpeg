@@ -626,6 +626,11 @@ static inline int parse_nal_units(AVCodecParserContext *s,
                         s->field_order = AV_FIELD_PROGRESSIVE;
                         break;
                     }
+                    /* Field POCs take precedence, as in the decoder. */
+                    if (s->field_order != AV_FIELD_PROGRESSIVE &&
+                        field_poc[0] != field_poc[1])
+                        s->field_order = field_poc[0] < field_poc[1] ?
+                                         AV_FIELD_TT : AV_FIELD_BB;
                 } else {
                     if (field_poc[0] < field_poc[1])
                         s->field_order = AV_FIELD_TT;
