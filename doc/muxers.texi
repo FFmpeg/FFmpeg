@@ -449,6 +449,8 @@ set the media encryption key identifier in hexadecimal format
 @item encryption_scheme @var{scheme}
 configure the encryption scheme, allowed values are @samp{none}, and
 @samp{cenc-aes-ctr}
+The QuickTime @samp{mov} muxer does not support @samp{cenc-aes-ctr}.
+The @samp{hybrid_fragmented} flag is also incompatible with @samp{cenc-aes-ctr}.
 
 @item frag_duration @var{duration}
 Create fragments that are @var{duration} microseconds long.

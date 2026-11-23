@@ -359,10 +359,10 @@ $(eval $(call FATE_MOV_CENC_TEST,h264_iso,H264,matroska,MATROSKA,h264/dts_5frame
 $(eval $(call FATE_MOV_CENC_TEST,hevc,HEVC,hevc,HEVC,hevc-conformance/ipcm_A_NEC_3.bit))
 $(eval $(call FATE_MOV_CENC_TEST,hevc_iso,HEVC,mov,MOV,hevc/extradata-reload-multi-stsd.mov))
 
-# Two encrypted tracks sharing each moof.
+# Interleave two encrypted tracks in each moof after normalizing omit_tfhd_offset.
 FATE_MOV_FFMPEG_SAMPLES-$(call REMUX, MP4 MOV, AAC_DECODER) += fate-mov-aac-cenc-frag-2tracks
 fate-mov-aac-cenc-frag-2tracks: CMD = transcode mp4 $(TARGET_SAMPLES)/aac/al04_44.mp4 mp4 \
-  "-map 0:a -map 0:a -t 0.2 -c:a copy -movflags +empty_moov -frag_duration 50000 -encryption_scheme cenc-aes-ctr -encryption_key 00112233445566778899aabbccddeeff -encryption_kid 00112233445566778899aabbccddeeff" \
+  "-map 0:a -map 0:a -t 0.2 -c:a copy -movflags +empty_moov+omit_tfhd_offset -frag_interleave 1 -frag_duration 50000 -encryption_scheme cenc-aes-ctr -encryption_key 00112233445566778899aabbccddeeff -encryption_kid 00112233445566778899aabbccddeeff" \
   "-map 0:a -c copy" "" "" "-decryption_key 00112233445566778899aabbccddeeff"
 
 # The empty moov written by delay_moov must not count the buffered audio.
@@ -716,7 +716,7 @@ fate-mov-trun-large-sample-duration: CMD = run_with_patched_temp \
     -movflags empty_moov+frag_keyframe+default_base_moof -f mp4 -y" \
     "ffprobe$(PROGSSUF)$(EXESUF) -show_packets \
     -show_entries packet=pts,dts,duration -print_format compact \
-    -select_streams v -v 0" mp4 923 "\\0377\\0377\\0377\\0377"
+    -select_streams v -v 0" mp4 919 "\\0377\\0377\\0377\\0377"
 
 # An explicitly empty sample must not prevent reading the following fragment.
 # Set the last sample size in the first trun to zero; its unreferenced payload
@@ -729,7 +729,7 @@ fate-mov-trun-zero-sample-size: CMD = run_with_patched_temp \
     -movflags empty_moov+frag_keyframe+default_base_moof -f mp4 -y" \
     "ffprobe$(PROGSSUF)$(EXESUF) -fflags +noparse+nofillin -show_packets \
     -show_entries packet=pts,dts,duration,size,pos -print_format compact \
-    -select_streams v -v 0" mp4 927 "\\0000\\0000\\0000\\0000"
+    -select_streams v -v 0" mp4 923 "\\0000\\0000\\0000\\0000"
 
 # Version 0 composition offsets are unsigned: an offset of 2^31 is accepted.
 FATE_MOV_FFMPEG-$(call ALLYES, COLOR_FILTER MPEG4_ENCODER MP4_MUXER FILE_PROTOCOL) \

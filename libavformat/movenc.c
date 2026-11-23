@@ -84,7 +84,7 @@ static const AVOption options[] = {
     { "empty_hdlr_name", "write zero-length name string in hdlr atoms within mdia and minf atoms", offsetof(MOVMuxContext, empty_hdlr_name), AV_OPT_TYPE_BOOL, {.i64 = 0}, 0, 1, AV_OPT_FLAG_ENCODING_PARAM},
     { "encryption_key", "The media encryption key (hex)", offsetof(MOVMuxContext, encryption_key), AV_OPT_TYPE_BINARY, .flags = AV_OPT_FLAG_ENCODING_PARAM },
     { "encryption_kid", "The media encryption key identifier (hex)", offsetof(MOVMuxContext, encryption_kid), AV_OPT_TYPE_BINARY, .flags = AV_OPT_FLAG_ENCODING_PARAM },
-    { "encryption_scheme",    "Configures the encryption scheme, allowed values are none, cenc-aes-ctr", offsetof(MOVMuxContext, encryption_scheme_str),   AV_OPT_TYPE_STRING, {.str = NULL}, .flags = AV_OPT_FLAG_ENCODING_PARAM },
+    { "encryption_scheme",    "Set the encryption scheme (none or cenc-aes-ctr, the latter unavailable in QuickTime MOV or with hybrid_fragmented)", offsetof(MOVMuxContext, encryption_scheme_str),   AV_OPT_TYPE_STRING, {.str = NULL}, .flags = AV_OPT_FLAG_ENCODING_PARAM },
     { "frag_duration", "Maximum fragment duration", offsetof(MOVMuxContext, max_fragment_duration), AV_OPT_TYPE_INT, {.i64 = 0}, 0, INT_MAX, AV_OPT_FLAG_ENCODING_PARAM},
     { "frag_interleave", "Interleave samples within fragments (max number of consecutive samples, lower is tighter interleaving, but with more overhead)", offsetof(MOVMuxContext, frag_interleave), AV_OPT_TYPE_INT, {.i64 = 0}, 0, INT_MAX, AV_OPT_FLAG_ENCODING_PARAM },
     { "frag_size", "Maximum fragment size", offsetof(MOVMuxContext, max_fragment_size), AV_OPT_TYPE_INT, {.i64 = 0}, 0, INT_MAX, AV_OPT_FLAG_ENCODING_PARAM},
@@ -6822,7 +6822,8 @@ static int mov_write_ftyp_tag(AVIOContext *pb, AVFormatContext *s)
         }
     }
 
-    if (mov->mode == MODE_MP4)
+    if (mov->mode == MODE_MP4 &&
+        !(mov->flags & FF_MOV_FLAG_FRAGMENT && mov->flags & FF_MOV_FLAG_DEFAULT_BASE_MOOF))
         ffio_wfourcc(pb, "mp41");
 
     if (mov->flags & FF_MOV_FLAG_DASH && mov->flags & FF_MOV_FLAG_GLOBAL_SIDX)
@@ -9074,6 +9075,8 @@ static int mov_init_iamf_track(AVFormatContext *s)
 static int mov_init(AVFormatContext *s)
 {
     MOVMuxContext *mov = s->priv_data;
+    int use_cenc = mov->encryption_scheme_str &&
+                   !strcmp(mov->encryption_scheme_str, "cenc-aes-ctr");
     int has_iamf = 0;
     int i, ret;
 
@@ -9176,6 +9179,12 @@ static int mov_init(AVFormatContext *s)
     if (!mov->use_editlist && s->avoid_negative_ts == AVFMT_AVOID_NEG_TS_AUTO &&
         !(mov->flags & FF_MOV_FLAG_NEGATIVE_CTS_OFFSETS))
         s->avoid_negative_ts = AVFMT_AVOID_NEG_TS_MAKE_ZERO;
+
+    /* Fragment-relative auxiliary offsets require an explicit moof
+     * base. Preserve the existing PIFF addressing in ISMV. */
+    if (use_cenc && mov->flags & FF_MOV_FLAG_FRAGMENT &&
+        mov->flags & FF_MOV_FLAG_OMIT_TFHD_OFFSET && mov->mode != MODE_ISM)
+        mov->flags |= FF_MOV_FLAG_DEFAULT_BASE_MOOF;
 
     /* Clear the omit_tfhd_offset flag if default_base_moof is set;
      * if the latter is set that's enough and omit_tfhd_offset doesn't
@@ -9357,8 +9366,32 @@ static int mov_init(AVFormatContext *s)
     }
 
     if (mov->encryption_scheme_str != NULL && strcmp(mov->encryption_scheme_str, "none") != 0) {
-        if (strcmp(mov->encryption_scheme_str, "cenc-aes-ctr") == 0) {
+        if (use_cenc) {
+            if (mov->mode == MODE_MOV) {
+                av_log(s, AV_LOG_ERROR, "Common encryption is not supported in QuickTime MOV\n");
+                return AVERROR(EINVAL);
+            }
+            if (mov->flags & FF_MOV_FLAG_HYBRID_FRAGMENTED) {
+                av_log(s, AV_LOG_ERROR, "Common encryption is not supported with hybrid_fragmented\n");
+                return AVERROR(EINVAL);
+            }
             mov->encryption_scheme = MOV_ENC_CENC_AES_CTR;
+
+            if (mov->flags & FF_MOV_FLAG_FRAGMENT &&
+                mov->flags & FF_MOV_FLAG_DEFAULT_BASE_MOOF && mov->major_brand) {
+                static const char early_brands[][5] = {
+                    "isom", "avc1", "iso2", "iso3", "iso4", "mp41",
+                };
+                for (int i = 0; i < FF_ARRAY_ELEMS(early_brands); i++) {
+                    if (!strncmp(mov->major_brand, early_brands[i], 4)) {
+                        av_log(s, AV_LOG_WARNING,
+                               "Brand %.4s conflicts with default-base-is-moof. "
+                               "For MP4, omit -brand to select the default.\n",
+                               mov->major_brand);
+                        break;
+                    }
+                }
+            }
 
             if (mov->encryption_key_len != AES_CTR_KEY_SIZE) {
                 av_log(s, AV_LOG_ERROR, "Invalid encryption key len %d expected %d\n",

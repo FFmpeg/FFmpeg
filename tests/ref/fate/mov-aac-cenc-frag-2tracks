@@ -1,5 +1,5 @@
-fe01266aab7033000cbd8c1bfa564e1c *tests/data/fate/mov-aac-cenc-frag-2tracks.mp4
-6099 tests/data/fate/mov-aac-cenc-frag-2tracks.mp4
+01160d31506b4fedbc01aa6c42e58a71 *tests/data/fate/mov-aac-cenc-frag-2tracks.mp4
+6259 tests/data/fate/mov-aac-cenc-frag-2tracks.mp4
 #extradata 0:        9, 0x0320011c
 #extradata 1:        9, 0x0320011c
 #tb 0: 1/44100

@@ -77,58 +77,58 @@ write_data len 796, time 0, type sync atom moof
 write_data len 788, time 1000000, type sync atom moof
 289ee982188d66988a374a462b0b5376 1584 delay-moov-content
 write_data len 148, time nopts, type trailer atom -
-write_data len 28, time nopts, type header atom -
+write_data len 24, time nopts, type header atom -
 write_data len 1123, time nopts, type header atom -
 write_data len 884, time 0, type sync atom sidx
 write_data len 876, time 1000000, type sync atom sidx
 c0307f99a2a362205b7e3d65b1066f86 876 empty-moov-second-frag
 write_data len 148, time nopts, type trailer atom -
-write_data len 28, time nopts, type header atom -
+write_data len 24, time nopts, type header atom -
 write_data len 1123, time nopts, type header atom -
 write_data len 876, time 1000000, type sync atom sidx
 c0307f99a2a362205b7e3d65b1066f86 876 empty-moov-second-frag-discont
 write_data len 110, time nopts, type trailer atom -
-write_data len 1223, time nopts, type header atom -
+write_data len 1219, time nopts, type header atom -
 write_data len 876, time 1000000, type sync atom sidx
 c0307f99a2a362205b7e3d65b1066f86 876 delay-moov-second-frag-discont
 write_data len 110, time nopts, type trailer atom -
-write_data len 1223, time nopts, type header atom ftyp
-31e8dc1f06df3a69d08d1bd9250a6023 1223 delay-moov-elst-init
+write_data len 1219, time nopts, type header atom ftyp
+fbf9bcce9008eca44e6965176470a9d6 1219 delay-moov-elst-init
 write_data len 988, time -33333, type sync atom sidx
 write_data len 996, time 966667, type sync atom sidx
 0df125407c7e81978ce722e0ae4f6f84 996 delay-moov-elst-second-frag
 write_data len 148, time nopts, type trailer atom -
-write_data len 1223, time nopts, type header atom ftyp
-31e8dc1f06df3a69d08d1bd9250a6023 1223 delay-moov-elst-init-discont
+write_data len 1219, time nopts, type header atom ftyp
+fbf9bcce9008eca44e6965176470a9d6 1219 delay-moov-elst-init-discont
 write_data len 996, time 966667, type sync atom sidx
 0df125407c7e81978ce722e0ae4f6f84 996 delay-moov-elst-second-frag-discont
 write_data len 110, time nopts, type trailer atom -
-write_data len 1223, time nopts, type header atom ftyp
-dbbd83d66daf8c1d267bfb86d0dd56ca 1223 delay-moov-elst-signal-init
+write_data len 1219, time nopts, type header atom ftyp
+a78f9645522caa96cb847d03af080ca3 1219 delay-moov-elst-signal-init
 write_data len 1004, time -33333, type sync atom sidx
 write_data len 996, time 966667, type sync atom sidx
 5a583d89318827d2569eecbeaa18c238 996 delay-moov-elst-signal-second-frag
 write_data len 148, time nopts, type trailer atom -
-write_data len 1223, time nopts, type header atom ftyp
-dbbd83d66daf8c1d267bfb86d0dd56ca 1223 delay-moov-elst-signal-init-discont
+write_data len 1219, time nopts, type header atom ftyp
+a78f9645522caa96cb847d03af080ca3 1219 delay-moov-elst-signal-init-discont
 write_data len 996, time 966667, type sync atom sidx
 5a583d89318827d2569eecbeaa18c238 996 delay-moov-elst-signal-second-frag-discont
 write_data len 110, time nopts, type trailer atom -
-write_data len 1287, time nopts, type header atom ftyp
-3da341e30ee699229c008ed4e366e466 1287 delay-moov-elst-signal-init-discont-largets
+write_data len 1283, time nopts, type header atom ftyp
+067eb669f59ee56e4596cc1572b82d11 1283 delay-moov-elst-signal-init-discont-largets
 write_data len 996, time 279621233333, type sync atom sidx
 dc695d65e8a0cdafee28acd8a5ccf81a 996 delay-moov-elst-signal-second-frag-discont-largets
 write_data len 110, time nopts, type trailer atom -
-write_data len 1223, time nopts, type header atom ftyp
+write_data len 1219, time nopts, type header atom ftyp
 write_data len 2572, time -333333, type sync atom sidx
 write_data len 996, time 5166667, type sync atom sidx
 write_data len 148, time nopts, type trailer atom -
-a8ba9703602fb24bee211d72c3fd41d3 4939 vfr
-write_data len 1223, time nopts, type header atom ftyp
+7b1b670c35cbaee00fbf7a8c303d646e 4935 vfr
+write_data len 1219, time nopts, type header atom ftyp
 write_data len 2572, time -333333, type sync atom sidx
 write_data len 996, time 5166667, type sync atom sidx
 write_data len 148, time nopts, type trailer atom -
-a8ba9703602fb24bee211d72c3fd41d3 4939 vfr-noduration
+7b1b670c35cbaee00fbf7a8c303d646e 4935 vfr-noduration
 vfr-noduration warnings: 1
 write_data len 1231, time nopts, type header atom ftyp
 write_data len 1500, time -333333, type sync atom moof
@@ -158,14 +158,14 @@ write_data len 900, time 0, type sync atom moof
 write_data len 908, time 1000000, type sync atom moof
 write_data len 148, time nopts, type trailer atom -
 5506a867d34e6949ac8290cbeb2afd10 3115 empty-moov-neg-cts
-write_data len 28, time nopts, type header atom ftyp
+write_data len 24, time nopts, type header atom ftyp
 write_data len 1123, time nopts, type header atom -
 write_data len 70, time 0, type boundary atom emsg
 write_data len 1832, time 0, type sync atom moof
 write_data len 70, time 2000000, type boundary atom emsg
 write_data len 1840, time 2000000, type sync atom moof
 write_data len 148, time nopts, type trailer atom -
-f4cb225a8db4d38080587d0a949099af 5111 emsg
+feca8b534bf07a00cfb66135ac322e91 5107 emsg
 write_data len 36, time nopts, type header atom ftyp
 write_data len 1123, time nopts, type header atom -
 write_data len 144, time 140000, type sync atom moof
