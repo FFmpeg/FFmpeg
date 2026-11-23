@@ -422,10 +422,13 @@ int ff_mov_add_hinted_packet(AVFormatContext *s, AVPacket *pkt,
     if (!rtp_ctx->pb)
         return AVERROR(ENOMEM);
 
-    if (sample_data)
-        sample_queue_push(&trk->sample_queue, sample_data, sample_size, sample);
-    else
-        sample_queue_push(&trk->sample_queue, pkt->data, pkt->size, sample);
+    /* A source packet may span several media samples. */
+    if (sample > 0) {
+        if (sample_data)
+            sample_queue_push(&trk->sample_queue, sample_data, sample_size, sample);
+        else
+            sample_queue_push(&trk->sample_queue, pkt->data, pkt->size, sample);
+    }
 
     /* Feed the packet to the RTP muxer */
     ff_write_chained(rtp_ctx, 0, pkt, s, 0);

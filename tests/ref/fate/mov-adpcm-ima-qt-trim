@@ -1,5 +1,5 @@
-040c8a7d22ae7c73ccfc81eb7a4be2b9 *tests/data/fate/mov-adpcm-ima-qt-trim.mov
-1185 tests/data/fate/mov-adpcm-ima-qt-trim.mov
+b8fbce42879c899ed5c042b9372de661 *tests/data/fate/mov-adpcm-ima-qt-trim.mov
+1205 tests/data/fate/mov-adpcm-ima-qt-trim.mov
 #tb 0: 1/48000
 #media_type 0: audio
 #codec_id 0: adpcm_ima_qt

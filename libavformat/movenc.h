@@ -115,7 +115,7 @@ typedef struct MOVTrack {
     int         *extradata_size;
     struct AVVorbisParseContext *vorbis_parse;
 
-    long        sample_count;
+    int64_t     sample_count;
     long        sample_size;
     long        chunkCount;
     int         has_keyframes;

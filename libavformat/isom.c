@@ -28,6 +28,7 @@
 #include "demux.h"
 #include "internal.h"
 #include "isom.h"
+#include "libavcodec/ac3_parser_internal.h"
 #include "libavcodec/dca.h"
 #include "libavcodec/flac.h"
 #include "libavcodec/g723_1.h"
@@ -679,11 +680,23 @@ static int64_t mov_codec_packet_samples(const AVCodecParameters *par, const AVPa
     }
 }
 
-int64_t ff_mov_packet_samples(AVCodecParameters *par, const AVPacket *pkt,
-                              AVVorbisParseContext **vorbis)
+int ff_mov_packet_samples(AVCodecParameters *par, const AVPacket *pkt,
+                          AVVorbisParseContext **vorbis)
 {
-    int64_t samples = mov_codec_packet_samples(par, pkt, vorbis);
+    int duration;
 
-    return samples > 0 ? samples : av_get_audio_frame_duration2(par, pkt->size);
+    if (pkt) {
+        int64_t samples = mov_codec_packet_samples(par, pkt, vorbis);
+        if (samples > 0)
+            return samples <= INT_MAX ? samples : 0;
+    } else if (par->codec_id == AV_CODEC_ID_EAC3) {
+        /* MOV assembles six audio blocks per packet. */
+        return AC3_FRAME_SIZE;
+    }
+
+    duration = av_get_audio_frame_duration2(par, pkt ? pkt->size : par->block_align);
+    if (!pkt && !duration && par->frame_size > 0)
+        return par->frame_size;
+    return duration;
 }
 #endif

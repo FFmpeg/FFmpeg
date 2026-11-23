@@ -1,0 +1,18 @@
+015e44fccbed624a023984e928c1c9a8 *tests/data/fate/mov-adpcm-ms-96k.mov
+5871 tests/data/fate/mov-adpcm-ms-96k.mov
+#tb 0: 1/96000
+#media_type 0: audio
+#codec_id 0: pcm_s16le
+#sample_rate 0: 96000
+#channel_layout_name 0: mono
+0,          0,          0,     2036,     4072, 0x5725ebb2
+0,       2036,       2036,     2036,     4072, 0x4140ef99
+0,       4072,       4072,     2036,     4072, 0x02d4e426
+0,       6108,       6108,     2036,     4072, 0xdd890bad
+0,       8144,       8144,     2036,     4072, 0x2e48ed6b
+[STREAM]
+codec_name=adpcm_ms
+sample_rate=96000
+channels=1
+duration_ts=10180
+[/STREAM]

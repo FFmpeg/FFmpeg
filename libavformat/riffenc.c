@@ -83,6 +83,9 @@ int ff_put_wav_header(AVFormatContext *s, AVIOContext *pb,
                            par->codec_id == AV_CODEC_ID_EAC3 || par->codec_id == AV_CODEC_ID_DFPWM ||
                            (av_get_bits_per_sample(par->codec_id) > 16 && par->codec_tag != 0x0003);
 
+    if (flags & FF_PUT_WAV_HEADER_SKIP_EXTENSIBLE && par->codec_tag != 0xfffe)
+        waveformatextensible = 0;
+
     if (waveformatextensible)
         avio_wl16(pb, 0xfffe);
     else
@@ -97,6 +100,9 @@ int ff_put_wav_header(AVFormatContext *s, AVIOContext *pb,
         par->codec_id == AV_CODEC_ID_MP3    ||
         par->codec_id == AV_CODEC_ID_GSM_MS) {
         bps = 0;
+    } else if (par->codec_id == AV_CODEC_ID_ADPCM_IMA_WAV &&
+               par->bits_per_coded_sample >= 2 && par->bits_per_coded_sample <= 5) {
+        bps = par->bits_per_coded_sample;
     } else {
         if (!(bps = av_get_bits_per_sample(par->codec_id))) {
             if (par->bits_per_coded_sample)

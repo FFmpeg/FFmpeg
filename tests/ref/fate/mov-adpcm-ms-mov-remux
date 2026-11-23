@@ -1,5 +1,5 @@
-bf67b2d726e78c6f71c6b01e401b00bb *tests/data/fate/mov-adpcm-ms-mov-remux.mov
-5851 tests/data/fate/mov-adpcm-ms-mov-remux.mov
+7798f797d421f236ebbb52bd29d0f4e2 *tests/data/fate/mov-adpcm-ms-mov-remux.mov
+5879 tests/data/fate/mov-adpcm-ms-mov-remux.mov
 #tb 0: 1/44100
 #media_type 0: audio
 #codec_id 0: pcm_s16le

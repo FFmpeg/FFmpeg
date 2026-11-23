@@ -1,4 +1,4 @@
-eaad798c0e4442f26a3a30b4f8e2eb31 *tests/data/fate/mov-qdmc-remux.mov
+7d55477f026c967bfbcd3d9b307c5a5f *tests/data/fate/mov-qdmc-remux.mov
 2398 tests/data/fate/mov-qdmc-remux.mov
 #extradata 0:       64, 0x269b07fa
 #tb 0: 1/44100

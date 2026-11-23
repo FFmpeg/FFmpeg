@@ -52,6 +52,7 @@
 #include "libavcodec/opus/tab.h"
 #include "libavcodec/proresdata.h"
 #include "libavcodec/put_bits.h"
+#include "libavcodec/qdesign.h"
 #include "libavcodec/vc1_common.h"
 #include "libavcodec/raw.h"
 #include "libavcodec/vorbis_parser.h"
@@ -89,7 +90,7 @@ static const AVOption options[] = {
     { "encryption_kid", "The media encryption key identifier (hex)", offsetof(MOVMuxContext, encryption_kid), AV_OPT_TYPE_BINARY, .flags = AV_OPT_FLAG_ENCODING_PARAM },
     { "encryption_iv", "The media encryption iv (hex)", offsetof(MOVMuxContext, encryption_iv), AV_OPT_TYPE_BINARY, .flags = AV_OPT_FLAG_ENCODING_PARAM },
     { "frag_duration", "Maximum fragment duration", offsetof(MOVMuxContext, max_fragment_duration), AV_OPT_TYPE_INT, {.i64 = 0}, 0, INT_MAX, AV_OPT_FLAG_ENCODING_PARAM},
-    { "frag_interleave", "Interleave samples within fragments (max number of consecutive samples, lower is tighter interleaving, but with more overhead)", offsetof(MOVMuxContext, frag_interleave), AV_OPT_TYPE_INT, {.i64 = 0}, 0, INT_MAX, AV_OPT_FLAG_ENCODING_PARAM },
+    { "frag_interleave", "Interleave packets within fragments (max number of consecutive packets per track, lower is tighter interleaving, but with more overhead)", offsetof(MOVMuxContext, frag_interleave), AV_OPT_TYPE_INT, {.i64 = 0}, 0, INT_MAX, AV_OPT_FLAG_ENCODING_PARAM },
     { "frag_size", "Maximum fragment size", offsetof(MOVMuxContext, max_fragment_size), AV_OPT_TYPE_INT, {.i64 = 0}, 0, INT_MAX, AV_OPT_FLAG_ENCODING_PARAM},
     { "fragment_index", "Fragment number of the next fragment", offsetof(MOVMuxContext, fragments), AV_OPT_TYPE_INT, {.i64 = 1}, 1, INT_MAX, AV_OPT_FLAG_ENCODING_PARAM},
     { "iods_audio_profile", "iods audio profile atom.", offsetof(MOVMuxContext, iods_audio_profile), AV_OPT_TYPE_INT, {.i64 = -1}, -1, 255, AV_OPT_FLAG_ENCODING_PARAM},
@@ -145,6 +146,7 @@ static const AVClass mov_isobmff_muxer_class = {
 };
 
 static int get_moov_size(AVFormatContext *s);
+static int mov_write_audio_config(AVFormatContext *s, AVIOContext *pb, MOVTrack *track);
 static int mov_write_single_packet(AVFormatContext *s, AVPacket *pkt);
 
 static int utf8len(const uint8_t *b)
@@ -250,11 +252,24 @@ static int mov_write_stco_tag(AVIOContext *pb, MOVTrack *track)
     return update_size(pb, pos);
 }
 
+static int mov_has_audio_blocks(const MOVTrack *track)
+{
+    return track->par->codec_type == AVMEDIA_TYPE_AUDIO &&
+           track->sample_size > 0 && track->par->frame_size > 1;
+}
+
+/* Whether each block is a sample, instead of each PCM sample it holds */
+static int mov_indexes_audio_blocks(const MOVTrack *track)
+{
+    return track->sample_size && track->audio_vbr;
+}
+
 /* Sample size atom */
 static int mov_write_stsz_tag(AVIOContext *pb, MOVTrack *track)
 {
     int equalChunks = 1;
-    int i, j, entries = 0, tst = -1, oldtst = -1;
+    int i, j, tst = -1, oldtst = -1;
+    unsigned entries = 0;
 
     int64_t pos = avio_tell(pb);
     avio_wb32(pb, 0); /* size */
@@ -395,11 +410,6 @@ static int mov_write_iacb_tag(AVFormatContext *s, AVIOContext *pb, MOVTrack *tra
 }
 #endif
 
-static int mov_write_amr_tag(AVIOContext *pb, MOVTrack *track)
-{
-    return ff_amr_write_config_atom(pb, track->par->codec_id, track->mode == MODE_MOV);
-}
-
 struct eac3_info {
     AVPacket *pkt;
     uint8_t eof;
@@ -480,6 +490,13 @@ static int mov_write_ac3_tag(AVFormatContext *s, AVIOContext *pb, MOVTrack *trac
     avio_write(pb, buf, sizeof(buf));
 
     return 11;
+}
+
+static const AVPacketSideData *mov_skip_samples(const AVPacket *pkt)
+{
+    const AVPacketSideData *sd = av_packet_side_data_get(pkt->side_data, pkt->side_data_elems,
+                                                        AV_PKT_DATA_SKIP_SAMPLES);
+    return sd && sd->size >= 10 ? sd : NULL;
 }
 
 static int handle_eac3(MOVMuxContext *mov, AVPacket *pkt, MOVTrack *track)
@@ -635,8 +652,8 @@ concatenate:
         int64_t duration = pkt->duration;
         if ((ret = av_grow_packet(info->pkt, pkt->size)) < 0)
             goto end;
-        sd = av_packet_side_data_get(pkt->side_data, pkt->side_data_elems, AV_PKT_DATA_SKIP_SAMPLES);
-        if (sd && sd->size >= 10) {
+        sd = mov_skip_samples(pkt);
+        if (sd) {
             uint8_t *buf = av_packet_new_side_data(info->pkt, AV_PKT_DATA_SKIP_SAMPLES, sd->size);
             if (buf)
                 memcpy(buf, sd->data, sd->size);
@@ -670,7 +687,8 @@ static int mov_write_eac3_tag(AVFormatContext *s, AVIOContext *pb, MOVTrack *tra
 
     if (!track->eac3_priv) {
         av_log(s, AV_LOG_ERROR,
-               "Cannot write moov atom before EAC3 packets parsed.\n");
+               "Cannot write moov atom before EAC3 packets."
+               " Set the delay_moov flag to fix this.\n");
         return AVERROR(EINVAL);
     }
 
@@ -725,22 +743,6 @@ static int mov_write_extradata_tag(AVIOContext *pb, MOVTrack *track)
 {
     avio_write(pb, track->extradata[track->last_stsd_index], track->extradata_size[track->last_stsd_index]);
     return track->extradata_size[track->last_stsd_index];
-}
-
-static int mov_write_enda_tag(AVIOContext *pb)
-{
-    avio_wb32(pb, 10);
-    ffio_wfourcc(pb, "enda");
-    avio_wb16(pb, 1); /* little endian */
-    return 10;
-}
-
-static int mov_write_enda_tag_be(AVIOContext *pb)
-{
-    avio_wb32(pb, 10);
-    ffio_wfourcc(pb, "enda");
-    avio_wb16(pb, 0); /* big endian */
-    return 10;
 }
 
 static void put_descr(AVIOContext *pb, int tag, unsigned int size)
@@ -917,43 +919,26 @@ static int mov_write_esds_tag(AVIOContext *pb, MOVTrack *track) // Basic
     return update_size(pb, pos);
 }
 
-static int mov_pcm_le_gt16(enum AVCodecID codec_id)
+static int mov_write_wfex_tag(AVFormatContext *s, AVIOContext *pb, MOVTrack *track,
+                              uint32_t atom)
 {
-    return codec_id == AV_CODEC_ID_PCM_S24LE ||
-           codec_id == AV_CODEC_ID_PCM_S32LE ||
-           codec_id == AV_CODEC_ID_PCM_F32LE ||
-           codec_id == AV_CODEC_ID_PCM_F64LE;
-}
-
-static int mov_pcm_be_gt16(enum AVCodecID codec_id)
-{
-    return codec_id == AV_CODEC_ID_PCM_S24BE ||
-           codec_id == AV_CODEC_ID_PCM_S32BE ||
-           codec_id == AV_CODEC_ID_PCM_F32BE ||
-           codec_id == AV_CODEC_ID_PCM_F64BE;
-}
-
-static int mov_write_ms_tag(AVFormatContext *s, AVIOContext *pb, MOVTrack *track)
-{
-    int ret;
+    AVCodecParameters *par = track->par;
+    uint8_t *extradata = par->extradata;
+    int ret, extradata_size = par->extradata_size;
     int64_t pos = avio_tell(pb);
-    avio_wb32(pb, 0);
-    avio_wl32(pb, track->tag); // store it byteswapped
-    track->par->codec_tag = av_bswap16(track->tag >> 16);
-    if ((ret = ff_put_wav_header(s, pb, track->par, 0)) < 0)
-        return ret;
-    return update_size(pb, pos);
-}
 
-static int mov_write_wfex_tag(AVFormatContext *s, AVIOContext *pb, MOVTrack *track)
-{
-    int ret;
-    int64_t pos = avio_tell(pb);
+    par->codec_tag = atom == MKTAG('w','f','e','x') ?
+                     ff_codec_get_tag(ff_codec_wav_tags, par->codec_id) :
+                     av_bswap32(atom) & 0xFFFF;
+    par->extradata      = track->extradata[track->last_stsd_index];
+    par->extradata_size = track->extradata_size[track->last_stsd_index];
     avio_wb32(pb, 0);
-    ffio_wfourcc(pb, "wfex");
-    if ((ret = ff_put_wav_header(s, pb, track->st->codecpar, FF_PUT_WAV_HEADER_FORCE_WAVEFORMATEX)) < 0)
-        return ret;
-    return update_size(pb, pos);
+    avio_wl32(pb, atom);
+    /* Apple rejects the extensible form. */
+    ret = ff_put_wav_header(s, pb, par, FF_PUT_WAV_HEADER_SKIP_EXTENSIBLE);
+    par->extradata      = extradata;
+    par->extradata_size = extradata_size;
+    return ret < 0 ? ret : update_size(pb, pos);
 }
 
 static int mov_write_dfla_tag(AVIOContext *pb, MOVTrack *track)
@@ -1202,49 +1187,39 @@ static int mov_write_chan_tag(AVFormatContext *s, AVIOContext *pb, MOVTrack *tra
     return update_size(pb, pos);
 }
 
-static int mov_write_wave_tag(AVFormatContext *s, AVIOContext *pb, MOVTrack *track)
+static int mov_write_wave_tag(AVFormatContext *s, AVIOContext *pb, MOVTrack *track, int lpcm_flags)
 {
     int64_t pos = avio_tell(pb);
+    int ret = 0;
 
     avio_wb32(pb, 0);     /* size */
     ffio_wfourcc(pb, "wave");
 
-    if (track->par->codec_id == AV_CODEC_ID_QDMC || track->par->codec_id == AV_CODEC_ID_VORBIS) {
+    if (track->par->codec_id == AV_CODEC_ID_QDMC ||
+        track->par->codec_id == AV_CODEC_ID_QDM2 ||
+        track->par->codec_id == AV_CODEC_ID_VORBIS) {
         /* Extradata already contains the complete wave atom payload. */
         mov_write_extradata_tag(pb, track);
         return update_size(pb, pos);
     }
 
-    if (track->par->codec_id != AV_CODEC_ID_QDM2) {
-        avio_wb32(pb, 12);    /* size */
-        ffio_wfourcc(pb, "frma");
-        avio_wl32(pb, track->tag);
-    }
+    avio_wb32(pb, 12);    /* size */
+    ffio_wfourcc(pb, "frma");
+    avio_wl32(pb, track->tag);
 
     if (track->par->codec_id == AV_CODEC_ID_AAC) {
-        /* useless atom needed by mplayer, ipod, not needed by quicktime */
         avio_wb32(pb, 12); /* size */
         ffio_wfourcc(pb, "mp4a");
         avio_wb32(pb, 0);
-        mov_write_esds_tag(pb, track);
-    } else if (mov_pcm_le_gt16(track->par->codec_id))  {
-        mov_write_enda_tag(pb);
-    } else if (mov_pcm_be_gt16(track->par->codec_id))  {
-        mov_write_enda_tag_be(pb);
-    } else if (track->par->codec_id == AV_CODEC_ID_AMR_NB ||
-               track->par->codec_id == AV_CODEC_ID_AMR_WB) {
-        mov_write_amr_tag(pb, track);
-    } else if (track->par->codec_id == AV_CODEC_ID_AC3) {
-        mov_write_ac3_tag(s, pb, track);
-    } else if (track->par->codec_id == AV_CODEC_ID_EAC3) {
-        mov_write_eac3_tag(s, pb, track);
-    } else if (track->par->codec_id == AV_CODEC_ID_ALAC ||
-               track->par->codec_id == AV_CODEC_ID_QDM2) {
-        mov_write_extradata_tag(pb, track);
-    } else if (track->par->codec_id == AV_CODEC_ID_ADPCM_MS ||
-               track->par->codec_id == AV_CODEC_ID_ADPCM_IMA_WAV) {
-        mov_write_ms_tag(s, pb, track);
     }
+    if (lpcm_flags) {
+        avio_wb32(pb, 10);
+        ffio_wfourcc(pb, "enda");
+        avio_wb16(pb, !(lpcm_flags & 2)); /* little endian */
+    } else
+        ret = mov_write_audio_config(s, pb, track);
+    if (ret < 0)
+        return ret;
 
     avio_wb32(pb, 8);     /* size */
     avio_wb32(pb, 0);     /* null tag */
@@ -1419,23 +1394,12 @@ static int get_cluster_duration(MOVTrack *track, int cluster_idx)
     return next_dts;
 }
 
-static int get_samples_per_packet(MOVTrack *track)
+static int mov_uses_sound_description_v2(const MOVTrack *track)
 {
-    int i, first_duration;
-
-    /* use 1 for raw PCM */
-    if (!track->audio_vbr)
-        return 1;
-
-    /* check to see if duration is constant for all clusters */
-    if (!track->entry)
-        return 0;
-    first_duration = get_cluster_duration(track, 0);
-    for (i = 1; i < track->entry; i++) {
-        if (get_cluster_duration(track, i) != first_duration)
-            return 0;
-    }
-    return first_duration;
+    return mov_indexes_audio_blocks(track) ||
+           track->par->sample_rate > UINT16_MAX ||
+           track->par->codec_id == AV_CODEC_ID_EAC3 ||
+           track->par->ch_layout.nb_channels > 2;
 }
 
 static int mov_write_btrt_tag(AVIOContext *pb, MOVTrack *track)
@@ -1537,26 +1501,81 @@ static int mov_write_srat_tag(AVIOContext *pb, MOVTrack *track)
     return update_size(pb, pos);
 }
 
+static int mov_has_ms_audio_tag(const MOVTrack *track)
+{
+    return (track->tag & 0xFFFF) == MKTAG('m','s',0,0);
+}
+
+static int mov_write_audio_config(AVFormatContext *s, AVIOContext *pb, MOVTrack *track)
+{
+#if CONFIG_IAMFENC
+    if (track->tag == MKTAG('i','a','m','f'))
+        return mov_write_iacb_tag(s, pb, track);
+#endif
+    if (track->tag == MKTAG('m','p','4','a') ||
+        (track->mode == MODE_MOV && track->par->codec_id == AV_CODEC_ID_AAC))
+        return mov_write_esds_tag(pb, track);
+    if (mov_has_ms_audio_tag(track))
+        return mov_write_wfex_tag(s, pb, track, track->tag);
+    switch (track->par->codec_id) {
+    case AV_CODEC_ID_AMR_NB:
+    case AV_CODEC_ID_AMR_WB:
+        return ff_amr_write_config_atom(pb, track->par->codec_id, track->mode == MODE_MOV);
+    case AV_CODEC_ID_AC3:            return mov_write_ac3_tag(s, pb, track);
+    case AV_CODEC_ID_EAC3:           return mov_write_eac3_tag(s, pb, track);
+    case AV_CODEC_ID_ALAC:           return mov_write_extradata_tag(pb, track);
+    case AV_CODEC_ID_WMAPRO:
+        return mov_write_wfex_tag(s, pb, track, MKTAG('w','f','e','x'));
+    case AV_CODEC_ID_FLAC:           return mov_write_dfla_tag(pb, track);
+    case AV_CODEC_ID_OPUS:           return mov_write_dops_tag(s, pb, track);
+    case AV_CODEC_ID_TRUEHD:         return mov_write_dmlp_tag(s, pb, track);
+    case AV_CODEC_ID_MPEGH_3D_AUDIO: return mov_write_mhac_tag(s, pb, track);
+    }
+    if (track->tag == MOV_MP4_IPCM_TAG || track->tag == MOV_MP4_FPCM_TAG) {
+        int ret;
+        if (track->par->sample_rate > UINT16_MAX)
+            mov_write_srat_tag(pb, track);
+        if (track->par->ch_layout.nb_channels > 1 && (ret = mov_write_chnl_tag(s, pb, track)) < 0)
+            return ret;
+        return mov_write_pcmc_tag(s, pb, track);
+    }
+    if (track->extradata_size[track->last_stsd_index] &&
+        (track->mode != MODE_MP4 || track->par->codec_id != AV_CODEC_ID_MP3))
+        return mov_write_glbl_tag(pb, track);
+    return 0;
+}
+
 static int mov_write_audio_tag(AVFormatContext *s, AVIOContext *pb, MOVMuxContext *mov, MOVTrack *track)
 {
     int64_t pos = avio_tell(pb);
     int version = 0;
     uint32_t tag = track->tag;
+    int channels = track->par->ch_layout.nb_channels;
+    int frame_size = track->par->frame_size;
+    int lpcm_flags = mov_get_lpcm_flags(track->par->codec_id);
+    int wide_pcm = lpcm_flags && av_get_bits_per_sample(track->par->codec_id) > 16;
+    int blocks = mov_has_audio_blocks(track);
+    int depth = 16;
     int ret = 0;
 
     if (track->mode == MODE_MOV) {
-        if (track->par->sample_rate > UINT16_MAX || !track->par->ch_layout.nb_channels ||
-            track->par->codec_id == AV_CODEC_ID_EAC3 ||
-            track->par->ch_layout.nb_channels > 2) {
-            if (mov_get_lpcm_flags(track->par->codec_id))
+        if (mov_uses_sound_description_v2(track)) {
+            if (lpcm_flags)
                 tag = AV_RL32("lpcm");
             version = 2;
-        } else if (track->audio_vbr || mov_pcm_le_gt16(track->par->codec_id) ||
-                   mov_pcm_be_gt16(track->par->codec_id) ||
-                   track->par->codec_id == AV_CODEC_ID_ADPCM_MS ||
-                   track->par->codec_id == AV_CODEC_ID_ADPCM_IMA_WAV ||
-                   track->par->codec_id == AV_CODEC_ID_QDM2) {
+        } else if (!track->sample_size || blocks || wide_pcm) {
             version = 1;
+        }
+
+        if (!track->sample_size) {
+            AVCodecParameters desc = *track->par;
+            desc.extradata      = track->extradata[track->last_stsd_index];
+            desc.extradata_size = track->extradata_size[track->last_stsd_index];
+            frame_size = ff_mov_packet_samples(&desc, NULL, NULL);
+            /* Version 2 only describes a constant duration. */
+            for (int i = 0; version == 2 && i < FFMAX(track->entry, 1); i++)
+                if (get_cluster_duration(track, i) != frame_size)
+                    frame_size = 0;
         }
     } else if (track->mode == MODE_MP4) {
         if (track->par->sample_rate > UINT16_MAX &&
@@ -1595,22 +1614,20 @@ static int mov_write_audio_tag(AVFormatContext *s, AVIOContext *pb, MOVMuxContex
             avio_wb32(pb, av_get_bits_per_sample(track->par->codec_id));
         else
             avio_wb32(pb, 0);
-        avio_wb32(pb, mov_get_lpcm_flags(track->par->codec_id));
+        avio_wb32(pb, lpcm_flags);
         avio_wb32(pb, track->sample_size);
-        avio_wb32(pb, get_samples_per_packet(track));
+        avio_wb32(pb, frame_size);
     } else {
         unsigned sample_rate = track->par->sample_rate;
 
         if (track->mode == MODE_MOV) {
             avio_wb16(pb, track->par->ch_layout.nb_channels);
             if (track->par->codec_id == AV_CODEC_ID_PCM_U8 ||
-                track->par->codec_id == AV_CODEC_ID_PCM_S8)
-                avio_wb16(pb, 8); /* bits per sample */
-            else if (track->par->codec_id == AV_CODEC_ID_ADPCM_G726)
-                avio_wb16(pb, track->par->bits_per_coded_sample);
-            else
-                avio_wb16(pb, 16);
-            avio_wb16(pb, track->audio_vbr ? -2 : 0); /* compression ID */
+                track->par->codec_id == AV_CODEC_ID_PCM_S8 ||
+                (blocks && track->par->bits_per_coded_sample == 8))
+                depth = 8;
+            avio_wb16(pb, depth);
+            avio_wb16(pb, !track->sample_size ? -2 : blocks ? -1 : 0); /* compression ID */
         } else { /* reserved for mp4/3gp */
             if (track->tag == MKTAG('i', 'a', 'm', 'f'))
                 avio_wb16(pb, 0);
@@ -1646,17 +1663,10 @@ static int mov_write_audio_tag(AVFormatContext *s, AVIOContext *pb, MOVMuxContex
     }
 
     if (track->mode == MODE_MOV && version == 1) { /* SoundDescription V1 extended info */
-        if (mov_pcm_le_gt16(track->par->codec_id) ||
-            mov_pcm_be_gt16(track->par->codec_id))
-            avio_wb32(pb, 1); /*  must be 1 for  uncompressed formats */
-        else if (track->par->codec_id == AV_CODEC_ID_AMR_NB ||
-                 track->par->codec_id == AV_CODEC_ID_AMR_WB)
-            avio_wb32(pb, track->par->codec_id == AV_CODEC_ID_AMR_WB ? 320 : 160);
-        else
-            avio_wb32(pb, track->par->frame_size); /* Samples per packet */
-        avio_wb32(pb, track->sample_size / track->par->ch_layout.nb_channels); /* Bytes per packet */
+        avio_wb32(pb, frame_size); /* Samples per packet */
+        avio_wb32(pb, channels ? track->sample_size / channels : 0); /* Bytes per packet */
         avio_wb32(pb, track->sample_size); /* Bytes per frame */
-        avio_wb32(pb, 2); /* Bytes per sample */
+        avio_wb32(pb, depth / 8); /* Bytes per sample */
     }
 
     if (track->mode == MODE_MOV &&
@@ -1666,50 +1676,14 @@ static int mov_write_audio_tag(AVFormatContext *s, AVIOContext *pb, MOVMuxContex
          track->par->codec_id == AV_CODEC_ID_AMR_NB        ||
          track->par->codec_id == AV_CODEC_ID_AMR_WB        ||
          track->par->codec_id == AV_CODEC_ID_ALAC          ||
-         track->par->codec_id == AV_CODEC_ID_ADPCM_MS      ||
-         track->par->codec_id == AV_CODEC_ID_ADPCM_IMA_WAV ||
+         mov_has_ms_audio_tag(track)                       ||
          track->par->codec_id == AV_CODEC_ID_QDM2          ||
          track->par->codec_id == AV_CODEC_ID_QDMC          ||
          track->par->codec_id == AV_CODEC_ID_VORBIS        ||
-         (mov_pcm_le_gt16(track->par->codec_id) && version==1) ||
-         (mov_pcm_be_gt16(track->par->codec_id) && version==1)))
-        ret = mov_write_wave_tag(s, pb, track);
-    else if (track->tag == MKTAG('m','p','4','a'))
-        ret = mov_write_esds_tag(pb, track);
-#if CONFIG_IAMFENC
-    else if (track->tag == MKTAG('i','a','m','f'))
-        ret = mov_write_iacb_tag(mov->fc, pb, track);
-#endif
-    else if (track->par->codec_id == AV_CODEC_ID_AMR_NB ||
-             track->par->codec_id == AV_CODEC_ID_AMR_WB)
-        ret = mov_write_amr_tag(pb, track);
-    else if (track->par->codec_id == AV_CODEC_ID_AC3)
-        ret = mov_write_ac3_tag(s, pb, track);
-    else if (track->par->codec_id == AV_CODEC_ID_EAC3)
-        ret = mov_write_eac3_tag(s, pb, track);
-    else if (track->par->codec_id == AV_CODEC_ID_ALAC)
-        ret = mov_write_extradata_tag(pb, track);
-    else if (track->par->codec_id == AV_CODEC_ID_WMAPRO)
-        ret = mov_write_wfex_tag(s, pb, track);
-    else if (track->par->codec_id == AV_CODEC_ID_FLAC)
-        ret = mov_write_dfla_tag(pb, track);
-    else if (track->par->codec_id == AV_CODEC_ID_OPUS)
-        ret = mov_write_dops_tag(s, pb, track);
-    else if (track->par->codec_id == AV_CODEC_ID_TRUEHD)
-        ret = mov_write_dmlp_tag(s, pb, track);
-    else if (track->par->codec_id == AV_CODEC_ID_MPEGH_3D_AUDIO)
-        ret = mov_write_mhac_tag(s, pb, track);
-    else if (tag == MOV_MP4_IPCM_TAG || tag == MOV_MP4_FPCM_TAG) {
-        if (track->par->sample_rate > UINT16_MAX)
-            mov_write_srat_tag(pb, track);
-        if (track->par->ch_layout.nb_channels > 1)
-            ret = mov_write_chnl_tag(s, pb, track);
-        if (ret < 0)
-            return ret;
-        ret = mov_write_pcmc_tag(s, pb, track);
-    } else if (track->extradata_size[track->last_stsd_index] > 0 &&
-               (track->mode != MODE_MP4 || track->par->codec_id != AV_CODEC_ID_MP3))
-        ret = mov_write_glbl_tag(pb, track);
+         (wide_pcm && version == 1)))
+        ret = mov_write_wave_tag(s, pb, track, lpcm_flags);
+    else
+        ret = mov_write_audio_config(s, pb, track);
 
     if (ret < 0)
         return ret;
@@ -2329,6 +2303,9 @@ static unsigned int mov_get_codec_tag(AVFormatContext *s, MOVTrack *track)
     // "rtp " is used to distinguish internally created RTP-hint tracks
     // (with rtp_ctx) from other tracks.
     if (tag == MKTAG('r','t','p',' '))
+        tag = 0;
+    if (tag <= UINT16_MAX && track->par->codec_type == AVMEDIA_TYPE_AUDIO &&
+        ff_codec_get_id(ff_codec_wav_tags, tag) == track->par->codec_id)
         tag = 0;
     if (!tag || (s->strict_std_compliance >= FF_COMPLIANCE_NORMAL &&
                  (track->par->codec_id == AV_CODEC_ID_DVVIDEO ||
@@ -3471,12 +3448,12 @@ static int mov_write_stsd_tag(AVFormatContext *s, AVIOContext *pb, MOVMuxContext
         ret = mov_write_bin_data_tag(pb, track->tag);
 
     if (ret < 0)
-        return ret;
+        break;
     }
 
     track->last_stsd_index = stsd_index_back;
 
-    return update_size_and_version(pb, pos, track->entry_version);
+    return ret < 0 ? ret : update_size_and_version(pb, pos, track->entry_version);
 }
 
 static int mov_write_ctts_tag(AVFormatContext *s, AVIOContext *pb, MOVTrack *track)
@@ -3519,55 +3496,84 @@ static int mov_write_ctts_tag(AVFormatContext *s, AVIOContext *pb, MOVTrack *tra
     return atom_size;
 }
 
+static void mov_add_stts(AVIOContext *pb, MOVStts *run, unsigned count, int duration)
+{
+    if (run->count && (!count || run->duration != duration)) {
+        avio_wb32(pb, run->count);
+        avio_wb32(pb, run->duration);
+        run->count = 0;
+    }
+    run->count   += count;
+    run->duration = duration;
+}
+
+/* Number of samples a cluster is indexed as when each has its own duration */
+static unsigned get_cluster_samples(const MOVTrack *track, int cluster_idx)
+{
+    return mov_indexes_audio_blocks(track) ? track->cluster[cluster_idx].entries : 1;
+}
+
+/* Delay of a first packet moved to DTS 0, which the first of its blocks carries */
+static int get_blocks_delay(const MOVTrack *track, int cluster_idx)
+{
+    const MOVIentry *c = &track->cluster[cluster_idx];
+
+    if (cluster_idx || c->dts || get_cluster_samples(track, cluster_idx) == 1)
+        return 0;
+    return c->pts - c->cts; /* the DTS of the packet */
+}
+
+/* Duration of the samples of a cluster, without the delay of the first one
+ * and the rest that the last one takes */
+static int get_sample_duration(MOVTrack *track, int cluster_idx)
+{
+    unsigned count = get_cluster_samples(track, cluster_idx);
+    int duration = get_cluster_duration(track, cluster_idx) -
+                   get_blocks_delay(track, cluster_idx);
+
+    /* A trim or a gap only changes the last block. */
+    if (count > 1 && duration > (count - 1LL) * track->par->frame_size)
+        return track->par->frame_size;
+    return duration / count;
+}
+
 /* Time to sample atom */
 static int mov_write_stts_tag(AVIOContext *pb, MOVTrack *track)
 {
-    MOVStts *stts_entries = NULL;
-    uint32_t entries = -1;
-    uint32_t atom_size;
-    int i;
+    int64_t pos = avio_tell(pb), end;
+    MOVStts run = { 0 };
 
-    if (track->par->codec_type == AVMEDIA_TYPE_AUDIO && !track->audio_vbr) {
-        stts_entries = av_malloc(sizeof(*stts_entries)); /* one entry */
-        if (!stts_entries)
-            return AVERROR(ENOMEM);
-        stts_entries[0].count = track->sample_count;
-        stts_entries[0].duration = 1;
-        entries = 1;
-    } else {
-        if (track->entry) {
-            stts_entries = av_malloc_array(track->entry, sizeof(*stts_entries)); /* worst case */
-            if (!stts_entries)
-                return AVERROR(ENOMEM);
-        }
-        for (i = 0; i < track->entry; i++) {
-            int duration = get_cluster_duration(track, i);
-#if CONFIG_IAMFENC
-            if (track->iamf && track->par->codec_id == AV_CODEC_ID_OPUS)
-                duration = av_rescale(duration, OPUS_TIMESTAMP_RATE,
-                                      track->par->sample_rate);
-#endif
-            if (i && duration == stts_entries[entries].duration) {
-                stts_entries[entries].count++; /* compress */
-            } else {
-                entries++;
-                stts_entries[entries].duration = duration;
-                stts_entries[entries].count = 1;
-            }
-        }
-        entries++; /* last one */
-    }
-    atom_size = 16 + (entries * 8);
-    avio_wb32(pb, atom_size); /* size */
+    avio_wb32(pb, 0); /* size */
     ffio_wfourcc(pb, "stts");
     avio_wb32(pb, 0); /* version & flags */
-    avio_wb32(pb, entries); /* entry count */
-    for (i = 0; i < entries; i++) {
-        avio_wb32(pb, stts_entries[i].count);
-        avio_wb32(pb, stts_entries[i].duration);
+    avio_wb32(pb, 0); /* entry count */
+    if (track->sample_size && !track->audio_vbr) {
+        avio_wb32(pb, track->sample_count);
+        avio_wb32(pb, 1);
+    } else for (int i = 0; i < track->entry; i++) {
+        int duration = get_cluster_duration(track, i);
+        unsigned count = get_cluster_samples(track, i);
+#if CONFIG_IAMFENC
+        if (track->iamf && track->par->codec_id == AV_CODEC_ID_OPUS)
+            duration = av_rescale(duration, OPUS_TIMESTAMP_RATE,
+                                  track->par->sample_rate);
+#endif
+        if (count > 1) {
+            int sample_duration = get_sample_duration(track, i);
+            int delay = get_blocks_delay(track, i);
+            mov_add_stts(pb, &run, 1, sample_duration + delay);
+            if (count > 2)
+                mov_add_stts(pb, &run, count - 2, sample_duration);
+            duration -= (count - 1) * sample_duration + delay;
+        }
+        mov_add_stts(pb, &run, 1, duration);
     }
-    av_free(stts_entries);
-    return atom_size;
+    mov_add_stts(pb, &run, 0, 0); /* flush the last run */
+    end = avio_tell(pb);
+    avio_seek(pb, pos + 12, SEEK_SET);
+    avio_wb32(pb, (end - pos - 16) / 8);
+    avio_seek(pb, end, SEEK_SET);
+    return update_size(pb, pos);
 }
 
 static int mov_write_dref_tag(AVIOContext *pb)
@@ -4257,7 +4263,9 @@ static int mov_mdhd_mvhd_tkhd_version(MOVMuxContext *mov, MOVTrack *track, int64
 static int mov_write_mdhd_tag(AVIOContext *pb, MOVMuxContext *mov,
                               MOVTrack *track)
 {
-    int64_t duration = calc_samples_pts_duration(mov, track);
+    /* The stts counts every sample of the blocks, even those an edit hides. */
+    int64_t duration = mov_has_audio_blocks(track) && !track->audio_vbr ? track->sample_count :
+                       calc_samples_pts_duration(mov, track);
     int version = mov_mdhd_mvhd_tkhd_version(mov, track, duration);
 
     (version == 1) ? avio_wb32(pb, 44) : avio_wb32(pb, 32); /* size */
@@ -4794,7 +4802,7 @@ static int mov_write_trak_tag(AVFormatContext *s, AVIOContext *pb, MOVMuxContext
     int64_t pos = avio_tell(pb);
     int entry_backup = track->entry;
     int chunk_backup = track->chunkCount;
-    long sample_count_backup = track->sample_count;
+    int64_t sample_count_backup = track->sample_count;
     int ret;
 
     /* If we want to have an empty moov, but some samples already have been
@@ -5616,28 +5624,36 @@ static int mov_write_pssh_tag(AVIOContext *pb, AVStream *st)
     return 0;
 }
 
-static void build_chunks(MOVTrack *trk)
+static int build_chunks(MOVTrack *trk)
 {
-    int i;
-    MOVIentry *chunk = &trk->cluster[0];
-    uint64_t chunkSize = chunk->size;
-    chunk->chunkNum = 1;
+    MOVIentry *chunk = NULL;
+    uint64_t chunkSize = 0;
+    int scale = mov_has_audio_blocks(trk) && !trk->audio_vbr ? trk->par->frame_size : 1;
+
     if (trk->chunkCount)
-        return;
-    trk->chunkCount = 1;
-    for (i = 1; i<trk->entry; i++){
-        if (chunk->pos + chunkSize == trk->cluster[i].pos &&
-            chunk->stsd_index == trk->cluster[i].stsd_index &&
-            chunkSize + trk->cluster[i].size < (1<<20)){
-            chunkSize             += trk->cluster[i].size;
-            chunk->samples_in_chunk += trk->cluster[i].entries;
-        } else {
-            trk->cluster[i].chunkNum = chunk->chunkNum+1;
-            chunk=&trk->cluster[i];
-            chunkSize = chunk->size;
-            trk->chunkCount++;
+        return 0;
+    /* Version 1 counts PCM samples, version 2 counts coded blocks. */
+    if (trk->sample_count > UINT32_MAX / scale)
+        return AVERROR_PATCHWELCOME;
+    trk->sample_count *= scale;
+
+    for (int i = 0; i < trk->entry; i++) {
+        MOVIentry *entry = &trk->cluster[i];
+
+        entry->entries *= scale;
+        entry->chunkNum = 0;
+        entry->samples_in_chunk = 0;
+        if (!chunk || chunk->pos + chunkSize != entry->pos ||
+            chunk->stsd_index != entry->stsd_index ||
+            chunkSize + entry->size >= (1 << 20)) {
+            chunk = entry;
+            chunk->chunkNum = ++trk->chunkCount;
+            chunkSize = 0;
         }
+        chunkSize += entry->size;
+        chunk->samples_in_chunk += entry->entries;
     }
+    return 0;
 }
 
 /**
@@ -5743,6 +5759,105 @@ static MovTag *mov_add_tref_tag(MOVMuxContext *mov, MOVTrack *trk, uint32_t name
     return tag;
 }
 
+/* The edit list can hide padding only if it has an end. */
+static int mov_has_finite_edit(const MOVMuxContext *mov)
+{
+    return mov->use_editlist && !(mov->flags & FF_MOV_FLAG_FRAGMENT);
+}
+
+/* Without a finite edit, leave out whole padding blocks. */
+static void mov_drop_padding_blocks(MOVTrack *track)
+{
+    int last = track->entry - 1;
+    int frame_size = track->par->frame_size;
+    MOVIentry *tail;
+    int duration;
+
+    if (last < 0 || !mov_indexes_audio_blocks(track) || track->mode == MODE_ISM)
+        return;
+
+    tail = &track->cluster[last];
+    duration = get_cluster_duration(track, last) - get_blocks_delay(track, last);
+    if (duration && duration <= (tail->entries - 1LL) * frame_size) {
+        unsigned count = 1 + (duration - 1) / frame_size;
+        track->sample_count -= tail->entries - count;
+        tail->entries = count;
+        tail->size = count * track->sample_size;
+    }
+    /* Keep the preceding run at its default duration. */
+    if (last && duration % frame_size)
+        track->cluster[last - 1].flags |= MOV_END_TRUN;
+}
+
+/* Block audio has no gaps, and a rounded timestamp or duration must not
+ * change the length of a block. */
+static int64_t mov_audio_blocks_end(const MOVTrack *track)
+{
+    const MOVIentry *last;
+
+    if (!track->entry)
+        return track->start_dts + track->track_duration;
+    last = &track->cluster[track->entry - 1];
+    /* The DTS of a delayed first packet can be 0 instead. */
+    return FFMAX(last->dts, last->pts) +
+           av_rescale_q(last->entries * (int64_t)track->par->frame_size,
+                        (AVRational){ 1, track->par->sample_rate }, track->st->time_base);
+}
+
+/* Check the blocks of a packet and pad the last one.
+ * @return the coded samples, or 0 to drop the packet */
+static int mov_prepare_audio_blocks(AVFormatContext *s, MOVTrack *trk, AVPacket *pkt)
+{
+    AVCodecParameters *par = trk->par;
+    AVRational sample_tb = { 1, par->sample_rate };
+    const AVPacketSideData *skip = mov_skip_samples(pkt);
+    int size = pkt->size, tail = size % par->block_align;
+    int samples = ff_mov_packet_samples(par, pkt, NULL);
+    int64_t trim = skip ? AV_RL32(skip->data + 4) : 0;
+
+    if (samples <= 0) {
+        av_log(s, AV_LOG_ERROR, "Invalid packet size %d for codec block alignment %d\n",
+               size, par->block_align);
+        return AVERROR_INVALIDDATA;
+    }
+    if (!pkt->duration)
+        pkt->duration = av_rescale_q(samples, sample_tb, trk->st->time_base);
+    if (tail) {
+        /* Readers need whole blocks, so pad the last one and trim it. */
+        int coded = samples;
+        int ret = av_grow_packet(pkt, par->block_align - tail);
+        if (ret < 0)
+            return ret;
+        memset(pkt->data + size, 0, pkt->size - size);
+        samples       = ff_mov_packet_samples(par, pkt, NULL);
+        pkt->duration = FFMIN(pkt->duration, av_rescale_q(coded, sample_tb, trk->st->time_base));
+        if (trim) {
+            trim += samples - coded;
+            AV_WL32(skip->data + 4, trim);
+        }
+    }
+    /* Only a finite edit can hide a packet of padding. */
+    return trim == samples && !mov_has_finite_edit(s->priv_data) ? 0 : samples;
+}
+
+static int mov_set_extradata(MOVTrack *track, int index, const uint8_t *data,
+                             size_t size)
+{
+    uint8_t *copy;
+
+    if (size >= INT_MAX - AV_INPUT_BUFFER_PADDING_SIZE)
+        return AVERROR(EINVAL);
+    copy = av_mallocz(size + AV_INPUT_BUFFER_PADDING_SIZE);
+    if (!copy)
+        return AVERROR(ENOMEM);
+    memcpy(copy, data, size);
+
+    av_free(track->extradata[index]);
+    track->extradata[index] = copy;
+    track->extradata_size[index] = size;
+    return 0;
+}
+
 static int mov_write_moov_tag(AVIOContext *pb, MOVMuxContext *mov,
                               AVFormatContext *s)
 {
@@ -5759,8 +5874,14 @@ static int mov_write_moov_tag(AVIOContext *pb, MOVMuxContext *mov,
 
         mov->tracks[i].time     = mov->time;
 
-        if (mov->tracks[i].entry)
-            build_chunks(&mov->tracks[i]);
+        /* With an empty moov, the fragments drop them. */
+        if (!(mov->flags & FF_MOV_FLAG_EMPTY_MOOV) && !mov_has_finite_edit(mov))
+            mov_drop_padding_blocks(&mov->tracks[i]);
+
+        if (mov->tracks[i].entry && build_chunks(&mov->tracks[i]) < 0) {
+            av_log(s, AV_LOG_ERROR, "Too many samples for track %d\n", i);
+            return AVERROR_PATCHWELCOME;
+        }
     }
 
     if (mov->chapter_track)
@@ -6090,11 +6211,11 @@ static int mov_write_tfhd_tag(AVIOContext *pb, MOVMuxContext *mov,
         avio_wb32(pb, 1);
     }
     if (flags & MOV_TFHD_DEFAULT_DURATION) {
-        track->default_duration = get_cluster_duration(track, 0);
+        track->default_duration = track->entry ? get_sample_duration(track, 0) : 0;
         avio_wb32(pb, track->default_duration);
     }
     if (flags & MOV_TFHD_DEFAULT_SIZE) {
-        track->default_size = track->entry ? track->cluster[0].size : 1;
+        track->default_size = track->entry ? track->cluster[0].size / get_cluster_samples(track, 0) : 1;
         avio_wb32(pb, track->default_size);
     } else
         track->default_size = -1;
@@ -6121,14 +6242,20 @@ static int mov_write_trun_tag(AVIOContext *pb, MOVMuxContext *mov,
 {
     int64_t pos = avio_tell(pb);
     uint32_t flags = MOV_TRUN_DATA_OFFSET;
+    uint32_t samples = 0;
     int i;
 
     for (i = first; i < end; i++) {
-        if (get_cluster_duration(track, i) != track->default_duration)
+        unsigned count = get_cluster_samples(track, i);
+
+        if (get_sample_duration(track, i) != track->default_duration ||
+            get_cluster_duration(track, i) != (int64_t)count * track->default_duration)
             flags |= MOV_TRUN_SAMPLE_DURATION;
-        if (track->cluster[i].size != track->default_size)
+        if (track->cluster[i].size / count != track->default_size)
             flags |= MOV_TRUN_SAMPLE_SIZE;
-        if (i > first && get_sample_flags(track, &track->cluster[i]) != track->default_sample_flags)
+        samples += count;
+        if ((i > first || count > 1) &&
+            get_sample_flags(track, &track->cluster[i]) != track->default_sample_flags)
             flags |= MOV_TRUN_SAMPLE_FLAGS;
     }
     if (!(flags & MOV_TRUN_SAMPLE_FLAGS) && track->entry > first &&
@@ -6145,7 +6272,7 @@ static int mov_write_trun_tag(AVIOContext *pb, MOVMuxContext *mov,
         avio_w8(pb, 0); /* version */
     avio_wb24(pb, flags);
 
-    avio_wb32(pb, end - first); /* sample count */
+    avio_wb32(pb, samples); /* sample count */
     if (mov->flags & FF_MOV_FLAG_OMIT_TFHD_OFFSET &&
         !(mov->flags & FF_MOV_FLAG_DEFAULT_BASE_MOOF) &&
         track->data_offset)
@@ -6156,15 +6283,25 @@ static int mov_write_trun_tag(AVIOContext *pb, MOVMuxContext *mov,
     if (flags & MOV_TRUN_FIRST_SAMPLE_FLAGS)
         avio_wb32(pb, get_sample_flags(track, &track->cluster[first]));
 
+    if (flags < MOV_TRUN_SAMPLE_DURATION) /* no per-sample fields */
+        return update_size(pb, pos);
+
     for (i = first; i < end; i++) {
-        if (flags & MOV_TRUN_SAMPLE_DURATION)
-            avio_wb32(pb, get_cluster_duration(track, i));
-        if (flags & MOV_TRUN_SAMPLE_SIZE)
-            avio_wb32(pb, track->cluster[i].size);
-        if (flags & MOV_TRUN_SAMPLE_FLAGS)
-            avio_wb32(pb, get_sample_flags(track, &track->cluster[i]));
-        if (flags & MOV_TRUN_SAMPLE_CTS)
-            avio_wb32(pb, track->cluster[i].cts);
+        unsigned count = get_cluster_samples(track, i);
+        int sample_duration = get_sample_duration(track, i);
+        int delay = get_blocks_delay(track, i);
+        int last_duration = get_cluster_duration(track, i) - delay - (count - 1) * sample_duration;
+
+        for (unsigned j = 1; j <= count; j++) {
+            if (flags & MOV_TRUN_SAMPLE_DURATION)
+                avio_wb32(pb, j < count ? sample_duration + (j == 1) * delay : last_duration);
+            if (flags & MOV_TRUN_SAMPLE_SIZE)
+                avio_wb32(pb, track->cluster[i].size / count);
+            if (flags & MOV_TRUN_SAMPLE_FLAGS)
+                avio_wb32(pb, get_sample_flags(track, &track->cluster[i]));
+            if (flags & MOV_TRUN_SAMPLE_CTS)
+                avio_wb32(pb, track->cluster[i].cts);
+        }
     }
 
     return update_size(pb, pos);
@@ -7146,15 +7283,6 @@ static int mov_finish_fragment(MOVMuxContext *mov, MOVTrack *track,
     if (mov->flags & FF_MOV_FLAG_HYBRID_FRAGMENTED) {
         for (i = 0; i < track->entry; i++)
             track->cluster[i].pos += ref_pos + track->data_offset;
-        if (track->cluster_written == 0) {
-            // First flush. Chunking for this fragment may already have been
-            // done, either if we didn't use empty_moov, or if we did use
-            // delay_moov. In either case, reset chunking here.
-            for (i = 0; i < track->entry; i++) {
-                track->cluster[i].chunkNum = 0;
-                track->cluster[i].samples_in_chunk = track->cluster[i].entries;
-            }
-        }
         if (av_reallocp_array(&track->cluster_written,
                               track->entry_written + track->entry,
                               sizeof(*track->cluster)))
@@ -7298,6 +7426,8 @@ static int mov_flush_fragment_internal(AVFormatContext *s, int force,
                 dts = pkt->dts + offset;
                 if (track->dts_shift != AV_NOPTS_VALUE)
                     dts += track->dts_shift;
+                if (track->start_dts != AV_NOPTS_VALUE && mov_has_audio_blocks(track))
+                    pts = dts = mov_audio_blocks_end(track);
                 track->track_duration = dts - track->start_dts;
                 if (pts != AV_NOPTS_VALUE)
                     track->end_pts = pts;
@@ -7434,6 +7564,7 @@ static int mov_flush_fragment_internal(AVFormatContext *s, int force,
         }
         if (!track->entry)
             continue;
+        mov_drop_padding_blocks(track);
         if (track->mdat_buf)
             mdat_size += avio_tell(track->mdat_buf);
         if (first_track < 0)
@@ -7800,20 +7931,14 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
         }
     }
 
-    if (par->codec_id == AV_CODEC_ID_ADPCM_MS ||
-        par->codec_id == AV_CODEC_ID_ADPCM_IMA_WAV) {
-        /* packets of whole blocks of block_align bytes */
-        int64_t blocks = size == trk->sample_size ? 1 : size / trk->sample_size;
-        if (!size || size != blocks * trk->sample_size) {
-            av_log(s, AV_LOG_ERROR, "Packet size %d is not a multiple of the block align %ld\n",
-                   size, trk->sample_size);
-            return AVERROR_INVALIDDATA;
-        }
-        if (par->frame_size <= 0 || blocks * par->frame_size > INT_MAX)
-            return AVERROR_INVALIDDATA;
-        coded_samples    = blocks * par->frame_size;
-        samples_in_chunk = coded_samples;
-    } else if (trk->sample_size)
+    int fixed_block = mov_has_audio_blocks(trk);
+    if (fixed_block) {
+        coded_samples = mov_prepare_audio_blocks(s, trk, pkt);
+        if (coded_samples <= 0)
+            return coded_samples;
+        size = pkt->size;
+    }
+    if (trk->sample_size)
         samples_in_chunk = size / trk->sample_size;
     else
         samples_in_chunk = 1;
@@ -7827,12 +7952,9 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
     if (trk->extradata_size[0] == 0 && par->extradata_size > 0 &&
         !TAG_IS_AVCI(trk->tag) &&
         (par->codec_id != AV_CODEC_ID_DNXHD)) {
-        trk->extradata[0] = av_memdup(par->extradata, par->extradata_size);
-        if (!trk->extradata[0]) {
-            ret = AVERROR(ENOMEM);
+        ret = mov_set_extradata(trk, 0, par->extradata, par->extradata_size);
+        if (ret < 0)
             goto err;
-        }
-        trk->extradata_size[0] = par->extradata_size;
     }
 
     if ((par->codec_id == AV_CODEC_ID_DNXHD ||
@@ -7845,14 +7967,9 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
          par->codec_id == AV_CODEC_ID_TRUEHD) && !trk->extradata_size[0] &&
          !TAG_IS_AVCI(trk->tag)) {
         /* copy frame to create needed atoms */
-        trk->extradata_size[0]  = size;
-        trk->extradata[0] = av_malloc(size + AV_INPUT_BUFFER_PADDING_SIZE);
-        if (!trk->extradata[0]) {
-            ret = AVERROR(ENOMEM);
+        ret = mov_set_extradata(trk, 0, pkt->data, size);
+        if (ret < 0)
             goto err;
-        }
-        memcpy(trk->extradata[0], pkt->data, size);
-        memset(trk->extradata[0] + size, 0, AV_INPUT_BUFFER_PADDING_SIZE);
     }
 
     int prev_stsd_index = trk->last_stsd_index;
@@ -7878,14 +7995,10 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
                 return AVERROR(ENOMEM);
             trk->extradata_size = extradata_size;
 
-            if (sd->size > INT_MAX - AV_INPUT_BUFFER_PADDING_SIZE)
-                return AVERROR(EINVAL);
-            trk->extradata[trk->stsd_count] = av_mallocz(sd->size + AV_INPUT_BUFFER_PADDING_SIZE);
-            if (!trk->extradata[trk->stsd_count])
-                return AVERROR(ENOMEM);
-
-            memcpy(trk->extradata[trk->stsd_count], sd->data, sd->size);
-            trk->extradata_size[trk->stsd_count] = sd->size;
+            trk->extradata[trk->stsd_count] = NULL;
+            ret = mov_set_extradata(trk, trk->stsd_count, sd->data, sd->size);
+            if (ret < 0)
+                goto err;
             trk->last_stsd_index = trk->stsd_count;
             trk->stsd_count = new_count;
         } else
@@ -8101,8 +8214,6 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
 
     trk->cluster[trk->entry].pos              = avio_tell(pb) - size;
     trk->cluster[trk->entry].stsd_index       = trk->last_stsd_index;
-    trk->cluster[trk->entry].samples_in_chunk = samples_in_chunk;
-    trk->cluster[trk->entry].chunkNum         = 0;
     trk->cluster[trk->entry].size             = size;
     trk->cluster[trk->entry].entries          = samples_in_chunk;
     trk->cluster[trk->entry].dts              = pkt->dts;
@@ -8139,6 +8250,8 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
          * Thus move the timestamp for this first sample to 0, increasing
          * its duration instead. */
         trk->cluster[trk->entry].dts = trk->start_dts = 0;
+        if (fixed_block && pkt->dts)
+            trk->audio_vbr = 1; /* give each block a duration */
     }
     if (trk->start_dts == AV_NOPTS_VALUE) {
         trk->start_dts = pkt->dts;
@@ -8237,6 +8350,17 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
     trk->end_trimmed = trimmed && !mov_packet_uses_stbl(mov);
     trk->track_duration = pkt->dts - trk->start_dts + pkt->duration;
     trk->last_sample_is_subtitle_end = 0;
+    if (fixed_block) {
+        /* The last sample carries a trim that no edit can, and a cut inside a
+         * block, which must be exact even on a coarse movie clock. */
+        if (trimmed && (discard < par->frame_size || !mov_has_finite_edit(mov))) {
+            trk->audio_vbr = 1;
+            trk->track_duration = pkt->dts - trk->start_dts + duration;
+        }
+        /* The next DTS can correct an estimated end, never an explicit discard. */
+        if (!sd || !AV_RL32(sd->data + 4))
+            trk->end_trimmed = 0;
+    }
 
     if (pkt->pts == AV_NOPTS_VALUE) {
         av_log(s, AV_LOG_WARNING, "pts has no value\n");
@@ -8290,7 +8414,8 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
     mov->mdat_size    += size;
 
     if (trk->hint_track >= 0 && trk->hint_track < mov->nb_tracks)
-        ff_mov_add_hinted_packet(s, pkt, trk->hint_track, trk->entry,
+        ff_mov_add_hinted_packet(s, pkt, trk->hint_track,
+                                 fixed_block ? 0 : trk->entry,
                                  reformatted_data ? reformatted_data + offset
                                                   : NULL, size);
 
@@ -8365,6 +8490,10 @@ static int mov_write_single_packet(AVFormatContext *s, AVPacket *pkt)
     int64_t frag_duration = 0;
     int size = pkt->size;
 
+    if (mov_has_audio_blocks(trk) && trk->start_dts != AV_NOPTS_VALUE &&
+        !trk->frag_discont && !(mov->flags & FF_MOV_FLAG_FRAG_DISCONT) && !trk->end_trimmed)
+        pkt->pts = pkt->dts = mov_audio_blocks_end(trk);
+
     int ret = check_pkt(s, trk, pkt, 0);
     if (ret < 0)
         return ret;
@@ -8397,7 +8526,8 @@ static int mov_write_single_packet(AVFormatContext *s, AVPacket *pkt)
         pkt->dts += trk->dts_shift;
     }
 
-    if (trk->par->codec_id == AV_CODEC_ID_MP4ALS ||
+    if (mov_has_ms_audio_tag(trk) ||
+            trk->par->codec_id == AV_CODEC_ID_MP4ALS ||
             trk->par->codec_id == AV_CODEC_ID_AAC ||
             trk->par->codec_id == AV_CODEC_ID_AV1 ||
             trk->par->codec_id == AV_CODEC_ID_FLAC) {
@@ -8405,14 +8535,9 @@ static int mov_write_single_packet(AVFormatContext *s, AVPacket *pkt)
         uint8_t *side = av_packet_get_side_data(pkt, AV_PKT_DATA_NEW_EXTRADATA, &side_size);
         /* Overwrite extradata only on flush packets or when no extradata was available during init */
         if (side_size > 0 && (!pkt->size || !trk->extradata_size[trk->last_stsd_index])) {
-            void *newextra = av_malloc(side_size + AV_INPUT_BUFFER_PADDING_SIZE);
-            if (!newextra)
-                return AVERROR(ENOMEM);
-            memset((uint8_t*)newextra + side_size, 0, AV_INPUT_BUFFER_PADDING_SIZE);
-            memcpy(newextra, side, side_size);
-            av_free(trk->extradata[trk->last_stsd_index]);
-            trk->extradata[trk->last_stsd_index] = newextra;
-            trk->extradata_size[trk->last_stsd_index] = side_size;
+            ret = mov_set_extradata(trk, trk->last_stsd_index, side, side_size);
+            if (ret < 0)
+                return ret;
         }
     }
 
@@ -8446,7 +8571,8 @@ static int mov_write_single_packet(AVFormatContext *s, AVPacket *pkt)
             (mov->flags & FF_MOV_FLAG_FRAG_EVERY_FRAME)) {
         if (frag_duration >= mov->min_fragment_duration) {
             int64_t dts_shift = trk->dts_shift;
-            if (trk->entry && !trk->end_trimmed) {
+            if (trk->entry && !trk->end_trimmed &&
+                !(trk->frag_discont && mov_has_audio_blocks(trk))) {
                 // Set the duration of this track to line up with the next
                 // sample in this track. This avoids relying on AVPacket
                 // duration, but only helps for this particular track, not
@@ -9329,46 +9455,64 @@ static int mov_init_track(AVFormatContext *s, MOVTrack *track,
                 return AVERROR(ENOMEM);
         }
     } else if (st->codecpar->codec_type == AVMEDIA_TYPE_AUDIO) {
-        track->timescale = st->codecpar->sample_rate;
-        if (st->codecpar->codec_id == AV_CODEC_ID_AMR_NB ||
-            st->codecpar->codec_id == AV_CODEC_ID_AMR_WB) {
-            if (st->codecpar->ch_layout.nb_channels != 1) {
-                av_log(s, AV_LOG_ERROR, "track %d: AMR requires mono audio\n", idx);
-                return AVERROR(EINVAL);
-            }
-            /* One frame per sample, sized by its frame type */
-            track->audio_vbr = 1;
-        } else if (!st->codecpar->frame_size && !av_get_bits_per_sample(st->codecpar->codec_id)) {
-            av_log(s, AV_LOG_WARNING, "track %d: codec frame size is not set\n", idx);
-            track->audio_vbr = 1;
-        } else if (st->codecpar->codec_id == AV_CODEC_ID_ADPCM_MS ||
-                 st->codecpar->codec_id == AV_CODEC_ID_ADPCM_IMA_WAV ||
-                 st->codecpar->codec_id == AV_CODEC_ID_ILBC){
-            if (st->codecpar->block_align <= 0) {
-                av_log(s, AV_LOG_ERROR, "track %d: codec block align is not set for adpcm\n", idx);
-                return AVERROR(EINVAL);
-            }
-            track->sample_size = st->codecpar->block_align;
-            if (!st->codecpar->frame_size) {
-                st->codecpar->frame_size =
-                    av_get_audio_frame_duration2(st->codecpar, st->codecpar->block_align);
-                if (!st->codecpar->frame_size) {
-                    av_log(s, AV_LOG_ERROR, "track %d: cannot derive samples per block "
-                           "(block align %d, coded bits per sample %d)\n", idx,
-                           st->codecpar->block_align, st->codecpar->bits_per_coded_sample);
-                    return AVERROR_INVALIDDATA;
-                }
-            }
-        } else if (st->codecpar->frame_size > 1){ /* assume compressed audio */
-            track->audio_vbr = 1;
-        } else{
-            track->sample_size = (av_get_bits_per_sample(st->codecpar->codec_id) >> 3) *
-                                 st->codecpar->ch_layout.nb_channels;
+        AVCodecParameters *par = st->codecpar;
+        int channels = par->ch_layout.nb_channels;
+        int bits = av_get_exact_bits_per_sample(par->codec_id);
+        int block_align = par->block_align;
+        int block_samples = 0;
+        QDesignConfig config;
+
+        if ((par->codec_id == AV_CODEC_ID_QDM2 || par->codec_id == AV_CODEC_ID_QDMC) &&
+            block_align <= 0 &&
+            (!ff_qdesign_read_extradata(&config, par->codec_id, par->extradata, par->extradata_size) ||
+             (block_align = config.block_size) <= 0)) {
+            av_log(s, AV_LOG_ERROR, "track %d: missing block alignment for %s\n",
+                   idx, avcodec_get_name(par->codec_id));
+            return AVERROR(EINVAL);
         }
-        if (st->codecpar->codec_id == AV_CODEC_ID_ILBC ||
-            st->codecpar->codec_id == AV_CODEC_ID_ADPCM_IMA_QT) {
-            track->audio_vbr = 1;
+
+        if ((par->codec_id == AV_CODEC_ID_AMR_NB || par->codec_id == AV_CODEC_ID_AMR_WB) &&
+            channels != 1) {
+            av_log(s, AV_LOG_ERROR, "track %d: AMR requires mono audio\n", idx);
+            return AVERROR(EINVAL);
         }
+
+        /* The encoder and some containers do not give the alignment. */
+        if (par->codec_id == AV_CODEC_ID_ADPCM_G726 && par->bits_per_coded_sample > 0)
+            block_align = par->bits_per_coded_sample / av_gcd(par->bits_per_coded_sample, 8);
+
+        track->timescale = par->sample_rate;
+        if (par->codec_id >= AV_CODEC_ID_FIRST_AUDIO && par->codec_id < AV_CODEC_ID_ADPCM_IMA_QT &&
+            bits >= 8 && !(bits % 8) && channels > 0 && channels <= INT_MAX / (bits / 8)) {
+            block_align   = channels * (bits / 8);
+            block_samples = 1;
+        } else if (channels > 0 && (!bits || bits >= 8) &&
+                   block_align > 0 && block_align <= INT_MAX / 2) {
+            /* Exclude bitrate estimates and fixed packet durations. */
+            AVCodecParameters geometry = *par;
+            geometry.bit_rate = 0;
+            block_samples = av_get_audio_frame_duration2(&geometry, block_align);
+            if (av_get_audio_frame_duration2(&geometry, 2 * block_align) != 2LL * block_samples)
+                block_samples = 0;
+        }
+        if (!block_samples && track->mode == MODE_MOV &&
+            (par->codec_id == AV_CODEC_ID_ADPCM_MS ||
+             par->codec_id == AV_CODEC_ID_ADPCM_IMA_WAV)) {
+            av_log(s, AV_LOG_ERROR, "track %d: invalid WAV ADPCM block geometry\n", idx);
+            return AVERROR(EINVAL);
+        }
+        if (block_samples > 0) {
+            track->sample_size = block_align;
+            par->block_align = block_align;
+            par->frame_size = block_samples;
+        }
+
+        /* Whether each sample has its own duration: always for frames, and for
+         * blocks unless version 1 counts them in PCM samples. */
+        track->audio_vbr = !track->sample_size ||
+                           (block_samples > 1 &&
+                            ((track->mode == MODE_MOV && mov->flags & FF_MOV_FLAG_FRAGMENT) ||
+                             mov_uses_sound_description_v2(track)));
         if (track->mode != MODE_MOV &&
             track->par->codec_id == AV_CODEC_ID_MP3 && track->timescale < 16000) {
             if (s->strict_std_compliance >= FF_COMPLIANCE_NORMAL) {
@@ -10007,16 +10151,10 @@ static int mov_write_header(AVFormatContext *s)
             if (st->codecpar->codec_id == AV_CODEC_ID_DVD_SUBTITLE)
                 mov_create_dvd_sub_decoder_specific_info(track, st);
             else if (!TAG_IS_AVCI(track->tag) && st->codecpar->codec_id != AV_CODEC_ID_DNXHD) {
-                track->extradata_size[track->last_stsd_index]  = st->codecpar->extradata_size;
-                track->extradata[track->last_stsd_index] =
-                    av_malloc(track->extradata_size[track->last_stsd_index] + AV_INPUT_BUFFER_PADDING_SIZE);
-                if (!track->extradata[track->last_stsd_index]) {
-                    return AVERROR(ENOMEM);
-                }
-                memcpy(track->extradata[track->last_stsd_index],
-                       st->codecpar->extradata, track->extradata_size[track->last_stsd_index]);
-                memset(track->extradata[track->last_stsd_index] + track->extradata_size[track->last_stsd_index],
-                       0, AV_INPUT_BUFFER_PADDING_SIZE);
+                ret = mov_set_extradata(track, track->last_stsd_index,
+                                        st->codecpar->extradata, st->codecpar->extradata_size);
+                if (ret < 0)
+                    return ret;
             }
         }
 

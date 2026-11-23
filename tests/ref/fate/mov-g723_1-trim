@@ -1,5 +1,6 @@
-8cfdcb3ee4249d67e2276675ba1cea78 *tests/data/fate/mov-g723_1-trim.mov
-633 tests/data/fate/mov-g723_1-trim.mov
+1b196ab6f869ba73e9d393e568c7ab70 *tests/data/fate/mov-g723_1-trim.mov
+697 tests/data/fate/mov-g723_1-trim.mov
+#extradata 0:       10, 0x17b3056d
 #tb 0: 1/8000
 #media_type 0: audio
 #codec_id 0: g723_1

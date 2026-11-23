@@ -58,6 +58,12 @@ void ff_put_bmp_header(AVIOContext *pb, AVCodecParameters *par, int for_asf, int
 #define FF_PUT_WAV_HEADER_SKIP_CHANNELMASK      0x00000002
 
 /**
+ * Tell ff_put_wav_header() to write WAVEFORMATEXTENSIBLE only for codecs
+ * without a format tag of their own.
+ */
+#define FF_PUT_WAV_HEADER_SKIP_EXTENSIBLE       0x00000004
+
+/**
  * Write WAVEFORMAT header structure.
  *
  * @param flags a combination of FF_PUT_WAV_HEADER_* constants

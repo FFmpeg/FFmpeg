@@ -597,11 +597,13 @@ int ff_mov_audio_sample_rate(const AVCodecParameters *par);
  * Decoded length of an audio packet, read from its coded frame headers or
  * else derived from the codec parameters.
  *
+ * Pass NULL for pkt to get the nominal MOV frame size from the codec parameters.
  * For Vorbis, pass every packet of the active configuration in decode order.
- * @return the decoded sample count at par->sample_rate, 0 if unknown
+ * @return the decoded sample count at par->sample_rate, or 0 if it is
+ *         unknown or exceeds INT_MAX
  */
-int64_t ff_mov_packet_samples(AVCodecParameters *par, const AVPacket *pkt,
-                              struct AVVorbisParseContext **vorbis);
+int ff_mov_packet_samples(AVCodecParameters *par, const AVPacket *pkt,
+                          struct AVVorbisParseContext **vorbis);
 
 int ff_mov_read_stsd_entries(MOVContext *c, AVIOContext *pb, int entries);
 void ff_mov_write_chan(AVIOContext *pb, int64_t channel_layout);

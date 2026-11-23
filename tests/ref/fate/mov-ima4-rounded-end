@@ -1,0 +1,14 @@
+f9432fb83c6adb7d5f2799b686c8850a *tests/data/fate/mov-ima4-rounded-end.mov
+907 tests/data/fate/mov-ima4-rounded-end.mov
+#tb 0: 1/48000
+#media_type 0: audio
+#codec_id 0: pcm_s16le
+#sample_rate 0: 48000
+#channel_layout_name 0: mono
+0,          0,          0,       64,      128, 0x65493940
+0,         64,         64,       64,      128, 0x1adb413d
+0,        128,        128,       64,      128, 0xcc1439c2
+0,        192,        192,       64,      128, 0x4a8a3858
+0,        256,        256,       64,      128, 0x560f48b2
+0,        320,        320,       64,      128, 0xf74a3d0a
+0,        384,        384,       64,      128, 0x82fc3e8e

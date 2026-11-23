@@ -1,5 +1,5 @@
-c1a5265b04c578a2cb818920e5b84a64 *tests/data/fate/mov-adpcm-ms-remux-delay-moov.mov
-6312 tests/data/fate/mov-adpcm-ms-remux-delay-moov.mov
+f0ce13fd8af5dabbace40dfd8c65feca *tests/data/fate/mov-adpcm-ms-remux-delay-moov.mov
+6324 tests/data/fate/mov-adpcm-ms-remux-delay-moov.mov
 #extradata 0:       32, 0x5f77078c
 #tb 0: 1/44100
 #media_type 0: audio

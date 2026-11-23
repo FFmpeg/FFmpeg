@@ -1,0 +1,9 @@
+5b544f8cc879956c2f641d76a4d16d6e *tests/data/fate/mov-qdm2-remux.mov
+1100 tests/data/fate/mov-qdm2-remux.mov
+#extradata 0:       64, 0x10d20603
+#tb 0: 1/44100
+#media_type 0: audio
+#codec_id 0: qdm2
+#sample_rate 0: 44100
+#channel_layout_name 0: stereo
+0,          0,          0,     4096,      370, 0x4d1897fc
