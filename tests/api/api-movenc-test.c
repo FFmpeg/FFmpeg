@@ -96,6 +96,7 @@ static void init_count_warnings(void)
 static void reset_count_warnings(void)
 {
     av_log_set_callback(av_log_default_callback);
+    printf("%s warnings: %d\n", cur_name, num_warnings);
 }
 
 static int io_write(void *opaque, const uint8_t *buf, int size)
@@ -529,12 +530,11 @@ int main(int argc, char **argv)
     close_out();
 
     reset_count_warnings();
-    check(num_warnings == 0, "Unexpected warnings printed");
 
     // Same as the previous one, but disable avoid_negative_ts (which
     // would require using an edit list, but with empty_moov, one can't
     // write a sensible edit list, when the start timestamps aren't known).
-    // This should trigger a warning - we check that the warning is produced.
+    // This should trigger a warning, which the reference output records.
     init_count_warnings();
     init_out("empty-moov-no-elst-no-adjust");
     av_dict_set(&opts, "movflags", "+frag_keyframe+empty_moov", 0);
@@ -545,7 +545,6 @@ int main(int argc, char **argv)
     close_out();
 
     reset_count_warnings();
-    check(num_warnings > 0, "No warnings printed for unhandled start offset");
 
     // Verify that delay_moov produces the same as empty_moov for
     // simple input
@@ -812,7 +811,6 @@ int main(int argc, char **argv)
     close_out();
     clear_duration = 0;
     reset_count_warnings();
-    check(num_warnings > 0, "No warnings printed for filled in durations");
 
     // Test with an IO buffer size that is too small to hold a full fragment;
     // this will cause write_data_type to be called with the type unknown.
