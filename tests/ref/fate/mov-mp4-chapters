@@ -1,4 +1,4 @@
-6b5eb2c25d1abcf963e712f9e18138e8 *tests/data/fate/mov-mp4-chapters.mp4
+3b28521197af4669a4af8110c5f35f26 *tests/data/fate/mov-mp4-chapters.mp4
 111295 tests/data/fate/mov-mp4-chapters.mp4
 #extradata 0:     3469, 0xc6769ddc
 #tb 0: 1/44100
@@ -13,37 +13,37 @@
 0,       4352,       4352,      256,       41, 0xbccd1463
 [CHAPTER]
 id=0
-time_base=1/44100
+time_base=1/1000
 start=0
 start_time=0.000000
-end=220500
+end=5000
 end_time=5.000000
 TAG:title=start
 [/CHAPTER]
 [CHAPTER]
 id=1
-time_base=1/44100
-start=220500
+time_base=1/1000
+start=5000
 start_time=5.000000
-end=463050
+end=10500
 end_time=10.500000
 TAG:title=Five Seconds
 [/CHAPTER]
 [CHAPTER]
 id=2
-time_base=1/44100
-start=463050
+time_base=1/1000
+start=10500
 start_time=10.500000
-end=661500
+end=15000
 end_time=15.000000
 TAG:title=Ten point 5 seconds
 [/CHAPTER]
 [CHAPTER]
 id=3
-time_base=1/44100
-start=661500
+time_base=1/1000
+start=15000
 start_time=15.000000
-end=875341
-end_time=19.849002
+end=19849
+end_time=19.849000
 TAG:title=15 sec - over soon
 [/CHAPTER]

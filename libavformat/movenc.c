@@ -8653,7 +8653,8 @@ static int mov_create_chapter_track(AVFormatContext *s, int tracknum)
     track->mode = mov->mode;
     track->tag = MKTAG('t','e','x','t');
     track->language = MOV_LANG_UND;
-    track->timescale = mov->movie_timescale;
+    /* A large movie timescale can overflow the chapter sample durations. */
+    track->timescale = FFMIN(mov->movie_timescale, MOV_TIMESCALE);
     track->par = avcodec_parameters_alloc();
     if (!track->par)
         return AVERROR(ENOMEM);
@@ -8683,15 +8684,27 @@ static int mov_create_chapter_track(AVFormatContext *s, int tracknum)
         AVChapter *c = s->chapters[i];
         AVDictionaryEntry *t;
 
-        int64_t end = av_rescale_q(c->end, c->time_base, (AVRational){1,mov->movie_timescale});
-        pkt->pts = pkt->dts = av_rescale_q(c->start, c->time_base, (AVRational){1,mov->movie_timescale});
-        pkt->duration = end - pkt->dts;
-
         if ((t = av_dict_get(c->metadata, "title", NULL, 0))) {
             static const char encd[12] = {
                 0x00, 0x00, 0x00, 0x0C,
                 'e',  'n',  'c',  'd',
                 0x00, 0x00, 0x01, 0x00 };
+            AVRational tb = { 1, track->timescale };
+            int64_t start, end;
+
+            /* Nero can carry chapters without a known end. */
+            if (c->end == AV_NOPTS_VALUE)
+                continue;
+            start = av_rescale_q(c->start, c->time_base, tb);
+            end   = av_rescale_q(c->end, c->time_base, tb);
+            if (start == INT64_MIN || end == INT64_MIN) {
+                av_packet_unref(pkt);
+                av_log(s, AV_LOG_ERROR, "Chapter endpoint is out of range\n");
+                return AVERROR(EINVAL);
+            }
+            pkt->pts = pkt->dts = start;
+            pkt->duration = av_sat_sub64(end, start);
+
             len      = strlen(t->value);
             pkt->size = len + 2 + 12;
             pkt->data = av_malloc(pkt->size);
@@ -8702,12 +8715,40 @@ static int mov_create_chapter_track(AVFormatContext *s, int tracknum)
             AV_WB16(pkt->data, len);
             memcpy(pkt->data + 2, t->value, len);
             memcpy(pkt->data + len + 2, encd, sizeof(encd));
-            ff_mov_write_packet(s, pkt);
+            ret = ff_mov_write_packet(s, pkt);
             av_freep(&pkt->data);
+            /* check_pkt() moves an excessive forward gap to the previous DTS + 1. */
+            if (ret >= 0 && pkt->dts < start) {
+                av_packet_unref(pkt);
+                av_log(s, AV_LOG_ERROR, "Chapter start is out of range\n");
+                return AVERROR(EINVAL);
+            }
         }
     }
 
     av_packet_unref(mov->pkt);
+
+    /* A lone sample at DTS zero includes the chapter's initial offset. */
+    if (track->entry == 1 && track->track_duration > INT_MAX) {
+        av_log(s, AV_LOG_ERROR, "Chapter sample duration is too large\n");
+        return AVERROR(EINVAL);
+    }
+
+    if (track->entry && (mov->flags & FF_MOV_FLAG_EMPTY_MOOV) &&
+        ((mov->flags & FF_MOV_FLAG_GLOBAL_SIDX && !(mov->flags & FF_MOV_FLAG_HYBRID_FRAGMENTED)) ||
+         mov_has_local_sidx(mov))) {
+        /* All chapter samples are in the first fragment. Account for the
+         * final duration estimate and the index's clipping at PTS zero. */
+        int64_t end = track->end_pts;
+        int64_t start = FFMAX(track->cluster[0].dts, 0);
+
+        if (track->entry > 1 && !get_cluster_duration(track, track->entry - 1))
+            end = av_sat_add64(end, get_cluster_duration(track, track->entry - 2));
+        if (end > start && (uint64_t)end - start > UINT32_MAX) {
+            av_log(s, AV_LOG_ERROR, "Chapter segment index duration is too large\n");
+            return AVERROR(EINVAL);
+        }
+    }
 
     return 0;
 }

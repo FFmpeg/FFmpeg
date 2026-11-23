@@ -1007,6 +1007,18 @@ MOV_METADATA_LANG_OPTS = -frames:v 1 -c:v mpeg4 -threads 1 -movflags +faststart 
 FATE_MOV_FFMPEG_FFPROBE-$(call TRANSCODE, MPEG4, MOV, LAVFI_INDEV COLOR_FILTER WRAPPED_AVFRAME_DECODER) += fate-mov-metadata-lang-mov
 fate-mov-metadata-lang-mov: CMD = transcode lavfi color=c=black:s=32x32:r=1 mov "$(MOV_METADATA_LANG_OPTS)" "-c copy" "-show_entries format_tags=title,title-fre:stream_tags=language,encoder,title,title-fre" && run $(APITESTSDIR)/api-movenc-test$(EXESUF) -r $(TARGET_PATH)/tests/data/fate/mov-metadata-lang-mov.mov
 
+# At a 10 MHz movie timescale, a ten-minute chapter overflows the
+# sample duration limit unless the chapter track uses its own timescale.
+tests/data/mov-long-chapters.ffmeta: TAG = COPY
+tests/data/mov-long-chapters.ffmeta: $(SRC_PATH)/tests/mov-long-chapters.ffmeta | tests/data
+	$(M)cp $< $@
+FATE_MOV_FFMPEG_FFPROBE_SAMPLES-$(call ALLYES, SINE_FILTER ARESAMPLE_FILTER AAC_ENCODER MJPEG_DECODER FFMETADATA_DEMUXER IPOD_MUXER MOV_DEMUXER FILE_PROTOCOL) += fate-mov-cover-long-chapters
+fate-mov-cover-long-chapters: tests/data/mov-long-chapters.ffmeta
+fate-mov-cover-long-chapters: CMD = run_with_temp "$(FFMPEG) -nostdin -v error -filter_complex sine=r=22050:d=0.1[a] \
+  -f ffmetadata -i $(TARGET_PATH)/tests/data/mov-long-chapters.ffmeta -i $(TARGET_SAMPLES)/cover_art/Owner-iTunes_9.0.3.15.m4a \
+  -map '[a]' -map 1:v:0 -map_chapters 0 -c:a aac -c:v copy -disposition:v attached_pic -movie_timescale 10000000 -movflags disable_chpl -f ipod -y" \
+  "ffprobe$(PROGSSUF)$(EXESUF) -v error -of compact=p=0 -show_entries stream_disposition=attached_pic:chapter=start_time,end_time:chapter_tags=title" m4b
+
 FATE_FFMPEG += $(FATE_MOV_FFMPEG-yes)
 FATE_FFMPEG_FFPROBE += $(FATE_MOV_FFMPEG_FFPROBE-yes)
 
