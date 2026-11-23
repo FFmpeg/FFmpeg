@@ -39,6 +39,7 @@
 #include "codec_internal.h"
 
 #include "libavutil/attributes.h"
+#include "libavutil/dict.h"
 
 typedef struct QtrleContext {
     AVCodecContext *avctx;
@@ -46,6 +47,7 @@ typedef struct QtrleContext {
 
     GetByteContext g;
     uint32_t pal[256];
+    int palette_pending;
 } QtrleContext;
 
 #define CHECK_PIXEL_PTR(n)                                                            \
@@ -451,11 +453,16 @@ static int qtrle_decode_frame(AVCodecContext *avctx, AVFrame *rframe,
     QtrleContext *s = avctx->priv_data;
     int header, start_line;
     int height, row_ptr;
-    int has_palette = 0;
-    int duplicate = 0;
+    int duplicate = 0, update_palette;
     int ret, size;
 
     bytestream2_init(&s->g, avpkt->data, avpkt->size);
+
+    /* the container sends each palette once: keep it even if the packet
+     * is rejected or does not change the picture */
+    if (avctx->pix_fmt == AV_PIX_FMT_PAL8 && avpkt->side_data_elems &&
+        ff_copy_palette(s->pal, avpkt, avctx))
+        s->palette_pending = 1;
 
     /* check if this frame is even supposed to change */
     if (avpkt->size < 8) {
@@ -499,25 +506,21 @@ static int qtrle_decode_frame(AVCodecContext *avctx, AVFrame *rframe,
     case 1:
     case 33:
         qtrle_decode_1bpp(s, row_ptr, height);
-        has_palette = 1;
         break;
 
     case 2:
     case 34:
         qtrle_decode_2n4bpp(s, row_ptr, height, 2);
-        has_palette = 1;
         break;
 
     case 4:
     case 36:
         qtrle_decode_2n4bpp(s, row_ptr, height, 4);
-        has_palette = 1;
         break;
 
     case 8:
     case 40:
         qtrle_decode_8bpp(s, row_ptr, height);
-        has_palette = 1;
         break;
 
     case 16:
@@ -538,22 +541,39 @@ static int qtrle_decode_frame(AVCodecContext *avctx, AVFrame *rframe,
         break;
     }
 
-    if(has_palette) {
-        ff_copy_palette(s->pal, avpkt, avctx);
-        /* make the palette available on the way out */
-        memcpy(s->frame->data[1], s->pal, AVPALETTE_SIZE);
-    }
-
 done:
     if (!s->frame->data[0])
         return AVERROR_INVALIDDATA;
-    if (duplicate) {
-        // ff_reget_buffer() isn't needed when frames don't change, so just update
-        // frame props.
+    update_palette = duplicate ? s->palette_pending &&
+                                 memcmp(s->frame->data[1], s->pal, AVPALETTE_SIZE)
+                               : avctx->pix_fmt == AV_PIX_FMT_PAL8;
+    if (duplicate && update_palette && !av_frame_is_writable(s->frame)) {
+        /* the picture stays, the palette does not: copy the picture,
+         * keeping the reference if that fails */
+        ret = ff_get_buffer(avctx, rframe, AV_GET_BUFFER_FLAG_REF);
+        if (ret >= 0)
+            ret = av_frame_copy(rframe, s->frame);
+        if (ret < 0) {
+            av_frame_unref(rframe);
+            return ret;
+        }
+        av_frame_unref(s->frame);
+        av_frame_move_ref(s->frame, rframe);
+    } else if (duplicate && update_palette) {
+        av_dict_free(&s->frame->metadata);
+        ret = ff_reget_buffer(avctx, s->frame, 0);
+        if (ret < 0)
+            return ret;
+    } else if (duplicate) {
+        // The picture and palette are unchanged, so just update frame props.
         ret = ff_decode_frame_props(avctx, s->frame);
         if (ret < 0)
             return ret;
     }
+    /* make the palette available on the way out */
+    if (update_palette)
+        memcpy(s->frame->data[1], s->pal, AVPALETTE_SIZE);
+    s->palette_pending = 0;
 
     if ((ret = av_frame_ref(rframe, s->frame)) < 0)
         return ret;
