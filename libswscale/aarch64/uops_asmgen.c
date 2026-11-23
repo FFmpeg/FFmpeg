@@ -757,7 +757,7 @@ static void asmgen_uop_expand(SwsAArch64Context *s, const SwsAArch64UOpImplParam
 static const char *vec4_name(const SwsAArch64UOpImplParams *p, char buf[16],
                              const char *name, int n)
 {
-    snprintf(buf, sizeof(char[16]), "v%s%u", name, n);
+    snprintf(buf, sizeof(char[16]), "v%s[%u]", name, n);
     return buf;
 }
 #define VEC4_NAME(p, name, n) vec4_name(p, (char[16]){ 0 }, name, n)
@@ -888,20 +888,20 @@ static void linear_pass(SwsAArch64Context *s, const SwsAArch64UOpImplParams *p,
                 if (p->par.lin.one & SWS_MASK(i, src_j)) {
                     i_mov16b(r, dx[i], vsrc);           CMTF("v%c[%u]  = vsrc%c[%u];", cvh, i, cvh, src_j);
                 } else if (p->type == SWS_PIXEL_F32) {
-                    i_fmul  (r, dx[i], vsrc, vcoeff);   CMTF("v%c[%u]  = vsrc%c[%u] * coeff[%u][%u];", cvh, i, cvh, src_j, i, src_j);
+                    i_fmul  (r, dx[i], vsrc, vcoeff);   CMTF("v%c[%u]  = vsrc%c[%u] * vcoeff[%u][%u];", cvh, i, cvh, src_j, i, src_j);
                 } else {
-                    i_mul   (r, dx[i], vsrc, vcoeff);   CMTF("v%c[%u]  = vsrc%c[%u] * coeff[%u][%u];", cvh, i, cvh, src_j, i, src_j);
+                    i_mul   (r, dx[i], vsrc, vcoeff);   CMTF("v%c[%u]  = vsrc%c[%u] * vcoeff[%u][%u];", cvh, i, cvh, src_j, i, src_j);
                 }
             } else if (p->type != SWS_PIXEL_F32) {
                 /* Integer multiply-accumulate is always exact. */
-                i_mla (r, dx[i], vsrc, vcoeff);         CMTF("v%c[%u] += vsrc%c[%u] * coeff[%u][%u];", cvh, i, cvh, src_j, i, src_j);
+                i_mla (r, dx[i], vsrc, vcoeff);         CMTF("v%c[%u] += vsrc%c[%u] * vcoeff[%u][%u];", cvh, i, cvh, src_j, i, src_j);
             } else if (p->fma) {
                 /**
                  * Most modern aarch64 cores have a fastpath for sequences
                  * of fmla instructions. This means that even if the coefficient
                  * is 1, it is still faster to use fmla by 1 instead of fadd.
                  */
-                i_fmla(r, dx[i], vsrc, vcoeff);         CMTF("v%c[%u] += vsrc%c[%u] * coeff[%u][%u];", cvh, i, cvh, src_j, i, src_j);
+                i_fmla(r, dx[i], vsrc, vcoeff);         CMTF("v%c[%u] += vsrc%c[%u] * vcoeff[%u][%u];", cvh, i, cvh, src_j, i, src_j);
             } else {
                 /**
                  * Split the multiply-accumulate into fmul+fadd. All
@@ -912,7 +912,7 @@ static void linear_pass(SwsAArch64Context *s, const SwsAArch64UOpImplParams *p,
                  */
                 if (!(p->par.lin.one & SWS_MASK(i, src_j))) {
                     pre_mul = rasm_set_current_node(r, pre_mul);
-                    i_fmul(r, vtmp[src_j], vsrc, vcoeff);   CMTF("vtmp[%u] = vsrc%c[%u] * coeff[%u][%u];", src_j, cvh, src_j, i, src_j);
+                    i_fmul(r, vtmp[src_j], vsrc, vcoeff);   CMTF("vtmp[%u] = vsrc%c[%u] * vcoeff[%u][%u];", src_j, cvh, src_j, i, src_j);
                     pre_mul = rasm_set_current_node(r, pre_mul);
                     i_fadd(r, dx[i], dx[i], vtmp[src_j]);   CMTF("v%c[%u] += vtmp[%u];", cvh, i, src_j);
                 } else {
@@ -1061,12 +1061,12 @@ static void asmgen_uop_dither(SwsAArch64Context *s, const SwsAArch64UOpImplParam
         if (do_load) {
             RasmOp dither_vlq = v_q(dither_vl);
             RasmOp dither_vhq = v_q(dither_vh);
-            i_ldp (r, dither_vlq, dither_vhq, a64op_base(ptr)); CMT("{ ditherl, ditherh } = *ptr;");
+            i_ldp (r, dither_vlq, dither_vhq, a64op_base(ptr)); CMT("vdither[0..1] = *ptr;");
         }
 
-        i_fadd    (r, dl[i], sl[i], dither_vl);             CMTF("vl[%u] += vditherl;", i);
+        i_fadd    (r, dl[i], sl[i], dither_vl);             CMTF("vl[%u] += vdither[0];", i);
         if (s->use_vh) {
-            i_fadd(r, dh[i], sh[i], dither_vh);             CMTF("vh[%u] += vditherh;", i);
+            i_fadd(r, dh[i], sh[i], dither_vh);             CMTF("vh[%u] += vdither[1];", i);
         }
         sl = dl;
         sh = dh;
