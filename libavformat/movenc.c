@@ -9770,6 +9770,9 @@ static int mov_write_trailer(AVFormatContext *s)
             continue;
 
         av_packet_move_ref(mov->pkt, info->pkt);
+        /* mov_write_single_packet() expects DTS before its track shift. */
+        if (trk->dts_shift != AV_NOPTS_VALUE)
+            mov->pkt->dts -= trk->dts_shift;
         info->eof = 1;
         res = mov_write_single_packet(s, mov->pkt);
         if (res < 0)
