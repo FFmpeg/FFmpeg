@@ -1,0 +1,4 @@
+47400aed2806b4941ca4104c9a33859a *tests/data/fate/vsynth1-mjpeg-dupmatrix.avi
+1521076 tests/data/fate/vsynth1-mjpeg-dupmatrix.avi
+b4140bb5b3e8d8efd4a2a198bef821f4 *tests/data/fate/vsynth1-mjpeg-dupmatrix.out.rawvideo
+stddev:    7.87 PSNR: 30.21 MAXDIFF:   63 bytes:  7603200/  7603200
