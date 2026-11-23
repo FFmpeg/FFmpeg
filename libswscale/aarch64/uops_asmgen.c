@@ -754,6 +754,15 @@ static void asmgen_uop_expand(SwsAArch64Context *s, const SwsAArch64UOpImplParam
 }
 
 /*********************************************************************/
+static const char *vec4_name(const SwsAArch64UOpImplParams *p, char buf[16],
+                             const char *name, int n)
+{
+    snprintf(buf, sizeof(char[16]), "v%s%u", name, n);
+    return buf;
+}
+#define VEC4_NAME(p, name, n) vec4_name(p, (char[16]){ 0 }, name, n)
+
+/*********************************************************************/
 /* SWS_UOP_ADD: add vec4 to masked components */
 
 static void asmgen_uop_add(SwsAArch64Context *s, const SwsAArch64UOpImplParams *p,
@@ -768,8 +777,8 @@ static void asmgen_uop_add(SwsAArch64Context *s, const SwsAArch64UOpImplParams *
 
     av_assert0(p->type == SWS_PIXEL_F32);
 
-    LOOP_MASK      (p, i) { i_fadd(r, dl[i], sl[i], vk[i]);         CMTF("vl[%u] += vadd%u;", i, i); }
-    LOOP_MASK_VH(s, p, i) { i_fadd(r, dh[i], sh[i], vk[i]);         CMTF("vh[%u] += vadd%u;", i, i); }
+    LOOP_MASK      (p, i) { i_fadd(r, dl[i], sl[i], vk[i]);         CMTF("vl[%u] += %s;", i, VEC4_NAME(p, "add", i)); }
+    LOOP_MASK_VH(s, p, i) { i_fadd(r, dh[i], sh[i], vk[i]);         CMTF("vh[%u] += %s;", i, VEC4_NAME(p, "add", i)); }
 }
 
 /*********************************************************************/
@@ -786,11 +795,11 @@ static void asmgen_uop_min(SwsAArch64Context *s, const SwsAArch64UOpImplParams *
     RasmOp *vk = regs->vk;
 
     if (p->type == SWS_PIXEL_F32) {
-        LOOP_MASK      (p, i) { i_fmin(r, dl[i], sl[i], vk[i]);     CMTF("vl[%u] = min(vl[%u], vmin%u);", i, i, i); }
-        LOOP_MASK_VH(s, p, i) { i_fmin(r, dh[i], sh[i], vk[i]);     CMTF("vh[%u] = min(vh[%u], vmin%u);", i, i, i); }
+        LOOP_MASK      (p, i) { i_fmin(r, dl[i], sl[i], vk[i]);     CMTF("vl[%u] = min(vl[%u], %s);", i, i, VEC4_NAME(p, "min", i)); }
+        LOOP_MASK_VH(s, p, i) { i_fmin(r, dh[i], sh[i], vk[i]);     CMTF("vh[%u] = min(vh[%u], %s);", i, i, VEC4_NAME(p, "min", i)); }
     } else {
-        LOOP_MASK      (p, i) { i_umin(r, dl[i], sl[i], vk[i]);     CMTF("vl[%u] = min(vl[%u], vmin%u);", i, i, i); }
-        LOOP_MASK_VH(s, p, i) { i_umin(r, dh[i], sh[i], vk[i]);     CMTF("vh[%u] = min(vh[%u], vmin%u);", i, i, i); }
+        LOOP_MASK      (p, i) { i_umin(r, dl[i], sl[i], vk[i]);     CMTF("vl[%u] = min(vl[%u], %s);", i, i, VEC4_NAME(p, "min", i)); }
+        LOOP_MASK_VH(s, p, i) { i_umin(r, dh[i], sh[i], vk[i]);     CMTF("vh[%u] = min(vh[%u], %s);", i, i, VEC4_NAME(p, "min", i)); }
     }
 }
 
@@ -808,11 +817,11 @@ static void asmgen_uop_max(SwsAArch64Context *s, const SwsAArch64UOpImplParams *
     RasmOp *vk = regs->vk;
 
     if (p->type == SWS_PIXEL_F32) {
-        LOOP_MASK      (p, i) { i_fmax(r, dl[i], sl[i], vk[i]);     CMTF("vl[%u] = max(vl[%u], vmax%u);", i, i, i); }
-        LOOP_MASK_VH(s, p, i) { i_fmax(r, dh[i], sh[i], vk[i]);     CMTF("vh[%u] = max(vh[%u], vmax%u);", i, i, i); }
+        LOOP_MASK      (p, i) { i_fmax(r, dl[i], sl[i], vk[i]);     CMTF("vl[%u] = max(vl[%u], %s);", i, i, VEC4_NAME(p, "max", i)); }
+        LOOP_MASK_VH(s, p, i) { i_fmax(r, dh[i], sh[i], vk[i]);     CMTF("vh[%u] = max(vh[%u], %s);", i, i, VEC4_NAME(p, "max", i)); }
     } else {
-        LOOP_MASK      (p, i) { i_umax(r, dl[i], sl[i], vk[i]);     CMTF("vl[%u] = max(vl[%u], vmax%u);", i, i, i); }
-        LOOP_MASK_VH(s, p, i) { i_umax(r, dh[i], sh[i], vk[i]);     CMTF("vh[%u] = max(vh[%u], vmax%u);", i, i, i); }
+        LOOP_MASK      (p, i) { i_umax(r, dl[i], sl[i], vk[i]);     CMTF("vl[%u] = max(vl[%u], %s);", i, i, VEC4_NAME(p, "max", i)); }
+        LOOP_MASK_VH(s, p, i) { i_umax(r, dh[i], sh[i], vk[i]);     CMTF("vh[%u] = max(vh[%u], %s);", i, i, VEC4_NAME(p, "max", i)); }
     }
 }
 
