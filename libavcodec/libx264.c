@@ -120,6 +120,8 @@ typedef struct X264Context {
 
     int nb_reordered_opaque, next_reordered_opaque;
     X264Opaque *reordered_opaque;
+    int pic_struct;
+    int field_order_warned;
 
     /**
      * If the encoder does not support ROI then warn the first time we
@@ -245,7 +247,8 @@ static void reconfig_encoder(AVCodecContext *ctx)
     }
 }
 
-static void reconfig_encoder_from_frame(AVCodecContext *ctx, const AVFrame *frame)
+static void reconfig_encoder_from_frame(AVCodecContext *ctx, const AVFrame *frame,
+                                        int top_field_first)
 {
     X264Context *x4 = ctx->priv_data;
     AVFrameSideData *side_data;
@@ -253,9 +256,9 @@ static void reconfig_encoder_from_frame(AVCodecContext *ctx, const AVFrame *fram
     reconfig_encoder(ctx);
 
     if (x4->avcintra_class < 0) {
-        if (x4->params.b_interlaced && x4->params.b_tff != !!(frame->flags & AV_FRAME_FLAG_TOP_FIELD_FIRST)) {
+        if (x4->params.b_interlaced && x4->params.b_tff != top_field_first) {
 
-            x4->params.b_tff = !!(frame->flags & AV_FRAME_FLAG_TOP_FIELD_FIRST);
+            x4->params.b_tff = top_field_first;
             x264_encoder_reconfig(x4->enc, &x4->params);
         }
     }
@@ -533,6 +536,8 @@ static int setup_frame(AVCodecContext *ctx, const AVFrame *frame,
     x264_sei_t     *sei = &pic->extra_sei;
     unsigned int sei_data_size = 0;
     unsigned frame_index = 0;
+    int pic_struct = PIC_STRUCT_AUTO;
+    int top_field_first;
     int64_t wallclock = 0;
     int ret;
     AVFrameSideData *sd;
@@ -594,7 +599,6 @@ static int setup_frame(AVCodecContext *ctx, const AVFrame *frame,
         pic->i_type = X264_TYPE_AUTO;
         break;
     }
-    reconfig_encoder_from_frame(ctx, frame);
 
     if (x4->a53_cc) {
         void *sei_data;
@@ -671,6 +675,29 @@ static int setup_frame(AVCodecContext *ctx, const AVFrame *frame,
         }
     }
 
+    /* A picture dropped during setup must not establish the field order. */
+    top_field_first = !!(frame->flags & AV_FRAME_FLAG_TOP_FIELD_FIRST);
+    if (ctx->codec_id == AV_CODEC_ID_H264 && x4->params.b_interlaced &&
+        x4->avcintra_class < 0 && !x4->params.i_avcintra_class &&
+        !x4->params.rc.psz_zones && !x4->params.rc.i_zones) {
+        /* Preserve the frame-derived order used for container metadata when
+         * codec flags force interlacing. */
+        if (!(frame->flags & AV_FRAME_FLAG_INTERLACED) &&
+            !(ctx->flags & (AV_CODEC_FLAG_INTERLACED_DCT | AV_CODEC_FLAG_INTERLACED_ME)))
+            top_field_first = x4->params.b_tff;
+        pic_struct = top_field_first ? PIC_STRUCT_TOP_BOTTOM : PIC_STRUCT_BOTTOM_TOP;
+        if (x4->pic_struct && x4->pic_struct != pic_struct) {
+            if (frame->flags & AV_FRAME_FLAG_INTERLACED)
+                av_log_once(ctx, AV_LOG_WARNING, AV_LOG_DEBUG, &x4->field_order_warned,
+                            "Ignoring interlaced field order change.\n");
+            pic_struct = x4->pic_struct;
+            top_field_first = pic_struct == PIC_STRUCT_TOP_BOTTOM;
+        }
+    }
+    reconfig_encoder_from_frame(ctx, frame, top_field_first);
+
+    /* x264 chooses automatic picture timing at queueing, before applying b_tff. */
+    pic->i_pic_struct = x4->pic_struct = pic_struct;
     *ppic = pic;
     return 0;
 
@@ -1489,6 +1516,11 @@ static av_cold int X264_init(AVCodecContext *avctx)
     x4->enc = x264_encoder_open(&x4->params);
     if (!x4->enc)
         return AVERROR_EXTERNAL;
+
+    /* Native x264 options can enable interlacing for progressive input. */
+    if (avctx->codec_id == AV_CODEC_ID_H264 && x4->params.b_interlaced &&
+        avctx->field_order == AV_FIELD_PROGRESSIVE)
+        avctx->field_order = AV_FIELD_UNKNOWN;
 
     if (x4->qpfile_path && *x4->qpfile_path) {
         x264_param_t effective;

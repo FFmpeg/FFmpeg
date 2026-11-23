@@ -39,3 +39,34 @@ fate-libx265-encinfo: CMD = $(foreach p,$(FATE_LIBX265_ENCINFO),echo $(p): && \
 
 FATE-yes += $(FATE_ENC_EXTERNAL_ENCINFO-yes)
 fate-enc-external: $(FATE_ENC_EXTERNAL_ENCINFO-yes)
+
+# Check startup order for forced and native interlacing, and retain it across a switch.
+LIBX264_FIELD_DEPS = FFMPEG LIBX264_ENCODER LIBX264_INTERLACED_420_8BIT \
+                     CBS_H264 TRACE_HEADERS_BSF LAVFI_INDEV \
+                     WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER
+FATE_LIBX264-$(call ALLYES, $(LIBX264_FIELD_DEPS) NULL_MUXER) += fate-libx264-progressive-first-bff
+FATE_LIBX264-$(call ALLYES, $(LIBX264_FIELD_DEPS) NULL_MUXER SETFIELD_FILTER CONCAT_FILTER) += fate-libx264-bff-pic-struct
+LIBX264_FIELD_SRC = testsrc2=size=352x288:rate=25
+fate-libx264-bff-pic-struct: LIBX264_FIELD_INPUT = $(LIBX264_FIELD_SRC):duration=0.08,setfield=bff[a];$(LIBX264_FIELD_SRC):duration=0.04,setfield=tff[b];[a][b]concat=n=2:v=1:a=0
+fate-libx264-progressive-first-bff: LIBX264_FIELD_INPUT = $(LIBX264_FIELD_SRC):duration=0.04
+LIBX264_FIELD_OPTS = -flags +ildct+ilme
+fate-libx264-progressive-first-bff: LIBX264_FIELD_OPTS = -x264-params bff=1
+LIBX264_FIELD_ENC = -c:v libx264 -threads:v 1 -bf 0 $(LIBX264_FIELD_OPTS) -bsf:v trace_headers
+LIBX264_FIELD_TRACE = awk "\$$5 == \"pic_struct\" || \$$5 == \"delta_pic_order_cnt_bottom\" { print \$$5 \"=\" \$$8 }" "$$errfile"
+$(FATE_LIBX264-yes): CMD = ffmpeg -loglevel info -f lavfi \
+    -i "$(LIBX264_FIELD_INPUT)" $(LIBX264_FIELD_ENC) -f null - && $(LIBX264_FIELD_TRACE)
+
+FATE_FFMPEG += $(FATE_LIBX264-yes)
+fate-enc-external: $(FATE_LIBX264-yes)
+
+FATE_LIBX264_MKV-$(call ALLYES, $(LIBX264_FIELD_DEPS) FFPROBE \
+                              MATROSKA_MUXER MATROSKA_DEMUXER FILE_PROTOCOL) += fate-libx264-native-field-order \
+                                                                              fate-libx264-progressive-first-field-order
+fate-libx264-native-field-order: LIBX264_FIELD_OPTS = -x264-params tff=1
+$(FATE_LIBX264_MKV-yes): CMD = run_with_temp \
+    "$(FFMPEG) -nostdin -nostats -loglevel info -f lavfi -i $(LIBX264_FIELD_SRC) -frames:v 1 $(LIBX264_FIELD_ENC) -y" \
+    "ffprobe$(PROGSSUF)$(EXESUF) -v error -nofind_stream_info -show_entries stream=field_order -of csv=p=0" mkv && \
+    $(LIBX264_FIELD_TRACE)
+
+FATE_FFMPEG_FFPROBE += $(FATE_LIBX264_MKV-yes)
+fate-enc-external: $(FATE_LIBX264_MKV-yes)
