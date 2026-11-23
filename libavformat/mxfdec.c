@@ -48,7 +48,6 @@
 #include <time.h>
 
 #include "libavutil/aes.h"
-#include "libavutil/attributes.h"
 #include "libavutil/avstring.h"
 #include "libavutil/mastering_display_metadata.h"
 #include "libavutil/mathematics.h"
@@ -210,7 +209,7 @@ typedef struct MXFDescriptor {
     AVRational sample_rate;
     AVRational aspect_ratio;
     int width;
-    int height; /* Field height, not frame height */
+    int height; /* StoredHeight in frame or field lines, depending on FrameLayout. */
     int frame_layout; /* See MXFFrameLayout enum */
 #define MXF_FIELD_DOMINANCE_FIRST  1
 #define MXF_FIELD_DOMINANCE_SECOND 2
@@ -3149,7 +3148,7 @@ static int mxf_parse_structural_metadata(MXFContext *mxf)
             if (st->codecpar->codec_id == AV_CODEC_ID_NONE)
                 st->codecpar->codec_id = container_ul->id;
             st->codecpar->width = descriptor->width;
-            st->codecpar->height = descriptor->height; /* Field height, not frame height */
+            st->codecpar->height = descriptor->height;
             av_log(mxf->fc, AV_LOG_DEBUG, "FrameLayout: %d\n", descriptor->frame_layout);
             if (descriptor->has_field_dominance)
                 av_log(mxf->fc, AV_LOG_DEBUG, "FieldDominance: %d\n",
@@ -3165,10 +3164,8 @@ static int mxf_parse_structural_metadata(MXFContext *mxf)
                               able to decode some streams at half the vertical resolution, rather than not al all.
                               It's also for compatibility with the old behavior. */
                 case SegmentedFrame:
+                    /* ST 377-1 G.2.7: StoredHeight is the frame height. */
                     st->codecpar->field_order = AV_FIELD_PROGRESSIVE;
-                    if (st->codecpar->codec_id == AV_CODEC_ID_PRORES)
-                        break; /* StoredHeight is the frame height (ST 377-1 G.2.7). */
-                    st->codecpar->height *= 2;
                     break;
                 case SeparateFields:
                     st->codecpar->height *= 2;
