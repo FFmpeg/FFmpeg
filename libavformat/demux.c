@@ -1198,6 +1198,12 @@ static int64_t ts_to_samples(AVStream *st, int64_t ts)
     return av_rescale(ts, st->time_base.num * st->codecpar->sample_rate, st->time_base.den);
 }
 
+static int64_t samples_to_ts(AVStream *st, int64_t samples, enum AVRounding rnd)
+{
+    return av_rescale_rnd(samples, st->time_base.den,
+                          st->time_base.num * st->codecpar->sample_rate, rnd);
+}
+
 /**
  * Samples of a packet past the end trim of the stream.
  *
@@ -1209,7 +1215,8 @@ static int end_trim_padding(AVStream *st, const AVPacket *pkt, int64_t min_durat
     const FFStream *sti = ffstream(st);
     int64_t pts = pkt->pts, duration, sample, end_sample;
 
-    if (!sti->first_discard_sample || pts == AV_NOPTS_VALUE)
+    if (!sti->first_discard_sample || pts == AV_NOPTS_VALUE ||
+        st->codecpar->sample_rate <= 0)
         return 0;
 
     duration = FFMAX(min_duration, ts_to_samples(st, pkt->duration));
@@ -1220,6 +1227,19 @@ static int end_trim_padding(AVStream *st, const AVPacket *pkt, int64_t min_durat
     end_sample = av_sat_add64(sample, duration);
     if (end_sample < sti->first_discard_sample || sample >= sti->last_discard_sample)
         return 0;
+    // On a coarse clock, a full packet can round down to the ticks left.
+    if ((int64_t)st->time_base.num * st->codecpar->sample_rate > st->time_base.den &&
+        sti->first_discard_sample > sample) {
+        int64_t samples_left = sti->first_discard_sample - sample;
+        int64_t ticks_left = samples_to_ts(st, samples_left, AV_ROUND_NEAR_INF);
+        if (samples_to_ts(st, duration, AV_ROUND_DOWN) <= ticks_left) {
+            // An edit ending inside the packet's own duration is a cut, not
+            // rounding. Measure it from the decoded length, which stts rounds.
+            if (pkt->duration > ticks_left && min_duration > samples_left)
+                return min_duration - samples_left;
+            return 0;
+        }
+    }
     return FFMIN(end_sample - sti->first_discard_sample, duration);
 }
 
