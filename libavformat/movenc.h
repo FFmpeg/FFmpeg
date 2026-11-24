@@ -211,6 +211,7 @@ typedef struct MOVTrack {
 typedef enum {
     MOV_ENC_NONE = 0,
     MOV_ENC_CENC_AES_CTR,
+    MOV_ENC_CENC_AES_CBC,
 } MOVEncryptionScheme;
 
 typedef enum {
@@ -275,6 +276,8 @@ typedef struct MOVMuxContext {
     int encryption_key_len;
     uint8_t *encryption_kid;
     int encryption_kid_len;
+    uint8_t *encryption_iv;
+    int encryption_iv_len;
 
     int use_stream_ids_as_track_ids;
     int track_ids_ok;

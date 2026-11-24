@@ -1,7 +1,7 @@
 /*
- * MOV CENC (Common Encryption) writer
+ * MOV CENC/CBCS (Common Encryption) writer
  * Copyright (c) 2015 Eran Kornblau <erankor at gmail dot com>
- *
+ * Copyright (c) 2026 Olivier Ayache <olivier dot ayache at gmail dot com>
  * This file is part of FFmpeg.
  *
  * FFmpeg is free software; you can redistribute it and/or
@@ -22,6 +22,14 @@
 #ifndef AVFORMAT_MOVENCCENC_H
 #define AVFORMAT_MOVENCCENC_H
 
+#include "libavformat/cbs_av1.h"
+#include "libavformat/cbs_h264.h"
+#include "libavformat/cbs_h265.h"
+#include "libavformat/cbs_vp9.h"
+#include "libavcodec/h264_ps.h"
+#include "libavcodec/hevc/ps.h"
+#include "libavcodec/hevc/sei.h"
+#include "libavutil/aes.h"
 #include "libavutil/aes_ctr.h"
 #include "avformat.h"
 #include "avio.h"
@@ -29,16 +37,28 @@
 
 #define CENC_KID_SIZE (16)
 
+#define CBCS_IV_SIZE (16)
+#define CBCS_AUDIO_SKIP (0)
+#define CBCS_AUDIO_ENCRYPTED (16)
+#define CBCS_VIDEO_SKIP (144)
+#define CBCS_VIDEO_ENCRYPTED (16)
+
 struct MOVTrack;
 
-struct MOVMuxCencAV1TGInfo {
+typedef struct TileGroupInfo {
     uint32_t encrypted_bytes;
-    uint32_t write_clear_bytes;
-    uint32_t aux_clear_bytes;
-};
+    uint32_t clear_bytes;
+    uint8_t *data;
+} TileGroupInfo;
 
 typedef struct {
     struct AVAESCTR* aes_ctr;
+    struct AVAES* aes_cbc;
+    uint8_t iv_cbc[CBCS_IV_SIZE];
+    const uint8_t* iv;
+    int iv_size;
+    int constant_iv;
+
     uint8_t* auxiliary_info;
     size_t auxiliary_info_size;
     size_t auxiliary_info_alloc_size;
@@ -51,22 +71,37 @@ typedef struct {
     uint8_t* auxiliary_info_sizes;
     size_t  auxiliary_info_sizes_alloc_size;
 
-    /* AV1 */
-    struct MOVMuxCencAV1TGInfo *tile_group_sizes;
-    uint32_t clear_bytes;
+    /* H264/HEVC specific */
+    CodedBitstreamH2645Context* h2645_context;
+
+    /* AV1 specific */
+    TileGroupInfo *tile_group_info;
+    uint16_t tile_cols;
+    uint16_t tile_rows;
+    uint8_t tile_size_bytes_minus1;
+    int tg_start;
+    int tg_end;
     int tile_num;
+
     /* CBS */
     CodedBitstreamContext *cbc;
     CodedBitstreamFragment temporal_unit;
+
+    enum AVMediaType codec_type;
+    enum AVCodecID codec_id;
+
 } MOVMuxCencContext;
 
 /**
  * Initialize a CENC context
+ * @param encryption_scheme encryption scheme (can be cenc-aes-ctr or cenc-aes-cbc)
  * @param key encryption key, must have a length of AES_CTR_KEY_SIZE
  * @param use_subsamples when enabled parts of a packet can be encrypted, otherwise the whole packet is encrypted
  */
-int ff_mov_cenc_init(MOVMuxCencContext* ctx, uint8_t* encryption_key, int use_subsamples,
-                     enum AVCodecID codec_id, int bitexact);
+int ff_mov_cenc_init(MOVMuxCencContext* ctx, char* encryption_scheme, uint8_t* encryption_key, uint8_t* encryption_iv, int use_subsamples,
+                     enum AVCodecID codec_id, int bitexact, void *log_ctx);
+
+int ff_mov_cbcs_set_extradata(AVFormatContext* s, MOVMuxCencContext* ctx, enum AVMediaType codec_type, const AVCodecParameters* par);
 
 /**
  * Free a CENC context
@@ -81,16 +116,16 @@ int ff_mov_cenc_write_packet(MOVMuxCencContext* ctx, AVIOContext *pb, const uint
 /**
  * Parse AVC NAL units from annex B format, the nal size and type are written in the clear while the body is encrypted
  */
-int ff_mov_cenc_avc_parse_nal_units(MOVMuxCencContext* ctx, AVIOContext *pb, const uint8_t *buf_in, int size);
+int ff_mov_cenc_avc_parse_nal_units(AVFormatContext* s, MOVMuxCencContext* ctx, AVIOContext *pb, const uint8_t *buf_in, int size);
 
 /**
- * Write AVC NAL units that are in MP4 format, the nal size and type are written in the clear while the body is encrypted
+ * Write units that are in MP4 format.
+ * For h264 and hevc, the nal size and type are written in the clear while the body is encrypted.
+ * For AV1, only the decode_tile should be encrypted while everything else is in the clear.
+ * For VP9, the uncompressed header are written in the clear while the remaining data is encrypted.
  */
-int ff_mov_cenc_avc_write_nal_units(AVFormatContext *s, MOVMuxCencContext* ctx, int nal_length_size,
+int ff_mov_cenc_write_units(AVFormatContext *s, MOVMuxCencContext* ctx, int nal_length_size,
     AVIOContext *pb, const uint8_t *buf_in, int size);
-
-int ff_mov_cenc_av1_write_obus(AVFormatContext *s, MOVMuxCencContext* ctx,
-                               AVIOContext *pb, const AVPacket *pkt);
 
 /**
  * Clear subsample data. To be called for fragmented output.
