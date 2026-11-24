@@ -1810,7 +1810,6 @@ const FFCodec ff_hevc_vulkan_encoder = {
     .p.capabilities = AV_CODEC_CAP_DELAY |
                       AV_CODEC_CAP_HARDWARE |
                       AV_CODEC_CAP_DR1 |
-                      AV_CODEC_CAP_ENCODER_FLUSH |
                       AV_CODEC_CAP_ENCODER_REORDERED_OPAQUE,
     .caps_internal  = FF_CODEC_CAP_INIT_CLEANUP,
     .defaults       = vulkan_encode_h265_defaults,
