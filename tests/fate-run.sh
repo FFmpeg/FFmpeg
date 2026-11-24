@@ -44,15 +44,12 @@ esac
 
 
 target_path(){
-    case ${1} in
-    [a-zA-Z]:/*)
-        echo ${1}
-        ;;
-    /*)
-        echo ${1}
+    case $1 in
+    [a-zA-Z]:/*|/*)
+        printf '%s\n' "$1"
         ;;
     *)
-        echo ${target_path}/${1}
+        printf '%s\n' "$target_path/$1"
         ;;
     esac
 }
@@ -105,13 +102,7 @@ runecho(){
 }
 
 run_with_temp(){
-    create_tmp=$1
-    process_tmp=$2
-    filext=$3
-    tmpfile=${outdir}/$test.$filext
-    cleanfiles="$cleanfiles $tmpfile"
-    run $create_tmp $tmpfile || return 1
-    run $process_tmp $tmpfile
+    run_with_patched_temp "$1" "$2" "$3"
 }
 
 # Overwrite bytes at a specific offset in a binary file.
@@ -133,14 +124,18 @@ run_with_patched_temp(){
     process_tmp=$2
     filext=$3
     tmpfile=${outdir}/$test.$filext
+    target_tmpfile=$(target_path "$tmpfile")
     cleanfiles="$cleanfiles $tmpfile"
     shift 3
-    run $create_tmp $tmpfile || return 1
+    run $create_tmp "$target_tmpfile" || return 1
     while [ $# -ge 2 ]; do
-        patch_bytes "$tmpfile" "$1" "$2"
+        patch_bytes "$tmpfile" "$1" "$2" || {
+            echo "Failed to patch $tmpfile at offset $1" >&2
+            return 1
+        }
         shift 2
     done
-    run $process_tmp $tmpfile
+    run $process_tmp "$target_tmpfile"
 }
 
 probefmt(){
