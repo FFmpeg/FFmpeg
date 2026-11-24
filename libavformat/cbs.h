@@ -22,7 +22,7 @@
 #include "config.h"
 
 #define CBS_PREFIX lavf_cbs
-#define CBS_WRITE (CONFIG_CBS_H264_LAVF || CONFIG_CBS_H265_LAVF)
+#define CBS_WRITE 0
 #define CBS_TRACE 0
 #define CBS_APV CONFIG_CBS_APV_LAVF
 #define CBS_AV1 CONFIG_CBS_AV1_LAVF

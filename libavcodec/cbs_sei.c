@@ -56,6 +56,7 @@ static int FUNC_SEI(name) args
 
 #define SUBSCRIPTS(subs, ...) (subs > 0 ? ((int[subs + 1]){ subs, __VA_ARGS__ }) : NULL)
 
+#if CBS_READ
 #define u(width, name, range_min, range_max) \
         xu(width, name, current->name, range_min, range_max, 0, )
 #define flag(name) ub(1, name)
@@ -164,8 +165,10 @@ static int FUNC_SEI(name) args
 #undef bit_position
 #undef byte_alignment
 #undef allocate
+#endif //CBS_READ
 
 
+#if CBS_WRITE
 #define WRITE
 #define READWRITE write
 #define RWContext PutBitContext
@@ -226,6 +229,7 @@ static int FUNC_SEI(name) args
 #define FUNC(name) FUNC_SEI_EXPORT(name)
 #include "cbs_sei_syntax_template.c"
 #undef FUNC
+#endif //CBS_WRITE
 
 static void cbs_free_user_data_registered(AVRefStructOpaque unused, void *obj)
 {
@@ -585,10 +589,23 @@ void CBS_FUNC(sei_delete_message_type)(CodedBitstreamContext *ctx,
 }
 
 // Macro for the read/write pair.
+// Macro for the read/write pair.
+#if CBS_WRITE && CBS_READ
 #define SEI_MESSAGE_RW(codec, name) \
     .read  = cbs_ ## codec ## _read_  ## name ## _internal, \
     .write = cbs_ ## codec ## _write_ ## name ## _internal
+#else
+#if CBS_READ
+#define SEI_MESSAGE_RW(codec, name) \
+    .read  = cbs_ ## codec ## _read_  ## name ## _internal
+#endif
+#if CBS_WRITE
+#define SEI_MESSAGE_RW(codec, name) \
+    .write  = cbs_ ## codec ## _write_  ## name ## _internal
+#endif
+#endif
 
+#if CBS_READ || CBS_WRITE
 static const SEIMessageTypeDescriptor cbs_sei_common_types[] = {
     {
         SEI_TYPE_FILLER_PAYLOAD,
@@ -703,3 +720,4 @@ const SEIMessageTypeDescriptor *CBS_FUNC(sei_find_type)(CodedBitstreamContext *c
 
     return NULL;
 }
+#endif

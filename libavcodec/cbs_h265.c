@@ -65,6 +65,7 @@ static int FUNC_H265(name) args
 
 #define SUBSCRIPTS(subs, ...) (subs > 0 ? ((int[subs + 1]){ subs, __VA_ARGS__ }) : NULL)
 
+#if CBS_READ
 #define u(width, name, range_min, range_max) \
         xu(width, name, current->name, range_min, range_max, 0, )
 #define flag(name) ub(1, name)
@@ -174,8 +175,10 @@ static int FUNC_H265(name) args
 #undef byte_alignment
 #undef allocate
 #undef allocate_struct
+#endif //CBS_READ
 
 
+#if CBS_WRITE
 #define WRITE
 #define READWRITE write
 #define RWContext PutBitContext
@@ -255,6 +258,7 @@ static int FUNC_H265(name) args
 #undef bit_position
 #undef byte_alignment
 #undef allocate
+#endif // CBS_WRITE
 
 
 
@@ -262,6 +266,7 @@ static int cbs_h265_split_fragment(CodedBitstreamContext *ctx,
                                    CodedBitstreamFragment *frag,
                                    int header)
 {
+#if CBS_READ
     enum AVCodecID codec_id = ctx->codec->codec_id;
     CodedBitstreamH265Context *priv = ctx->priv_data;
     CodedBitstreamH2645Context *h2645 = &priv->common;
@@ -343,8 +348,12 @@ static int cbs_h265_split_fragment(CodedBitstreamContext *ctx,
     }
 
     return 0;
+#else
+    return AVERROR(ENOSYS);
+#endif
 }
 
+#if CBS_READ || CBS_WRITE
 #define cbs_h2645_replace_ps(ps_name, ps_var, id_element) \
 static int cbs_h265_replace_ ## ps_var(CodedBitstreamContext *ctx, \
                                                   CodedBitstreamUnit *unit)  \
@@ -365,10 +374,12 @@ static int cbs_h265_replace_ ## ps_var(CodedBitstreamContext *ctx, \
 cbs_h2645_replace_ps(VPS, vps, vps_video_parameter_set_id)
 cbs_h2645_replace_ps(SPS, sps, sps_seq_parameter_set_id)
 cbs_h2645_replace_ps(PPS, pps, pps_pic_parameter_set_id)
+#endif
 
 static int cbs_h265_read_nal_unit(CodedBitstreamContext *ctx,
                                   CodedBitstreamUnit *unit)
 {
+#if CBS_READ
     GetBitContext gbc;
     int err;
 
@@ -493,12 +504,16 @@ static int cbs_h265_read_nal_unit(CodedBitstreamContext *ctx,
     }
 
     return 0;
+#else
+    return AVERROR(ENOSYS);
+#endif
 }
 
 static int cbs_h265_write_nal_unit(CodedBitstreamContext *ctx,
                                    CodedBitstreamUnit *unit,
                                    PutBitContext *pbc)
 {
+#if CBS_WRITE
     int err;
 
     switch (unit->type) {
@@ -613,6 +628,9 @@ static int cbs_h265_write_nal_unit(CodedBitstreamContext *ctx,
     }
 
     return 0;
+#else
+    return AVERROR(ENOSYS);
+#endif
 }
 
 static int cbs_h265_discarded_nal_unit(CodedBitstreamContext *ctx,
@@ -758,10 +776,23 @@ static CodedBitstreamUnitTypeDescriptor cbs_h265_unit_types[] = {
 };
 
 // Macro for the read/write pair.
+// Macro for the read/write pair.
+#if CBS_WRITE && CBS_READ
 #define SEI_MESSAGE_RW(codec, name) \
     .read  = cbs_ ## codec ## _read_  ## name ## _internal, \
     .write = cbs_ ## codec ## _write_ ## name ## _internal
+#else
+#if CBS_READ
+#define SEI_MESSAGE_RW(codec, name) \
+    .read  = cbs_ ## codec ## _read_  ## name ## _internal
+#endif
+#if CBS_WRITE
+#define SEI_MESSAGE_RW(codec, name) \
+    .write  = cbs_ ## codec ## _write_  ## name ## _internal
+#endif
+#endif
 
+#if CBS_READ || CBS_WRITE
 const SEIMessageTypeDescriptor CBS_FUNC(sei_h265_types)[] = {
     {
         SEI_TYPE_BUFFERING_PERIOD,
@@ -831,6 +862,7 @@ const SEIMessageTypeDescriptor CBS_FUNC(sei_h265_types)[] = {
     },
     SEI_MESSAGE_TYPE_END
 };
+#endif
 
 const CodedBitstreamType CBS_FUNC(type_h265) = {
     .codec_id          = AV_CODEC_ID_HEVC,
