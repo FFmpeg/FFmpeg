@@ -2728,6 +2728,7 @@ CONFIG_EXTRA="
     celp_math
     d3d12_intra_refresh
     d3d12_motion_estimator
+    d3d12_quality_vs_speed
     d3d12_video_process_reference_info
     d3d12va_encode
     d3d12va_me_precision_eighth_pixel
@@ -7156,6 +7157,9 @@ test_code cc "windows.h d3d12video.h" "D3D12_FEATURE_DATA_VIDEO_ENCODER_RESOURCE
 test_code cc "windows.h d3d12video.h" "D3D12_VIDEO_ENCODER_CODEC c = D3D12_VIDEO_ENCODER_CODEC_AV1; (void)c;" && enable d3d12va_av1_headers
 test_code cc "windows.h d3d12video.h" "D3D12_FEATURE_DATA_VIDEO_ENCODER_INTRA_REFRESH_MODE check = { 0 };" && enable d3d12_intra_refresh
 test_code cc "windows.h d3d12video.h" "D3D12_VIDEO_ENCODER_MOTION_ESTIMATION_PRECISION_MODE m = D3D12_VIDEO_ENCODER_MOTION_ESTIMATION_PRECISION_MODE_EIGHTH_PIXEL; (void)m;" && enable d3d12va_me_precision_eighth_pixel
+test_code cc "windows.h d3d12video.h" "D3D12_FEATURE_DATA_VIDEO_ENCODER_SUPPORT1 check = { 0 }; (void)check.MaxQualityVsSpeed;" && \
+test_code cc "windows.h d3d12video.h" "D3D12_VIDEO_ENCODER_RATE_CONTROL_CQP1 cqp1 = { 0 }; (void)cqp1.QualityVsSpeed;" && \
+enable d3d12_quality_vs_speed
 test_code cc "windows.h d3d12video.h" "D3D12_FEATURE_DATA_VIDEO_MOTION_ESTIMATOR check = { 0 };" && enable d3d12_motion_estimator
 test_code cc "windows.h d3d12video.h" "D3D12_FEATURE_DATA_VIDEO_PROCESS_REFERENCE_INFO check = { 0 };" && enable d3d12_video_process_reference_info
 check_type "windows.h" "DPI_AWARENESS_CONTEXT" -D_WIN32_WINNT=0x0A00

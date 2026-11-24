@@ -814,6 +814,11 @@ static int d3d12va_encode_av1_init_sequence_params(AVCodecContext *avctx)
             "precision mode limits.\n");
     }
 
+#if CONFIG_D3D12_QUALITY_VS_SPEED
+    ctx->av1_qvs_flags = support.SupportFlags;
+    ctx->av1_qvs_max   = support.MaxQualityVsSpeed;
+#endif
+
     memset(seqheader_obu, 0, sizeof(*seqheader_obu));
     seq->seq_profile = profile;
     seq->seq_level_idx[0] = level.Level;

@@ -779,6 +779,188 @@ static int d3d12va_encode_free_rc_params(AVCodecContext *avctx)
     return 0;
 }
 
+#if CONFIG_D3D12_QUALITY_VS_SPEED
+static int d3d12va_encode_apply_quality_vs_speed(AVCodecContext *avctx,
+                                                 D3D12_VIDEO_ENCODER_SUPPORT_FLAGS support_flags,
+                                                 UINT max_quality_vs_speed)
+{
+    D3D12VAEncodeContext *ctx = avctx->priv_data;
+    UINT quality_vs_speed;
+    const void *old_ptr;
+    int qvs_supported =
+        (support_flags & D3D12_VIDEO_ENCODER_SUPPORT_FLAG_RATE_CONTROL_EXTENSION1_SUPPORT) &&
+        (support_flags & D3D12_VIDEO_ENCODER_SUPPORT_FLAG_RATE_CONTROL_QUALITY_VS_SPEED_AVAILABLE);
+
+    if (qvs_supported)
+        av_log(avctx, AV_LOG_VERBOSE, "QualityVsSpeed (\"preset\") valid range is 0-%u.\n",
+               max_quality_vs_speed);
+
+    if (ctx->quality_vs_speed < 0)
+        return 0;
+
+    if (!qvs_supported) {
+        av_log(avctx, AV_LOG_WARNING, "Driver does not support the \"preset\" option "
+               "(QualityVsSpeed) for the current configuration; ignoring.\n");
+        return 0;
+    }
+
+    quality_vs_speed = ctx->quality_vs_speed;
+    if (quality_vs_speed > max_quality_vs_speed) {
+        av_log(avctx, AV_LOG_WARNING, "Invalid preset level: valid range is 0-%u, using %u.\n",
+               max_quality_vs_speed, max_quality_vs_speed);
+        quality_vs_speed = max_quality_vs_speed;
+    }
+
+    // All ConfigParams union members alias the same pointer.
+    old_ptr = ctx->rc.ConfigParams.pConfiguration_CQP;
+
+    switch (ctx->rc.Mode) {
+    case D3D12_VIDEO_ENCODER_RATE_CONTROL_MODE_CQP: {
+        D3D12_VIDEO_ENCODER_RATE_CONTROL_CQP1 *cqp_ctl = av_mallocz(sizeof(*cqp_ctl));
+        if (!cqp_ctl)
+            return AVERROR(ENOMEM);
+
+        memcpy(cqp_ctl, old_ptr, sizeof(D3D12_VIDEO_ENCODER_RATE_CONTROL_CQP));
+        cqp_ctl->QualityVsSpeed = quality_vs_speed;
+        ctx->rc.ConfigParams.pConfiguration_CQP1 = cqp_ctl;
+        ctx->rc.ConfigParams.DataSize            = sizeof(*cqp_ctl);
+        break;
+    }
+    case D3D12_VIDEO_ENCODER_RATE_CONTROL_MODE_CBR: {
+        D3D12_VIDEO_ENCODER_RATE_CONTROL_CBR1 *cbr_ctl = av_mallocz(sizeof(*cbr_ctl));
+        if (!cbr_ctl)
+            return AVERROR(ENOMEM);
+
+        memcpy(cbr_ctl, old_ptr, sizeof(D3D12_VIDEO_ENCODER_RATE_CONTROL_CBR));
+        cbr_ctl->QualityVsSpeed = quality_vs_speed;
+        ctx->rc.ConfigParams.pConfiguration_CBR1 = cbr_ctl;
+        ctx->rc.ConfigParams.DataSize            = sizeof(*cbr_ctl);
+        break;
+    }
+    case D3D12_VIDEO_ENCODER_RATE_CONTROL_MODE_VBR: {
+        D3D12_VIDEO_ENCODER_RATE_CONTROL_VBR1 *vbr_ctl = av_mallocz(sizeof(*vbr_ctl));
+        if (!vbr_ctl)
+            return AVERROR(ENOMEM);
+
+        memcpy(vbr_ctl, old_ptr, sizeof(D3D12_VIDEO_ENCODER_RATE_CONTROL_VBR));
+        vbr_ctl->QualityVsSpeed = quality_vs_speed;
+        ctx->rc.ConfigParams.pConfiguration_VBR1 = vbr_ctl;
+        ctx->rc.ConfigParams.DataSize            = sizeof(*vbr_ctl);
+        break;
+    }
+    case D3D12_VIDEO_ENCODER_RATE_CONTROL_MODE_QVBR: {
+        D3D12_VIDEO_ENCODER_RATE_CONTROL_QVBR1 *qvbr_ctl;
+        // QVBR1 inserts VBVCapacity/InitialVBVFullness before QualityVsSpeed.
+        av_assert0(!(ctx->rc.Flags & D3D12_VIDEO_ENCODER_RATE_CONTROL_FLAG_ENABLE_VBV_SIZES));
+        qvbr_ctl = av_mallocz(sizeof(*qvbr_ctl));
+        if (!qvbr_ctl)
+            return AVERROR(ENOMEM);
+
+        memcpy(qvbr_ctl, old_ptr, sizeof(D3D12_VIDEO_ENCODER_RATE_CONTROL_QVBR));
+        qvbr_ctl->QualityVsSpeed = quality_vs_speed;
+        ctx->rc.ConfigParams.pConfiguration_QVBR1 = qvbr_ctl;
+        ctx->rc.ConfigParams.DataSize             = sizeof(*qvbr_ctl);
+        break;
+    }
+    default:
+        av_log(avctx, AV_LOG_WARNING, "\"preset\" option is not supported with the "
+               "current rate control mode; ignoring.\n");
+        return 0;
+    }
+
+    ctx->rc.Flags |= D3D12_VIDEO_ENCODER_RATE_CONTROL_FLAG_ENABLE_EXTENSION1_SUPPORT |
+                     D3D12_VIDEO_ENCODER_RATE_CONTROL_FLAG_ENABLE_QUALITY_VS_SPEED;
+
+    av_freep(&old_ptr);
+
+    av_log(avctx, AV_LOG_VERBOSE, "QualityVsSpeed: %u.\n", quality_vs_speed);
+
+    return 0;
+}
+
+static int d3d12va_encode_init_quality_vs_speed(AVCodecContext *avctx)
+{
+    FFHWBaseEncodeContext *base_ctx = avctx->priv_data;
+    D3D12VAEncodeContext       *ctx = avctx->priv_data;
+    AVD3D12VAFramesContext   *hwctx = base_ctx->input_frames->hwctx;
+    HRESULT hr;
+    int log_level = ctx->quality_vs_speed >= 0 ? AV_LOG_WARNING : AV_LOG_DEBUG;
+    D3D12_VIDEO_ENCODER_PROFILE_DESC  profile = { 0 };
+    D3D12_VIDEO_ENCODER_LEVEL_SETTING level   = { 0 };
+    D3D12_VIDEO_ENCODER_PROFILE_H264 h264_profile              = D3D12_VIDEO_ENCODER_PROFILE_H264_MAIN;
+    D3D12_VIDEO_ENCODER_LEVELS_H264 h264_level                 = { 0 };
+    D3D12_VIDEO_ENCODER_PROFILE_HEVC hevc_profile              = D3D12_VIDEO_ENCODER_PROFILE_HEVC_MAIN;
+    D3D12_VIDEO_ENCODER_LEVEL_TIER_CONSTRAINTS_HEVC hevc_level = { 0 };
+    // Must not alias ctx->res_limits.
+    D3D12_FEATURE_DATA_VIDEO_ENCODER_RESOLUTION_SUPPORT_LIMITS probe_limits = { 0 };
+    D3D12_FEATURE_DATA_VIDEO_ENCODER_SUPPORT1 queried;
+
+#if CONFIG_AV1_D3D12VA_ENCODER
+    if (ctx->codec->d3d12_codec == D3D12_VIDEO_ENCODER_CODEC_AV1)
+        return d3d12va_encode_apply_quality_vs_speed(avctx, ctx->av1_qvs_flags, ctx->av1_qvs_max);
+#endif
+
+    switch (ctx->codec->d3d12_codec) {
+    case D3D12_VIDEO_ENCODER_CODEC_H264:
+        profile.DataSize        = sizeof(h264_profile);
+        profile.pH264Profile    = &h264_profile;
+        level.DataSize          = sizeof(h264_level);
+        level.pH264LevelSetting = &h264_level;
+        break;
+    case D3D12_VIDEO_ENCODER_CODEC_HEVC:
+        profile.DataSize        = sizeof(hevc_profile);
+        profile.pHEVCProfile    = &hevc_profile;
+        level.DataSize          = sizeof(hevc_level);
+        level.pHEVCLevelSetting = &hevc_level;
+        break;
+    default:
+        av_assert0(0);
+    }
+
+    queried = (D3D12_FEATURE_DATA_VIDEO_ENCODER_SUPPORT1) {
+        .NodeIndex                   = 0,
+        .Codec                       = ctx->codec->d3d12_codec,
+        .InputFormat                 = hwctx->format,
+        .RateControl                 = ctx->rc,
+        .IntraRefresh                = ctx->intra_refresh.Mode,
+        .SubregionFrameEncoding      = D3D12_VIDEO_ENCODER_FRAME_SUBREGION_LAYOUT_MODE_FULL_FRAME,
+        .ResolutionsListCount        = 1,
+        .pResolutionList             = &ctx->resolution,
+        .CodecGopSequence            = ctx->gop,
+        .MaxReferenceFramesInDPB     = MAX_DPB_SIZE - 1,
+        .CodecConfiguration          = ctx->codec_conf,
+        .SuggestedProfile            = profile,
+        .SuggestedLevel              = level,
+        .pResolutionDependentSupport = &probe_limits,
+    };
+
+    hr = ID3D12VideoDevice3_CheckFeatureSupport(ctx->video_device3, D3D12_FEATURE_VIDEO_ENCODER_SUPPORT1,
+                                                &queried, sizeof(queried));
+    if (FAILED(hr)) {
+        av_log(avctx, log_level, "Failed to query QualityVsSpeed capability (%lx).\n", (long)hr);
+        return 0;
+    }
+
+    if (!(queried.SupportFlags & D3D12_VIDEO_ENCODER_SUPPORT_FLAG_GENERAL_SUPPORT_OK)) {
+        av_log(avctx, log_level, "QualityVsSpeed query rejected the encoder configuration "
+               "(ValidationFlags: %#x).\n", queried.ValidationFlags);
+        return 0;
+    }
+
+    return d3d12va_encode_apply_quality_vs_speed(avctx, queried.SupportFlags, queried.MaxQualityVsSpeed);
+}
+#else
+static int d3d12va_encode_init_quality_vs_speed(AVCodecContext *avctx)
+{
+    D3D12VAEncodeContext *ctx = avctx->priv_data;
+    if (ctx->quality_vs_speed >= 0)
+        av_log(avctx, AV_LOG_WARNING, "The \"preset\" option requires a newer Direct3D 12 "
+               "SDK (QualityVsSpeed/D3D12_FEATURE_VIDEO_ENCODER_SUPPORT1) than this build "
+               "was compiled against; ignoring.\n");
+    return 0;
+}
+#endif
+
 static int d3d12va_encode_init(AVCodecContext *avctx, FFHWBaseEncodePicture *pic)
 {
     D3D12VAEncodeContext *ctx = avctx->priv_data;
@@ -1859,6 +2041,10 @@ int ff_d3d12va_encode_init(AVCodecContext *avctx)
             goto fail;
         }
     }
+
+    err = d3d12va_encode_init_quality_vs_speed(avctx);
+    if (err < 0)
+        goto fail;
 
     if (ctx->codec->set_level) {
         err = ctx->codec->set_level(avctx);

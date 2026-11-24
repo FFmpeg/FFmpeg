@@ -184,6 +184,18 @@ typedef struct D3D12VAEncodeContext {
     int rc_quality;
 
     /**
+     * D3D12 QualityVsSpeed level for the "preset" option, -1 if unset.
+     */
+    int quality_vs_speed;
+#if CONFIG_D3D12_QUALITY_VS_SPEED
+    /**
+     * AV1 QualityVsSpeed support.
+     */
+    D3D12_VIDEO_ENCODER_SUPPORT_FLAGS av1_qvs_flags;
+    UINT av1_qvs_max;
+#endif
+
+    /**
      * Chosen encoding profile details.
      */
     const D3D12VAEncodeProfile *profile;
@@ -434,7 +446,11 @@ void ff_d3d12va_encode_check_encoder_feature_flags(void *log_ctx,
     D3D12VA_ENCODE_ME_PRECISION_MODE(full_pixel, FULL_PIXEL, Full), \
     D3D12VA_ENCODE_ME_PRECISION_MODE(half_pixel, HALF_PIXEL, Half), \
     D3D12VA_ENCODE_ME_PRECISION_MODE(quarter_pixel, QUARTER_PIXEL, Quarter) \
-    FFPP_D3D12VA_ME_PRECISION_EIGHTH_PIXEL
+    FFPP_D3D12VA_ME_PRECISION_EIGHTH_PIXEL, \
+    { "preset", \
+      "Quality/speed tradeoff level (lower is faster), -1 to leave unset", \
+      OFFSET(common.quality_vs_speed), AV_OPT_TYPE_INT, \
+      { .i64 = -1 }, -1, INT_MAX, FLAGS }
 
 #define D3D12VA_ENCODE_RC_MODE(name, desc) \
     { #name, desc, 0, AV_OPT_TYPE_CONST, { .i64 = RC_MODE_ ## name }, \
