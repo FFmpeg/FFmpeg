@@ -1,4 +1,4 @@
-05445de0f0305df85db4ed0ce94e5f4c *tests/data/fate/acodec-mp2fixed.mp2
-288391 tests/data/fate/acodec-mp2fixed.mp2
-b1b4a13e42db11e9fb1bd2c93692d548 *tests/data/fate/acodec-mp2fixed.out.wav
-stddev: 3653.84 PSNR: 25.07 MAXDIFF:39970 bytes:  1058400/  1057916
+baf37ec43495ee459edff9e7e9b575ed *tests/data/fate/acodec-mp2fixed.mp2
+289645 tests/data/fate/acodec-mp2fixed.mp2
+7ea7681f3083d9dc5e622b65b4d6f27d *tests/data/fate/acodec-mp2fixed.out.wav
+stddev: 3653.00 PSNR: 25.08 MAXDIFF:39970 bytes:  1058400/  1062524

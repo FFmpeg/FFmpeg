@@ -30,6 +30,7 @@
 #include "libavutil/avassert.h"
 #include "libavutil/channel_layout.h"
 
+#include "audio_frame_queue.h"
 #include "avcodec.h"
 #include "codec_internal.h"
 #include "encode.h"
@@ -50,6 +51,7 @@
 #define SAMPLES_BUF_SIZE 4096
 
 typedef struct MpegAudioContext {
+    AudioFrameQueue afq;
     int nb_channels;
     int lsf;           /* 1 if mpeg2 low bitrate selected */
     int bitrate_index; /* bit rate */
@@ -94,6 +96,7 @@ static av_cold int mpa_encode_init(AVCodecContext *avctx)
     s->nb_channels = channels;
     avctx->frame_size = MPA_FRAME_SIZE;
     avctx->initial_padding = 512 - 32 + 1;
+    ff_af_queue_init(avctx, &s->afq);
 
     /* encoding freq */
     s->lsf = 0;
@@ -756,13 +759,24 @@ static int mpa_encode_frame(AVCodecContext *avctx, AVPacket *avpkt,
                             const AVFrame *frame, int *got_packet_ptr)
 {
     MpegAudioContext *s = avctx->priv_data;
-    const int16_t *samples = (const int16_t *)frame->data[0];
+    static const int16_t silence = 0;
     short smr[MPA_MAX_CHANNELS][SBLIMIT];
     unsigned char bit_alloc[MPA_MAX_CHANNELS][SBLIMIT];
     int padding, i, ret;
 
-    for(i=0;i<s->nb_channels;i++) {
-        filter(s, i, samples + i, s->nb_channels);
+    if (frame) {
+        const int16_t *samples = (const int16_t *)frame->data[0];
+
+        if ((ret = ff_af_queue_add(&s->afq, frame)) < 0)
+            return ret;
+        for (i = 0; i < s->nb_channels; i++)
+            filter(s, i, samples + i, s->nb_channels);
+    } else {
+        /* flush the samples still in the filter bank */
+        if (!s->afq.frame_count)
+            return 0;
+        for (i = 0; i < s->nb_channels; i++)
+            filter(s, i, &silence, 0);
     }
 
     for(i=0;i<s->nb_channels;i++) {
@@ -780,10 +794,22 @@ static int mpa_encode_frame(AVCodecContext *avctx, AVPacket *avpkt,
 
     encode_frame(s, avpkt->data, frame_size, bit_alloc, padding);
 
-    if (frame->pts != AV_NOPTS_VALUE)
-        avpkt->pts = frame->pts - ff_samples_to_time_base(avctx, avctx->initial_padding);
+    ret = ff_af_queue_remove(&s->afq, avctx->frame_size, avpkt);
+    if (ret < 0)
+        return ret;
+
+    if (frame && (ret = ff_encode_reordered_opaque(avctx, avpkt, frame)) < 0)
+        return ret;
 
     *got_packet_ptr = 1;
+    return 0;
+}
+
+static av_cold int mpa_encode_close(AVCodecContext *avctx)
+{
+    MpegAudioContext *s = avctx->priv_data;
+
+    ff_af_queue_close(&s->afq);
     return 0;
 }
 
@@ -798,10 +824,12 @@ const FFCodec ff_mp2_encoder = {
     CODEC_LONG_NAME("MP2 (MPEG audio layer 2)"),
     .p.type                = AVMEDIA_TYPE_AUDIO,
     .p.id                  = AV_CODEC_ID_MP2,
-    .p.capabilities        = AV_CODEC_CAP_DR1 | AV_CODEC_CAP_ENCODER_REORDERED_OPAQUE,
+    .p.capabilities        = AV_CODEC_CAP_DR1 | AV_CODEC_CAP_DELAY |
+                             AV_CODEC_CAP_ENCODER_REORDERED_OPAQUE,
     .priv_data_size        = sizeof(MpegAudioContext),
     .init                  = mpa_encode_init,
     FF_CODEC_ENCODE_CB(mpa_encode_frame),
+    .close                 = mpa_encode_close,
     CODEC_SAMPLEFMTS(AV_SAMPLE_FMT_S16),
     CODEC_SAMPLERATES(44100, 48000, 32000, 22050, 24000, 16000),
     CODEC_CH_LAYOUTS(AV_CHANNEL_LAYOUT_MONO, AV_CHANNEL_LAYOUT_STEREO),
@@ -823,10 +851,12 @@ const FFCodec ff_mp2fixed_encoder = {
     CODEC_LONG_NAME("MP2 fixed point (MPEG audio layer 2)"),
     .p.type                = AVMEDIA_TYPE_AUDIO,
     .p.id                  = AV_CODEC_ID_MP2,
-    .p.capabilities        = AV_CODEC_CAP_DR1 | AV_CODEC_CAP_ENCODER_REORDERED_OPAQUE,
+    .p.capabilities        = AV_CODEC_CAP_DR1 | AV_CODEC_CAP_DELAY |
+                             AV_CODEC_CAP_ENCODER_REORDERED_OPAQUE,
     .priv_data_size        = sizeof(MpegAudioContext),
     .init                  = mpa_fixed_encode_init,
     FF_CODEC_ENCODE_CB(mpa_encode_frame),
+    .close                 = mpa_encode_close,
     CODEC_SAMPLEFMTS(AV_SAMPLE_FMT_S16),
     CODEC_SAMPLERATES(44100, 48000, 32000, 22050, 24000, 16000),
     CODEC_CH_LAYOUTS(AV_CHANNEL_LAYOUT_MONO, AV_CHANNEL_LAYOUT_STEREO),

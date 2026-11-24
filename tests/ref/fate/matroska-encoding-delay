@@ -1,5 +1,5 @@
-bea95e8b4aca54240532ae8bd17267fa *tests/data/fate/matroska-encoding-delay.matroska
-961251 tests/data/fate/matroska-encoding-delay.matroska
+8ef68d55167e9e22c12cff641e1d4814 *tests/data/fate/matroska-encoding-delay.matroska
+962423 tests/data/fate/matroska-encoding-delay.matroska
 #extradata 0:       22, 0x32ea0490
 #tb 0: 1/100000
 #media_type 0: video
@@ -22,6 +22,7 @@ bea95e8b4aca54240532ae8bd17267fa *tests/data/fate/matroska-encoding-delay.matros
 1,      10998,      10998,     2400,     1152, 0xda1287d3
 0,      12000,      12000,     4000,   238290, 0xbe18b18f
 1,      13398,      13398,     2400,     1152, 0x1c9a6102
+1,      15798,      15798,      202,     1152, 0xe0b49e4e, S=1, Skip Samples,       10, 0x00ce0023
 [PACKET]
 codec_type=audio
 stream_index=1
