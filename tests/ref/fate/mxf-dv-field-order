@@ -1,0 +1,11 @@
+video_line_map: (23, 285)
+FieldDominance: 2
+interlaced_frame=1
+top_field_first=1
+height=480
+field_order=tt
+video_line_map: (42, 0)
+interlaced_frame=0
+top_field_first=0
+height=1080
+field_order=progressive

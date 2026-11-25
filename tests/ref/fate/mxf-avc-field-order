@@ -1,0 +1,16 @@
+video_line_map: (0, 0)
+FieldDominance: 2
+interlaced_frame=1
+top_field_first=0
+field_order=bb
+video_line_map: (0, 0)
+FieldDominance: 1
+interlaced_frame=1
+top_field_first=1
+field_order=tt
+video_line_map: (0, 0)
+interlaced_frame=0
+top_field_first=0
+interlaced_frame=1
+top_field_first=0
+field_order=tt

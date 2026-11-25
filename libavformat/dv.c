@@ -112,8 +112,7 @@ static const uint8_t *dv_extract_pack(const uint8_t *frame, enum DVPackType t)
             else        offs = (80 * 6 + 80 * 16 * 4 + 3 + c*12000);
             break;
         case DV_VIDEO_CONTROL:
-            if (c&1)    offs = (80 * 3 + 8      + c*12000);
-            else        offs = (80 * 5 + 48 + 5 + c*12000);
+            offs = ff_dv_video_control_offset(c);
             break;
         default:
             return NULL;

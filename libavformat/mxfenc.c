@@ -51,7 +51,9 @@
 #include "libavutil/mastering_display_metadata.h"
 #include "libavutil/pixdesc.h"
 #include "libavutil/time_internal.h"
+#include "libavcodec/avcodec.h"
 #include "libavcodec/defs.h"
+#include "libavcodec/dv.h"
 #include "libavcodec/bytestream.h"
 #include "libavcodec/golomb.h"
 #include "libavcodec/h264.h"
@@ -61,6 +63,7 @@
 #include "libavcodec/startcode.h"
 #include "avformat.h"
 #include "avio_internal.h"
+#include "dv.h"
 #include "internal.h"
 #include "avc.h"
 #include "nal.h"
@@ -108,7 +111,7 @@ typedef struct MXFStreamContext {
     UID clip_container_ul;   ///< clip wrapping essence container ul, used by OPAtom
     int order;               ///< interleaving order if dts are equal
     int interlaced;          ///< whether picture is interlaced
-    int field_dominance;     ///< first field in temporal order, 1 or 2
+    int field_dominance;     ///< MXF number of the field displayed first, or 0 if unknown
     int display_f2_offset;   ///< DisplayF2Offset, 0 or -1
     int signal_standard;
     int temporal_reordering;
@@ -1261,7 +1264,7 @@ static int64_t mxf_write_generic_picture_desc(AVFormatContext *s, AVStream *st)
     int stored_height = st->codecpar->height;
     int display_width;
     int display_height;
-    int f1, f2;
+    int f1, f2, prog_f1;
     const MXFCodecUL *color_primaries_ul;
     const MXFCodecUL *color_trc_ul;
     const MXFCodecUL *color_space_ul;
@@ -1362,10 +1365,11 @@ static int64_t mxf_write_generic_picture_desc(AVFormatContext *s, AVStream *st)
     mxf_write_local_tag(s, 4, 0x3209);
     avio_wb32(pb, display_width);
 
-    if (st->codecpar->height == 608) // PAL + VBI
+    // VBI rasters are 720 wide, SMPTE 386M, progressive per RP 202 Table 1
+    if (st->codecpar->width == 720 && st->codecpar->height == 608) // PAL + VBI
         display_height = 576;
-    else if (st->codecpar->height == 512)  // NTSC + VBI
-        display_height = 486;
+    else if (st->codecpar->width == 720 && st->codecpar->height == 512) // NTSC + VBI
+        display_height = sc->interlaced ? 486 : 480;
     else
         display_height = st->codecpar->height;
 
@@ -1476,20 +1480,32 @@ static int64_t mxf_write_generic_picture_desc(AVFormatContext *s, AVStream *st)
     mxf_write_local_tag(s, 1, 0x320C);
     avio_w8(pb, sc->interlaced);
 
-    // video line map
-    switch (st->codecpar->height) {
-    case  576: f1 = 23; f2 = st->codecpar->codec_id == AV_CODEC_ID_DVVIDEO ? 335 : 336; break;
-    case  608: f1 =  7; f2 = 320; break;
-    case  480: f1 = 20; f2 = st->codecpar->codec_id == AV_CODEC_ID_DVVIDEO ? 285 : 283; break;
-    case  512: f1 =  7; f2 = 270; break;
-    case  720: f1 = 26; f2 =   0; break; // progressive
-    case 1080: f1 = 21; f2 = 584; break;
-    default:   f1 =  0; f2 =   0; break;
+    // video line map of the standard widths, RP 202 Table 1 (interlaced f1/f2,
+    // progressive prog_f1) and its 480/576 704 crop (6.2), DV per SMPTE 314M Table 20
+    // and SMPTE 370M, 486 lines per RP 187 Table 2
+    f1 = f2 = prog_f1 = 0;
+    if (st->codecpar->width == 720 ||
+        (st->codecpar->width == 704 && (st->codecpar->height == 480 || st->codecpar->height == 576))) {
+        int dv = st->codecpar->codec_id == AV_CODEC_ID_DVVIDEO;
+        switch (st->codecpar->height) {
+        case 576: f1 = 23; f2 = dv ? 335 : 336; prog_f1 = 45; break;
+        case 608: f1 =  7; f2 = 320;            prog_f1 = 13; break;
+        case 480: f1 = 23; f2 = dv ? 285 : 286; prog_f1 = 45; break;
+        case 486: f1 = 21; f2 = 283; break;
+        case 512: f1 =  7; f2 = 270;            prog_f1 = 13; break;
+        }
+    } else if (st->codecpar->height == 720 &&
+               (st->codecpar->width == 1280 || st->codecpar->width == 960)) {
+        prog_f1 = 26; // RP 202 has no 720 interlaced, unknown map
+    } else if (st->codecpar->height == 1080 &&
+               (st->codecpar->width == 1920 || st->codecpar->width == 1440 ||
+                st->codecpar->width == 1280)) {
+        f1 = 21; f2 = 584; prog_f1 = 42;
     }
 
-    if (!sc->interlaced && f2) {
-        f2  = 0;
-        f1 *= 2;
+    if (!sc->interlaced) {
+        f1 = prog_f1;
+        f2 = 0;
     }
 
     mxf_write_local_tag(s, 16, 0x320D);
@@ -2598,20 +2614,36 @@ static int mxf_parse_dv_frame(AVFormatContext *s, AVStream *st, AVPacket *pkt)
 
     apt      = pkt->data[4] & 0x7;
     vs_pack  = pkt->data + 80*5 + 48;
-    vsc_pack = pkt->data + 80*5 + 53;
+    vsc_pack = pkt->data + ff_dv_video_control_offset(0);
     stype    = vs_pack[3] & 0x1f;
     pal      = (vs_pack[3] >> 5) & 0x1;
 
-    if ((vsc_pack[2] & 0x07) == 0x02) {
+    /* Each DIF channel has an even sequence count, so the slot pattern
+     * repeats across channels. */
+    for (int i = 1; vsc_pack[0] != DV_VIDEO_CONTROL; i++) {
+        int offset = ff_dv_video_control_offset(i);
+
+        if (offset > FFMIN(pkt->size, DV_MAX_FRAME_SIZE) - 5)
+            break;
+        if (pkt->data[offset] == DV_VIDEO_CONTROL)
+            vsc_pack = pkt->data + offset;
+    }
+
+    if (vsc_pack[0] == DV_VIDEO_CONTROL && ff_dv_is_16_9(apt, vsc_pack)) {
         sc->aspect_ratio = (AVRational){ 16, 9 };
     } else {
         sc->aspect_ratio = (AVRational){ 4, 3 };
     }
 
-    sc->interlaced = (vsc_pack[3] >> 4) & 0x01;
-    // TODO: fix dv encoder to set proper FF/FS value in VSC pack
-    // and set field dominance accordingly
-    // av_log(s, AV_LOG_DEBUG, "DV vsc pack ff/ss = %x\n", vsc_pack[2] >> 6);
+    // For 1080-line DV, this VAUX bit is reserved (ST 370, Table 15).
+    if (stype == 0x14)
+        sc->interlaced = st->codecpar->field_order != AV_FIELD_PROGRESSIVE;
+    else
+        sc->interlaced = (vsc_pack[3] >> 4) & 0x01;
+    // With FF set, FS identifies which of the two fields is output first.
+    if (sc->interlaced && vsc_pack[0] == DV_VIDEO_CONTROL && (vsc_pack[3] & 0x80) &&
+        (st->codecpar->height == 480 || st->codecpar->height == 576 || st->codecpar->height == 1080))
+        sc->field_dominance = 2 - !!(vsc_pack[3] & 0x40);
 
     switch (stype) {
     case 0x18: // DV100 720p
@@ -2674,6 +2706,33 @@ static const struct {
     {{ 0x06,0x0E,0x2B,0x34,0x04,0x01,0x01,0x0d,0x04,0x01,0x02,0x02,0x01,0x32,0x40,0x01 },      0, 244, 0,  1 }, // AVC High 444 Intra
     {{ 0x06,0x0E,0x2B,0x34,0x04,0x01,0x01,0x0d,0x04,0x01,0x02,0x02,0x01,0x32,0x50,0x01 },      0,  44, 0, -1 }, // AVC CAVLC 444
 };
+
+static enum AVFieldOrder mxf_h264_field_order(const AVPacket *pkt)
+{
+    AVCodecParserContext *parser = av_parser_init(AV_CODEC_ID_H264);
+    AVCodecContext *avctx;
+    uint8_t *data;
+    enum AVFieldOrder order = AV_FIELD_UNKNOWN;
+    int size;
+
+    if (!parser)
+        return order;
+
+    avctx = avcodec_alloc_context3(NULL);
+    if (avctx) {
+        avctx->codec_id = AV_CODEC_ID_H264;
+        parser->flags |= PARSER_FLAG_COMPLETE_FRAMES;
+        av_parser_parse2(parser, avctx, &data, &size, pkt->data, pkt->size,
+                         AV_NOPTS_VALUE, AV_NOPTS_VALUE, -1);
+
+        // A single coded field does not establish display order.
+        if (parser->picture_structure == AV_PICTURE_STRUCTURE_FRAME)
+            order = parser->field_order;
+    }
+    av_parser_close(parser);
+    avcodec_free_context(&avctx);
+    return order;
+}
 
 static int mxf_parse_h264_frame(AVFormatContext *s, AVStream *st,
                                 AVPacket *pkt, MXFIndexEntry *e)
@@ -2795,10 +2854,26 @@ static int mxf_parse_h264_frame(AVFormatContext *s, AVStream *st,
 
     sc->codec_ul = codec_ul;
 
-    if (avc_intra)
+    if (avc_intra) {
         sc->picture_descriptor_key = &mxf_mpegvideo_descriptor_key;
-     else
+    } else {
         sc->sub_descriptor = AVCSubDescriptor;
+        if (sc->interlaced) {
+            switch (mxf_h264_field_order(pkt)) {
+            case AV_FIELD_TT:
+            case AV_FIELD_BT:
+                sc->field_dominance = 1;
+                break;
+            case AV_FIELD_BB:
+            case AV_FIELD_TB:
+                sc->field_dominance = 2;
+                break;
+            case AV_FIELD_PROGRESSIVE:
+            case AV_FIELD_UNKNOWN:
+                break;
+            }
+        }
+    }
 
     return 1;
 }
@@ -3014,15 +3089,20 @@ static int mxf_parse_mpeg2_frame(AVFormatContext *s, AVStream *st,
     MXFContext *mxf = s->priv_data;
     MXFStreamContext *sc = st->priv_data;
     uint32_t c = -1;
+    int has_seq_ext = 0;
     int i;
 
     for(i = 0; i < pkt->size - 4; i++) {
         c = (c<<8) + pkt->data[i];
         if (c == 0x1b5) {
-            if ((pkt->data[i+1] & 0xf0) == 0x10) { // seq ext
+            if (i + 6 < pkt->size && (pkt->data[i+1] & 0xf0) == 0x10) { // seq ext
                 st->codecpar->profile = pkt->data[i+1] & 0x07;
                 st->codecpar->level   = pkt->data[i+2] >> 4;
                 sc->low_delay = pkt->data[i+6] >> 7;
+                if (!mxf->header_written) {
+                    sc->interlaced = !(pkt->data[i + 2] & 0x08); // progressive_sequence
+                    has_seq_ext = 1;
+                }
             } else if (i + 4 < pkt->size && (pkt->data[i+1] & 0xf0) == 0x20) { // seq display ext
                 /* Header metadata must keep its size when rewritten. */
                 if (!mxf->header_written && (pkt->data[i+1] & 0x01)) { // colour_description
@@ -3031,9 +3111,23 @@ static int mxf_parse_mpeg2_frame(AVFormatContext *s, AVStream *st,
                     sc->color_space     = pkt->data[i+4];
                 }
             } else if (i + 5 < pkt->size && (pkt->data[i+1] & 0xf0) == 0x80) { // pict coding ext
-                sc->interlaced = !(pkt->data[i+5] & 0x80); // progressive frame
-                if (sc->interlaced)
-                    sc->field_dominance = 1 + !(pkt->data[i+4] & 0x80); // top field first
+                int progressive_frame = pkt->data[i + 5] & 0x80;
+
+                if (!mxf->header_written) {
+                    int structure = pkt->data[i + 3] & 3;
+
+                    if (!has_seq_ext)
+                        sc->interlaced = !progressive_frame;
+
+                    /* An interlaced sequence can contain progressive pictures.
+                     * Use the opening picture's order for the whole descriptor. */
+                    if (sc->interlaced) {
+                        if (structure == AV_PICTURE_STRUCTURE_FRAME)
+                            sc->field_dominance = 1 + !(pkt->data[i + 4] & 0x80); // top field first
+                        else
+                            sc->field_dominance = structure;
+                    }
+                }
                 break;
             }
         } else if (c == 0x1b8) { // gop

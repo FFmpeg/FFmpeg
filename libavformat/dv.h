@@ -30,6 +30,12 @@
 
 #include "avformat.h"
 
+/* VAUX source-control slots 40 and 1 in even and odd DIF sequences. */
+static inline int ff_dv_video_control_offset(int sequence)
+{
+    return sequence * 12000 + (sequence & 1 ? 80 * 3 + 8 : 80 * 5 + 53);
+}
+
 typedef struct DVDemuxContext DVDemuxContext;
 DVDemuxContext* avpriv_dv_init_demux(AVFormatContext* s);
 int avpriv_dv_get_packet(DVDemuxContext*, AVPacket *);

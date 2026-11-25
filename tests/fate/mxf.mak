@@ -99,14 +99,102 @@ $(FATE_MXF_PRORES_FIELDS-yes): tests/data/vsynth1.yuv
 FATE_MXF_FFV1-$(call ENCDEC, FFV1, MXF, FFMPEG FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER \
     TESTSRC2_FILTER SETFIELD_FILTER) += fate-mxf-ffv1-no-line-map
 fate-mxf-ffv1-no-line-map: CMD = run_with_temp \
-    "$(FFMPEG) -nostdin -v error -f lavfi -i testsrc2=size=720x486:rate=25,setfield=bff -frames:v 1 -c:v ffv1 -level 1 -threads 1 -flags +bitexact -fflags +bitexact -y" \
-    "ffprobe$(PROGSSUF)$(EXESUF) -bitexact -v error -fflags +noparse+nofillin -show_entries stream=field_order:frame=interlaced_frame,top_field_first -of compact" mxf
+    "$(FFMPEG) -nostdin -v error -f lavfi -i testsrc2=size=640x486:rate=25,setfield=bff -frames:v 1 -c:v ffv1 -level 1 -threads 1 -flags +bitexact -fflags +bitexact -y" \
+    "ffprobe$(PROGSSUF)$(EXESUF) -bitexact -v error -fflags +noparse+nofillin -show_entries stream=field_order:frame=interlaced_frame,top_field_first -of compact" mxf && mxf_video_line_map "$$tmpfile"
 
 FATE_FFMPEG_FFPROBE += $(FATE_MXF_FFV1-yes)
+
+# Check closing and opening field pairs, then retain the bottom-first order
+# of the progressive opener in the mixed HHI sequence.
+FATE_MXF_FFMPEG_FFPROBE-$(call ALLYES, FFMPEG FFPROBE FILE_PROTOCOL MPEGVIDEO_DEMUXER \
+    MPEGVIDEO_PARSER MPEG2VIDEO_DECODER MXF_MUXER MXF_DEMUXER) += fate-mxf-mpeg2-field-pair
+fate-mxf-mpeg2-field-pair: CLEANFILES = tests/data/fate/mxf-mpeg2-progressive-picture.bits
+fate-mxf-mpeg2-field-pair: CMD = mxf_field_order stream=field_order:frame=interlaced_frame,top_field_first \
+    -f mpegvideo -i "$(TARGET_SAMPLES)/mpeg2/hhi_burst_422_short.bits" -map 0:v -c:v copy && \
+    mxf_expected_layout=1 mxf_field_order stream=field_order:frame=interlaced_frame,top_field_first \
+    -f mpegvideo -i "$(TARGET_SAMPLES)/mpeg2/sony-ct3.bs" -frames:v 2 -map 0:v -c:v copy && \
+    cp "$(SAMPLES)/mpeg2/hhi_burst_422_short.bits" tests/data/fate/mxf-mpeg2-progressive-picture.bits && \
+    patch_bytes tests/data/fate/mxf-mpeg2-progressive-picture.bits 175 "\0036\0200" && \
+    mxf_expected_layout=1 mxf_field_order stream=field_order:frame=interlaced_frame,top_field_first \
+    -f mpegvideo -i "$(TARGET_PATH)/tests/data/fate/mxf-mpeg2-progressive-picture.bits" -map 0:v -c:v copy
+
+# Cover the 486- and 480-line SD maps and unmapped interlaced rasters.
+MXF_FIELD_ORDER_ENTRIES = stream=height,field_order:frame=interlaced_frame,top_field_first
+MXF_FIELD_ORDER = mxf_field_order $(MXF_FIELD_ORDER_ENTRIES) -f lavfi -i "testsrc=size=$(1):rate=30000/1001,setfield=$(2),format=yuv420p" \
+    -frames:v 1 -c:v mpeg2video -flags +ildct+ilme
+
+FATE_MXF_GENERATED_FFPROBE-$(call ENCMUX, MPEG2VIDEO, MXF, FFMPEG FFPROBE LAVFI_INDEV \
+    TESTSRC_FILTER SETFIELD_FILTER FORMAT_FILTER SCALE_FILTER WRAPPED_AVFRAME_DECODER \
+    MXF_DEMUXER MPEG2VIDEO_DECODER MPEGVIDEO_PARSER FILE_PROTOCOL) += fate-mxf-field-order
+fate-mxf-field-order: CMD = $(call MXF_FIELD_ORDER,720x486,tff) && $(call MXF_FIELD_ORDER,720x486,bff) && \
+    $(call MXF_FIELD_ORDER,720x480,tff) && $(call MXF_FIELD_ORDER,1280x720,tff) && \
+    $(call MXF_FIELD_ORDER,640x360,bff)
+
+MXF_DV_FIELD_ORDER_DEPS = FFMPEG FFPROBE LAVFI_INDEV \
+    TESTSRC2_FILTER SETFIELD_FILTER FORMAT_FILTER SCALE_FILTER WRAPPED_AVFRAME_DECODER \
+    MXF_DEMUXER DVVIDEO_DECODER FILE_PROTOCOL
+FATE_MXF_GENERATED_FFPROBE-$(call ENCMUX, DVVIDEO, MXF, $(MXF_DV_FIELD_ORDER_DEPS)) += fate-mxf-dv-field-order
+fate-mxf-dv-field-order: CMD = mxf_field_order $(MXF_FIELD_ORDER_ENTRIES) -f lavfi \
+    -i "testsrc2=size=720x480:rate=30000/1001,format=yuv411p,setfield=tff" -frames:v 1 -c:v dvvideo && \
+    mxf_field_order $(MXF_FIELD_ORDER_ENTRIES) -f lavfi \
+    -i "testsrc2=size=1440x1080:rate=25,format=yuv422p,setfield=prog" -frames:v 1 -c:v dvvideo
+
+FATE_MXF_GENERATED_FFPROBE-$(call ENCMUX, DVVIDEO, MXF, $(MXF_DV_FIELD_ORDER_DEPS) \
+    DV_MUXER DV_DEMUXER) += fate-mxf-dv-redundant-control
+# Leave the first usable control pack in the second DVCPRO50 DIF channel.
+# For IEC DV, the recovered pack signals 14:9 letterbox in a 4:3 raster.
+fate-mxf-dv-redundant-control: CLEANFILES = tests/data/fate/mxf-dv-redundant-control.dv
+fate-mxf-dv-redundant-control: CMD = ffmpeg -y -f lavfi \
+    -i "testsrc2=size=720x480:rate=30000/1001,format=yuv422p,setfield=tff" -frames:v 1 -c:v dvvideo \
+    -f dv "$(TARGET_PATH)/tests/data/fate/mxf-dv-redundant-control.dv" && \
+    (for off in 453 12248 24453 36248 48453 60248 72453 84248 96453 108248 120453; do \
+        patch_bytes tests/data/fate/mxf-dv-redundant-control.dv "$$off" "\0377\0377\0377\0377\0377" || exit 1; \
+    done) && \
+    mxf_field_order stream=field_order -f dv -i "$(TARGET_PATH)/tests/data/fate/mxf-dv-redundant-control.dv" -map 0:v -c:v copy && \
+    ffmpeg -y -f lavfi -i "testsrc2=size=720x576:rate=25,format=yuv420p,setfield=bff" -frames:v 1 -c:v dvvideo \
+    -f dv "$(TARGET_PATH)/tests/data/fate/mxf-dv-redundant-control.dv" && \
+    patch_bytes tests/data/fate/mxf-dv-redundant-control.dv 453 "\0377\0377\0377\0377\0377" && \
+    patch_bytes tests/data/fate/mxf-dv-redundant-control.dv 12250 "\0312\0375" && \
+    mxf_field_order stream=display_aspect_ratio -f dv -i "$(TARGET_PATH)/tests/data/fate/mxf-dv-redundant-control.dv" -map 0:v -c:v copy
+
+FATE_MXF_GENERATED_FFPROBE-$(call ALLYES, FFMPEG FFPROBE MXF_MUXER MXF_DEMUXER FILE_PROTOCOL \
+    H264_DEMUXER H264_PARSER H264_DECODER) += fate-mxf-avc-field-order
+# Progressive 16x32 IDR from x264 fake-interlaced=1:pic-struct=1.
+# The SPS allows fields, but pic_struct is 0 and the field POCs agree.
+tests/data/mxf-avc-progressive.h264: TAG = GEN
+tests/data/mxf-avc-progressive.h264: | tests/data
+	$(M){ printf '\000\000\000\001\147\144\000\025\254\331\131\140\042\000\000\003\000\002\000\000\003\000\144\076\054\133\054' && \
+	      printf '\000\000\000\001\150\353\343\313\042\300' && \
+	      printf '\000\000\000\001\006\001\001\004\200' && \
+	      printf '\000\000\000\001\145\210\202\000\025\377\376\366\163\174\012\153\155\257\365\037'; } > $@
+
+# An opening progressive picture does not establish the layout of the track.
+tests/data/mxf-avc-mixed.h264: TAG = GEN
+tests/data/mxf-avc-mixed.h264: tests/data/mxf-avc-progressive.h264 tests/data/h264-pic-struct-mismatch.h264
+	$(M)cat $^ > $@
+
+fate-mxf-avc-field-order: tests/data/h264-pic-struct-mismatch.h264 tests/data/mxf-avc-mixed.h264
+# The TFF variant changes delta_pic_order_cnt_bottom from -1 to +1.
+fate-mxf-avc-field-order: CLEANFILES = tests/data/fate/mxf-avc-tff.h264
+fate-mxf-avc-field-order: CMD = mxf_field_order stream=field_order:frame=interlaced_frame,top_field_first \
+    -f h264 -i "$(TARGET_PATH)/tests/data/h264-pic-struct-mismatch.h264" -c:v copy && \
+    cp tests/data/h264-pic-struct-mismatch.h264 tests/data/fate/mxf-avc-tff.h264 && \
+    patch_bytes tests/data/fate/mxf-avc-tff.h264 53 "\002" && \
+    mxf_field_order stream=field_order:frame=interlaced_frame,top_field_first \
+    -f h264 -i "$(TARGET_PATH)/tests/data/fate/mxf-avc-tff.h264" -c:v copy && \
+    mxf_expected_layout=1 mxf_field_order stream=field_order:frame=interlaced_frame,top_field_first \
+    -f h264 -i "$(TARGET_PATH)/tests/data/mxf-avc-mixed.h264" -c:v copy
+
+# 512 lines that are not 720 wide carry no VBI, no display crop, no line map
+FATE_MXF_NON_VBI-$(call ENCMUX, MPEG2VIDEO, MXF, FFMPEG COLOR_FILTER FILE_PROTOCOL) += fate-mxf-non-vbi-512
+fate-mxf-non-vbi-512: CMD = md5 -filter_complex color=s=512x512:r=25 -frames:v 1 -c:v mpeg2video -threads 1 -dct fastint -flags +bitexact -fflags +bitexact -f mxf
+
+FATE_FFMPEG += $(FATE_MXF_NON_VBI-yes)
+
 FATE_SAMPLES_FFMPEG += $(FATE_MXF-yes)
 FATE_SAMPLES_FFMPEG_FFPROBE += $(FATE_MXF_FFMPEG_FFPROBE-yes)
 FATE_SAMPLES_FFPROBE += $(FATE_MXF_PROBE-yes)
-FATE_FFMPEG_FFPROBE += $(FATE_MXF_PRORES_FIELDS-yes)
+FATE_FFMPEG_FFPROBE += $(FATE_MXF_PRORES_FIELDS-yes) $(FATE_MXF_GENERATED_FFPROBE-yes)
 
 # Cross the 64 KiB IndexEntryArray limit, so that the index table is split.
 FATE_MXF_INDEX-$(call ENCMUX, MPEG2VIDEO, MXF_OPATOM, COLOR_FILTER FILE_PROTOCOL) += fate-mxf-opatom-index-segments
@@ -138,6 +226,6 @@ fate-mxf-vbe-fill-audio: CMD = transcode lavfi "testsrc2=s=128x96:r=30000/1001[o
 
 FATE_FFMPEG_FFPROBE += $(FATE_MXF_INDEX_FFPROBE-yes)
 
-fate-mxf: $(if $(CONFIG_FFMPEG),$(FATE_MXF-yes) $(FATE_MXF_INDEX-yes))
+fate-mxf: $(if $(CONFIG_FFMPEG),$(FATE_MXF-yes) $(FATE_MXF_INDEX-yes) $(FATE_MXF_NON_VBI-yes))
 fate-mxf: $(if $(CONFIG_FFPROBE),$(FATE_MXF_PROBE-yes))
-fate-mxf: $(if $(call ALLYES, FFMPEG FFPROBE),$(FATE_MXF_FFMPEG_FFPROBE-yes) $(FATE_MXF_INDEX_FFPROBE-yes) $(FATE_MXF_PRORES_FIELDS-yes) $(FATE_MXF_FFV1-yes))
+fate-mxf: $(if $(call ALLYES, FFMPEG FFPROBE),$(FATE_MXF_FFMPEG_FFPROBE-yes) $(FATE_MXF_INDEX_FFPROBE-yes) $(FATE_MXF_PRORES_FIELDS-yes) $(FATE_MXF_GENERATED_FFPROBE-yes) $(FATE_MXF_FFV1-yes))

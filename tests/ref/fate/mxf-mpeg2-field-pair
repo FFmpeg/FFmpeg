@@ -1,0 +1,29 @@
+video_line_map: (7, 320)
+FieldDominance: 1
+interlaced_frame=1
+top_field_first=1
+interlaced_frame=1
+top_field_first=1
+interlaced_frame=1
+top_field_first=1
+interlaced_frame=1
+top_field_first=1
+field_order=tt
+video_line_map: (23, 286)
+FieldDominance: 1
+interlaced_frame=1
+top_field_first=1
+interlaced_frame=0
+top_field_first=1
+field_order=tt
+video_line_map: (7, 320)
+FieldDominance: 2
+interlaced_frame=0
+top_field_first=0
+interlaced_frame=1
+top_field_first=1
+interlaced_frame=1
+top_field_first=1
+interlaced_frame=1
+top_field_first=1
+field_order=bb
