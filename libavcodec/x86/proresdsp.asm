@@ -89,45 +89,52 @@ idct_fn
 
 %if HAVE_AVX2_EXTERNAL
 %macro AB_TERMS_12_AVX2 1
-    pmulld      m8, m0, [pd_w4_12]
+    pmulld      m0, [pd_w4_12]
 %if %1
-    paddd       m8, [pd_round_row12]
+    paddd       m8, m0, [pd_round_row12]
 %endif
     pmulld      m9, m2, [pd_w2_12]
+%if %1
     paddd       m8, m9
+%else
+    paddd       m8, m0, m9
+%endif
     pmulld      m9, m4, [pd_w4_12]
     paddd       m8, m9
     pmulld      m9, m6, [pd_w6_12]
     paddd       m8, m9
 
-    pmulld      m10, m0, [pd_w4_12]
-%if %1
-    paddd       m10, [pd_round_row12]
-%endif
     pmulld      m9, m2, [pd_w6_12]
+%if %1
+    paddd       m10, m0, [pd_round_row12]
     paddd       m10, m9
+%else
+    paddd       m10, m9, m0
+%endif
     pmulld      m9, m4, [pd_w4_12]
     psubd       m10, m9
     pmulld      m9, m6, [pd_w2_12]
     psubd       m10, m9
 
-    pmulld      m11, m0, [pd_w4_12]
-%if %1
-    paddd       m11, [pd_round_row12]
-%endif
     pmulld      m9, m2, [pd_w6_12]
+%if %1
+    paddd       m11, m0, [pd_round_row12]
     psubd       m11, m9
+%else
+    psubd       m11, m0, m9
+%endif
     pmulld      m9, m4, [pd_w4_12]
     psubd       m11, m9
     pmulld      m9, m6, [pd_w2_12]
     paddd       m11, m9
 
-    pmulld      m12, m0, [pd_w4_12]
-%if %1
-    paddd       m12, [pd_round_row12]
-%endif
     pmulld      m9, m2, [pd_w2_12]
+%if %1
+    paddd       m12, m0, [pd_round_row12]
     psubd       m12, m9
+%else
+    psubd       m12, m0, m9
+%endif
     pmulld      m9, m4, [pd_w4_12]
     paddd       m12, m9
     pmulld      m9, m6, [pd_w6_12]
