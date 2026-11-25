@@ -1,4 +1,4 @@
-4b7d158e2166cf5289599290e15b2327 *tests/data/fate/vsynth3-mpeg2-422.mpeg2video
-73464 tests/data/fate/vsynth3-mpeg2-422.mpeg2video
-0db99fbe4703db2a03820feab3b48c6b *tests/data/fate/vsynth3-mpeg2-422.out.rawvideo
-stddev:    3.94 PSNR: 36.20 MAXDIFF:   43 bytes:    86700/    86700
+4ccb56c56d01d095c688fb5d8fe0922b *tests/data/fate/vsynth3-mpeg2-422.mpeg2video
+73516 tests/data/fate/vsynth3-mpeg2-422.mpeg2video
+12508dce8d33f9bee91c1c9882f27dcf *tests/data/fate/vsynth3-mpeg2-422.out.rawvideo
+stddev:    3.91 PSNR: 36.27 MAXDIFF:   42 bytes:    86700/    86700

@@ -38,6 +38,9 @@ fate-ffmpeg-h263p-aic-gray-psnr: CMD = framecrc -f lavfi -i testsrc2=s=32x32:r=2
 FATE_FFMPEG-$(call ENCMUX, MPEG4, FRAMECRC, TESTSRC2_FILTER FORMAT_FILTER TRIM_FILTER LOOP_FILTER SETPTS_FILTER DRAWBOX_FILTER LAVFI_INDEV WRAPPED_AVFRAME_DECODER PIPE_PROTOCOL) += fate-ffmpeg-mpeg4-bskip-psnr
 fate-ffmpeg-mpeg4-bskip-psnr: CMD = framecrc -f lavfi -i "testsrc2=s=64x64:r=25:d=1,format=yuv420p,trim=end_frame=1,loop=loop=4:size=1,setpts=N/25/TB,drawbox=x=16:y=16:w=8:h=8:c=white@0.15:t=fill:enable=mod(n\,2)" -flags +bitexact+psnr -idct simple -dct fastint -threads 1 -c:v mpeg4 -qscale:v 31 -bf 1 -frames:v 5
 
+FATE_FFMPEG-$(call ENCMUX, MPEG4, M4V, TESTSRC2_FILTER FILE_PROTOCOL) += fate-mpeg4-skip-rd
+fate-mpeg4-skip-rd: CMD = md5 -filter_complex testsrc2=s=160x112:r=25 -frames:v 2 -c:v mpeg4 -flags +bitexact -dct fastint -idct simple -threads 1 -q:v 12 -mbd rd -mpv_flags +qp_rd+skip_rd -f m4v
+
 # Explicit -color_primaries and -color_trc override the frame defaults in the encoder context.
 FATE_FFMPEG_FFPROBE-$(call REMUX, MPEG2VIDEO MPEGVIDEO, \
     MPEG2VIDEO_ENCODER LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER \
@@ -551,6 +554,10 @@ FATE_FFMPEG-$(call ENCDEC2, MPEG2VIDEO, FFV1, NUT, HSTACK_FILTER PIPE_PROTOCOL F
 FATE_FFMPEG-$(call ENCMUX, MPEG2VIDEO, MPEG2VIDEO, TESTSRC2_FILTER FILE_PROTOCOL) += fate-mpeg2-seq-end-short fate-mpeg2-seq-end-bframes
 fate-mpeg2-seq-end-short: CMD = md5 -filter_complex testsrc2=s=64x64:r=25:d=0.08 -c:v mpeg2video -flags +bitexact -dct fastint -q:v 2 -bf 2 -seq_end 1 -f mpeg2video
 fate-mpeg2-seq-end-bframes: CMD = md5 -filter_complex testsrc2=s=64x64:r=25:d=0.12 -c:v mpeg2video -flags +bitexact -dct fastint -q:v 2 -bf 1 -seq_end 1 -f mpeg2video
+
+# Large RD scores must not overflow.
+FATE_FFMPEG-$(call ENCMUX, MPEG2VIDEO, MPEG2VIDEO, COLOR_FILTER FORMAT_FILTER GEQ_FILTER FILE_PROTOCOL) += fate-mpeg2-rd-score-overflow
+fate-mpeg2-rd-score-overflow: CMD = md5 -filter_complex "color=s=64x64:r=25:d=0.08,format=yuv422p,geq=lum=if(eq(N\,0)\,16\,195+40*mod(X+Y\,2)):cb=if(eq(N\,0)\,16\,200+40*mod(X+Y\,2)):cr=if(eq(N\,0)\,16\,200+40*mod(X+Y\,2))" -c:v mpeg2video -flags +bitexact -dct fastint -idct simple -q:v 25 -qmin 25 -qmax 28 -g 12 -bf 0 -sc_threshold 1000000000 -mbd rd -intra_penalty 1 -mpv_flags +qp_rd+skip_rd -threads 1 -f mpeg2video
 
 # Account for the end code before calculating CBR stuffing and vbv_delay.
 FATE_FFMPEG-$(call ENCMUX, MPEG2VIDEO, MPEG2VIDEO, COLOR_FILTER FILE_PROTOCOL) += fate-mpeg2-seq-end-cbr

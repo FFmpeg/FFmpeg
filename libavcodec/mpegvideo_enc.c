@@ -2761,9 +2761,9 @@ COPY_CONTEXT(reset, store, MPVEncContext, MBBackup)
 
 static void encode_mb_hq(MPVEncContext *const s, MBBackup *const backup, MBBackup *const best,
                          PutBitContext pb[2], PutBitContext pb2[2], PutBitContext tex_pb[2],
-                         int *dmin, int *next_block, int motion_x, int motion_y)
+                         int64_t *dmin, int *next_block, int motion_x, int motion_y)
 {
-    int score;
+    int64_t score;
     uint8_t *dest_backup[3];
 
     reset_context_before_encode(s, backup);
@@ -2795,7 +2795,7 @@ static void encode_mb_hq(MPVEncContext *const s, MBBackup *const backup, MBBacku
         mpv_reconstruct_mb(s, s->block);
 
         score *= s->lambda2;
-        score += sse_mb(s) << FF_LAMBDA_SHIFT;
+        score += (int64_t)sse_mb(s) * FF_LAMBDA_SCALE;
     }
 
     if(*next_block){
@@ -3099,7 +3099,7 @@ static int encode_thread(AVCodecContext *c, void *arg){
         for (int mb_x = 0; mb_x < s->c.mb_width; mb_x++) {
             int mb_type, xy;
 //            int d;
-            int dmin= INT_MAX;
+            int64_t dmin = INT64_MAX;
             int dir;
             int size_increase =  s->c.avctx->internal->byte_buffer_size/4
                                + s->c.mb_width*MAX_MB_BYTES;
@@ -3365,7 +3365,7 @@ static int encode_thread(AVCodecContext *c, void *arg){
                     s->c.mbintra_table[xy] = 1;
                 }
 
-                if ((s->mpv_flags & FF_MPV_FLAG_QP_RD) && dmin < INT_MAX) {
+                if ((s->mpv_flags & FF_MPV_FLAG_QP_RD) && dmin < INT64_MAX) {
                     if (best_s.c.mv_type == MV_TYPE_16X16) { //FIXME move 4mv after QPRD
                         const int last_qp = backup_s.c.qscale;
                         int qpi, qp, dc[6];
@@ -3432,9 +3432,11 @@ static int encode_thread(AVCodecContext *c, void *arg){
                                  &dmin, &next_block, 0, 0);
                 }
                 if (!best_s.c.mb_intra && s->mpv_flags & FF_MPV_FLAG_SKIP_RD) {
-                    int coded=0;
-                    for(i=0; i<6; i++)
-                        coded |= s->c.block_last_index[i];
+                    const int block_count = 4 + (8 >> (s->c.chroma_x_shift +
+                                                       s->c.chroma_y_shift));
+                    int coded = 0;
+                    for (i = 0; i < block_count; i++)
+                        coded |= best_s.c.block_last_index[i] >= 0;
                     if(coded){
                         int mx,my;
                         memcpy(s->c.mv, best_s.c.mv, sizeof(s->c.mv));
@@ -3488,10 +3490,11 @@ static int encode_thread(AVCodecContext *c, void *arg){
                     s->c.out_format == FMT_H263 && s->c.pict_type != AV_PICTURE_TYPE_B)
                     ff_h263_update_mb(s);
 
-                if(next_block==0){ //FIXME 16 vs linesize16
+                /* Copy the winning reconstruction if it is in scratch. */
+                if (!next_block) {
                     s->c.hdsp.put_pixels_tab[0][0](s->c.dest[0], s->c.sc.rd_scratchpad                     , s->c.linesize  ,16);
-                    s->c.hdsp.put_pixels_tab[1][0](s->c.dest[1], s->c.sc.rd_scratchpad + 16*s->c.linesize    , s->c.uvlinesize, 8);
-                    s->c.hdsp.put_pixels_tab[1][0](s->c.dest[2], s->c.sc.rd_scratchpad + 16*s->c.linesize + 8, s->c.uvlinesize, 8);
+                    s->c.hdsp.put_pixels_tab[1][0](s->c.dest[1], s->c.sc.rd_scratchpad + 16*s->c.linesize    , s->c.uvlinesize, chr_h);
+                    s->c.hdsp.put_pixels_tab[1][0](s->c.dest[2], s->c.sc.rd_scratchpad + 16*s->c.linesize + 8, s->c.uvlinesize, chr_h);
                 }
 
                 if (s->c.avctx->mb_decision == FF_MB_DECISION_BITS)
