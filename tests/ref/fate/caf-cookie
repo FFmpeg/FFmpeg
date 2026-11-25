@@ -1,0 +1,1 @@
+stream|codec_name=adpcm_ms|channel_layout=2 channels (FC+LFE)|extradata=\n00000000: f403 0700 0001 0000 0002 00ff 0000 0000  ................\n00000010: c000 4000 f000 0000 cc01 30ff 8801 18ff  ..@.......0.....\n|extradata_size=32

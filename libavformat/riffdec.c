@@ -70,6 +70,7 @@ static void parse_waveformatex(void *logctx, AVIOContext *pb, AVCodecParameters 
         par->bits_per_coded_sample = bps;
 
     mask = big_endian ? avio_rb32(pb) : avio_rl32(pb); /* dwChannelMask */
+    av_channel_layout_uninit(&par->ch_layout);
     av_channel_layout_from_mask(&par->ch_layout, mask);
 
     ff_get_guid(pb, &subformat);
@@ -148,8 +149,6 @@ int ff_get_wav_header(AVFormatContext *s, AVIOContext *pb,
         avpriv_request_sample(s, "wav header size < 14");
         return AVERROR_INVALIDDATA;
     }
-
-    av_channel_layout_uninit(&par->ch_layout);
 
     par->codec_type  = AVMEDIA_TYPE_AUDIO;
     if (!big_endian) {

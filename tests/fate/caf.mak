@@ -112,8 +112,24 @@ $(CAF_DEPTH_TESTS): CMD = \
     crc -xerror -auto_conversion_filters -i $(TARGET_PATH)/$(CAF_TEST_FILE)-copy.caf -c:a pcm_s24le && \
     probe -nofind_stream_info -show_entries stream=codec_name,bits_per_raw_sample,extradata_size -of compact $(TARGET_PATH)/$(CAF_TEST_FILE)-copy.caf
 
+# Header and WAVE cookie from an afconvert MS ADPCM packet copy, after an FC+LFE
+# channel layout that the cookie must not clear.
+FATE_CAF_LOCAL_FFPROBE-$(call ALLYES, CAF_DEMUXER PIPE_PROTOCOL) += fate-caf-cookie
+fate-caf-cookie: CMD = \
+    { printf "caff\000\001\000\000desc\000\000\000\000\000\000\000\040\100\347p" && \
+      printf "\000\000\000\000\000ms\000\002\000\000\000\000\000\000\004\000\000\000\003\364\000\000" && \
+      printf "\000\002\000\000\000\000chan\000\000\000\000\000\000\000\014" && \
+      printf "\000\001\000\000\000\000\000\014\000\000\000\000kuki\000\000\000\000\000\000\000N\000\000\000\014f" && \
+      printf "rmams\000\002\000\000\000\072ms\000\002\002\000\002\000\200\273\000\000" && \
+      printf "\271\275\000\000\000\004\004\000\040\000\364\003\007\000\000\001\000\000\000\002\000\377\000" && \
+      printf "\000\000\000\300\000\100\000\360\000\000\000\314\001\060\377\210\001\030\377\000\000\000\010" && \
+      printf "\000\000\000\000data\000\000\000\000\000\000\000\004\000\000\000\000"; } | \
+    probe -v error -nofind_stream_info -f caf -show_data \
+          -show_entries stream=codec_name,channel_layout,extradata,extradata_size -of compact pipe:
+
 FATE_FFMPEG_FFPROBE         += $(FATE_CAF_LOCAL-yes)
 FATE_SAMPLES_FFMPEG         += $(FATE_CAF_FFMPEG-yes)
 FATE_SAMPLES_FFMPEG_FFPROBE += $(FATE_CAF_FFMPEG_FFPROBE-yes)
 FATE_SAMPLES_FFPROBE        += $(FATE_CAF_FFPROBE-yes)
-fate-caf: $(FATE_CAF_LOCAL-yes) $(FATE_CAF_FFMPEG-yes) $(FATE_CAF_FFMPEG_FFPROBE-yes) $(FATE_CAF_FFPROBE-yes)
+FATE_FFPROBE                += $(FATE_CAF_LOCAL_FFPROBE-yes)
+fate-caf: $(FATE_CAF_LOCAL_FFPROBE-yes) $(FATE_CAF_LOCAL-yes) $(FATE_CAF_FFMPEG-yes) $(FATE_CAF_FFMPEG_FFPROBE-yes) $(FATE_CAF_FFPROBE-yes)

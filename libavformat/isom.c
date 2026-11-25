@@ -394,7 +394,11 @@ int ff_mp4_read_dec_config_descr(void *logctx, AVStream *st, AVIOContext *pb)
                                                 st->codecpar->extradata_size, 1, logctx);
             if (ret < 0)
                 return ret;
-            if (cfg.channels != st->codecpar->ch_layout.nb_channels) {
+            if (cfg.ps == 1)
+                cfg.channels = 2;
+            /* For an unresolved PCE, retain a layout but not a bare count. */
+            if ((cfg.channels > 0 || st->codecpar->ch_layout.order == AV_CHANNEL_ORDER_UNSPEC) &&
+                cfg.channels != st->codecpar->ch_layout.nb_channels) {
                 av_channel_layout_uninit(&st->codecpar->ch_layout);
                 st->codecpar->ch_layout.order = AV_CHANNEL_ORDER_UNSPEC;
                 st->codecpar->ch_layout.nb_channels = cfg.channels;

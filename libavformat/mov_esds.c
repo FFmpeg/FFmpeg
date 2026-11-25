@@ -19,6 +19,7 @@
 #include "avformat.h"
 #include "avio.h"
 #include "isom.h"
+#include "riff.h"
 
 int ff_mov_read_esds(AVFormatContext *fc, AVIOContext *pb)
 {
@@ -29,8 +30,13 @@ int ff_mov_read_esds(AVFormatContext *fc, AVIOContext *pb)
         return 0;
     st = fc->streams[fc->nb_streams-1];
 
-    avio_rb32(pb); /* version + flags */
-    ff_mp4_read_descr(fc, pb, &tag);
+    tag = avio_r8(pb);
+    if (tag == MP4ESDescrTag) {
+        ff_mp4_read_descr_len(pb);
+    } else {
+        avio_skip(pb, 3); /* remaining version and flags */
+        ff_mp4_read_descr(fc, pb, &tag);
+    }
     if (tag == MP4ESDescrTag) {
         ff_mp4_parse_es_descr(pb, NULL);
     } else
@@ -39,6 +45,16 @@ int ff_mov_read_esds(AVFormatContext *fc, AVIOContext *pb)
     ff_mp4_read_descr(fc, pb, &tag);
     if (tag == MP4DecConfigDescrTag)
         ret = ff_mp4_read_dec_config_descr(fc, st, pb);
+
+    return ret;
+}
+
+int ff_mov_read_wfex(AVFormatContext *fc, AVIOContext *pb, AVCodecParameters *par, int size)
+{
+    unsigned tag = par->codec_tag;
+    int ret = ff_get_wav_header(fc, pb, par, size, 0);
+
+    par->codec_tag = tag;
 
     return ret;
 }

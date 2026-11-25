@@ -590,7 +590,10 @@ void ff_mp4_parse_es_descr(AVIOContext *pb, int *es_id);
      (tag) == MKTAG('A', 'V', 'i', 'n'))
 
 
+/* Read an ES descriptor, optionally preceded by version and flags. */
 int ff_mov_read_esds(AVFormatContext *fc, AVIOContext *pb);
+/* Read the WAVEFORMATEX of a MOV wave atom or CAF cookie, keeping the codec tag. */
+int ff_mov_read_wfex(AVFormatContext *fc, AVIOContext *pb, AVCodecParameters *par, int size);
 int ff_mov_audio_sample_rate(const AVCodecParameters *par);
 
 /** These codecs can signal a shorter block than the nominal packet size. */

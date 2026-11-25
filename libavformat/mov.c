@@ -1500,17 +1500,15 @@ static int mov_read_chnl(MOVContext *c, AVIOContext *pb, MOVAtom atom)
 static int mov_read_wfex(MOVContext *c, AVIOContext *pb, MOVAtom atom)
 {
     AVStream *st = get_curr_st(c);
-    uint32_t tag;
     int ret;
 
     if (!st)
         return 0;
+    if (atom.type != MKTAG('w','f','e','x'))
+        return ff_mov_read_wfex(c->fc, pb, st->codecpar, atom.size);
 
-    tag = st->codecpar->codec_tag;
     if ((ret = ff_get_wav_header(c->fc, pb, st->codecpar, atom.size, 0)) < 0)
         av_log(c->fc, AV_LOG_WARNING, "get_wav_header failed\n");
-    if (atom.type != MKTAG('w','f','e','x'))
-        st->codecpar->codec_tag = tag;
 
     return ret;
 }

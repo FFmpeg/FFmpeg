@@ -143,20 +143,13 @@ static int read_kuki_chunk(AVFormatContext *s, int64_t size)
         return -1;
 
     if (st->codecpar->codec_id == AV_CODEC_ID_AAC) {
-        /* The magic cookie format for AAC is an mp4 esds atom.
-           The lavc AAC decoder requires the data from the codec specific
-           description as extradata input. */
-        int64_t strt, skip;
-
-        strt = avio_tell(pb);
-        ff_mov_read_esds(s, pb);
-        skip = size - (avio_tell(pb) - strt);
-        if (skip < 0 || !st->codecpar->extradata ||
-            st->codecpar->codec_id != AV_CODEC_ID_AAC) {
+        ret = ff_mov_read_esds(s, pb);
+        if (ret < 0)
+            return ret;
+        if (!st->codecpar->extradata || st->codecpar->codec_id != AV_CODEC_ID_AAC) {
             av_log(s, AV_LOG_ERROR, "invalid AAC magic cookie\n");
             return AVERROR_INVALIDDATA;
         }
-        avio_skip(pb, skip);
     } else if (st->codecpar->codec_id == AV_CODEC_ID_ALAC) {
 #define ALAC_PREAMBLE 12
 #define ALAC_HEADER   36
@@ -232,6 +225,19 @@ static int read_kuki_chunk(AVFormatContext *s, int64_t size)
         AV_WB8(st->codecpar->extradata + 18, 0);
 
         avio_skip(pb, size);
+    } else if (st->codecpar->codec_id == AV_CODEC_ID_ADPCM_MS ||
+               st->codecpar->codec_id == AV_CODEC_ID_ADPCM_IMA_WAV) {
+        /* The cookie holds the same atoms as the MOV wave atom. */
+        unsigned atom_size;
+
+        if (size < 20)
+            return 0;
+        avio_skip(pb, 12); /* frma */
+        atom_size = avio_rb32(pb);
+        if (avio_rl32(pb) == st->codecpar->codec_tag && atom_size >= 8 && atom_size <= size - 12)
+            return ff_mov_read_wfex(s, pb, st->codecpar, atom_size - 8);
+        if (pb->eof_reached)
+            return AVERROR_INVALIDDATA;
     } else if ((ret = ff_get_extradata(s, st->codecpar, pb, size)) < 0) {
         return ret;
     }
@@ -399,7 +405,8 @@ static int read_header(AVFormatContext *s)
             break;
 
         case MKBETAG('c','h','a','n'):
-            if ((ret = ff_mov_read_chan(s, s->pb, &st->codecpar->ch_layout, size, 0)) < 0)
+            if ((ret = ff_mov_read_chan(s, s->pb, &st->codecpar->ch_layout, size,
+                                        st->codecpar->ch_layout.nb_channels ? 0 : INT_MAX)) < 0)
                 return ret;
             break;
 
@@ -432,11 +439,11 @@ static int read_header(AVFormatContext *s)
             break;
         }
 
+        if (size >= 0 && (pos > INT64_MAX - size || avio_tell(pb) > pos + size))
+            return AVERROR_INVALIDDATA;
         /* skip the rest of the chunk, without skipping data on pipes */
         if (size > 0 && (tag != MKBETAG('d','a','t','a') ||
                          (pb->seekable & AVIO_SEEKABLE_NORMAL))) {
-            if (pos > INT64_MAX - size)
-                return AVERROR_INVALIDDATA;
             avio_seek(pb, pos + size, SEEK_SET);
         }
     }
