@@ -265,54 +265,25 @@ cglobal prores_idct_put_12, 4, 5, 16, 32, pixels, lsize, block, qmat
     por         xm6, xm10
     pandn       xm7, xm8, xm7
     por         xm7, xm10
-    mova        xm0, xm9
+    SWAP          0, 9
 
-    mova        [blockq+0*16], xm0
-    mova        [blockq+1*16], xm1
-    mova        [blockq+2*16], xm2
-    mova        [blockq+3*16], xm3
-    mova        [blockq+4*16], xm4
-    mova        [blockq+5*16], xm5
-    mova        [blockq+6*16], xm6
-    mova        [blockq+7*16], xm7
-
-    INIT_XMM avx
-    mova        xm0,[blockq+0*16]
-    mova        xm1,[blockq+1*16]
-    mova        xm2,[blockq+2*16]
-    mova        xm3,[blockq+3*16]
-    mova        xm4,[blockq+4*16]
-    mova        xm5,[blockq+5*16]
-    mova        xm6,[blockq+6*16]
-    mova        xm7,[blockq+7*16]
+    SAVE_MM_PERMUTATION
+    INIT_XMM avx2
+    LOAD_MM_PERMUTATION
     TRANSPOSE8x8W 0,1,2,3,4,5,6,7,8
-    mova        [blockq+0*16],xm0
-    mova        [blockq+1*16],xm1
-    mova        [blockq+2*16],xm2
-    mova        [blockq+3*16],xm3
-    mova        [blockq+4*16],xm4
-    mova        [blockq+5*16],xm5
-    mova        [blockq+6*16],xm6
-    mova        [blockq+7*16],xm7
+    SAVE_MM_PERMUTATION
     INIT_YMM avx2
+    LOAD_MM_PERMUTATION
 
-    movu        xm0,[blockq+0*16]
     paddw       xm0,[pw_col_bias_12]
     vpmovsxwd   m0, xm0
     paddd       m0, [pd_col_round12]
-    movu        xm1,[blockq+1*16]
     vpmovsxwd   m1, xm1
-    movu        xm2,[blockq+2*16]
     vpmovsxwd   m2, xm2
-    movu        xm3,[blockq+3*16]
     vpmovsxwd   m3, xm3
-    movu        xm4,[blockq+4*16]
     vpmovsxwd   m4, xm4
-    movu        xm5,[blockq+5*16]
     vpmovsxwd   m5, xm5
-    movu        xm6,[blockq+6*16]
     vpmovsxwd   m6, xm6
-    movu        xm7,[blockq+7*16]
     vpmovsxwd   m7, xm7
 
     AB_TERMS_12_AVX2 0
