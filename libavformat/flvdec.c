@@ -1233,6 +1233,9 @@ static int flv_parse_video_color_info(AVFormatContext *s, AVStream *st, int64_t 
         return 0;
     }
 
+    flv->meta_color_info = (FLVMetaVideoColor) {
+        .matrix_coefficients = AVCOL_SPC_RESERVED,
+    };
     flv->meta_color_info_flag = FLV_COLOR_INFO_FLAG_PARSING;
     ret = amf_parse_object(s, NULL, NULL, buffer, next_pos, 0); // parse metadata
     if (ret < 0) {

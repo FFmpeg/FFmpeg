@@ -1,8 +1,8 @@
-347f5ababa03ba1e3ef62209f2355220 *tests/data/fate/enhanced-flv-multitrack.flv
-4696936 tests/data/fate/enhanced-flv-multitrack.flv
+09cbd016864cea6b7ea1d61318eefdec *tests/data/fate/enhanced-flv-multitrack.flv
+4696849 tests/data/fate/enhanced-flv-multitrack.flv
 #extradata 0:       46, 0x6fed1203
 #extradata 1:       26, 0x5e13070a
-#extradata 2:       12, 0x044200af
+#extradata 2:       12, 0x044800b1
 #extradata 3:       27, 0x5f3604aa
 #extradata 4:       17, 0x1d8a047e
 #extradata 5:       34, 0x2b7301d1
