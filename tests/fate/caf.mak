@@ -143,6 +143,17 @@ $(CAF_DEPTH_TESTS): CMD = \
     crc -xerror -auto_conversion_filters -i $(TARGET_PATH)/$(CAF_TEST_FILE)-copy.caf -c:a pcm_s24le && \
     probe -nofind_stream_info -show_entries stream=codec_name,bits_per_raw_sample,extradata_size -of compact $(TARGET_PATH)/$(CAF_TEST_FILE)-copy.caf
 
+# empty audio data without a packet table, written by afconvert
+FATE_CAF_FFPROBE-$(call ALLYES, CAF_DEMUXER FILE_PROTOCOL) += fate-caf-aac-empty-nopakt
+fate-caf-aac-empty-nopakt: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -show_entries packet=pts:stream=codec_name,duration_ts $(TARGET_SAMPLES)/caf/aac-empty.caf
+
+# The final four bytes of this file are the edit count of the data chunk.
+FATE_CAF_FFPROBE-$(call ALLYES, CAF_DEMUXER FILE_PROTOCOL SUBFILE_PROTOCOL) += fate-caf-aac-empty-truncated
+fate-caf-aac-empty-truncated: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -v quiet -f caf -show_error -show_entries error=string -of csv=p=0 \
+    "subfile,,end,4092,,:$(TARGET_SAMPLES)/caf/aac-empty.caf"; test $$? -eq 1
+fate-caf-aac-empty-truncated: CMP = oneline
+fate-caf-aac-empty-truncated: REF = Invalid data found when processing input
+
 # Header and WAVE cookie from an afconvert MS ADPCM packet copy, after an FC+LFE
 # channel layout that the cookie must not clear.
 FATE_CAF_LOCAL_FFPROBE-$(call ALLYES, CAF_DEMUXER PIPE_PROTOCOL) += fate-caf-cookie

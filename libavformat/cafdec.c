@@ -400,10 +400,10 @@ static int read_header(AVFormatContext *s)
         case MKBETAG('d','a','t','a'):
             if (size < 4 && size != -1)
                 return AVERROR_INVALIDDATA;
-            avio_skip(pb, 4); /* edit count */
+            avio_rb32(pb); /* edit count, required even without audio packets */
             caf->data_start = avio_tell(pb);
             caf->data_size  = size < 0 ? caf->indexed_bytes : size - 4;
-            if (caf->data_start <= 0 || caf->data_size > INT64_MAX - caf->data_start)
+            if (pb->eof_reached || caf->data_start <= 0 || caf->data_size > INT64_MAX - caf->data_start)
                 return AVERROR_INVALIDDATA;
             if (size < 0 || !(pb->seekable & AVIO_SEEKABLE_NORMAL))
                 goto end_of_chunks;
@@ -468,11 +468,13 @@ end_of_chunks:
     if (st->codecpar->codec_id == AV_CODEC_ID_OPUS && st->codecpar->extradata_size)
         set_opus_pre_skip(s, st->codecpar);
 
+    if (st->duration == AV_NOPTS_VALUE && !caf->data_size)
+        st->duration = 0;
+
     if (caf->bytes_per_packet > 0 && caf->frames_per_packet > 0) {
         if (caf->data_size > 0 && caf->data_size / caf->bytes_per_packet < INT64_MAX / caf->frames_per_packet)
             st->nb_frames = (caf->data_size / caf->bytes_per_packet) * caf->frames_per_packet;
-    } else if (!ffstream(st)->nb_index_entries &&
-               (caf->data_size || st->nb_frames || st->duration)) {
+    } else if (!ffstream(st)->nb_index_entries && (caf->data_size || st->nb_frames)) {
         av_log(s, AV_LOG_ERROR, "Missing packet table. It is required when "
                                 "block size or frame size are variable.\n");
         return AVERROR_INVALIDDATA;
