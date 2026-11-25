@@ -1513,6 +1513,29 @@ static int mov_read_wfex(MOVContext *c, AVIOContext *pb, MOVAtom atom)
     return ret;
 }
 
+static int mov_read_adpcm_wfex(MOVContext *c, AVIOContext *pb, MOVAtom atom)
+{
+    AVStream *st = get_curr_st(c);
+    AVCodecParameters *par;
+    int ret;
+
+    if (!st || st->codecpar->codec_id != AV_CODEC_ID_ADPCM_MS)
+        return 0;
+
+    /* Keep the sample description parameters and import only the codec data. */
+    par = avcodec_parameters_alloc();
+    if (!par)
+        return AVERROR(ENOMEM);
+    ret = ff_get_wav_header(c->fc, pb, par, atom.size, 0);
+    if (ret >= 0 && par->codec_id == AV_CODEC_ID_ADPCM_MS && par->extradata_size) {
+        FFSWAP(uint8_t *, st->codecpar->extradata, par->extradata);
+        FFSWAP(int, st->codecpar->extradata_size, par->extradata_size);
+    }
+    avcodec_parameters_free(&par);
+    /* The box is optional: a malformed one keeps the description. */
+    return ret == AVERROR(ENOMEM) ? ret : 0;
+}
+
 static int mov_read_clap(MOVContext *c, AVIOContext *pb, MOVAtom atom)
 {
     AVStream *st;
@@ -3734,10 +3757,12 @@ static int mov_finalize_stsd_codec(MOVContext *c, AVIOContext *pb,
         /* force type after stsd for m1a hdlr */
         st->codecpar->codec_type = AVMEDIA_TYPE_AUDIO;
         break;
+    case AV_CODEC_ID_ILBC:
+        st->codecpar->frame_size = sc->samples_per_frame;
+        av_fallthrough;
     case AV_CODEC_ID_GSM:
     case AV_CODEC_ID_ADPCM_MS:
     case AV_CODEC_ID_ADPCM_IMA_WAV:
-    case AV_CODEC_ID_ILBC:
     case AV_CODEC_ID_MACE3:
     case AV_CODEC_ID_MACE6:
     case AV_CODEC_ID_QDM2:
@@ -11459,6 +11484,7 @@ static const MOVParseTableEntry mov_default_parse_table[] = {
 { MKTAG('d','d','t','s'), mov_read_ddts }, /* DTS audio descriptor */
 { MKTAG('w','i','d','e'), mov_read_wide }, /* place holder */
 { MKTAG('w','f','e','x'), mov_read_wfex },
+{ MKTAG('m','s', 0 , 2 ), mov_read_adpcm_wfex }, /* MS ADPCM WAVEFORMATEX in wave */
 { MKTAG('c','m','o','v'), mov_read_cmov },
 { MKTAG('c','h','a','n'), mov_read_chan }, /* channel layout from quicktime */
 { MKTAG('c','h','n','l'), mov_read_chnl }, /* channel layout from ISO-14496-12 */
