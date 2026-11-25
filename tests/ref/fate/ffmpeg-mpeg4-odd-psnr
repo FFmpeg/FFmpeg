@@ -1,0 +1,7 @@
+#tb 0: 1/25
+#media_type 0: video
+#codec_id 0: mpeg4
+#dimensions 0: 33x33
+#sar 0: 1/1
+0,          0,          0,        1,      608, 0x0c751859, S=1, Quality stats,       32, 0x459e0422
+0,          1,          1,        1,      412, 0x4901c21e, F=0x0, S=1, Quality stats,       32, 0x3cf4038c

@@ -2843,28 +2843,26 @@ static int sse(const MPVEncContext *const s, const uint8_t *src1, const uint8_t 
 
 static int sse_mb(MPVEncContext *const s)
 {
-    int w= 16;
-    int h= 16;
-    int chroma_mb_w = w >> s->c.chroma_x_shift;
-    int chroma_mb_h = h >> s->c.chroma_y_shift;
+    const int w = FFMIN(16, s->c.width - s->c.mb_x * 16);
+    const int h = FFMIN(16, s->c.height - s->c.mb_y * 16);
+    const int chroma_mb_w = 16 >> s->c.chroma_x_shift;
+    const int chroma_mb_h = 16 >> s->c.chroma_y_shift;
+    const ptrdiff_t y_offset = s->c.mb_x * 16 + s->c.mb_y * s->c.linesize * 16;
+    const ptrdiff_t c_offset = s->c.mb_x * chroma_mb_w + s->c.mb_y * s->c.uvlinesize * chroma_mb_h;
+    const uint8_t *y = s->new_pic->data[0] + y_offset;
+    const uint8_t *cb = s->new_pic->data[1] + c_offset;
+    const uint8_t *cr = s->new_pic->data[2] + c_offset;
 
-    if (s->c.mb_x*16 + 16 > s->c.width ) w = s->c.width - s->c.mb_x*16;
-    if (s->c.mb_y*16 + 16 > s->c.height) h = s->c.height- s->c.mb_y*16;
+    if (w == 16 && h == 16)
+        return s->n_sse_cmp[0](s, y, s->c.dest[0], s->c.linesize, 16) +
+               s->n_sse_cmp[1](s, cb, s->c.dest[1], s->c.uvlinesize, chroma_mb_h) +
+               s->n_sse_cmp[1](s, cr, s->c.dest[2], s->c.uvlinesize, chroma_mb_h);
 
-    if(w==16 && h==16)
-        return s->n_sse_cmp[0](s, s->new_pic->data[0] + s->c.mb_x * 16 + s->c.mb_y * s->c.linesize * 16,
-                               s->c.dest[0], s->c.linesize, 16) +
-               s->n_sse_cmp[1](s, s->new_pic->data[1] + s->c.mb_x * chroma_mb_w + s->c.mb_y * s->c.uvlinesize * chroma_mb_h,
-                               s->c.dest[1], s->c.uvlinesize, chroma_mb_h) +
-               s->n_sse_cmp[1](s, s->new_pic->data[2] + s->c.mb_x * chroma_mb_w + s->c.mb_y * s->c.uvlinesize * chroma_mb_h,
-                               s->c.dest[2], s->c.uvlinesize, chroma_mb_h);
-    else
-        return  sse(s, s->new_pic->data[0] + s->c.mb_x * 16 + s->c.mb_y * s->c.linesize * 16,
-                    s->c.dest[0], w, h, s->c.linesize) +
-                sse(s, s->new_pic->data[1] + s->c.mb_x * chroma_mb_w + s->c.mb_y * s->c.uvlinesize * chroma_mb_h,
-                    s->c.dest[1], w >> s->c.chroma_x_shift, h >> s->c.chroma_y_shift, s->c.uvlinesize) +
-                sse(s, s->new_pic->data[2] + s->c.mb_x * chroma_mb_w + s->c.mb_y * s->c.uvlinesize * chroma_mb_h,
-                    s->c.dest[2], w >> s->c.chroma_x_shift, h >> s->c.chroma_y_shift, s->c.uvlinesize);
+    const int cw = AV_CEIL_RSHIFT(w, s->c.chroma_x_shift);
+    const int ch = AV_CEIL_RSHIFT(h, s->c.chroma_y_shift);
+    return sse(s, y,  s->c.dest[0], w, h, s->c.linesize) +
+           sse(s, cb, s->c.dest[1], cw, ch, s->c.uvlinesize) +
+           sse(s, cr, s->c.dest[2], cw, ch, s->c.uvlinesize);
 }
 
 static int pre_estimate_motion_thread(AVCodecContext *c, void *arg){
@@ -3657,7 +3655,8 @@ static int encode_thread(AVCodecContext *c, void *arg){
                     s->encoding_error[plane] += sse(
                         s, s->new_pic->data[plane] + s->c.mb_x * chr_w + c_offset,
                         s->c.dest[plane] + line * s->c.uvlinesize,
-                        w >> s->c.chroma_x_shift, h >> s->c.chroma_y_shift, s->c.uvlinesize);
+                        AV_CEIL_RSHIFT(w, s->c.chroma_x_shift),
+                        AV_CEIL_RSHIFT(h, s->c.chroma_y_shift), s->c.uvlinesize);
                 }
             }
             if (s->loop_filter) {

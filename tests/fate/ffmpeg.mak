@@ -22,6 +22,10 @@ fate-ffmpeg-chroma-location: CMD = framecrc -auto_conversion_filters -f lavfi -i
 FATE_FFMPEG-$(call ALLYES, TESTSRC2_FILTER FORMAT_FILTER LAVFI_INDEV WRAPPED_AVFRAME_DECODER SPEEDHQ_ENCODER FRAMECRC_MUXER PIPE_PROTOCOL) += fate-ffmpeg-speedhq-444-psnr
 fate-ffmpeg-speedhq-444-psnr: CMD = framecrc -cpuflags 0 -f lavfi -i testsrc2=s=128x64:r=25:d=1,format=yuv444p -flags +bitexact+psnr -idct simple -dct fastint -threads 1 -c:v speedhq -qscale:v 3 -frames:v 1
 
+# Odd dimensions: Quality Stats and the RD MB decision must include the last chroma sample.
+FATE_FFMPEG-$(call ENCMUX, MPEG4, FRAMECRC, COLOR_FILTER FORMAT_FILTER GEQ_FILTER LAVFI_INDEV WRAPPED_AVFRAME_DECODER PIPE_PROTOCOL) += fate-ffmpeg-mpeg4-odd-psnr
+fate-ffmpeg-mpeg4-odd-psnr: CMD = framecrc -f lavfi -i "color=s=33x33:r=25:d=1,format=yuv420p,geq=lum=mod(X*13+Y*Y*5+N*31\,256):cb=mod(X*X*13+Y*3+N*17\,256):cr=mod(X*11+Y*X*13+N*23\,256)" -flags +bitexact+psnr -idct simple -dct fastint -threads 1 -c:v mpeg4 -mbd rd -qscale:v 24 -frames:v 2
+
 # Explicit -color_primaries and -color_trc override the frame defaults in the encoder context.
 FATE_FFMPEG_FFPROBE-$(call REMUX, MPEG2VIDEO MPEGVIDEO, \
     MPEG2VIDEO_ENCODER LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER \
