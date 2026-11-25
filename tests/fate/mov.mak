@@ -739,6 +739,18 @@ fate-mov-mp4-noelst-frag-delay: CMD = run_with_temp \
     "ffprobe$(PROGSSUF)$(EXESUF) -select_streams v -show_entries stream=start_time:packet=pts,dts \
     -print_format compact -v 0" mp4
 
+FATE_MOV_FFMPEG_FFPROBE_SAMPLES-$(call ALLYES, FILE_PROTOCOL MOV_DEMUXER MP4_MUXER) += fate-mov-frag-open-gop-tfra-empty-moov
+# An eager moov cannot write an edit, even when edits are enabled.
+fate-mov-frag-open-gop-tfra-empty-moov: CMD = run_with_temp \
+    "$(FFMPEG) -nostdin -v error -fflags +bitexact -copyts -i $(TARGET_SAMPLES)/h264/twofields_packet.mp4 -map 0:v -c copy \
+    -output_ts_offset -0.066733 -avoid_negative_ts disabled -use_editlist 1 -movflags empty_moov+negative_cts_offsets+frag_keyframe -f mp4 -y" \
+    "ffprobe$(PROGSSUF)$(EXESUF) -v error -bitexact -use_mfra_for pts -read_intervals %+\#1 -show_entries packet=pts,dts,flags -of compact -select_streams v" mp4
+
+FATE_MOV_FFMPEG_SAMPLES-$(call REMUX, MP4 MXF, MOV_DEMUXER H264_DECODER H264_PARSER) += fate-mov-mp4-frag-open-gop-wait
+# The first fragment waits for audio, so its leading picture is composed at tfdt.
+fate-mov-mp4-frag-open-gop-wait: CMD = transcode mxf $(TARGET_SAMPLES)/h264/SonyXAVC_LongGOP_green_pixelation_early_Frames.MXF mp4 \
+    "-map 0:v -map 0:a:0 -c copy -movflags +negative_cts_offsets+delay_moov -use_editlist 0 -frag_size 1 -write_btrt 0" "-c copy"
+
 FATE_MOV_FFMPEG_FFPROBE-$(call ALLYES, LAVFI_INDEV ANULLSRC_FILTER AFORMAT_FILTER \
                                       PCM_S16$(if $(filter yes,$(HAVE_BIGENDIAN)),BE,LE)_DECODER \
                                       PCM_S16BE_ENCODER                          \

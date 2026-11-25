@@ -883,6 +883,37 @@ int main(int argc, char **argv)
     finish();
     close_out();
 
+    // The first GOP had an earliest PTS of 60 ms and a first DTS of zero.
+    // In the resumed GOP, deriving the shift again would move tfdt from 80
+    // to 60 ms, even though the two samples' composition times would agree.
+    for (int delayed = 0; delayed <= 1; delayed++) {
+        uint8_t data[8] = { 0 };
+
+        init_out(delayed ? "delay-moov-open-gop-restart" : "empty-moov-open-gop-restart");
+        av_dict_set(&opts, "movflags", delayed ? "+delay_moov" : "+empty_moov", 0);
+        av_dict_set(&opts, "movflags", "+negative_cts_offsets+frag_keyframe+frag_discont",
+                    AV_DICT_APPEND);
+        av_dict_set(&opts, "video_track_timescale", "1000", 0);
+        av_dict_set(&opts, "avoid_negative_ts", "disabled", 0);
+        av_dict_set(&opts, "use_editlist", "1", 0);
+        init(1, 0);
+        av_packet_unref(pkt);
+        pkt->dts = 0;
+        pkt->pts = 60;
+        check(av_write_frame(ctx, pkt) >= 0, "Failed to signal restart timestamps");
+        for (int i = 0; i < 2; i++) {
+            pkt->data = data;
+            pkt->size = sizeof(data);
+            pkt->dts = 80 + 40 * i;
+            pkt->pts = 160 - 40 * i;
+            pkt->duration = 40;
+            pkt->flags = i ? 0 : AV_PKT_FLAG_KEY;
+            check(av_write_frame(ctx, pkt) >= 0, "Failed to write open GOP packet");
+        }
+        finish();
+        close_out();
+    }
+
 end:
     av_free(md5);
     av_packet_free(&pkt);

@@ -78,6 +78,7 @@ typedef struct HintSampleQueue {
 } HintSampleQueue;
 
 typedef struct MOVFragmentInfo {
+    int64_t tfra_time;   ///< presentation time of the indexed sample
     int64_t offset;
     int64_t time;
     int64_t duration;
@@ -135,12 +136,15 @@ typedef struct MOVTrack {
     int         nb_tref_tags;
     MovTag      *tref_tags;
     int64_t     start_dts;
+    int         start_dts_explicit; ///< initial origin was set by frag_discont
     int64_t     start_cts;
     int64_t     end_pts;
     int64_t     elst_end_pts;
     int         end_reliable;
     int64_t     dts_shift;
     int64_t     start_delay; ///< presentation delay kept in the composition offsets
+    int         dts_shift_final; ///< dts_shift covers the leading pictures
+    int         has_editlist; ///< track carries an edit list in the moov
 
     int         hint_track;   ///< the track that hints this track, -1 if no hint track is set
     int         nb_src_track;

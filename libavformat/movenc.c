@@ -4534,6 +4534,7 @@ static int mov_write_edts_tag(AVIOContext *pb, MOVMuxContext *mov,
         avio_wb32(pb, start_ct);
     }
     avio_wb32(pb, 0x00010000);
+    track->has_editlist = 1;
     return size;
 }
 
@@ -6194,6 +6195,13 @@ static int mov_add_tfra_entries(AVIOContext *pb, MOVMuxContext *mov, int tracks,
             info->duration += info->time;
             info->time = 0;
         }
+        info->tfra_time = info->time;
+        if (mov->mode != MODE_ISM && !track->has_editlist &&
+            mov->flags & FF_MOV_FLAG_NEGATIVE_CTS_OFFSETS) {
+            /* Match the sample's presentation time in tfdt and trun. */
+            info->tfra_time = FFMAX(0, track->cluster[0].dts - track->start_dts +
+                                      track->cluster[0].cts);
+        }
         info->tfrf_offset = 0;
         mov_write_tfrf_tags(pb, mov, track);
     }
@@ -6490,7 +6498,7 @@ static int mov_write_tfra_tag(AVIOContext *pb, MOVTrack *track)
     avio_wb32(pb, 0); /* length of traf/trun/sample num */
     avio_wb32(pb, track->nb_frag_info);
     for (i = 0; i < track->nb_frag_info; i++) {
-        avio_wb64(pb, track->frag_info[i].time);
+        avio_wb64(pb, track->frag_info[i].tfra_time);
         avio_wb64(pb, track->frag_info[i].offset + track->data_offset);
         avio_w8(pb, 1); /* traf number */
         avio_w8(pb, 1); /* trun number */
@@ -7051,6 +7059,54 @@ static int mov_finish_fragment(MOVMuxContext *mov, MOVTrack *track,
     return 0;
 }
 
+/**
+ * With negative CTS offsets, lower dts_shift so that the earliest presented
+ * sample of the first fragment, such as a leading picture after an open GOP
+ * key frame, is composed at tfdt. Packets written later keep the lowered
+ * dts_shift, so their composition offsets have that much less range.
+ */
+static void mov_shift_leading_pictures(MOVTrack *track)
+{
+    int64_t shift = 0, max_cts, offset;
+
+    /* ISMV carries the fragment timestamp in tfxd. */
+    if (track->mode == MODE_ISM || track->dts_shift == AV_NOPTS_VALUE ||
+        track->dts_shift_final || !track->entry)
+        return;
+    track->dts_shift_final = 1;
+
+    max_cts = track->cluster[0].cts;
+    for (int i = 1; i < track->entry; i++) {
+        shift   = FFMIN(shift, track->cluster[i].dts + track->cluster[i].cts -
+                               track->cluster[0].dts);
+        max_cts = FFMAX(max_cts, track->cluster[i].cts);
+    }
+    /* The next sample starts at the track end and is presented at end_pts. */
+    if (track->end_pts != AV_NOPTS_VALUE)
+        max_cts = FFMAX(max_cts, av_sat_sub64(track->end_pts, track->start_dts +
+                                                              track->track_duration));
+    if (!shift || max_cts > INT32_MAX + shift)
+        return;
+
+    /* Keep an origin set by frag_discont if tfdt can absorb the shift. */
+    offset = track->cluster[0].dts - track->start_dts;
+    if (offset || track->start_dts_explicit) {
+        if (offset < -shift)
+            return;
+        track->track_duration += shift;
+    } else {
+        track->start_dts += shift;
+        if (track->start_cts != AV_NOPTS_VALUE)
+            track->start_cts -= shift;
+    }
+    for (int i = 0; i < track->entry; i++) {
+        track->cluster[i].dts += shift;
+        track->cluster[i].cts -= shift;
+    }
+    track->dts_shift += shift;
+    track->flags |= MOV_TRACK_CTTS;
+}
+
 static int mov_flush_fragment(AVFormatContext *s, int force)
 {
     MOVMuxContext *mov = s->priv_data;
@@ -7133,6 +7189,12 @@ static int mov_flush_fragment(AVFormatContext *s, int force)
         if (i < mov->nb_tracks && !force)
             return 0;
 
+        /* A delayed moov is written alone, and more leading pictures can
+         * still join the first fragment, unless its edit list needs them. */
+        if (!(mov->flags & FF_MOV_FLAG_DELAY_MOOV) || mov->use_editlist)
+            for (i = 0; i < mov->nb_tracks; i++)
+                mov_shift_leading_pictures(&mov->tracks[i]);
+
         moov_size = get_moov_size(s);
         for (i = 0; i < mov->nb_tracks; i++)
             mov->tracks[i].data_offset = pos + moov_size + 8;
@@ -7171,6 +7233,9 @@ static int mov_flush_fragment(AVFormatContext *s, int force)
         avio_write_marker(s->pb, AV_NOPTS_VALUE, AVIO_DATA_MARKER_FLUSH_POINT);
         return 0;
     }
+
+    for (i = 0; i < mov->nb_tracks; i++)
+        mov_shift_leading_pictures(&mov->tracks[i]);
 
     if (mov->frag_interleave) {
         for (i = 0; i < mov->nb_tracks; i++) {
@@ -7778,6 +7843,7 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
     if (trk->start_dts == AV_NOPTS_VALUE) {
         trk->start_dts = pkt->dts;
         if (trk->frag_discont) {
+            trk->start_dts_explicit = 1;
             if (mov->use_editlist) {
                 /* Pretend the whole stream started at pts=0, with earlier fragments
                  * already written. If the stream started at pts=0, the duration sum
@@ -8022,10 +8088,15 @@ static int mov_write_single_packet(AVFormatContext *s, AVPacket *pkt)
     if (!pkt->size) {
         if (trk->start_dts == AV_NOPTS_VALUE && trk->frag_discont) {
             trk->start_dts = pkt->dts;
-            if (pkt->pts != AV_NOPTS_VALUE)
+            trk->start_dts_explicit = 1;
+            if (pkt->pts != AV_NOPTS_VALUE) {
+                /* The caller supplied the shift for the original timeline.
+                 * Keep it even if a delayed header will write an edit. */
+                trk->dts_shift_final = 1;
                 trk->start_cts = pkt->pts - pkt->dts;
-            else
+            } else {
                 trk->start_cts = 0;
+            }
         }
 
         return 0;             /* Discard 0 sized packets */
@@ -8043,6 +8114,7 @@ static int mov_write_single_packet(AVFormatContext *s, AVPacket *pkt)
              trk->entry && pkt->flags & AV_PKT_FLAG_KEY) ||
             (mov->flags & FF_MOV_FLAG_FRAG_EVERY_FRAME)) {
         if (frag_duration >= mov->min_fragment_duration) {
+            int64_t dts_shift = trk->dts_shift;
             if (trk->entry) {
                 // Set the duration of this track to line up with the next
                 // sample in this track. This avoids relying on AVPacket
@@ -8061,6 +8133,9 @@ static int mov_write_single_packet(AVFormatContext *s, AVPacket *pkt)
                 trk->end_reliable = 1;
             }
             mov_auto_flush_fragment(s, 0);
+            /* The flush may have lowered the shift for leading pictures. */
+            if (dts_shift != AV_NOPTS_VALUE)
+                pkt->dts += trk->dts_shift - dts_shift;
         }
     }
 

@@ -163,3 +163,12 @@ write_data len 70, time 2000000, type boundary atom emsg
 write_data len 1840, time 2000000, type sync atom moof
 write_data len 148, time nopts, type trailer atom -
 f4cb225a8db4d38080587d0a949099af 5111 emsg
+write_data len 36, time nopts, type header atom ftyp
+write_data len 1123, time nopts, type header atom -
+write_data len 144, time 140000, type sync atom moof
+write_data len 67, time nopts, type trailer atom -
+1880f24f5284fff22f97f3dd29161b80 1370 empty-moov-open-gop-restart
+write_data len 1207, time nopts, type header atom ftyp
+write_data len 144, time 140000, type sync atom moof
+write_data len 67, time nopts, type trailer atom -
+2a2c73294a5a08833dd3c0549f6ab9b2 1418 delay-moov-open-gop-restart
