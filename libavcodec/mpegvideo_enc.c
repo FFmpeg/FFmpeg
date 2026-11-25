@@ -3139,8 +3139,10 @@ static int encode_thread(AVCodecContext *c, void *arg){
                         s->mb_skip_run)
                         is_gob_start=0;
                     break;
+                case AV_CODEC_ID_AMV:
                 case AV_CODEC_ID_MJPEG:
-                    if (s->c.mb_x == 0 && s->c.mb_y != 0) is_gob_start = 1;
+                    /* RST markers must match the one-row restart interval. */
+                    is_gob_start = s->c.slice_context_count > 1 && !mb_x && mb_y;
                     break;
                 }
 
