@@ -1,0 +1,19 @@
+f91fd99dbbc5c7c74c4edab915b9c29c *tests/data/fate/mov-metadata-lang-mov.mov
+857 tests/data/fate/mov-metadata-lang-mov.mov
+#extradata 0:       30, 0x4299048c
+#tb 0: 1/16384
+#media_type 0: video
+#codec_id 0: mpeg4
+#dimensions 0: 32x32
+#sar 0: 1/1
+0,          0,          0,    16384,       26, 0x4a08091f
+[STREAM]
+TAG:language=chi
+TAG:encoder=0000000000000000000000000000é
+TAG:title=Video
+TAG:title-fre=Video
+[/STREAM]
+[FORMAT]
+TAG:title=Title
+TAG:title-fre=Title
+[/FORMAT]

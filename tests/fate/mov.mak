@@ -996,6 +996,17 @@ fate-mov-adpcm-ms-remux-delay-moov: tests/data/mov-adpcm_ms.mov
 fate-mov-adpcm-ms-remux-delay-moov: CMD = transcode mov $(TARGET_PATH)/tests/data/mov-adpcm_ms.mov mov \
   "-c:a copy -movflags +delay_moov -frag_duration 25000" "-c:a copy" "-show_entries stream=duration_ts"
 
+# Title and language metadata written by the muxers.
+# Load the UTF-8 value from a file to avoid Wine command-line conversion.
+# Use a frame wide enough for MPEG-4 decoder scratch buffers on all targets.
+tests/data/mov-encoder.txt: TAG = GEN
+tests/data/mov-encoder.txt: | tests/data
+	$(M)printf 'encoder=%028d\303\251\303\251' 0 > $@
+fate-mov-metadata-lang-mov: tests/data/mov-encoder.txt $(APITESTSDIR)/api-movenc-test$(EXESUF)
+MOV_METADATA_LANG_OPTS = -frames:v 1 -c:v mpeg4 -threads 1 -movflags +faststart -metadata title=Title -metadata title-fra=Title -metadata:s:v title=Video -metadata:s:v title-zzz=Video -metadata:s:v title-fre=Video -/metadata:s:v $(TARGET_PATH)/tests/data/mov-encoder.txt -metadata:s:v language=ZH,eng
+FATE_MOV_FFMPEG_FFPROBE-$(call TRANSCODE, MPEG4, MOV, LAVFI_INDEV COLOR_FILTER WRAPPED_AVFRAME_DECODER) += fate-mov-metadata-lang-mov
+fate-mov-metadata-lang-mov: CMD = transcode lavfi color=c=black:s=32x32:r=1 mov "$(MOV_METADATA_LANG_OPTS)" "-c copy" "-show_entries format_tags=title,title-fre:stream_tags=language,encoder,title,title-fre" && run $(APITESTSDIR)/api-movenc-test$(EXESUF) -r $(TARGET_PATH)/tests/data/fate/mov-metadata-lang-mov.mov
+
 FATE_FFMPEG += $(FATE_MOV_FFMPEG-yes)
 FATE_FFMPEG_FFPROBE += $(FATE_MOV_FFMPEG_FFPROBE-yes)
 

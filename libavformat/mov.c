@@ -197,6 +197,32 @@ static int mov_read_mac_string(MOVContext *c, AVIOContext *pb, int len,
     return p - dst;
 }
 
+static void mov_read_compressor_name(AVIOContext *pb, int prefer_utf8,
+                                     char dst[3 * 31 + 1])
+{
+    uint8_t field[32] = { 0 }, byte;
+    const uint8_t *p = field + 1, *end;
+    int size = avio_read(pb, field, sizeof(field));
+    int len = FFMIN(field[0], sizeof(field) - 1);
+    int32_t cp;
+
+    if (size <= len)
+        return;
+    end = p + len;
+    if (prefer_utf8) {
+        while (p < end)
+            if (av_utf8_decode(&cp, &p, end, AV_UTF8_FLAG_ACCEPT_NON_CHARACTERS) < 0)
+                goto mac_roman;
+        memcpy(dst, field + 1, len);
+        dst[len] = 0;
+        return;
+    }
+mac_roman:
+    for (p = field + 1; p < end; p++)
+        PUT_UTF8(*p < 0x80 ? *p : mac_to_unicode[*p - 0x80], byte, *dst++ = byte;);
+    *dst = 0;
+}
+
 /**
  * Get the requested item.
  */
@@ -3059,8 +3085,7 @@ static int mov_codec_id(AVStream *st, uint32_t format)
 static void mov_parse_stsd_video(MOVContext *c, AVIOContext *pb,
                                  AVStream *st, MOVStreamContext *sc)
 {
-    uint8_t codec_name[32] = { 0 };
-    unsigned int len;
+    char codec_name[3 * 31 + 1] = { 0 };
     uint32_t id = 0;
 
     if (c->isom) {
@@ -3084,12 +3109,7 @@ static void mov_parse_stsd_video(MOVContext *c, AVIOContext *pb,
     avio_rb32(pb); /* data size, always 0 */
     avio_rb16(pb); /* frames per samples */
 
-    len = avio_r8(pb); /* codec name, pascal string */
-    if (len > 31)
-        len = 31;
-    mov_read_mac_string(c, pb, len, codec_name, sizeof(codec_name));
-    if (len < 31)
-        avio_skip(pb, 31 - len);
+    mov_read_compressor_name(pb, c->isom || id == MKTAG('F', 'F', 'M', 'P'), codec_name);
 
     if (codec_name[0])
         av_dict_set(&st->metadata, "encoder", codec_name, 0);

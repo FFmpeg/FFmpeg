@@ -20,11 +20,14 @@
 
 #include "config.h"
 
+#include "libavutil/adler32.h"
+#include "libavutil/file.h"
 #include "libavutil/intreadwrite.h"
 #include "libavutil/mathematics.h"
 #include "libavutil/md5.h"
 #include "libavutil/mem.h"
 
+#include "libavcodec/avcodec.h"
 #include "libavformat/avformat.h"
 
 #if HAVE_UNISTD_H
@@ -410,11 +413,104 @@ static void test_global_sidx(const char *movflags)
     avformat_close_input(&ic);
 }
 
+typedef struct DirectInput {
+    const uint8_t *data;
+    size_t size, pos, split;
+} DirectInput;
+
+static int read_direct(void *opaque, uint8_t *buf, int size)
+{
+    DirectInput *input = opaque;
+    size_t end = input->pos < input->split ? input->split : input->size;
+
+    if (input->pos == end)
+        return AVERROR_EOF;
+    size = FFMIN(size, end - input->pos);
+    memcpy(buf, input->data + input->pos, size);
+    input->pos += size;
+    return size;
+}
+
+static int test_direct_mov(const char *path)
+{
+    DirectInput input = { 0 };
+    AVFormatContext *demuxer = NULL;
+    const AVCodecParameters *par;
+    AVCodecContext *decoder = NULL;
+    AVIOContext *io = NULL;
+    AVFrame *frame = NULL;
+    AVPacket *packet = NULL;
+    uint8_t *data = NULL, *buffer = NULL;
+    AVAdler luma = 0;
+    int ret = 1;
+
+    if (av_file_map(path, &data, &input.size, 0, NULL) < 0)
+        goto done;
+    input.data = data;
+    for (size_t i = 0; i + 94 <= input.size; i++) {
+        if (AV_RB32(data + i) == MKBETAG('s', 't', 's', 'd') &&
+            AV_RB32(data + i + 16) == MKBETAG('m', 'p', '4', 'v')) {
+            /* First entry starts at i + 12, and its compressor name at +50. */
+            input.split = i + 12 + 50 + 16;
+            break;
+        }
+    }
+    buffer = av_malloc(32768);
+    if (!input.split || !buffer)
+        goto done;
+    io = avio_alloc_context(buffer, 32768, 0, &input, read_direct, NULL, NULL);
+    if (!io)
+        goto done;
+    buffer = NULL;
+    io->direct = 1;
+    demuxer = avformat_alloc_context();
+    decoder = avcodec_alloc_context3(NULL);
+    frame = av_frame_alloc();
+    packet = av_packet_alloc();
+    if (!demuxer || !decoder || !frame || !packet)
+        goto done;
+    demuxer->pb = io;
+    if (avformat_open_input(&demuxer, NULL, av_find_input_format("mov"), NULL) < 0 ||
+        demuxer->nb_streams != 1)
+        goto done;
+    par = demuxer->streams[0]->codecpar;
+    /* Bitexact encoding omits the encoder version string from the config. */
+    if (par->extradata_size != 30 ||
+        av_adler32_update(0, par->extradata, par->extradata_size) != 0x4299048c ||
+        avcodec_parameters_to_context(decoder, par) < 0 ||
+        avcodec_open2(decoder, avcodec_find_decoder(AV_CODEC_ID_MPEG4), NULL) < 0 ||
+        av_read_frame(demuxer, packet) < 0 || avcodec_send_packet(decoder, packet) < 0 ||
+        avcodec_receive_frame(decoder, frame) < 0)
+        goto done;
+    if (frame->width != 32 || frame->height != 32 ||
+        frame->format != AV_PIX_FMT_YUV420P)
+        goto done;
+    for (int y = 0; y < frame->height; y++)
+        luma = av_adler32_update(luma, frame->data[0] + y * frame->linesize[0],
+                                 frame->width);
+    ret = luma != 0x27804000;
+
+done:
+    av_packet_free(&packet);
+    av_frame_free(&frame);
+    avcodec_free_context(&decoder);
+    avformat_close_input(&demuxer);
+    if (io)
+        av_freep(&io->buffer);
+    avio_context_free(&io);
+    av_free(buffer);
+    av_file_unmap(data, input.size);
+    if (ret)
+        fprintf(stderr, "direct MOV read did not preserve MPEG-4 configuration and pixels\n");
+    return ret;
+}
+
 static void help(void)
 {
-    printf("movenc-test [-w] [-s file]\n"
+    printf("movenc-test [-w] [-s file] [-r file]\n"
            "-w          write output into files\n"
-           "-s file     check global_sidx output written to file\n");
+           "-s file     check global_sidx output written to file\n"
+           "-r file     decode a MOV through direct nonseekable I/O\n");
 }
 
 int main(int argc, char **argv)
@@ -426,13 +522,15 @@ int main(int argc, char **argv)
     int prev_pos;
 
     for (;;) {
-        c = getopt(argc, argv, "ws:h");
+        c = getopt(argc, argv, "ws:r:h");
         if (c == -1)
             break;
         switch (c) {
         case 's':
             out_path = optarg;
             break;
+        case 'r':
+            return test_direct_mov(optarg);
         case 'w':
             write_file = 1;
             break;

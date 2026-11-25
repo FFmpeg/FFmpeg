@@ -167,6 +167,16 @@ static int mov_valid_utf8(const char *str)
     return 1;
 }
 
+/* length of the longest prefix of str, at most max bytes, that does not
+ * split a UTF-8 sequence */
+static int utf8_prefix_len(const char *str, int max)
+{
+    int len = av_strnlen(str, max);
+    while (len > 0 && (str[len] & 0xC0) == 0x80)
+        len--;
+    return len;
+}
+
 //FIXME support 64 bit variant with wide placeholders
 static int64_t update_size(AVIOContext *pb, int64_t pos)
 {
@@ -3021,7 +3031,8 @@ static void find_compressor(char * compressor_name, int len, MOVTrack *track)
          track->mode == MODE_MOV ||
          track->mode == MODE_MP4) &&
         (encoder = av_dict_get(track->st->metadata, "encoder", NULL, 0))) {
-        av_strlcpy(compressor_name, encoder->value, 32);
+        memcpy(compressor_name, encoder->value,
+               utf8_prefix_len(encoder->value, len - 1));
     } else if (track->par->codec_id == AV_CODEC_ID_MPEG2VIDEO && xdcam_res) {
         int interlaced = track->par->field_order > AV_FIELD_PROGRESSIVE;
         AVStream *st = track->st;
@@ -5460,9 +5471,7 @@ static int mov_write_chpl_tag(AVIOContext *pb, AVFormatContext *s)
         avio_wb64(pb, av_rescale_q(c->start, c->time_base, (AVRational){1,10000000}));
 
         if ((t = av_dict_get(c->metadata, "title", NULL, 0))) {
-            int len = FFMIN(strlen(t->value), 255);
-            while (len > 252 && (t->value[len] & 0xC0) == 0x80)
-                len--;
+            int len = utf8_prefix_len(t->value, 255);
             avio_w8(pb, len);
             avio_write(pb, t->value, len);
         } else
