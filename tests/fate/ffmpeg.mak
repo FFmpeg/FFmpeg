@@ -559,6 +559,15 @@ fate-mpeg2-seq-end-bframes: CMD = md5 -filter_complex testsrc2=s=64x64:r=25:d=0.
 FATE_FFMPEG-$(call ENCMUX, MPEG2VIDEO, MPEG2VIDEO, COLOR_FILTER FORMAT_FILTER GEQ_FILTER FILE_PROTOCOL) += fate-mpeg2-rd-score-overflow
 fate-mpeg2-rd-score-overflow: CMD = md5 -filter_complex "color=s=64x64:r=25:d=0.08,format=yuv422p,geq=lum=if(eq(N\,0)\,16\,195+40*mod(X+Y\,2)):cb=if(eq(N\,0)\,16\,200+40*mod(X+Y\,2)):cr=if(eq(N\,0)\,16\,200+40*mod(X+Y\,2))" -c:v mpeg2video -flags +bitexact -dct fastint -idct simple -q:v 25 -qmin 25 -qmax 28 -g 12 -bf 0 -sc_threshold 1000000000 -mbd rd -intra_penalty 1 -mpv_flags +qp_rd+skip_rd -threads 1 -f mpeg2video
 
+# A large B-frame motion score must saturate each macroblock variance.
+FATE_FFMPEG-$(call ENCMUX, MPEG2VIDEO, NULL, COLOR_FILTER FORMAT_FILTER GEQ_FILTER) += fate-mpeg2-b-frame-variance
+fate-mpeg2-b-frame-variance: CLEANFILES = tests/data/fate/mpeg2-b-frame-variance-0.log
+fate-mpeg2-b-frame-variance: CMD = ffmpeg -filter_complex "color=s=32x32:r=25,format=yuv420p,geq=lum=if(eq(N\,1)\,175\,16):cb=128:cr=128" \
+                                          -frames:v 3 -c:v mpeg2video -flags +bitexact -dct fastint -idct simple -threads 1 \
+                                          -bf 1 -cmp sse -subcmp sse -mbcmp sse -sc_threshold 1000000000 \
+                                          -pass 1 -passlogfile $(TARGET_PATH)/tests/data/fate/mpeg2-b-frame-variance -f null - && \
+                                   sed -n "s/.*type:3 .*\(mc-var:[0-9]*\) .*/\1/p" tests/data/fate/mpeg2-b-frame-variance-0.log
+
 # Account for the end code before calculating CBR stuffing and vbv_delay.
 FATE_FFMPEG-$(call ENCMUX, MPEG2VIDEO, MPEG2VIDEO, COLOR_FILTER FILE_PROTOCOL) += fate-mpeg2-seq-end-cbr
 fate-mpeg2-seq-end-cbr: CMD = md5 -filter_complex color=s=64x64:r=25:d=0.08 -c:v mpeg2video -flags +bitexact -dct fastint -b:v 90000 -minrate 90000 -maxrate 90000 -bufsize 65536 -rc_init_occupancy 65536 -seq_end 1 -f mpeg2video

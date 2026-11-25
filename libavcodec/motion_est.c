@@ -1485,6 +1485,11 @@ static inline int direct_search(MPVEncContext *const s, int mb_x, int mb_y)
     return dmin;
 }
 
+static int b_frame_mb_var(int score)
+{
+    return FFMIN(((int64_t)score * score + 32768) >> 16, UINT16_MAX);
+}
+
 void ff_estimate_b_frame_motion(MPVEncContext *const s,
                              int mb_x, int mb_y)
 {
@@ -1502,7 +1507,7 @@ void ff_estimate_b_frame_motion(MPVEncContext *const s,
     if (s->c.codec_id == AV_CODEC_ID_MPEG4 && s->c.next_pic.mbskip_table[xy]) {
         int score= direct_search(s, mb_x, mb_y); //FIXME just check 0,0
 
-        score= ((unsigned)(score*score + 128*256))>>16;
+        score = b_frame_mb_var(score);
         c->mc_mb_var_sum_temp += score;
         s->mc_mb_var[mb_y*s->c.mb_stride + mb_x] = score; //FIXME use SSE
         s->mb_type[mb_y*s->c.mb_stride + mb_x]= CANDIDATE_MB_TYPE_DIRECT0;
@@ -1572,7 +1577,7 @@ void ff_estimate_b_frame_motion(MPVEncContext *const s,
             type= CANDIDATE_MB_TYPE_BACKWARD_I;
         }
 
-        score= ((unsigned)(score*score + 128*256))>>16;
+        score = b_frame_mb_var(score);
         c->mc_mb_var_sum_temp += score;
         s->mc_mb_var[mb_y*s->c.mb_stride + mb_x] = score; //FIXME use SSE
     }
