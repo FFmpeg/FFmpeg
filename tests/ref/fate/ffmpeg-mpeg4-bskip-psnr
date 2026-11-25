@@ -1,0 +1,10 @@
+#tb 0: 1/25
+#media_type 0: video
+#codec_id 0: mpeg4
+#dimensions 0: 64x64
+#sar 0: 1/1
+0,         -1,          0,        1,      371, 0x5cfb9aae, S=1, Quality stats,       32, 0x49a80423
+0,          0,          2,        1,        9, 0x0d790469, F=0x0, S=1, Quality stats,       32, 0x49c40424
+0,          1,          1,        1,        8, 0x0b0403cd, F=0x0, S=1, Quality stats,       32, 0x35370305
+0,          2,          4,        1,        9, 0x0d3e045a, F=0x0, S=1, Quality stats,       32, 0x49c40424
+0,          3,          3,        1,        8, 0x0b0803ce, F=0x0, S=1, Quality stats,       32, 0x35370305

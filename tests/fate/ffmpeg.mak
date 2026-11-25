@@ -34,6 +34,10 @@ fate-ffmpeg-mpeg2-422-gray-psnr: CMD = framecrc -f lavfi -i testsrc2=s=64x48:r=2
 FATE_FFMPEG-$(call ENCMUX, H263P, FRAMECRC, TESTSRC2_FILTER FORMAT_FILTER LAVFI_INDEV WRAPPED_AVFRAME_DECODER PIPE_PROTOCOL) += fate-ffmpeg-h263p-aic-gray-psnr
 fate-ffmpeg-h263p-aic-gray-psnr: CMD = framecrc -f lavfi -i testsrc2=s=32x32:r=25:d=1,format=yuv420p -flags +bitexact+gray+psnr+aic -idct simple -dct fastint -threads 1 -c:v h263p -qscale:v 3 -frames:v 1
 
+# B-VOP macroblocks skipped with their co-located MB must not reconstruct a residual.
+FATE_FFMPEG-$(call ENCMUX, MPEG4, FRAMECRC, TESTSRC2_FILTER FORMAT_FILTER TRIM_FILTER LOOP_FILTER SETPTS_FILTER DRAWBOX_FILTER LAVFI_INDEV WRAPPED_AVFRAME_DECODER PIPE_PROTOCOL) += fate-ffmpeg-mpeg4-bskip-psnr
+fate-ffmpeg-mpeg4-bskip-psnr: CMD = framecrc -f lavfi -i "testsrc2=s=64x64:r=25:d=1,format=yuv420p,trim=end_frame=1,loop=loop=4:size=1,setpts=N/25/TB,drawbox=x=16:y=16:w=8:h=8:c=white@0.15:t=fill:enable=mod(n\,2)" -flags +bitexact+psnr -idct simple -dct fastint -threads 1 -c:v mpeg4 -qscale:v 31 -bf 1 -frames:v 5
+
 # Explicit -color_primaries and -color_trc override the frame defaults in the encoder context.
 FATE_FFMPEG_FFPROBE-$(call REMUX, MPEG2VIDEO MPEGVIDEO, \
     MPEG2VIDEO_ENCODER LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER \

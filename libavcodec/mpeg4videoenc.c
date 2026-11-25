@@ -487,6 +487,9 @@ static void mpeg4_encode_mb(MPVEncContext *const s, int16_t block[][64],
                 s->c.mv_dir  = MV_DIR_FORWARD;  // doesn't matter
                 s->c.qscale -= s->dquant;
 //                s->c.mb_skipped = 1;
+                /* The residual is not coded, so it must not be reconstructed. */
+                for (i = 0; i < 6; i++)
+                    s->c.block_last_index[i] = -1;
 
                 return;
             }
