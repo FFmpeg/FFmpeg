@@ -192,32 +192,150 @@ void ff_convert_matrix(MPVEncContext *const s, int (*qmat)[64],
     }
 }
 
+/* Largest lambda that rounds toward the finer code at this boundary. */
+static unsigned nonlinear_qscale_boundary(int code)
+{
+    return ((ff_mpeg2_non_linear_qscale[code] +
+             ff_mpeg2_non_linear_qscale[code + 1]) << (FF_LAMBDA_SHIFT + 5)) / 139;
+}
+
+static int lambda_to_qscale(const MPVEncContext *s, unsigned lambda, int qmax)
+{
+    int qmin = s->c.avctx->qmin;
+
+    if (s->c.q_scale_type) {
+        while (qmin < qmax && lambda > nonlinear_qscale_boundary(qmin))
+            qmin++;
+        return qmin;
+    }
+
+    return av_clip((lambda * 139 + FF_LAMBDA_SCALE * 64) >>
+                   (FF_LAMBDA_SHIFT + 7), qmin, qmax);
+}
+
+static int qscale_to_lambda(const MPVEncContext *s, int qscale)
+{
+    if (s->c.q_scale_type)
+        return ff_mpeg2_non_linear_qscale[qscale] * FF_QP2LAMBDA / 2;
+
+    /* Direct API assignments can exceed the qmax option range. */
+    return FFMIN(qscale, 1024) * FF_QP2LAMBDA;
+}
+
+static int qscale_max(const MPVEncContext *s)
+{
+    /* JPEG folds the quantizer into its tables. */
+    return s->c.out_format == FMT_MJPEG ? s->c.avctx->qmax : FFMIN(s->c.avctx->qmax, 31);
+}
+
+static inline int vbv_qscale_max(const MPVMainEncContext *m)
+{
+    const int qmax = qscale_max(&m->s);
+
+    /* JPEG matrix scaling can use quantizers above 31. */
+    return m->vbv_ignore_qmax ? FFMAX(31, qmax) : qmax;
+}
+
+static int vbv_relax_nonlinear_qmax(const MPVMainEncContext *m)
+{
+    const MPVEncContext *s = &m->s;
+
+    if (!s->c.q_scale_type || m->vbv_ignore_qmax)
+        return 0;
+
+    const unsigned boundary = nonlinear_qscale_boundary(s->c.avctx->qmax);
+    if (!s->adaptive_quant)
+        return s->lambda > boundary;
+
+    /* With QP RD, only the first MB seeds the picture quantizer. */
+    const int mb_count = s->mpv_flags & FF_MPV_FLAG_QP_RD ? 1 : s->c.mb_num;
+    for (int i = 0; i < mb_count; i++)
+        if ((unsigned)s->lambda_table[s->c.mb_index2xy[i]] > boundary)
+            return 1;
+    return 0;
+}
+
+static int vbv_intra_code_only(const MPVEncContext *s)
+{
+    /* Frame skipping compares against the previous macroblock lambda, not its code. */
+    return s->c.q_scale_type && s->adaptive_quant && !s->parent->frame_skip_factor &&
+           s->c.pict_type == AV_PICTURE_TYPE_I &&
+           s->c.avctx->mb_decision == FF_MB_DECISION_SIMPLE &&
+           !s->c.avctx->trellis && !s->quantizer_noise_shaping;
+}
+
+static int vbv_lambda_limit(const MPVMainEncContext *m)
+{
+    int qmin, qmax = 0;
+
+    if (!m->s.c.q_scale_type)
+        return m->lmax;
+    if (!m->fixed_qscale)
+        ff_rate_control_get_qminmax(&qmin, &qmax, m, m->s.c.pict_type);
+    return FFMIN(FFMAX(m->lmax, qmax), FF_LAMBDA_MAX);
+}
+
+static int vbv_can_raise_lambda(const MPVMainEncContext *m, int limit)
+{
+    const MPVEncContext *s = &m->s;
+
+    if (!s->c.q_scale_type || !s->adaptive_quant)
+        return s->lambda < limit;
+
+    if (vbv_intra_code_only(s)) {
+        int code = lambda_to_qscale(s, limit, 31);
+        if (code == s->c.avctx->qmin)
+            return 0;
+
+        /* Only a coarser code can change this encode. */
+        limit = nonlinear_qscale_boundary(code - 1) + 1;
+    }
+
+    /* The last encoded macroblock's lambda does not represent the picture. */
+    for (int i = 0; i < s->c.mb_num; i++)
+        if (s->lambda_table[s->c.mb_index2xy[i]] < limit)
+            return 1;
+    return 0;
+}
+
+static int vbv_next_lambda(int lambda, int min_step, int qscale, int next_qscale)
+{
+    return av_clipl_int32(FFMAX((int64_t)lambda + min_step,
+                               (int64_t)lambda * next_qscale / qscale));
+}
+
+static void vbv_raise_mb_lambdas(MPVMainEncContext *m, int limit, int min_step,
+                                 int qscale, int next_qscale)
+{
+    MPVEncContext *s = &m->s;
+    const int code_only = vbv_intra_code_only(s);
+    int code_changed;
+
+    do {
+        code_changed = !code_only;
+        for (int i = 0; i < s->c.mb_num; i++) {
+            int *lambda = &s->lambda_table[s->c.mb_index2xy[i]];
+            int next = vbv_next_lambda(*lambda, min_step, qscale, next_qscale);
+            if (s->c.q_scale_type)
+                next = FFMIN(next, FFMAX(*lambda, limit));
+            if (!code_changed && lambda_to_qscale(s, next, 31) !=
+                                 lambda_to_qscale(s, *lambda, 31))
+                code_changed = 1;
+            *lambda = next;
+        }
+        if (!code_changed) {
+            /* Advance the same retry step without re-encoding this picture. */
+            m->next_lambda = FFMIN(limit, vbv_next_lambda(m->next_lambda, min_step,
+                                                        qscale, next_qscale));
+        }
+    } while (!code_changed);
+}
+
 static inline void update_qscale(MPVMainEncContext *const m)
 {
     MPVEncContext *const s = &m->s;
 
-    if (s->c.q_scale_type == 1 && 0) {
-        int i;
-        int bestdiff=INT_MAX;
-        int best = 1;
-
-        for (i = 0 ; i<FF_ARRAY_ELEMS(ff_mpeg2_non_linear_qscale); i++) {
-            int diff = FFABS((ff_mpeg2_non_linear_qscale[i]<<(FF_LAMBDA_SHIFT + 6)) - (int)s->lambda * 139);
-            if (ff_mpeg2_non_linear_qscale[i] < s->c.avctx->qmin ||
-                (ff_mpeg2_non_linear_qscale[i] > s->c.avctx->qmax && !m->vbv_ignore_qmax))
-                continue;
-            if (diff < bestdiff) {
-                bestdiff = diff;
-                best = i;
-            }
-        }
-        s->c.qscale = best;
-    } else {
-        s->c.qscale = (s->lambda * 139 + FF_LAMBDA_SCALE * 64) >>
-                    (FF_LAMBDA_SHIFT + 7);
-        s->c.qscale = av_clip(s->c.qscale, s->c.avctx->qmin, m->vbv_ignore_qmax ? 31 : s->c.avctx->qmax);
-    }
-
+    s->c.qscale = lambda_to_qscale(s, s->lambda, vbv_qscale_max(m));
     s->lambda2 = (s->lambda * s->lambda + FF_LAMBDA_SCALE / 2) >>
                  FF_LAMBDA_SHIFT;
 }
@@ -238,15 +356,13 @@ void ff_write_quant_matrix(PutBitContext *pb, uint16_t *matrix)
 /**
  * init s->c.cur_pic.qscale_table from s->lambda_table
  */
-static void init_qscale_tab(MPVEncContext *const s)
+static void init_qscale_tab(MPVEncContext *const s, int qmax)
 {
     int8_t *const qscale_table = s->c.cur_pic.qscale_table;
 
     for (int i = 0; i < s->c.mb_num; i++) {
         unsigned int lam = s->lambda_table[s->c.mb_index2xy[i]];
-        int qp = (lam * 139 + FF_LAMBDA_SCALE * 64) >> (FF_LAMBDA_SHIFT + 7);
-        qscale_table[s->c.mb_index2xy[i]] = av_clip(qp, s->c.avctx->qmin,
-                                                  s->c.avctx->qmax);
+        qscale_table[s->c.mb_index2xy[i]] = lambda_to_qscale(s, lam, qmax);
     }
 }
 
@@ -1027,6 +1143,24 @@ av_cold int ff_mpv_encode_init(AVCodecContext *avctx)
                                            (1 << AV_PICTURE_TYPE_P);
     } else {
         s->frame_reconstruction_bitfield = 0;
+    }
+
+    if (avctx->qmin > qscale_max(s)) {
+        av_log(avctx, AV_LOG_ERROR, "qmin exceeds the encoder's maximum quantizer code\n");
+        return AVERROR(EINVAL);
+    }
+    if (m->lmin < 0)
+        m->lmin = qscale_to_lambda(s, avctx->qmin);
+    if (m->lmax < 0) {
+        /* VBV retries can exceed qmax. */
+        int qmax = avctx->rc_buffer_size ? 31 : qscale_max(s);
+        m->lmax = FFMAX(FFMIN(m->lmin, FF_LAMBDA_MAX), qscale_to_lambda(s, qmax));
+    }
+    if (!s->c.q_scale_type) {
+        if (!avctx->mb_lmin)
+            avctx->mb_lmin = 2 * FF_QP2LAMBDA;
+        if (!avctx->mb_lmax)
+            avctx->mb_lmax = 31 * FF_QP2LAMBDA;
     }
 
     if (m->lmin > m->lmax) {
@@ -2030,18 +2164,41 @@ vbv_retry:
             RateControlContext *rcc = &m->rc_context;
             int max_size = FFMAX(rcc->buffer_index * avctx->rc_max_available_vbv_use, rcc->buffer_index - 500);
             int hq = (avctx->mb_decision == FF_MB_DECISION_RD || avctx->trellis);
-            int min_step = hq ? 1 : (1<<(FF_LAMBDA_SHIFT + 7))/139;
+            int min_step = hq || s->c.q_scale_type ? 1 : (1<<(FF_LAMBDA_SHIFT + 7))/139;
 
-            if (put_bits_count(&s->pb) + 32 * seq_end > max_size &&
-                s->lambda < m->lmax) {
-                m->next_lambda = FFMAX(s->lambda + min_step, s->lambda *
-                                       (s->c.qscale + 1) / s->c.qscale);
-                if (s->adaptive_quant) {
-                    for (int i = 0; i < s->c.mb_height * s->c.mb_stride; i++)
-                        s->lambda_table[i] =
-                            FFMAX(s->lambda_table[i] + min_step,
-                                  s->lambda_table[i] * (s->c.qscale + 1) /
-                                  s->c.qscale);
+            const int oversized = put_bits_count(&s->pb) + 32 * seq_end > max_size;
+            const int relax_qmax = oversized && vbv_relax_nonlinear_qmax(m);
+            const int limit = oversized ? vbv_lambda_limit(m) : 0;
+
+            if (oversized && (relax_qmax || vbv_can_raise_lambda(m, limit))) {
+                if (relax_qmax) {
+                    /* Lifting qmax already raises the quantizer at this lambda. */
+                    m->next_lambda = s->c.cur_pic.ptr->f->quality;
+                } else {
+                    const int code = s->c.qscale;
+                    int qscale = code;
+                    int next_qscale = code + 1;
+                    /* Adaptive encoding leaves a macroblock lambda in s->lambda. */
+                    int lambda = s->c.q_scale_type && s->adaptive_quant ?
+                                 s->c.cur_pic.ptr->f->quality : s->lambda;
+
+                    if (s->c.q_scale_type) {
+                        /* At code 31, keep the preceding step ratio for other MBs. */
+                        next_qscale = ff_mpeg2_non_linear_qscale[FFMIN(next_qscale, 31)];
+                        qscale = ff_mpeg2_non_linear_qscale[FFMIN(qscale, 30)];
+                    }
+                    m->next_lambda = vbv_next_lambda(lambda, min_step, qscale, next_qscale);
+                    if (s->c.q_scale_type && code < 31 && !s->adaptive_quant &&
+                        !(s->mpv_flags & FF_MPV_FLAG_QP_RD)) {
+                        if (!hq)
+                            m->next_lambda = FFMAX(m->next_lambda, nonlinear_qscale_boundary(code) + 1);
+                        if (code < 30)
+                            m->next_lambda = FFMIN(m->next_lambda, nonlinear_qscale_boundary(code + 1));
+                    }
+                    if (s->c.q_scale_type)
+                        m->next_lambda = FFMIN(m->next_lambda, limit);
+                    if (s->adaptive_quant)
+                        vbv_raise_mb_lambdas(m, limit, min_step, qscale, next_qscale);
                 }
                 s->c.mb_skipped = 0;        // done in frame_start()
                 // done in encode_picture() so we must undo it
@@ -3374,6 +3531,7 @@ static int encode_thread(AVCodecContext *c, void *arg){
                 if ((s->mpv_flags & FF_MPV_FLAG_QP_RD) && dmin < INT64_MAX) {
                     if (best_s.c.mv_type == MV_TYPE_16X16) { //FIXME move 4mv after QPRD
                         const int last_qp = backup_s.c.qscale;
+                        const int qmax = s->c.q_scale_type ? vbv_qscale_max(s->parent) : qscale_max(s);
                         int qpi, qp, dc[6];
                         int16_t ac[6][16];
                         const int mvdir = (best_s.c.mv_dir & MV_DIR_BACKWARD) ? 1 : 0;
@@ -3395,7 +3553,7 @@ static int encode_thread(AVCodecContext *c, void *arg){
                         for(; qpi<4; qpi++){
                             int dquant= dquant_tab[qpi];
                             qp= last_qp + dquant;
-                            if (qp < s->c.avctx->qmin || qp > s->c.avctx->qmax)
+                            if (qp < s->c.avctx->qmin || qp > qmax)
                                 continue;
                             backup_s.dquant= dquant;
                             if(storecoefs){
@@ -3732,10 +3890,14 @@ static int estimate_qp(MPVMainEncContext *const m, int dry_run)
         s->c.cur_pic.ptr->f->quality = quality;
         if (s->c.cur_pic.ptr->f->quality < 0)
             return -1;
+    } else if (s->c.q_scale_type) {
+        AVFrame *frame = s->c.cur_pic.ptr->f;
+        /* A cap-only VBV retry uses this quality without changing lambda. */
+        frame->quality = av_clip(frame->quality, 0, FF_LAMBDA_MAX);
     }
 
     if(s->adaptive_quant){
-        init_qscale_tab(s);
+        init_qscale_tab(s, vbv_qscale_max(m));
 
         switch (s->c.codec_id) {
         case AV_CODEC_ID_MPEG4:

@@ -233,6 +233,10 @@ static av_cold int encode_init(AVCodecContext *avctx)
 
     mpv->c.avctx   = avctx;
     enc->m.bit_rate = avctx->bit_rate;
+    if (!avctx->mb_lmin)
+        avctx->mb_lmin = 2 * FF_QP2LAMBDA;
+    if (!avctx->mb_lmax)
+        avctx->mb_lmax = 31 * FF_QP2LAMBDA;
     enc->m.lmin  = avctx->mb_lmin;
     enc->m.lmax  = avctx->mb_lmax;
     mpv->c.mb_num  = (avctx->width * avctx->height + 255) / 256; // For ratecontrol

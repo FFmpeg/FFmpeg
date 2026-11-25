@@ -1,0 +1,6 @@
+#tb 0: 1/25
+#media_type 0: video
+#codec_id 0: mpeg2video
+#dimensions 0: 352x288
+#sar 0: 1/1
+0,          0,          0,        1,     2576, 0xe0735e60, S=1, Quality stats,        8, 0x0b75017f

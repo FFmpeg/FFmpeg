@@ -562,6 +562,66 @@ FATE_FFMPEG-$(call ENCMUX, MPEG2VIDEO, MPEG2VIDEO, TESTSRC2_FILTER FILE_PROTOCOL
 fate-mpeg2-seq-end-short: CMD = md5 -filter_complex testsrc2=s=64x64:r=25:d=0.08 -c:v mpeg2video -flags +bitexact -dct fastint -q:v 2 -bf 2 -seq_end 1 -f mpeg2video
 fate-mpeg2-seq-end-bframes: CMD = md5 -filter_complex testsrc2=s=64x64:r=25:d=0.12 -c:v mpeg2video -flags +bitexact -dct fastint -q:v 2 -bf 1 -seq_end 1 -f mpeg2video
 
+FATE_FFMPEG-$(call ENCMUX, MJPEG, MJPEG, TESTSRC2_FILTER FORMAT_FILTER FILE_PROTOCOL) += fate-mjpeg-vbv-qmax
+fate-mjpeg-vbv-qmax: CMD = md5 -filter_complex testsrc2=s=352x288:r=25,format=yuvj420p -frames:v 1 -c:v mjpeg -threads 1 -dct int -flags +bitexact -q:v 32 -qmin 35 -qmax 69 -maxrate 300k -bufsize 37k -f mjpeg
+
+# Linear quantization derives automatic picture lambda limits from qmin and qmax.
+FATE_FFMPEG-$(call ENCMUX, MPEG2VIDEO, NULL, TESTSRC2_FILTER) += fate-mpeg2-linear-lambda-limits
+fate-mpeg2-linear-lambda-limits: CMP = grep
+fate-mpeg2-linear-lambda-limits: REF = I qp:118<[^<]*<354 0
+fate-mpeg2-linear-lambda-limits: CMD = ffmpeg -loglevel debug -debug rc -filter_complex testsrc2=s=64x64:r=25 -frames:v 1 -c:v mpeg2video -qmin 1 -qmax 3 -i_qfactor 1 -i_qoffset 0 -b:v 200k -threads 1 -f null -
+
+FATE_FFMPEG-$(call ENCMUX, MPEG2VIDEO, MPEG2VIDEO, TESTSRC2_FILTER FILE_PROTOCOL) += fate-mpeg2-linear-qmax
+fate-mpeg2-linear-qmax: CMD = md5 -filter_complex testsrc2=s=352x288:r=25 -frames:v 1 -c:v mpeg2video -flags +bitexact -dct fastint -i_qfactor -1 -i_qoffset 0 -b:v 1000 -rc_eq 0 -qmax 64 -qdiff 100 -threads 1 -f mpeg2video
+
+# Lifting qmax can fit the buffer without raising lambda at lmax.
+FATE_FFMPEG-$(call ENCMUX, MPEG2VIDEO, MPEG2VIDEO, TESTSRC2_FILTER FILE_PROTOCOL) += fate-mpeg2-nonlinear-vbv
+fate-mpeg2-nonlinear-vbv: CMD = md5 -filter_complex testsrc2=s=352x288:r=25 -frames:v 1 -c:v mpeg2video -flags +bitexact -dct fastint -idct simple -q:v 56 -qmin 1 -qmax 2 -maxrate 300k -bufsize 50k -non_linear_quant 1 -threads 1 -f mpeg2video
+
+# The first coarser nonlinear code satisfies VBV on a fractional initial quality.
+FATE_FFMPEG-$(call ENCMUX, MPEG2VIDEO, MPEG2VIDEO, TESTSRC2_FILTER FILE_PROTOCOL) += fate-mpeg2-nonlinear-vbv-adjacent
+fate-mpeg2-nonlinear-vbv-adjacent: CMD = md5 -filter_complex testsrc2=s=352x288:r=25 -frames:v 1 -c:v mpeg2video -flags +bitexact -dct fastint -idct simple -q:v 0.72 -qmin 1 -qmax 28 -maxrate 300k -bufsize 300k -non_linear_quant 1 -threads 1 -f mpeg2video
+
+FATE_FFMPEG-$(call ENCMUX, MPEG2VIDEO, MPEG2VIDEO, TESTSRC2_FILTER FILE_PROTOCOL) += fate-mpeg2-nonlinear-vbv-lmax
+fate-mpeg2-nonlinear-vbv-lmax: CMD = md5 -filter_complex testsrc2=s=352x288:r=25 -frames:v 1 -c:v mpeg2video -flags +bitexact -dct fastint -q:v 1 -qmin 28 -qmax 28 -lmin 0 -lmax 120 -maxrate 300k -bufsize 37000 -non_linear_quant 1 -threads 1 -f mpeg2video
+
+# A large retry limit must not wrap the squared lambda used by trellis.
+FATE_FFMPEG-$(call ENCMUX, MPEG2VIDEO, FRAMECRC, TESTSRC2_FILTER PIPE_PROTOCOL) += fate-mpeg2-nonlinear-vbv-large-lmax
+fate-mpeg2-nonlinear-vbv-large-lmax: CMD = framecrc -filter_complex testsrc2=s=352x288:r=25 -frames:v 1 -c:v mpeg2video -flags +bitexact -dct fastint -idct simple -threads 1 -q:v 32 -qmin 1 -qmax 28 -non_linear_quant 1 -trellis 2 -maxrate 300k -bufsize 12k -lmax 65536
+
+# Let the initial packet fit, so a retry cannot hide an unclipped input lambda.
+FATE_FFMPEG-$(call ENCMUX, MPEG2VIDEO, FRAMECRC, TESTSRC2_FILTER PIPE_PROTOCOL) += fate-mpeg2-nonlinear-vbv-input-quality
+fate-mpeg2-nonlinear-vbv-input-quality: CMD = framecrc -filter_complex testsrc2=s=352x288:r=25 -frames:v 1 -c:v mpeg2video -flags +bitexact -dct fastint -idct simple -threads 1 -q:v 555.39 -qmin 1 -qmax 28 -non_linear_quant 1 -trellis 2 -maxrate 300k -bufsize 50k -lmax 65536
+
+FATE_FFMPEG-$(call ENCMUX, MPEG2VIDEO, MPEG2VIDEO, COLOR_FILTER FORMAT_FILTER GEQ_FILTER FILE_PROTOCOL) += fate-mpeg2-nonlinear-vbv-bframe
+fate-mpeg2-nonlinear-vbv-bframe: CMD = md5 -filter_complex_threads 1 -filter_complex "color=s=176x144:r=25,format=yuv420p,geq=lum=random(0)*255:cb=128:cr=128" -frames:v 3 -c:v mpeg2video -flags +bitexact -dct fastint -idct simple -bf 1 -b:v 100k -qmin 1 -qmax 28 -maxrate 400k -bufsize 20000 -non_linear_quant 1 -trellis 2 -threads 1 -f mpeg2video
+
+# A bright last macroblock reaches the limit before the others.
+FATE_FFMPEG-$(call ENCMUX, MPEG2VIDEO, FRAMECRC, TESTSRC2_FILTER DRAWBOX_FILTER PIPE_PROTOCOL) += fate-mpeg2-nonlinear-vbv-adaptive
+fate-mpeg2-nonlinear-vbv-adaptive: CMD = framecrc -filter_complex testsrc2=s=352x288:r=25,drawbox=x=336:y=272:w=16:h=16:color=white:t=fill -frames:v 1 -c:v mpeg2video -flags +bitexact -dct fastint -b:v 200k -lumi_mask 5 -i_qfactor 1 -i_qoffset 0 -qmin 1 -qmax 28 -maxrate 300k -bufsize 50000 -non_linear_quant 1 -threads 1
+
+FATE_FFMPEG-$(call ENCMUX, MPEG2VIDEO, NULL, TESTSRC2_FILTER) += fate-mpeg2-nonlinear-vbv-no-change fate-mpeg2-nonlinear-vbv-next-code
+fate-mpeg2-nonlinear-vbv-no-change fate-mpeg2-nonlinear-vbv-next-code: CMP = oneline
+fate-mpeg2-nonlinear-vbv-no-change: REF = 0
+fate-mpeg2-nonlinear-vbv-no-change: VBV_OPTS = -lmin 0 -lmax 1000 -bufsize 12k
+fate-mpeg2-nonlinear-vbv-next-code: REF = 1
+fate-mpeg2-nonlinear-vbv-next-code: VBV_OPTS = -bufsize 37000
+fate-mpeg2-nonlinear-vbv-no-change fate-mpeg2-nonlinear-vbv-next-code: CMD = log=$$(ffmpeg -loglevel repeat+verbose -filter_complex testsrc2=s=352x288:r=25 -frames:v 1 -c:v mpeg2video -flags +bitexact -dct fastint -threads 1 -non_linear_quant 1 -lumi_mask 0.1 -qmin 28 -qmax 28 -mblmin 118 -mblmax 118 -i_qfactor 1 -i_qoffset 0 -maxrate 300k $(VBV_OPTS) -f null - 2>&1) && printf "%s\n" "$$log" | awk "/reencoding frame due to VBV/ { n++ } END { print n+0 }"
+
+# Frame skipping uses the lambda left by the preceding picture, even at the same code.
+FATE_FFMPEG-$(call ENCMUX, MPEG2VIDEO, MPEG2VIDEO, TESTSRC2_FILTER LOOP_FILTER SETPTS_FILTER FILE_PROTOCOL) += fate-mpeg2-nonlinear-vbv-skip-factor
+fate-mpeg2-nonlinear-vbv-skip-factor: CMD = md5 -filter_complex testsrc2=s=352x288:r=25:d=0.04,loop=loop=3:size=1,setpts=N/25/TB \
+    -c:v mpeg2video -flags +bitexact -dct fastint -idct simple -threads 1 -g 1 -skip_factor 500 -non_linear_quant 1 \
+    -lumi_mask 0.1 -qmin 28 -qmax 28 -mblmin 118 -mblmax 118 -i_qfactor 1 -i_qoffset 0 \
+    -maxrate 300k -lmin 0 -lmax 1000 -bufsize 38k -f mpeg2video
+
+# Releasing qmax preserves picture lambda in Quality Stats.
+FATE_FFMPEG-$(call ENCMUX, MPEG2VIDEO, FRAMECRC, TESTSRC2_FILTER PIPE_PROTOCOL) += fate-mpeg2-nonlinear-adaptive-vbv
+fate-mpeg2-nonlinear-adaptive-vbv: CMD = framecrc -filter_complex testsrc2=s=352x288:r=25 -frames:v 1 -c:v mpeg2video -flags +bitexact -dct fastint -idct simple -b:v 200k -lumi_mask 0.1 -qmin 1 -qmax 2 -maxrate 300k -bufsize 250k -non_linear_quant 1 -threads 1
+
+FATE_FFMPEG-$(call ENCMUX, MPEG2VIDEO, MPEG2VIDEO, TESTSRC2_FILTER FILE_PROTOCOL) += fate-mpeg2-nonlinear-vbv-qp-rd
+fate-mpeg2-nonlinear-vbv-qp-rd: CMD = md5 -filter_complex testsrc2=s=352x288:r=25 -frames:v 1 -c:v mpeg2video -flags +bitexact -dct fastint -idct simple -threads 1 -b:v 200k -mbd rd -mpv_flags +qp_rd -i_qfactor 1 -i_qoffset 0 -qmin 1 -qmax 2 -non_linear_quant 1 -lmin 2500 -lmax 2500 -maxrate 300k -bufsize 50k -f mpeg2video
+
 # Large RD scores must not overflow.
 FATE_FFMPEG-$(call ENCMUX, MPEG2VIDEO, MPEG2VIDEO, COLOR_FILTER FORMAT_FILTER GEQ_FILTER FILE_PROTOCOL) += fate-mpeg2-rd-score-overflow
 fate-mpeg2-rd-score-overflow: CMD = md5 -filter_complex "color=s=64x64:r=25:d=0.08,format=yuv422p,geq=lum=if(eq(N\,0)\,16\,195+40*mod(X+Y\,2)):cb=if(eq(N\,0)\,16\,200+40*mod(X+Y\,2)):cr=if(eq(N\,0)\,16\,200+40*mod(X+Y\,2))" -c:v mpeg2video -flags +bitexact -dct fastint -idct simple -q:v 25 -qmin 25 -qmax 28 -g 12 -bf 0 -sc_threshold 1000000000 -mbd rd -intra_penalty 1 -mpv_flags +qp_rd+skip_rd -threads 1 -f mpeg2video

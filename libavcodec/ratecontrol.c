@@ -135,33 +135,29 @@ static double get_diff_limited_q(MPVMainEncContext *m, const RateControlEntry *r
 /**
  * Get the qmin & qmax for pict_type.
  */
-static void get_qminmax(int *qmin_ret, int *qmax_ret, MPVMainEncContext *const m, int pict_type)
+void ff_rate_control_get_qminmax(int *qmin_ret, int *qmax_ret,
+                                const MPVMainEncContext *m, int pict_type)
 {
-    MPVEncContext *const s = &m->s;
-    int qmin = m->lmin;
-    int qmax = m->lmax;
+    const MPVEncContext *s = &m->s;
+    double qmin = m->lmin;
+    double qmax = m->lmax;
 
     av_assert0(qmin <= qmax);
 
     switch (pict_type) {
     case AV_PICTURE_TYPE_B:
-        qmin = (int)(qmin * FFABS(s->c.avctx->b_quant_factor) + s->c.avctx->b_quant_offset + 0.5);
-        qmax = (int)(qmax * FFABS(s->c.avctx->b_quant_factor) + s->c.avctx->b_quant_offset + 0.5);
+        qmin = m->lmin * FFABS(s->c.avctx->b_quant_factor) + s->c.avctx->b_quant_offset + 0.5;
+        qmax = m->lmax * FFABS(s->c.avctx->b_quant_factor) + s->c.avctx->b_quant_offset + 0.5;
         break;
     case AV_PICTURE_TYPE_I:
-        qmin = (int)(qmin * FFABS(s->c.avctx->i_quant_factor) + s->c.avctx->i_quant_offset + 0.5);
-        qmax = (int)(qmax * FFABS(s->c.avctx->i_quant_factor) + s->c.avctx->i_quant_offset + 0.5);
+        qmin = m->lmin * FFABS(s->c.avctx->i_quant_factor) + s->c.avctx->i_quant_offset + 0.5;
+        qmax = m->lmax * FFABS(s->c.avctx->i_quant_factor) + s->c.avctx->i_quant_offset + 0.5;
         break;
     }
 
-    qmin = av_clip(qmin, 1, FF_LAMBDA_MAX);
-    qmax = av_clip(qmax, 1, FF_LAMBDA_MAX);
-
-    if (qmax < qmin)
-        qmax = qmin;
-
+    qmin = av_clipd(qmin, 1, FF_LAMBDA_MAX);
     *qmin_ret = qmin;
-    *qmax_ret = qmax;
+    *qmax_ret = av_clipd(qmax, qmin, FF_LAMBDA_MAX);
 }
 
 static double modify_qscale(MPVMainEncContext *const m, const RateControlEntry *rce,
@@ -176,7 +172,7 @@ static double modify_qscale(MPVMainEncContext *const m, const RateControlEntry *
     const int pict_type      = rce->new_pict_type;
     int qmin, qmax;
 
-    get_qminmax(&qmin, &qmax, m, pict_type);
+    ff_rate_control_get_qminmax(&qmin, &qmax, m, pict_type);
 
     /* modulation */
     if (rcc->qmod_freq &&
@@ -802,10 +798,19 @@ static void adaptive_quantization(RateControlContext *const rcc,
     float cplx_sum                   = 0.0;
     float *cplx_tab                  = rcc->cplx_tab;
     float *bits_tab                  = rcc->bits_tab;
-    const int qmin                   = s->c.avctx->mb_lmin;
-    const int qmax                   = s->c.avctx->mb_lmax;
+    int qmin                         = s->c.avctx->mb_lmin;
+    int qmax                         = s->c.avctx->mb_lmax;
     const int mb_width               = s->c.mb_width;
     const int mb_height              = s->c.mb_height;
+
+    if (!qmin || !qmax) {
+        int picture_qmin, picture_qmax;
+        ff_rate_control_get_qminmax(&picture_qmin, &picture_qmax, m, s->c.pict_type);
+        if (!qmin)
+            qmin = qmax ? FFMIN(picture_qmin, qmax) : picture_qmin;
+        if (!qmax)
+            qmax = FFMAX(picture_qmax, qmin);
+    }
 
     for (int i = 0; i < s->c.mb_num; i++) {
         const int mb_xy = s->c.mb_index2xy[i];
@@ -943,7 +948,7 @@ float ff_rate_estimate_qscale(MPVMainEncContext *const m, int dry_run)
     int64_t var;
     const int pict_type = s->c.pict_type;
 
-    get_qminmax(&qmin, &qmax, m, pict_type);
+    ff_rate_control_get_qminmax(&qmin, &qmax, m, pict_type);
 
     fps = get_fps(s->c.avctx);
     /* update predictors */

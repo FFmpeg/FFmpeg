@@ -717,10 +717,10 @@ Possible values:
 Decode at 1= 1/2, 2=1/4, 3=1/8 resolutions.
 
 @item mblmin @var{integer} (@emph{encoding,video})
-Set min macroblock lagrange factor (VBR).
+Set min macroblock lagrange factor (VBR). Zero selects an automatic limit.
 
 @item mblmax @var{integer} (@emph{encoding,video})
-Set max macroblock lagrange factor (VBR).
+Set max macroblock lagrange factor (VBR). Zero selects an automatic limit.
 
 @item skip_loop_filter @var{integer} (@emph{decoding,video})
 @item skip_idct        @var{integer} (@emph{decoding,video})
