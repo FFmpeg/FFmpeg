@@ -264,6 +264,10 @@ static void update_duplicate_context_after_me(MPVEncContext *const dst,
     COPY(c.progressive_frame);    // FIXME don't set in encode_header
     COPY(partitioned_frame);      // FIXME don't set in encode_header
 #undef COPY
+    /* MJPEG sets its matrices per frame. */
+    memcpy(dst->c.intra_matrix, src->c.intra_matrix, sizeof(dst->c.intra_matrix));
+    memcpy(dst->c.chroma_intra_matrix, src->c.chroma_intra_matrix,
+           sizeof(dst->c.chroma_intra_matrix));
 }
 
 static av_cold void mpv_encode_init_static(void)
@@ -307,6 +311,22 @@ av_cold void ff_dct_encode_init(MPVEncContext *const s)
         s->dct_quantize  = dct_quantize_trellis_c;
 }
 
+/* JPEG dequantization: the matrices include qscale. */
+static void dct_unquantize_mjpeg_intra_c(const MPVContext *s,
+                                         int16_t *block, int n, int qscale)
+{
+    const uint16_t *quant_matrix = n < 4 ? s->intra_matrix : s->chroma_intra_matrix;
+    const int nCoeffs = s->block_last_index[n];
+    const int dc_scale = n < 4 ? s->y_dc_scale : s->c_dc_scale;
+
+    /* The DC predictor starts at 1024 / dc_scale, the decoder's at 1024. */
+    block[0] = block[0] * dc_scale + 1024 % dc_scale;
+    for (int i = 1; i <= nCoeffs; i++) {
+        const int j = s->intra_scantable.permutated[i];
+        block[j] *= quant_matrix[j];
+    }
+}
+
 static av_cold void init_unquantize(MPVEncContext *const s2, AVCodecContext *avctx)
 {
     MpegEncContext *const s = &s2->c;
@@ -315,7 +335,9 @@ static av_cold void init_unquantize(MPVEncContext *const s2, AVCodecContext *avc
     ff_mpv_unquantize_init(&unquant_dsp_ctx,
                            avctx->flags & AV_CODEC_FLAG_BITEXACT, s->q_scale_type);
 
-    if (s2->mpeg_quant || s->codec_id == AV_CODEC_ID_MPEG2VIDEO) {
+    if (s->out_format == FMT_MJPEG) {
+        s->dct_unquantize_intra = dct_unquantize_mjpeg_intra_c;
+    } else if (s2->mpeg_quant || s->codec_id == AV_CODEC_ID_MPEG2VIDEO) {
         s->dct_unquantize_intra = unquant_dsp_ctx.dct_unquantize_mpeg2_intra;
         s->dct_unquantize_inter = unquant_dsp_ctx.dct_unquantize_mpeg2_inter;
     } else if (s->out_format == FMT_H263 || s->out_format == FMT_H261) {

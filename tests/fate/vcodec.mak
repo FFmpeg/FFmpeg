@@ -249,6 +249,16 @@ fate-vsynth%-magicyuv:                DECOPTS = -sws_flags neighbor+bitexact
 FATE_MJPEG_RST-$(call ENCMUX, MJPEG, FRAMECRC, TESTSRC2_FILTER FORMAT_FILTER PIPE_PROTOCOL) += fate-mjpeg-slice-rst
 fate-mjpeg-slice-rst: CMD = framecrc -lavfi testsrc2=size=16x160:rate=1:duration=2,format=yuvj420p \
                                   -c:v mjpeg -dct int -huffman default -threads 1 -slices 2
+
+# A packet size must not end a slice mid-row or without a restart marker,
+# and the reconstruction must match the decoder.
+FATE_MJPEG_RST-$(call ENCMUX, MJPEG, FRAMECRC, TESTSRC2_FILTER FORMAT_FILTER PIPE_PROTOCOL) += fate-mjpeg-slice-ps
+fate-mjpeg-slice-ps: CMD = framecrc -lavfi testsrc2=size=64x64:rate=1:duration=1,format=yuvj420p \
+                                    -c:v mjpeg -flags +bitexact+psnr -idct simple -dct int -huffman default \
+                                    -threads 1 -slices 2 -ps 50 -trellis 1 -qscale:v 5
+FATE_MJPEG_RST-$(call ENCMUX, AMV, FRAMECRC, TESTSRC2_FILTER FORMAT_FILTER PIPE_PROTOCOL) += fate-amv-ps
+fate-amv-ps:         CMD = framecrc -lavfi testsrc2=size=64x64:rate=1:duration=1,format=yuvj420p \
+                                    -c:v amv -strict -1 -flags +bitexact+psnr -idct simple -dct int -threads 1 -ps 50
 FATE_FFMPEG += $(FATE_MJPEG_RST-yes)
 
 FATE_VCODEC_SCALE-$(call ENCDEC, MJPEG, AVI) += mjpeg mjpeg-422 mjpeg-444 mjpeg-trell mjpeg-huffman mjpeg-trell-huffman mjpeg-dcprec mjpeg-dupmatrix
