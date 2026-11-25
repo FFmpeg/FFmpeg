@@ -22,6 +22,13 @@ fate-ffmpeg-chroma-location: CMD = framecrc -auto_conversion_filters -f lavfi -i
 FATE_FFMPEG-$(call ALLYES, TESTSRC2_FILTER FORMAT_FILTER LAVFI_INDEV WRAPPED_AVFRAME_DECODER SPEEDHQ_ENCODER FRAMECRC_MUXER PIPE_PROTOCOL) += fate-ffmpeg-speedhq-444-psnr
 fate-ffmpeg-speedhq-444-psnr: CMD = framecrc -cpuflags 0 -f lavfi -i testsrc2=s=128x64:r=25:d=1,format=yuv444p -flags +bitexact+psnr -idct simple -dct fastint -threads 1 -c:v speedhq -qscale:v 3 -frames:v 1
 
+FATE_SPEEDHQ_MB_QUANT = fate-ffmpeg-speedhq-qp-rd fate-ffmpeg-speedhq-masking
+FATE_FFMPEG-$(call ENCMUX, SPEEDHQ, NULL, TESTSRC2_FILTER FORMAT_FILTER LAVFI_INDEV WRAPPED_AVFRAME_DECODER) += $(FATE_SPEEDHQ_MB_QUANT)
+$(FATE_SPEEDHQ_MB_QUANT): CMP = grep
+$(FATE_SPEEDHQ_MB_QUANT): REF = SpeedHQ does not support macroblock quantization
+fate-ffmpeg-speedhq-qp-rd: CMD = ffmpeg -f lavfi -i testsrc2=s=32x32,format=yuv444p -frames:v 1 -c:v speedhq -q:v 12 -mbd rd -mpv_flags +qp_rd -f null -; test $$? -ne 0
+fate-ffmpeg-speedhq-masking: CMD = ffmpeg -f lavfi -i testsrc2=s=128x128,format=yuv444p -frames:v 1 -c:v speedhq -b:v 100k -lumi_mask 5 -f null -; test $$? -ne 0
+
 # Odd dimensions: Quality Stats and the RD MB decision must include the last chroma sample.
 FATE_FFMPEG-$(call ENCMUX, MPEG4, FRAMECRC, COLOR_FILTER FORMAT_FILTER GEQ_FILTER LAVFI_INDEV WRAPPED_AVFRAME_DECODER PIPE_PROTOCOL) += fate-ffmpeg-mpeg4-odd-psnr
 fate-ffmpeg-mpeg4-odd-psnr: CMD = framecrc -f lavfi -i "color=s=33x33:r=25:d=1,format=yuv420p,geq=lum=mod(X*13+Y*Y*5+N*31\,256):cb=mod(X*X*13+Y*3+N*17\,256):cr=mod(X*11+Y*X*13+N*23\,256)" -flags +bitexact+psnr -idct simple -dct fastint -threads 1 -c:v mpeg4 -mbd rd -qscale:v 24 -frames:v 2

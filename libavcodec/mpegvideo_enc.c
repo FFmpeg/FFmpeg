@@ -651,6 +651,12 @@ av_cold int ff_mpv_encode_init(AVCodecContext *avctx)
                          (s->mpv_flags & FF_MPV_FLAG_QP_RD)) &&
                         !m->fixed_qscale;
 
+    if (s->c.codec_id == AV_CODEC_ID_SPEEDHQ &&
+        (s->adaptive_quant || (s->mpv_flags & FF_MPV_FLAG_QP_RD))) {
+        av_log(avctx, AV_LOG_ERROR, "SpeedHQ does not support macroblock quantization\n");
+        return AVERROR(EINVAL);
+    }
+
     s->loop_filter = !!(avctx->flags & AV_CODEC_FLAG_LOOP_FILTER);
 
     if (avctx->rc_max_rate && !avctx->rc_buffer_size) {
