@@ -1,0 +1,7 @@
+#tb 0: 1/352800
+#media_type 0: audio
+#codec_id 0: dsd_msbf
+#sample_rate 0: 352800
+#channel_layout_name 0: stereo
+0,          0,          0,     4704,     9408, 0xa17278fd
+0,       4704,       4704,     4704,     9408, 0x8d723e06

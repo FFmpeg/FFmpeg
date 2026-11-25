@@ -114,6 +114,7 @@ struct SwrContext {
     float rematrix_maxval;                          ///< maximum value for rematrixing output
     int matrix_encoding;                            /**< matrixed stereo encoding */
     const int *channel_map;                         ///< channel index (or -1 if muted channel) map
+    int dsd_ch_map[SWR_CH_MAX];                     ///< input channel of each output channel, or -1, when DSD is copied
     int engine;
 
     AVChannelLayout user_used_chlayout;             ///< User set used channel layout

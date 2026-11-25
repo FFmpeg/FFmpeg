@@ -363,6 +363,44 @@ av_assert0(s->out.ch_count);
     if ((ret = swri_dither_init(s, s->out_sample_fmt, s->int_sample_fmt)) < 0)
         goto fail;
 
+    /* 1-bit samples cannot be mixed, the matrix may only select channels */
+    if (s->out_sample_fmt == AV_SAMPLE_FMT_DSD) {
+        const int *ch_map = NULL;
+
+        if (mixing) {
+            av_log(s, AV_LOG_ERROR, "DSD channels can only be selected, not mixed\n");
+            ret = AVERROR(EINVAL);
+            goto fail;
+        }
+        /* the packed copy takes a prefix when the channel counts differ */
+        if (s->rematrix || s->channel_map || s->in.ch_count != s->out.ch_count)
+            ch_map = s->dsd_ch_map;
+        for (int i = 0; ch_map && i < s->out.ch_count; i++) {
+            int ich = i;
+            if (s->rematrix) {
+                ich = -1;
+                for (int j = 0; j < s->used_ch_layout.nb_channels; j++)
+                    if (s->matrix[i][j] != 0.0)
+                        ich = j;
+            }
+            if (ich >= 0 && s->channel_map)
+                ich = s->channel_map[ich];
+            if (ich >= s->in.ch_count) {
+                av_log(s, AV_LOG_ERROR, "DSD output channel %d selects missing input channel %d\n", i, ich);
+                ret = AVERROR(EINVAL);
+                goto fail;
+            }
+            s->dsd_ch_map[i] = ich;
+        }
+        s->full_convert = swri_audio_convert_alloc(s->out_sample_fmt, s->in_sample_fmt,
+                                                   s->out.ch_count, ch_map, 0);
+        if (!s->full_convert) {
+            ret = AVERROR(ENOMEM);
+            goto fail;
+        }
+        return 0;
+    }
+
     if(!s->resample && !s->rematrix && !s->channel_map && !s->dither.method){
         s->full_convert = swri_audio_convert_alloc(s->out_sample_fmt,
                                                    s-> in_sample_fmt, s-> in.ch_count, NULL, 0);
