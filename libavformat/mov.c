@@ -2766,8 +2766,9 @@ static int mov_read_wave(MOVContext *c, AVIOContext *pb, MOVAtom atom)
     if (st->codecpar->codec_id == AV_CODEC_ID_QDM2 ||
         st->codecpar->codec_id == AV_CODEC_ID_QDMC ||
         st->codecpar->codec_id == AV_CODEC_ID_SPEEX ||
-        st->codecpar->codec_id == AV_CODEC_ID_OPUS) {
-        // pass all frma atom to codec, needed at least for QDMC and QDM2
+        st->codecpar->codec_id == AV_CODEC_ID_OPUS ||
+        st->codecpar->codec_id == AV_CODEC_ID_VORBIS) {
+        // Pass the entire wave payload to the decoder.
         ret = ff_get_extradata(c->fc, st->codecpar, pb, atom.size);
         if (ret < 0)
             return ret;

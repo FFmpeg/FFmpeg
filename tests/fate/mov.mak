@@ -314,6 +314,9 @@ FATE_MOV_FFMPEG_FFPROBE_SAMPLES-$(call REMUX, MP4 MOV, OGG_DEMUXER VORBIS_DECODE
                           += fate-mov-mp4-chapters
 fate-mov-mp4-chapters: CMD = transcode ogg $(TARGET_SAMPLES)/vorbis/vorbis_chapter_extension_demo.ogg mp4 "-c copy" "-c copy -t 0.1" "-show_chapters"
 
+FATE_MOV_FFMPEG_SAMPLES-$(call REMUX, MOV) += fate-mov-vorbis-remux
+fate-mov-vorbis-remux: CMD = transcode mov $(TARGET_SAMPLES)/mov/vorbis.mov mov "-map 0:a -map_metadata -1 -map_chapters -1 -c copy" "-c copy -t 0.1"
+
 # Seek in a fragmented file with a chapter track: the chapter track's samples
 # all sit in the first fragment, and its own seek must not send the read
 # position of the seeked video stream back there.
