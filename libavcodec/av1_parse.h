@@ -27,6 +27,7 @@
 #include "libavutil/error.h"
 #include "libavutil/intmath.h"
 #include "libavutil/macros.h"
+#include "libavutil/pixfmt.h"
 
 #include "av1.h"
 #include "get_bits.h"
@@ -164,6 +165,16 @@ static inline int get_obu_bit_length(const uint8_t *buf, int size, int type)
         size -= ff_ctz(v) + 1;
 
     return size;
+}
+
+static inline enum AVChromaLocation ff_av1_chroma_location(int position,
+                                                          enum AVChromaLocation fallback)
+{
+    switch (position) {
+    case AV1_CSP_VERTICAL:  return AVCHROMA_LOC_LEFT;
+    case AV1_CSP_COLOCATED: return AVCHROMA_LOC_TOPLEFT;
+    default:                return fallback;
+    }
 }
 
 AVRational ff_av1_framerate(int64_t ticks_per_frame, int64_t units_per_tick,

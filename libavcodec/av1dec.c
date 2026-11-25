@@ -818,6 +818,7 @@ static av_cold int av1_decode_free(AVCodecContext *avctx)
 static int set_context_with_sequence(AVCodecContext *avctx,
                                      const AV1RawSequenceHeader *seq)
 {
+    const AV1DecContext *s = avctx->priv_data;
     int width = seq->max_frame_width_minus_1 + 1;
     int height = seq->max_frame_height_minus_1 + 1;
 
@@ -832,14 +833,8 @@ static int set_context_with_sequence(AVCodecContext *avctx,
         avctx->color_trc = seq->color_config.transfer_characteristics;
     }
 
-    switch (seq->color_config.chroma_sample_position) {
-    case AV1_CSP_VERTICAL:
-        avctx->chroma_sample_location = AVCHROMA_LOC_LEFT;
-        break;
-    case AV1_CSP_COLOCATED:
-        avctx->chroma_sample_location = AVCHROMA_LOC_TOPLEFT;
-        break;
-    }
+    avctx->chroma_sample_location = ff_av1_chroma_location(seq->color_config.chroma_sample_position,
+                                                           s->initial_chroma_location);
 
     if (avctx->width != width || avctx->height != height) {
         int ret = ff_set_dimensions(avctx, width, height);
@@ -906,6 +901,7 @@ static av_cold int av1_decode_init(AVCodecContext *avctx)
     int ret;
 
     s->avctx = avctx;
+    s->initial_chroma_location = avctx->chroma_sample_location;
     s->pkt = avctx->internal->in_pkt;
     s->pix_fmt = AV_PIX_FMT_NONE;
 

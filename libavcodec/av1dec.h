@@ -85,6 +85,7 @@ typedef struct TileGroupInfo {
 typedef struct AV1DecContext {
     const AVClass *class;
     AVCodecContext *avctx;
+    enum AVChromaLocation initial_chroma_location;
 
     enum AVPixelFormat pix_fmt;
     /* coded size the hwaccel was negotiated for */
