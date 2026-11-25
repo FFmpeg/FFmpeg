@@ -1,0 +1,16 @@
+1e0b2d51a6e123aa85f54c03fc9e55bf *tests/data/fate/enhanced-flv-hevc-mastering-limits.flv
+3571 tests/data/fate/enhanced-flv-hevc-mastering-limits.flv
+#extradata 0:     2483, 0x3e1a58a8
+#tb 0: 1/1000
+#media_type 0: video
+#codec_id 0: hevc
+#dimensions 0: 1920x1080
+#sar 0: 1/1
+0,        -83,          0,       41,      606, 0xfed0238f
+[STREAM]
+[SIDE_DATA]
+side_data_type=Mastering display metadata
+red_x=37/50
+min_luminance=1/10000
+[/SIDE_DATA]
+[/STREAM]

@@ -25,6 +25,13 @@ FATE_ENHANCED_FLVENC_FFMPEG_FFPROBE-$(call REMUX, FLV, FLV_DEMUXER AAC_PARSER AC
 fate-enhanced-flv-multitrack: CMD = stream_remux flv $(TARGET_SAMPLES)/flv/multitrack.flv "" flv "-map 0" "" "-c copy -map 0" \
 		"-show_entries stream_group=index,id,nb_streams,type:stream_group_components:stream_group_stream=index"
 
+# Check the mastering display endpoints when probing a remux.
+FATE_ENHANCED_FLVENC_FFMPEG_FFPROBE-$(call REMUX, FLV, FLV_DEMUXER AAC_PARSER AC3_PARSER OPUS_PARSER FLAC_PARSER VP9_PARSER AV1_PARSER HEVC_PARSER H264_PARSER HEVC_DECODER) += fate-enhanced-flv-hevc-mastering-limits
+fate-enhanced-flv-hevc-mastering-limits: CMD = stream_remux flv $(TARGET_SAMPLES)/flv/multitrack.flv \
+        "-mastering_display:6 G(8500,39850)B(6550,2300)R(37000,12950)WP(15635,16450)L(10000000,1)" \
+        flv "-map 0:6 -frames:v 1" "" "-c copy" \
+        "-show_entries stream_side_data=side_data_type,red_x,min_luminance"
+
 FATE_FFMPEG_FFPROBE += $(FATE_FLVENC_FFMPEG_FFPROBE-yes)
 FATE_SAMPLES_FFMPEG += $(FATE_ENHANCED_FLVENC_FFMPEG-yes)
 FATE_SAMPLES_FFMPEG_FFPROBE += $(FATE_ENHANCED_FLVENC_FFMPEG_FFPROBE-yes)
