@@ -1209,18 +1209,16 @@ static void mpv_reconstruct_mb(MPVEncContext *const s, int16_t block[12][64])
             add_dequant_dct(s, block[2], 2, dest_y + dct_offset             , dct_linesize, s->c.qscale);
             add_dequant_dct(s, block[3], 3, dest_y + dct_offset + block_size, dct_linesize, s->c.qscale);
 
-            if (!CONFIG_GRAY || !(s->c.avctx->flags & AV_CODEC_FLAG_GRAY)) {
-                if (s->c.chroma_y_shift) {
-                    add_dequant_dct(s, block[4], 4, dest_cb, uvlinesize, s->c.chroma_qscale);
-                    add_dequant_dct(s, block[5], 5, dest_cr, uvlinesize, s->c.chroma_qscale);
-                } else {
-                    dct_linesize >>= 1;
-                    dct_offset   >>= 1;
-                    add_dequant_dct(s, block[4], 4, dest_cb,              dct_linesize, s->c.chroma_qscale);
-                    add_dequant_dct(s, block[5], 5, dest_cr,              dct_linesize, s->c.chroma_qscale);
-                    add_dequant_dct(s, block[6], 6, dest_cb + dct_offset, dct_linesize, s->c.chroma_qscale);
-                    add_dequant_dct(s, block[7], 7, dest_cr + dct_offset, dct_linesize, s->c.chroma_qscale);
-                }
+            if (s->c.chroma_y_shift) {
+                add_dequant_dct(s, block[4], 4, dest_cb, uvlinesize, s->c.chroma_qscale);
+                add_dequant_dct(s, block[5], 5, dest_cr, uvlinesize, s->c.chroma_qscale);
+            } else {
+                dct_linesize >>= 1;
+                dct_offset   >>= 1;
+                add_dequant_dct(s, block[4], 4, dest_cb,              dct_linesize, s->c.chroma_qscale);
+                add_dequant_dct(s, block[5], 5, dest_cr,              dct_linesize, s->c.chroma_qscale);
+                add_dequant_dct(s, block[6], 6, dest_cb + dct_offset, dct_linesize, s->c.chroma_qscale);
+                add_dequant_dct(s, block[7], 7, dest_cr + dct_offset, dct_linesize, s->c.chroma_qscale);
             }
         } else {
             /* dct only in intra block */
@@ -1229,28 +1227,26 @@ static void mpv_reconstruct_mb(MPVEncContext *const s, int16_t block[12][64])
             put_dct(s, block[2], 2, dest_y + dct_offset             , dct_linesize, s->c.qscale);
             put_dct(s, block[3], 3, dest_y + dct_offset + block_size, dct_linesize, s->c.qscale);
 
-            if (!CONFIG_GRAY || !(s->c.avctx->flags & AV_CODEC_FLAG_GRAY)) {
-                if (s->c.chroma_y_shift) {
-                    put_dct(s, block[4], 4, dest_cb, uvlinesize, s->c.chroma_qscale);
-                    put_dct(s, block[5], 5, dest_cr, uvlinesize, s->c.chroma_qscale);
-                } else if (s->mjpeg_ctx || !s->c.chroma_x_shift) {
-                    const int uv_dct_linesize = uvlinesize << s->c.interlaced_dct;
-                    const int uv_dct_offset   = s->c.interlaced_dct ? uvlinesize : uvlinesize * block_size;
-                    for (int i = 0; i < (4 >> s->c.chroma_x_shift); i++) {
-                        int offset = chroma_block_offset(i, s->c.chroma_x_shift, uv_dct_offset);
-                        put_dct(s, block[4 + 2 * i], 4 + 2 * i, dest_cb + offset,
-                                uv_dct_linesize, s->c.chroma_qscale);
-                        put_dct(s, block[5 + 2 * i], 5 + 2 * i, dest_cr + offset,
-                                uv_dct_linesize, s->c.chroma_qscale);
-                    }
-                } else {
-                    dct_offset   >>= 1;
-                    dct_linesize >>= 1;
-                    put_dct(s, block[4], 4, dest_cb,              dct_linesize, s->c.chroma_qscale);
-                    put_dct(s, block[5], 5, dest_cr,              dct_linesize, s->c.chroma_qscale);
-                    put_dct(s, block[6], 6, dest_cb + dct_offset, dct_linesize, s->c.chroma_qscale);
-                    put_dct(s, block[7], 7, dest_cr + dct_offset, dct_linesize, s->c.chroma_qscale);
+            if (s->c.chroma_y_shift) {
+                put_dct(s, block[4], 4, dest_cb, uvlinesize, s->c.chroma_qscale);
+                put_dct(s, block[5], 5, dest_cr, uvlinesize, s->c.chroma_qscale);
+            } else if (s->mjpeg_ctx || !s->c.chroma_x_shift) {
+                const int uv_dct_linesize = uvlinesize << s->c.interlaced_dct;
+                const int uv_dct_offset   = s->c.interlaced_dct ? uvlinesize : uvlinesize * block_size;
+                for (int i = 0; i < (4 >> s->c.chroma_x_shift); i++) {
+                    int offset = chroma_block_offset(i, s->c.chroma_x_shift, uv_dct_offset);
+                    put_dct(s, block[4 + 2 * i], 4 + 2 * i, dest_cb + offset,
+                            uv_dct_linesize, s->c.chroma_qscale);
+                    put_dct(s, block[5 + 2 * i], 5 + 2 * i, dest_cr + offset,
+                            uv_dct_linesize, s->c.chroma_qscale);
                 }
+            } else {
+                dct_offset   >>= 1;
+                dct_linesize >>= 1;
+                put_dct(s, block[4], 4, dest_cb,              dct_linesize, s->c.chroma_qscale);
+                put_dct(s, block[5], 5, dest_cr,              dct_linesize, s->c.chroma_qscale);
+                put_dct(s, block[6], 6, dest_cb + dct_offset, dct_linesize, s->c.chroma_qscale);
+                put_dct(s, block[7], 7, dest_cr + dct_offset, dct_linesize, s->c.chroma_qscale);
             }
         }
     }
@@ -2457,8 +2453,8 @@ static av_always_inline void encode_mb_internal(MPVEncContext *const s,
         }
 
         if (s->c.avctx->flags & AV_CODEC_FLAG_GRAY) {
-            skip_dct[4] = 1;
-            skip_dct[5] = 1;
+            for (i = 4; i < mb_block_count; i++)
+                skip_dct[i] = 1;
         } else {
             for (i = 4; i < mb_block_count; i += 2) {
                 int offset;
@@ -2538,8 +2534,8 @@ static av_always_inline void encode_mb_internal(MPVEncContext *const s,
                             dest_y + dct_offset + 8, wrap_y);
 
         if (s->c.avctx->flags & AV_CODEC_FLAG_GRAY) {
-            skip_dct[4] = 1;
-            skip_dct[5] = 1;
+            for (i = 4; i < mb_block_count; i++)
+                skip_dct[i] = 1;
         } else {
             s->pdsp.diff_pixels(s->block[4], ptr_cb, dest_cb, wrap_c);
             s->pdsp.diff_pixels(s->block[5], ptr_cr, dest_cr, wrap_c);
@@ -2639,15 +2635,13 @@ static av_always_inline void encode_mb_internal(MPVEncContext *const s,
     }
 
     if ((s->c.avctx->flags & AV_CODEC_FLAG_GRAY) && s->c.mb_intra) {
-        s->c.block_last_index[4] =
-        s->c.block_last_index[5] = 0;
-        s->block[4][0] =
-        s->block[5][0] = (1024 + s->c.c_dc_scale / 2) / s->c.c_dc_scale;
-        if (!chroma_y_shift) { /* 422 / 444 */
-            for (i=6; i<12; i++) {
-                s->c.block_last_index[i] = 0;
-                s->block[i][0] = s->block[4][0];
-            }
+        /* AIC quantizes the DC prediction residual itself. */
+        const int dc = s->c.h263_aic ? 1024 : (1024 + s->c.c_dc_scale / 2) / s->c.c_dc_scale;
+        for (i = 4; i < mb_block_count; i++) {
+            /* The block may still hold the previous in-place IDCT output. */
+            s->c.bdsp.clear_block(s->block[i]);
+            s->c.block_last_index[i] = 0;
+            s->block[i][0] = dc;
         }
     }
 

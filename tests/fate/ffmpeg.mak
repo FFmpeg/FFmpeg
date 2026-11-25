@@ -26,6 +26,14 @@ fate-ffmpeg-speedhq-444-psnr: CMD = framecrc -cpuflags 0 -f lavfi -i testsrc2=s=
 FATE_FFMPEG-$(call ENCMUX, MPEG4, FRAMECRC, COLOR_FILTER FORMAT_FILTER GEQ_FILTER LAVFI_INDEV WRAPPED_AVFRAME_DECODER PIPE_PROTOCOL) += fate-ffmpeg-mpeg4-odd-psnr
 fate-ffmpeg-mpeg4-odd-psnr: CMD = framecrc -f lavfi -i "color=s=33x33:r=25:d=1,format=yuv420p,geq=lum=mod(X*13+Y*Y*5+N*31\,256):cb=mod(X*X*13+Y*3+N*17\,256):cr=mod(X*11+Y*X*13+N*23\,256)" -flags +bitexact+psnr -idct simple -dct fastint -threads 1 -c:v mpeg4 -mbd rd -qscale:v 24 -frames:v 2
 
+# Gray encoding codes and reconstructs neutral chroma, including 4:2:2 inter blocks 6 and 7.
+FATE_FFMPEG-$(call ENCMUX, MPEG2VIDEO, FRAMECRC, TESTSRC2_FILTER FORMAT_FILTER LAVFI_INDEV WRAPPED_AVFRAME_DECODER PIPE_PROTOCOL) += fate-ffmpeg-mpeg2-422-gray-psnr
+fate-ffmpeg-mpeg2-422-gray-psnr: CMD = framecrc -f lavfi -i testsrc2=s=64x48:r=25:d=1,format=yuv422p -flags +bitexact+gray+psnr -idct simple -dct fastint -threads 1 -c:v mpeg2video -qscale:v 3 -g 3 -frames:v 5
+
+# AIC quantizes the gray chroma DC residual itself.
+FATE_FFMPEG-$(call ENCMUX, H263P, FRAMECRC, TESTSRC2_FILTER FORMAT_FILTER LAVFI_INDEV WRAPPED_AVFRAME_DECODER PIPE_PROTOCOL) += fate-ffmpeg-h263p-aic-gray-psnr
+fate-ffmpeg-h263p-aic-gray-psnr: CMD = framecrc -f lavfi -i testsrc2=s=32x32:r=25:d=1,format=yuv420p -flags +bitexact+gray+psnr+aic -idct simple -dct fastint -threads 1 -c:v h263p -qscale:v 3 -frames:v 1
+
 # Explicit -color_primaries and -color_trc override the frame defaults in the encoder context.
 FATE_FFMPEG_FFPROBE-$(call REMUX, MPEG2VIDEO MPEGVIDEO, \
     MPEG2VIDEO_ENCODER LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER \
