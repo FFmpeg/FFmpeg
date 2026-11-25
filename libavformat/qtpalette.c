@@ -320,16 +320,14 @@ static const uint8_t qt_default_palette_256[256 * 3] = {
   /* 255, 0xFF */  0x00, 0x00, 0x00
 };
 
-int ff_get_qtpalette(int codec_id, AVIOContext *pb, uint32_t *palette)
+int ff_get_qtpalette(int codec_id, AVIOContext *pb, int *depth, uint32_t *palette)
 {
-    int tmp, bit_depth, color_table_id, greyscale, i;
+    int tmp = avio_rb16(pb);
+    int bit_depth = tmp & 0x1F;
+    int greyscale = tmp & 0x20;
+    int color_table_id, i;
 
-    avio_seek(pb, 82, SEEK_CUR);
-
-    /* Get the bit depth and greyscale state */
-    tmp = avio_rb16(pb);
-    bit_depth = tmp & 0x1F;
-    greyscale = tmp & 0x20;
+    *depth = tmp;
 
     /* Get the color table ID */
     color_table_id = avio_rb16(pb);
@@ -401,6 +399,7 @@ int ff_get_qtpalette(int codec_id, AVIOContext *pb, uint32_t *palette)
             }
         }
 
+        *depth = bit_depth;
         return 1;
     }
 

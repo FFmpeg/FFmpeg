@@ -3060,13 +3060,8 @@ static void mov_parse_stsd_video(MOVContext *c, AVIOContext *pb,
                                  AVStream *st, MOVStreamContext *sc)
 {
     uint8_t codec_name[32] = { 0 };
-    int64_t stsd_start;
     unsigned int len;
     uint32_t id = 0;
-
-    /* The first 16 bytes of the video sample description are already
-     * read in ff_mov_read_stsd_entries() */
-    stsd_start = avio_tell(pb) - 16;
 
     if (c->isom) {
         avio_skip(pb, 2);  /* pre_defined */
@@ -3110,14 +3105,9 @@ static void mov_parse_stsd_video(MOVContext *c, AVIOContext *pb,
         !strncmp(codec_name, "Sorenson H263", 13))
         st->codecpar->codec_id = AV_CODEC_ID_FLV1;
 
-    st->codecpar->bits_per_coded_sample = avio_rb16(pb); /* depth */
-
-    avio_seek(pb, stsd_start, SEEK_SET);
-
-    if (ff_get_qtpalette(st->codecpar->codec_id, pb, sc->palette)) {
-        st->codecpar->bits_per_coded_sample &= 0x1F;
+    if (ff_get_qtpalette(st->codecpar->codec_id, pb,
+                         &st->codecpar->bits_per_coded_sample, sc->palette))
         sc->has_palette = 1;
-    }
 }
 
 static int mov_parse_stsd_audio(MOVContext *c, AVIOContext *pb,

@@ -2990,14 +2990,12 @@ static int mkv_parse_video_codec(MatroskaTrack *track, AVCodecParameters *par,
                    "mov FourCC not found %s.\n", av_fourcc2str(fourcc));
         if (track->codec_priv.size >= 86) {
             FFIOContext b;
-            unsigned bit_depth = AV_RB16(track->codec_priv.data + 82);
-            ffio_init_read_context(&b, track->codec_priv.data,
-                                   track->codec_priv.size);
-            if (ff_get_qtpalette(codec_id, &b.pub, track->palette)) {
-                bit_depth         &= 0x1F;
+
+            ffio_init_read_context(&b, track->codec_priv.data + 82,
+                                   track->codec_priv.size - 82);
+            if (ff_get_qtpalette(codec_id, &b.pub, &par->bits_per_coded_sample,
+                                 track->palette))
                 track->has_palette = 1;
-            }
-            par->bits_per_coded_sample = bit_depth;
         }
         par->codec_tag = fourcc;
         return 0;
