@@ -1,6 +1,702 @@
 Entries are sorted chronologically from oldest to youngest within each release,
 releases are sorted from youngest to oldest.
 
+version 4.4.9:
+ avformat/http: reuse a connection only for the host it is connected to
+ avcodec/aac: do not return AVERROR_BUG for an unsupported LD/ELD sample rate index
+ avcodec/4xm: fix unaligned access
+ avformat/matroskadec: prevent duration float-cast-overflow
+ avcodec: nellymoser: reject invalid sample rate
+ avcodec/av1dec: remove the coding bias from exported chroma grain params
+ avformat/sierravmd: Do not return the unwritten record space of Indeo3 frames
+ avcodec/opus/dec: only add offsets to valid channel pointers
+ avformat/mp3enc: fix underflow of the LAME encoder delay
+ avutil/hwcontext_cuda: drain queued copies on transfer error
+ libavutil/vulkan: fix elem_size computation in vulkan_export_to_cuda
+ avutil/hwcontext_vulkan: fix CUDA interop for packed formats
+ avutil/rational: avoid signed integer overflow
+ tools/zmqsend: close the input FILE
+ avformat/av1: fix uvlc loop past end of bitstream
+ avformat/rtpenc: validate MPEG-TS RTP payload size
+ avformat/mov: check for duplicate stsd before changing state
+ avformat/http: fix http_connect() offset mismatch error code
+ avfilter/vf_removelogo: Properly handle allocation error
+ avformat/http: return EIO if s->hd is NULL
+ avcodec/motion_est: Fix left shifts of negative numbers
+ avcodec/mimic: check return value of init_get_bits()
+ avformat/http: Check white and blacklists on redirects
+ avcodec/mjpegdec: improve check for length in ff_mjpeg_decode_dqt()
+ avfilter/vf_libopencv: fix null pointer dereference
+ avfilter/vf_libopencv: fix memleak
+ avcodec/jpeglsdec: propagate error from ff_jpegls_decode_picture()
+ avcodec/mjpegdec: fix some error return codes
+ avcodec/interplayacm: add a flush callback function
+ avformat/hls: Fix arguments of handle_rendition_args()
+ avcodec/gifenc: avoid redundant local color table when global palette is used
+ avformat/amr: add P bits check to avoid mis-detects
+ avcodec/ppc/vc1dsp_altivec: Don't read too much data
+ swresample/soxr_resample: pass initialized data to soxr_process() in flush()
+ avcodec/x86/h264_idct: fix version check for NASM 3 and newer
+ avformat/xmv: Handle zero sized packet at end of file
+ avcodec/{arm,neon}/mpegvideo: Readd a missed initialization
+ avcodec/{arm,neon}/mpegvideo: Fix h263 unquantize functions
+ tools/sofa2wavs: fix build on Windows
+ libavformat/mov: Fixes individual track duration on fragmented files
+ avfilter/vf_frei0r: fix time when input is realigned
+ configure: filter out -guard:signret from armasm flags
+ avfilter/vf_fspp: Fix effective type violation
+ avfilter/vf_frei0r: fix time not being passed in seconds
+ avfilter/vf_noise: Don't write beyond end-of-array
+ avcodec/mips/Makefile: Fix VC1DSP build rules
+ avcodec/hpel_template: Fix unintentional usage of unsigned offsets
+ avfilter/vf_idet: correctly reset pixdesc on format change
+ avformat/urldecode: fix decoding last char if it was percent encoded
+ avformat/takdec: Don't truncate return value
+ avformat/oggdec: Don't skip over data whose checksum is used
+ avcodec/rkmppdec: fix return EAGAIN during flushing
+ avcodec/rkmppdec: fix input queue overflow
+ vc1_parser: Reset unesc_index after extracting header with complete frames
+ avcodec/mjpegdec: fix skipping of bytes for unknown APPx markers
+ avutil/hwcontext_drm: fix mapping when dst format is unset
+ avutil/bprint: fix av_bprint_strftime with %p format string reporting truncated output
+ avcodec/sanm: bl16: fix artifacts in larger videos
+ avformat/aviobuf: Free white/black list in avio_context_free()
+ tools/fourcc2pixfmt: fix getopt return value type
+ avfilter/vf_scale: reject interlaced frames whose bottom field lacks a chroma row
+ avformat/rtpdec_rfc4175: Check that a frame is allocated before copying into it
+ RELEASE_NOTES: Document the unfixed frame size change issue in filters
+ avformat/hlsproto: restrict the protocols a playlist may reference
+ avformat/hlsproto: derive the target duration when EXT-X-TARGETDURATION is missing
+ avformat/hlsproto: reject NaN and out of range EXTINF
+ avformat/hlsproto: reject out of range EXT-X-TARGETDURATION
+ avformat/hlsproto: clamp EXTINF and target duration to a 1ms minimum
+ avcodec/hevc: initialize inverse quantization tables through QP 75
+ avcodec/cfhd: reject the FrameIndex frame request when the context's dimensions or pixel format differ from the allocated buffers
+ avformat/rtmppkt: forget the partially read message when reading a chunk's payload fails
+ avcodec/cbs_h265: bound the number of decoding units when the SPS has no picture size
+ avfilter/vf_deflicker: limit the factor and the scaled samples before the integer conversion
+ avfilter/vf_histogram: avoid a division by 0 when no sample is within the histogram
+ avfilter/vf_median: mask the histogram bins of high bit depth samples
+ avfilter/vf_hqdn3d: mask high bit depth samples to their depth
+ avfilter/vf_entropy: allocate the histogram for all 16 bit sample values
+ avfilter/vf_lut2: mask the index into the lookup table
+ avfilter/vf_lut2: restrict the pixel formats of the second input when an output depth is set
+ avfilter/vf_colorchannelmixer: mask planar high bit depth samples to their depth
+ avfilter/vf_signalstats: allocate the histograms for all 16 bit sample values
+ avfilter/vf_tmidequalizer: clip high bit depth samples to the histogram
+ avfilter/vf_deflicker: allocate the histogram for all 16 bit sample values
+ avfilter/vf_readeia608: clip high bit depth samples to the histogram
+ avfilter/vf_lut3d: clip planar high bit depth samples in lut1d
+ avfilter/vf_curves: allocate the lookup tables for all 16 bit sample values
+ swscale/swscale_unscaled: do not copy past the last line in packedCopyWrapper()
+ swscale/x86: do not write past the width in the MMXEXT packed writers
+ swscale/x86/swscale_template: factor the loop end of the packed writers out
+ swscale/output: do not store past an odd width in the 16 bit RGB C functions
+ swscale/swscale_unscaled: keep RGB to ARGB/ABGR conversion inside the plane
+ swscale/swscale_unscaled: call the RGB converter from one place in the row loop
+ swscale/x86/yuv2rgb: do not write past the width in the SSSE3 converters
+ avformat/rpl: reject chunks whose video data ends beyond INT64_MAX
+ avformat/rpl: check the audio size of a chunk before using it
+ doc/filters: state that zmq commands are not authenticated
+ avfilter/vf_deband: reject the coupling command for subsampled formats
+ avfilter/f_zmq: reply to commands that cannot be parsed
+ avfilter/f_zmq: do not store the message size in an int
+ avfilter/af_dynaudnorm: resize the gain histories by the change of the filter size
+ avformat/mov: grow the buffer of discarded frame durations geometrically
+ avcodec/pgssubdec: allocate the object buffer as the object data arrives
+ avcodec/pgssubdec: reject object data lengths smaller than the dimension fields
+ tools/qt-faststart: reject a moov atom that starts before the end of the ftyp atom
+ avfilter/vf_stereo3d: read both views from the same row pair for interleaved rows to checkerboard
+ avfilter/vf_stereo3d: require an even chroma height for above-below and interleaved rows input
+ avfilter/vf_separatefields: require an even chroma height
+ avfilter/vf_field: fail if the bottom field does not fit in the subsampled planes
+ avcodec/rawdec: apply the odd dimension I420 fix-up only for even dimensions
+ avfilter/swaprect: validate rectangle expression results
+ avfilter/swaprect: free the input frame when an expression fails
+ avfilter/af_ladspa: check the control index before using it
+ avfilter/vf_yaepblur: clamp the radius of each frame
+ avfilter/vf_median: limit the number of jobs by the current radiusV
+ avfilter/vf_drawtext: configure the reinit context before releasing the old one
+ avfilter/vf_drawtext: free the options of the new context when reinit fails
+ avfilter/vf_pseudocolor: restore the index when a command fails
+ avfilter/vf_drawtext: keep the parsed expressions when the new ones fail to parse
+ avfilter/vf_convolution: filter with the mode the functions were selected for
+ avfilter/vf_convolution: set the filter function for identity matrices too
+ avfilter/f_streamselect: reject a map with more entries than outputs
+ avformat/sbgdec: fix float cast overflow
+ avformat/flvdec: prevent float-cast-overflow in amf_parse_object
+ avfilter/vf_fftfilt: return 0 from weight_Y/U/V() for planes that do not exist
+ avfilter/vf_fftfilt: mask the coordinates of weight_Y/U/V()
+ avfilter/f_select: do not round the result to float
+ avfilter/aeval: limit the channel index of val() as unsigned
+ avfilter/scale_eval: restore the output width used for evaluating the height
+ avfilter/scale_eval: factor the evaluation of a dimension out
+ swscale/utils: do not let a filter wider than the source read past the line
+ avcodec/cbs_h2645: compute the size of the assembled fragment in 64 bits
+ avformat/mpegts: free a PESContext with its filter unless the stream owns it
+ avcodec/exr: count the DWA channel rules in the compressed size check
+ avcodec/cfhd: do not allocate buffers in the next thread when the previous one has none
+ avcodec/vmdvideo: reject frames with an unknown rendering method
+ avcodec/vmdvideo: reject method 2 frames shorter than the frame area
+ avformat/rtmpdh: leave freeing the private key to ff_dh_free()
+ avformat/rtmpdh: do not pass NULL to mpz_clear()
+ avformat/rtpenc: check the sample size and channel count in rtp_send_samples()
+ avformat/avisynth: do not select the demuxer by file extension
+ avfilter/vf_median: move 16-bit per-row histograms off the stack
+ avcodec/microdvddec: do not read the default tags beyond the extradata
+ avcodec/microdvddec: do not read the tags beyond the packet
+ avcodec/jacosubdec: do not skip the terminator after \C and \F
+ avformat/bink: do not dereference the index in read_seek() when it is empty
+ avcodec/ttaenc: reject sample rates the frame size computation overflows with
+ avcodec/mjpegdec: reject lossless RCT scans that do not code all components
+ avcodec/huffyuvenc: require all luma rows the median predictor reads
+ avcodec/g723_1dec: zero the synthesis input on the third lost frame
+ avcodec/vaapi_hevc: reject tile counts the VAAPI picture parameters cannot hold
+ avcodec/vdpau_hevc: reject tile counts the VDPAU picture info cannot hold
+ avformat/rtsp: reject CR and LF in the request URL
+ avformat/httpauth: do not put CR or LF into the Digest header
+ avformat/http: reject CR and LF in the hostname
+ avformat/http: reject control characters and spaces in the CONNECT target
+ avcodec/iff: allocate the plane buffer zeroed
+ avcodec/iff: clear the HAM palette table
+ avcodec/iff: clear the mask palette table
+ libswscale/ppc/swscale_vsx: fix heap buffer overflow in WRITERGB for RGB24/BGR24
+ avcodec/dxva2: limit the surface pool to 127 surfaces
+ avcodec/encode: reject hardware frames smaller than the encoder
+ avcodec/cuviddec: clear the callback error once it has been reported
+ avfilter/af_adeclick: check the size of the interpolation matrix
+ avformat/rtsp: do not pass a media without stream to ff_real_parse_sdp_a_line()
+ avfilter/vf_owdenoise: copy planes with the correct dimensions
+ avfilter/vf_pp7: index the QP table by macroblock for all chroma subsamplings
+ avfilter/vf_spp: index the QP table by macroblock for all chroma subsamplings
+ swscale: write the last pixel of odd width rows in the planar to packed YUV converters
+ avutil/frame: count the trailing zeros of the whole cropping offset
+ avcodec/jpeg2000_parser: fix the tile-part length check
+ avfilter/vsrc_mandelbrot: check the frame size before allocating the point cache
+ avfilter/vsrc_mandelbrot: compute the cycle buffer size without overflow
+ avfilter/vsrc_mandelbrot: skip the inner coloring when no iteration ran
+ avformat/bink: reject frames too small for the audio size field
+ avfilter/vf_selectivecolor: unmap the psfile with the mapped pointer and size
+ avformat/nsvdec: fail on aux chunks larger than the video size
+ avfilter/vf_selectivecolor: check the correction method read from the psfile
+ avfilter/vf_w3fdif: reject chroma planes of less than 2 lines
+ avutil/hash: terminate the hex string when size is 1
+ avcodec/vc2enc: reject wavelet types the encoder does not implement
+ avcodec/diracdec: retain HQ scratch buffer on allocation failure
+ avfilter/vf_fillborders: reject borders of half the frame in reflect mode
+ avfilter/vf_curves: unmap the psfile with the mapped pointer and size
+ avfilter/avf_concat: reject the next command on the last segment
+ avcodec/mimic: set up the bit reader before publishing the frame
+ avcodec/cfhd: allocate the inverse transform scratch buffer zeroed
+ avcodec/cbs_sei: clear the message slot handed out by ff_cbs_sei_list_add()
+ avfilter/vf_tonemap: pass the alpha row width, not the linesize, to av_image_copy_plane()
+ avcodec/huffyuvdec: budget 33 bits per sample when choosing the unchecked 16 bit loop
+ avutil/frame: compute the cropping offsets as ptrdiff_t
+ avfilter/vf_median: reject widths whose fine histogram size overflows an int
+ avcodec/lcldec: check the packet size before reading the ZLIB multithread header
+ avcodec/wavpackenc: compute the default block size in 64 bit
+ avcodec/adpcmenc: encode all samples of a mono ADPCM_MS block with trellis
+ avcodec/roqaudioenc: encode the buffered samples when flushed early
+ avcodec/ttaenc: check the packet space for each sample and the CRC
+ avcodec/pcm-dvdenc: do not encode a frame with fewer samples than a block
+ avcodec/bitpacked: check the packet size before using it as a UYVY422 frame
+ avcodec/psd: free the RLE buffer when the frame allocation fails
+ avcodec/psd: reject an uncompressed image size above INT_MAX
+ avcodec/hap: bound the sum of the uncompressed chunk sizes
+ avcodec/adxdec: validate the sample rate before changing the channel layout
+ avcodec/mlz: reject string codes beyond the dictionary
+ avcodec/takdec: require the multichannel channel list to cover all channels
+ avcodec/apedec: reject legacy frames with more than 73728 samples
+ avformat/sbgdec: bound the default frame size
+ avcodec/interplayacm: reject blocks larger than 1M samples
+ avcodec/tiertexseqv: keep the block pointer within the block
+ avcodec/tiertexseqv: reject RLE code tables that do not cover the block
+ avcodec/tiertexseqv: check the RLE block unpacking before copying the block
+ avcodec/exr: compute the tile count in 64 bits
+ avcodec/rawdec: require a full row of input per line for 1 to 8 bits per pixel
+ avcodec/c93: fail on truncated color tables
+ avcodec/webp: reject uncompressed alpha chunks shorter than the image
+ avcodec/pcm-bluray: copy only whole samples on big-endian hosts
+ avcodec/encode: reject video frames larger than the encoder too
+ avcodec/v4l2_buffers: count a buffer once in the context reference count
+ avformat/mov: ignore sample description atoms outside a trak
+ avfilter/x86/vf_threshold: handle non-multiple-of-mmsize widths
+ avcodec/h264_direct: keep the colocated type interlaced in the field branch
+ avcodec/exrenc: propagate the scanline encoder errors
+ avcodec/xwdenc: do not read the scanline padding from the frame
+ avcodec/dpxenc: reject unsupported depths for RGB48 input
+ avcodec/pcxenc: do not read the scanline padding from the frame
+ avcodec/gif: return the error of gif_image_write_image()
+ avcodec/gif: remap into a buffer with the context width as stride
+ avcodec/sgienc: compute the row offset in signed arithmetic
+ avcodec/vmnc: restore the screen under the cursor only after it was painted
+ avcodec/cscd: allocate the decompression buffer zeroed
+ avcodec/mpegaudiodec: fail on packets too large for the bit reader
+ avcodec/imc: reject blocks whose bit budget is already exceeded
+ avcodec/vp9: reject frames with different U and V strides
+ avcodec/bsf/av1_frame_merge: limit the number of OBUs buffered per temporal unit
+ avcodec/bsf/aac_adtstoasc: check the bit reader initialization before the PCE
+ avcodec/bsf/pcm_rechunk: reject channel counts that overflow the sample size
+ avcodec/g726: check init_get_bits8() for failure
+ avcodec/eatgv: check init_get_bits8() for failure
+ avcodec/cljrdec: check init_get_bits8() for failure
+ avcodec/vble: check init_get_bits8() for failure
+ avcodec/bink: check init_get_bits8() for failure
+ avcodec/motionpixels: check init_get_bits8() for failure
+ avcodec/eatqi: check init_get_bits8() for failure
+ avcodec/jvdec: check init_get_bits8() for failure
+ avcodec/cavsdec: reject the error returns of get_ue_golomb()
+ avcodec/cavsdec: propagate inter residual errors
+ avcodec/cavsdec: clear the residual after a failed dequant
+ avcodec/cavsdec: check decode_pic() return value
+ avfilter/vf_nnedi: fix stale prescreener flags after pscrn=none
+ avfilter/vf_nnedi: fix out of bounds reads on narrow planes
+ avfilter/vf_nnedi: fix a heap overflow in the prescreener buffer
+ avformat/nsvdec: do not allocate the declared info strings size
+ avformat/mov: reject tfra boxes smaller than their header
+ avcodec/huffyuvenc: do not left-predict a second row that a plane does not have
+ avcodec/huffyuvenc: reject frames too small for the median predictor
+ avcodec/proresenc_kostya: compute the frame size upper bound in 64 bits
+ avfilter/vf_bm3d: clamp the search range to the plane size
+ avfilter/vf_bm3d: compute MSE2SSE in double
+ avfilter/vf_bm3d: bound the search position buffer by the frame size
+ avcodec/libsvtav1: unreference the input frame when eb_send_frame() fails
+ avcodec/mjpegdec: reject a SOF without a preceding SOI when a hwaccel is used
+ avcodec/nvdec: forget the previous picture's bitstream pointer when a picture starts
+ avcodec/vp56: Roll back dimensions when resizing fails
+ avfilter/vf_vignette: keep the backward gain finite
+ avcodec/cbs_jpeg: check the scan data size without overflowing size_t
+ avcodec/cbs_vp9: check superframe frame sizes without overflowing size_t
+ avcodec/cbs_jpeg: count byte stuffing only in the entropy-coded part of a scan
+ avformat/r3d: seek through an index built from the RDVO offsets
+ avformat/dashdec: do not seek before the first segment
+ avfilter/vf_fieldmatch: use the chroma subsampling when marking combed chroma
+ avfilter/vf_fieldmatch: stop compare_fields() at the last complete field line
+ avfilter/vf_fieldmatch: reject heights too small for the comb detection
+ avcodec/flacenc: clamp the minimum LPC prediction order to 1
+ avcodec/hevc/pred_template: substitute out-of-picture samples with constrained intra pred
+ avfilter/firequalizer: avoid overflow selecting RDFT length
+ avformat/mpegts: stop the raw PCR readahead on a short read
+ avformat/rdt: Check the size of the AAC data left in the packet
+ avformat/tee: Do not receive from the filters of a slave that failed
+ avcodec/jacosubdec: do not read the event beyond the packet
+ avcodec/srtdec: do not read the event beyond the packet
+ avcodec/webvttdec: do not read the event beyond the packet
+ avcodec/subviewerdec: do not read the event beyond the packet
+ avcodec/realtextdec: do not read the event beyond the packet
+ avcodec/mpl2dec: do not read the event beyond the packet
+ avcodec/decode: add a function returning subtitle packet data followed by a 0 byte
+ avcodec/samidec: do not overread if zero padding is missing
+ avcodec/assdec: do not overread if zero padding is missing
+ avcodec/decode: bound the event printed when recoding a subtitle fails
+ avfilter: make a frame whose format differs from the link writable with av_frame_make_writable()
+ avcodec/flicvideo: byte swap FLI_BRUN pixels of 15/16 bpp FLX as they are decoded on big endian
+ avcodec/mpegvideo_enc: return the error code of encode_picture()
+ avcodec/tdsc: store the cursor hotspot only after the cursor header is accepted
+ avdevice/v4l2: copy compressed frames out of the mmap buffers
+ avformat/rtpenc_h263_rfc2190: check the return of init_get_bits8()
+ avformat/aviobuf: retry the read after AVERROR(EAGAIN)
+ avformat/assenc: do not read the event beyond the packet
+ avfilter/vf_libopencv: stop at the end of the shape file without stepping past it
+ avfilter/vf_showinfo: do not checksum hardware frames
+ avfilter/vf_showinfo: free the frame when av_image_get_linesize() fails
+ avcodec/encode: assert that the subtitle buffer size is not negative
+ avcodec/dvbsubenc: compute the line budget of the RLE coders in 64 bit
+ avcodec/dvbsubenc: reject rects wider or higher than 65535
+ avcodec/mips/mpegvideo_mmi: use av_assert2() for the remaining assert()
+ avcodec/mips/mpegvideo_mmi: include avassert.h for av_assert2()
+ avcodec/dvbsubdec: check the object segment size before reading its header
+ avcodec/mpc7: reject a last frame length larger than a frame
+ avcodec/encode: reject video frames that do not match the encoder
+ avcodec: declare support for parameter changes in the rawvideo and wrapped_avframe encoders
+ avutil/hwcontext_cuda: copy only the bytes of the visible rows
+ avfilter/vf_drawbox: check the expression results before converting them to int
+ avfilter/motion_estimation: use separate linesizes for the current and reference frame
+ avfilter/vf_photosensitivity: blend only the visible part of the lines
+ avfilter/vf_idet: use the linesize of the previous and next frame
+ avfilter/vf_deshake: use the linesize of the reference frame
+ avfilter/vf_libopencv: reject shapes too big for OpenCV
+ avfilter/af_sofalizer: check the size of the delay data
+ avfilter/af_sofalizer: check the IR length against the IR data
+ avfilter/af_sofalizer: reject SOFA files with an IR length of 0
+ avformat/hls: saturate the timestamps of ID3 timestamped streams
+ avcodec/ratecontrol: check the fcode and bcode of the 2-pass log
+ avcodec/ratecontrol: check the picture number in ff_get_2pass_fcode()
+ avcodec/aac: do not keep the frame pointer after decoding
+ avformat/http: send cookies given without a Domain only to their host
+ avformat/rtpenc: Fragment MPEG audio frames that do not fit with the payload header
+ avformat/rtpenc_jpeg: Check that the JPEG payload header fits in the packet
+ avformat/rtpenc: Reject packet sizes too small for one sample
+ avformat/rtpenc: Reject packet sizes too small for one iLBC frame
+ avformat/rtpenc: Reject packet sizes too small for the VC-2 payload header
+ avformat/rtpenc: Reject packet sizes too small for the VP9 payload descriptor
+ avformat/rtpenc: Reject packet sizes too small for the H.263 payload header
+ avformat/rtpenc: Reject packet sizes too small for the MPEG audio payload header
+ avformat/rtpenc: Reject packet sizes too small for the MPEG video payload header
+ avformat/rtpenc: Reject packet sizes too small for the payload header
+ avfilter/vf_codecview: compute the arrow head length in 64bit
+ avformat/idroqdec: continue after the declared size of the first RoQ_INFO chunk
+ avfilter/vf_stack: use ff_slice_pos() for the per-slice input range
+ avcodec/tiff_common: do not size the metadata bprint from count
+ avformat/sctp: return AVERROR_EOF when the peer closes the association
+ avfilter/vf_pad: do the x/y range check and centering in 64bit
+ avformat/idroqdec: skip the whole body of a repeated RoQ_INFO chunk
+ avcodec/nvdec: take the output sw_format from the decoder's frames context
+ avcodec/xsubenc: reject subtitles without rectangles
+ avformat/flvenc: reject text packets too long for an AMF0 string
+ avutil/encryption_info: avoid stack exhaustion freeing init info list
+ avfilter/vf_tonemap_opencl: zero the peak detection buffer
+ swscale/output: write the last partial byte in the mono error-diffusion paths
+ avcodec/mediacodecdec: escape a 00 00 0x sequence ending on the last byte of a parameter set
+ avformat/rtmpdh: fail bn_hex2bn() when bn_new() fails with GMP and mbedTLS
+ avformat/rtmpproto: reject a llnw authentication challenge without a nonce
+ avfilter/vf_atadenoise: filter the 4th plane with its own thresholds and sigma
+ libswscale: handle any width in the planar to packed YUV converters
+ avcodec/tiff: clear the separated intermediate buffer
+ avcodec/tdsc: clear newly allocated reference frames
+ avformat/realtextdec: keep the window duration in 64 bits
+ avformat/vqf: reject more than two channels
+ avformat/ftp: end a directory listing when the data connection ends
+ avformat/ftp: accept reply code 125 for MLSD
+ avformat: report a failed allocation of a directory entry name
+ avcodec/dnxhddata: fix incorrect luma and chroma weight table usage for CID 1271
+ avformat/dashdec: fail when an attribute value cannot be read
+ avformat/dashdec: fail when the root BaseURL content cannot be read
+ avformat/dashdec: bound the root URL copy by the size of tmp_str
+ avformat/mxfenc: Reject D-10 audio with more than 8 channels
+ avformat/rtpdec_rfc4175: Free the pending frame on close
+ avformat/rdt: Allocate the RMStream of a stream only once
+ avformat/rtpdec_rfc4175: Return the recovered frame with its own timestamp
+ avformat/rtpdec_rfc4175: Do not leak the frame finalized on a missed marker
+ avformat/rtpdec_h261: Keep a single byte fragment with EBIT as end byte
+ avformat/rtmppkt: Write the full basic header for continuation chunks
+ avformat/rtpenc_mpv: Do not read a picture header past the end of the packet
+ avformat/rtsp: Validate the SampleRate SDP attribute
+ avfilter/vf_yadif_cuda: Pass 0 or 1 as skip_spatial_check
+ avformat/wavenc: Keep the peak envelope channel index across packets
+ avformat/rmenc: Do not write a byte past odd sized AC-3 packets
+ avutil/des: Do not advance a NULL source pointer
+ avformat/nut: Store the side data palette in little endian
+ avformat/nutenc: Do not write the BlockAddID as part of CodecSpecificSide
+ avformat/mpegtsenc: Check the size of Opus packets before adding the control header
+ avformat/gxfenc: Do not read past the end of MPEG-2 packets shorter than 2 bytes
+ avformat/oggenc: Reset the current page when it cannot be buffered
+ avformat/latmenc: Take the extradata size as size_t
+ avformat/apngenc: Reject new extradata larger than INT_MAX
+ avformat/img2enc: Compute the split plane sizes in 64 bit
+ avformat/wavenc: Reject peak envelope writing without channels
+ avformat/mxfenc: Fail on unsupported D-10 audio codecs
+ avformat/nut: Fix files with many streams
+ avformat/asfdec_o: deinterleave spread audio completely
+ avformat/asfdec_o: truncate a media object whose payload data ends at EOF
+ avcodec/proresenc_kostya: keep the worst-case slice size free before encoding a slice
+ avformat/asfdec_o: reject packets positioned beyond INT64_MAX/2
+ avformat/asfdec_o: reject Simple Index Objects whose size does not fit an int64
+ avformat/mov: skip empty edits in the middle of an edit list
+ avformat/mov: keep the duration of edits with a negative media time
+ avformat/mov: saturate the audio pre-roll search time of an edit
+ avformat/sbgdec: fix the timestamps of the events expanded from blocks
+ avformat/sbgdec: bound the number of events a script expands to
+ avformat/sbgdec: compute the extradata size of the intervals in 64 bits
+ avformat/wtvdec: append depth-2 allocation table blocks at the current sector count
+ avcodec/h264_cabac: do not adjust the CABAC mb_type of SI slices
+ avformat/mov: bound the edit list rebuilt sample index
+ avformat/wtvdec: reject file allocation tables that list a sector more than once
+ avformat/sbgdec: reject tone-sets with more than 16 channels
+ avcodec/av1dec: reject a tile group whose tg_end is beyond NumTiles
+ avcodec/tiff: compute the DNG tile count without overflowing
+ avformat/mov: treat a negative rescaled edit list duration as overflow
+ avformat/wavdec: saturate the next tag offset after a saturated RF64 data end
+ avcodec/pthread_frame: fail the initialization when the first worker cannot be copied back
+ avformat/flacdec: do not flush the parser on a zero length read in flac_read_timestamp()
+ avutil/imgutils: compute the line size of bitstream formats without overflow
+ avcodec/sunrast: expand only the bytes of a packed line that were decoded
+ avcodec/tdsc: reject unknown cursor formats before replacing the cursor sprite
+ avformat/libmodplug: return the error of a failed read instead of passing it to ModPlug_Load()
+ avfilter/af_lv2: NULL-terminate array of features the host supports
+ avfilter: allocate the writable copy of a frame with the frame's size
+ avfilter/vf_pad: free the input frame when reconfiguration fails
+ avformat/flacdec: do not feed the parser after the EOF flush in flac_read_timestamp()
+ avcodec/avcodec: document that a parser cannot be used after EOF
+ avformat/dash: Do not write into zero sized buffers in ff_dash_fill_tmpl_params()
+ avformat/dashdec: Check the URL size accumulation for overflow
+ avformat/webmdashenc: Escape the metadata written into the manifest
+ avformat/dashenc: Escape the language and role attributes
+ avformat/dashenc: Use av_escape() in xmlescape()
+ avformat/webmdashenc: Escape the language in the lang attribute
+ avformat/ttmlenc: Escape the language in the xml:lang attribute
+ avformat/rtpdec_asf: Free the reassembled packet before replacing it
+ avformat/rtpenc_h263_rfc2190: Limit the bit reader to the picture header
+ avformat/rtpenc_vc2hq: Reject Slice Prefix Bytes and Slice Size Scaler above 65535
+ avformat/rtpenc_vc2hq: Read the quantization matrix as specified
+ avformat/rtpenc_vc2hq: Reject transform parameters longer than 65535 bytes
+ avformat/rtpenc_vc2hq: Reject transform parameters that run past the picture
+ avformat/rtpenc_vc2hq: Write the extended sequence number
+ avformat/rtpenc_vc2hq: Send the data unit that has no next parse offset
+ avformat/rtpenc_vc2hq: Stop at the picture end in the quantization matrix loop
+ avformat/rtpdec_asf: Reject ASF packet lengths beyond the RTP payload
+ avformat/mmst: Fail when the ASF header has no packet size or no streams
+ avformat/sdp: Set the address type in resolve_destination() without network
+ avformat/rdt: Check that the stream has an RMStream
+ avformat/rtpdec_h264: Ignore framesize attributes without a height
+ avformat/rtpdec_rfc4175: Clear the frame buffer
+ avformat/rtpenc_vc2hq: Limit the bit reader to the transform parameters
+ avformat/rtpenc_vc2hq: Limit picture fragments to 65535 bytes
+ avformat/rtpenc_vc2hq: Stop on data units shorter than their header
+ avformat/rtmppkt: Terminate truncated AMF strings at the bytes read
+ avformat/rtmppkt: Make the packet header buffer large enough
+ avfilter/vsrc_life: reject pattern files larger than INT_MAX bytes
+ avfilter/vsrc_life: reject grids whose cell count does not fit in an int
+ avfilter/vsrc_life: factor the grid allocation out of both init paths
+ avcodec/huffyuvdec: zero the rest of a row the input ends in
+ avcodec/vqavideo: allocate the codebook zeroed
+ avfilter/af_arnndn: zero the GRU input vectors before filling them
+ cosmetics: avfilter/af_arnndn: use NB_FEATURES for the size of the feature vector
+ avfilter/af_arnndn: reject model layers without inputs or neurons
+ avfilter/af_arnndn: require the model layers to fit the network compute_rnn() runs
+ avcodec/pcx: zero the rest of a scanline the input ends in
+ avfilter/vf_libopencv: free the shape values when read_shape_from_file() fails
+ avfilter/vf_libopencv: do not count the newline into the width of the following line
+ avfilter/vf_libopencv: index the shape file with size_t
+ avfilter/vf_libopencv: let the shape file alone define the element size
+ avfilter/vf_vidstabtransform: close the transforms file on parse failure
+ avcodec/dcaenc: compute the LFE FIR table in double precision
+ avformat/mov: keep frag_index.current on its fragment in update_frag_index()
+ avfilter/vf_minterpolate: free the sub-blocks of all 4 sub-blocks
+ avcodec/g2meet: check the palette index of Kempf tile pixels
+ avcodec/dvbsubdec: check the pixel buffer constraint without int overflow
+ avformat/dxa: Check the CMAP palette read
+ avformat/nistspheredec: Fix the check of ff_alloc_extradata()
+ avformat/libmodplug: Allocate the buffer for the bytes that are read
+ avformat/omadec: Repeat the key bytes from the padded key copy in kset()
+ avformat/mxg: Fail on truncated marker segments
+ avcodec/dvbsubenc: Reserve 4 bytes of line overhead in dvb_encode_rle8()
+ avcodec/flicvideo: byte swap the decoded pixels in big endian FLI_BRUN
+ avcodec/flicvideo: decrement pixel_countdown in the big endian FLI_BRUN byte swap
+ avformat/rtsp: limit the number of redirects
+ avcodec/opus/dec: do not offset the missing second CELT plane for mono output
+ avcodec/cdxl: check the palette index of HAM pixels
+ avcodec/ratecontrol: reject invalid picture numbers in the pass-2 log
+ avcodec/flashsv: require two bytes for a 15-bit pixel in decode_hybrid
+ avformat/hls: free the ID3 data of later segments
+ avformat/hls: attach ID3 pictures only for packed audio segments
+ avfilter/src_movie: reject out of range stream indexes in the seek command
+ avcodec/cook: reject js_subband_start beyond subbands
+ avcodec/tdsc: validate the cursor dimensions before storing them
+ avcodec/dcaenc: fill the LFE history from the LFE channel
+ avutil/avsscanf: mask the ring buffer index when decfloat appends a zero digit group
+ avcodec/cfhd: set the pixel format unconditionally
+ avformat/dashdec: return EOF when a byte-range segment is exhausted
+ avutil/avstring: fix infinite loop in av_strireplace with empty search string
+ avcodec/librav1e: pass the remaining stats size to rav1e_twopass_in()
+ avfilter/af_sofalizer: keep the IR buffers at least 32 samples long
+ avformat/rtpenc_jpeg: check that a marker segment lies within the frame
+ avformat: document that muxers require padded packet data
+ avcodec/flashsv: keep the bit reader in sync when a block fails to decode
+ avfilter/vf_xfade_opencl: keep the rescaled transition duration nonzero
+ avfilter/vf_minterpolate: skip AOBMC neighbours outside the block grid
+ avcodec/dnxhddec: De-duplicate chroma/luma selection
+ doc/filters: fix gradients coordinates
+ avutil/rational: fix the sign handling in av_q2intfloat()
+ avformat/dashdec: copy the init section from the current read offset
+ avformat/hls: advance the init section read pointer
+ avformat/dashdec: free the context if copying the whitelists fails
+ avformat/hls: use the playlist of the new variant in ensure_playlist()
+ avcodec/targa: reject truncated RLE packet payloads
+ avcodec/cavs: check reference frame before pointer arithmetic
+ avfilter/vf_libopencv: unmap the shape file on column overflow
+ avfilter/vf_libopencv: reject custom shape files without columns
+ avfilter/vf_libopencv: return the error from read_shape_from_file()
+ avcodec/mscc: avcodec/mscc: allocate the RLE buffer with av_mallocz to avoid heap disclosure
+ avformat/rtpdec_qdm2: Reject block_size larger than the reassembly buffer
+ avutil/eval: evaluate the first argument of clip() only once
+ avformat/flvdec: bound the keyframe index arrays by the metadata tag size
+ avcodec/diracdec: fail on a data unit whose size does not fit the bit reader
+ avcodec/proresenc_anatoliy: detect a partial bottom macroblock row from the field height
+ avcodec/proresenc_anatoliy: fill the slice from the field's own number of lines
+ avformat/rtpenc: skip the ADTS header once for both AAC payload formats
+ avformat/rtpenc_latm: check that the PayloadLengthInfo fits the RTP payload
+ avcodec/xan: use only the bytes xan_unpack() wrote as image data
+ swscale: stretch the MMXEXT fast bilinear positions by 1 instead of 20
+ swscale: leave sources 65536 pixels and wider to the bilinear scaler
+ avformat/asfdec_f: index the seek position table by ASF stream number
+ avcodec/cbs_h265: bound the number of decoding units by the picture size and the slice segment limit
+ avcodec/cbs_h265: factor the picture size in CTBs out of the slice header parser
+ avcodec/ratecontrol: reject picture types other than I, P and B in the pass 2 statistics
+ avcodec/opus/silk: zero-initialize active and redundancy arrays
+ avformat/mov: validate the per-sample IV size before storing it
+ avcodec/opus/rc: zero the unused bytes of an encoded frame
+ libswscale: reject sizes that av_image_check_size2() refuses
+ avfilter/vf_thumbnail_cuda: use the single channel kernel for planar 16-bit formats
+ avfilter/vf_thumbnail_cuda: clamp the 16-bit histogram bin to 255
+ avformat/rtpdec_h263_rfc2190: validate that a payload follows the header
+ avcodec/cngdec: fix float-to-int overflow in cng_decode_frame()
+ avcodec/movtextenc: account for the fallback font name in ftab size
+ vf_xfade: fix the wrap-around of the slide transitions
+ avcodec/h264dec: do not add 0 to the NULL plane pointers when filling a missing field
+ avfilter/vf_geq: free the pixel sums of every plane
+ avcodec/indeo3: check that the VQ descriptor byte lies within the plane data
+ avcodec/v210dec: reject a custom_stride that is not a multiple of 4
+ avcodec/dxa: allocate the decompression buffer zeroed
+ avformat/http: do not send Secure cookies over plain http
+ avformat/http: trim trailing whitespace from cookie attribute names
+ avformat/http: keep cookie attributes that carry no value
+ avformat/http: match cookie domains against IP addresses exactly
+ avformat/http: match cookie paths against the request path behind a proxy
+ avfilter/vf_xfade: fix fadegrays reading b's planes with a's linesize
+ avformat/fifo: fix avf2->pb leak on avformat_write_header() failure
+ avfilter/af_chorus: allocate the modulation table with av_malloc_array
+ avfilter/af_chorus: reject speeds above the sample rate
+ avfilter/af_chorus: require positive speeds
+ avfilter/af_chorus: reject any mismatch between the delays, decays, speeds and depths counts
+ avformat/http: ignore response cookies whose Domain does not cover the host
+ avformat/http: send cookies set without a Domain only back to their host
+ avformat/http: match cookie paths only at a segment boundary
+ avformat/http: match cookie domains only at a label boundary
+ avformat/http: match cookies against the host name, not host:port
+ avcodec/videotoolboxenc: fail when no frame is encoded for extradata
+ avformat/hlsenc: reject hls_enc_key and hls_enc_iv values shorter than 16 bytes
+ avcodec/nellymoserenc: handle trellis implementation failure
+ avcodec/nellymoserenc: refuse exponents that overflow the scale factor shift
+ avcodec/nellymoserenc: check the band exponents for finiteness
+ avcodec/nellymoserenc: widen the trellis search until it covers the table
+ avcodec/nellymoserenc: initialize the trellis table row by row
+ avcodec/nellymoserenc: keep the trellis index below OPT_SIZE
+ avformat/mtv: reject a zero video frame rate
+ avformat/hlsenc: never split a segment on a subtitle packet
+ avformat/hlsenc: skip variants without a segment buffer in the trailer
+ avformat/hlsenc: free the segment buffer when the muxer fails to initialize
+ avformat/hlsenc: clear the freed segment buffer pointer before the init segment error return
+ avfilter/vf_decimate: reject blocks smaller than one chroma sample
+ avformat/genh: check for unsupported interlaved size 1 typ1 THP
+ avcodec/cfhd: reset the allocated band sizes when freeing the buffers
+ avcodec/cfhd: reject header tags after the frame buffer was allocated
+ avcodec/cfhd: check the channel number after every tag
+ avcodec/cook: require the channel mask to cover every subpacket channel
+ avcodec/dvdsubenc: account for the byte alignment of each RLE line
+ avfilter/vf_colorconstancy: free only allocated buffers on setup failure
+ avcodec/hap: do not hide the failure of the chunk table allocation
+ avformat/mov: do not zero a key string before reading it
+ avformat/mov: Allocate the array without clearing before read
+ avfilter/vf_uspp: Fix qpcount
+ avformat/rtpdec: propagate SRTP setup errors to the caller
+ avfilter/vf_histogram: fix thistogram parade scroll overflow
+ avformat/tls_mbedtls: set the expected hostname for numeric hosts
+ libswscale/ppc/yuv2rgb_altivec: Fix heap buffer overflow in yuv2packedX
+ avcodec/vorbisenc: dont assert on non finite input
+ avcodec/rv34: do not copy an unused reference line in the edge emulation
+ avformat/movenc: avoid timescale overflow in synthetic tmcd tracks
+ avutil/encryption_info: reject init info with zero-sized key IDs
+ avformat/sierravmd: require a 6bit palette in the probe
+ avfilter/aiir: reject non-finite parameters
+ avfilter/acrossover: reject non-finite parameters
+ avfilter/aecho: reject non-finite delays and decays
+ avcodec/wavpackenc: handle INT32_MIN samples
+ avcodec/j2kenc: init bitstream after writing SOP
+ avcodec/j2kenc: add buffer size check before flushing
+ avcodec/j2kenc: fix edge case when packet ends on 0xFF
+ avformat/oggdec: check for integer overflow in buf_realloc
+ avfilter/af_afir: clamp initial ir selection
+ avcodec/audiotoolbox: use 64-bit channel masks
+ avformat/fsb: reject truncated thp coefficient extradata
+ avformat/dashenc: free http options on avio_open_dyn_buf failure
+ avformat/http: free cookie parameters on parse failure
+ avcodec/mips/vc1dsp_msa: Fix mspel functions
+ avcodec/bmp: fix misaligned read in 16-bit decoding
+ avcodec/ppc/vp8dsp: store the 16 pixel wide rows at any alignment
+ avformat/wvdec: convert flags to defines
+ avcodec/lcldec: clear what the multithread chunks leave undecoded
+ avfilter/spectrumsynth: negotiate one pixel format for both inputs
+ avformat/gopher: Fix CRLF injection
+ avformat/rtpenc_vc2hq: reject data units larger than the RTP payload buffer
+ avformat/dashdec: reject a negative fragment index
+ avformat/hevc: reject hvcC NAL arrays that overflow the 16-bit count
+ avformat/mpegenc: reject stream counts that overflow the system header
+ avformat/mpegenc: pass buffer size into put_system_header()
+ avutil/hwcontext_opencl: don't fall through between mapping types
+ avcodec/ttaencdsp: Use unsigned to avoid UB
+ avcodec/dolby_e: Add error recovery when parse_mantissas run out of bits
+ avfilter/af_pan: check the id of named input channels before use
+ avformat/rawutils: reject raw RGB frames that do not fit an AVPacket
+ avformat/mov: reject a trun sample count the input cannot hold
+ avcodec/pgssubdec: always give an output rect a palette
+ avcodec/cfhd: reject transform-2 output wider than the plane
+ avformat/rtsp: clear authentication on cross-origin redirects
+ avfilter/af_arnndn: pad the DCT input buffers to the read length
+ doc/nut.texi: point at the latest spec in the git repository
+ avcodec/tiff: reject inflate output shorter than the strip
+ avcodec/rscc: do not leave uninitilized data when the input is too short
+ avcodec/dvbsub_parser: avoid signed overflow in the capacity check
+ avformat/codec2: avoid integer overflow in packet size and duration
+ avcodec/cbs_av1: pad the ITU-T T.35 payload buffer
+ avformat/os_support: fix return value of win32_rename
+ avcodec/screenpresso: reject deflate output shorter than the frame
+ avformat/hls: Enforce protocol checks when opening child playlists
+ avformat/hlsenc: Fix heap buffer overflow in parse_playlist()
+ avfilter/vf_lut3d: do not compute size*size before the size is validated
+ avdevice/android_camera: fix OOB read in metadata parsing
+ avdevice/pulse_audio_dec: validate sample spec before use
+ avformat/concatdec: Check recursion depth
+ avcodec/hevc: Fix integer overflow in WPP entry point range check
+ avformat/ty: don't let the Series2 AC3 trim underflow the packet size
+ avfilter/vf_swaprect: size the temp row buffer for the widest plane
+ avfilter/vf_floodfill: remove unneeded variables
+ avfilter/vf_floodfill: size the point stack for the current frame
+ avfilter/vf_lut3d: compute size2 after the 3DLUTSIZE directive
+ avcodec/tdsc: unref the reference frame before reallocating on size change
+ avcodec/cavsdec: reject invalid start-code bitreader sizes
+ avcodec/libcodec2: reject packet sample counts that overflow int
+ avcodec/vorbisdec: skip the MDCT for unused channels
+ avcodec/exr: bound total decoded pixels by max_pixels
+ avcodec/mjpegdec: reject flipping of bayer images
+ avcodec/tdsc: reject out-of-frame cursor position
+ avformat/spdif: fix reading past the buffer when probing AAC in IEC 61937
+ avformat/dashdec: check fragment_timescale before division in refresh_manifest
+ avformat/dashdec: fix integer truncation in calc_max_seg_no()
+ avformat/dashdec: check NULL pointer before use str_end_offset
+ avformat/dashdec: check NULL pointer of av_strtok value before use it
+ avfilter/vf_v360: reject dimensions too small for the projection
+ avcodec/lzf: pad the decompressed buffer
+ avformat/iff: reject invalid data_size in ANIM
+ avformat/hls: reject Master Playlist tags in a Media Playlist
+ swscale/output: avoid signed overflow in yuv2rgb_write_full luma scaling
+ avformat/wavdec: fix integer overflow in W64 chunk size check
+ avcodec/nvdec: don't double free the fdd-owned context on the sep_ref error path
+ avcodec/mace: reject sample counts that overflow int
+ avcodec/adx: sync decoder channel state on NEW_EXTRADATA
+ avformat/vobsub: reuse subtitle streams and bound the stream count
+ avformat/rtpdec_asf: reject ASF objects smaller than their header
+ avformat/spdifenc: bound DTS core_size against the packet size in the HD path
+ avfilter/boxblur: reject pixel formats deeper than 16 bits
+ avformat/movenc: free sgpd_entries on the roll-distance error path
+ avfilter/vf_removelogo: free the whole mask on allocation failure
+ tests/checkasm/llviddsp: fix add_left_pred_int16 buffer compare size
+ avcodec/rasc: Check that 32-bit DLTA accesses stay within the row
+ fftools/ffmpeg: disable stdin interaction when fd 0 is closed
+ avcodec: Align bayer pixel formats to 2x2
+ avcodec/mpeg4videodec: Copy studio_profile in frame-thread context update
+ avfilter/vf_vif: Fix out of array access with small dimensions
+ avcodec/nellymoserdec: Check block count to avoid integer overflow
+ avformat/hlsplaylist: fix byte offsets for single_file+iframes_only
+ configure/x86: split 7-register check from EBP availability
+ avcodec/opus/enc_psy: init intensity_stereo for silent frames
+ configure: set -mpreferred-stack-boundary=4 for Windows 32-bit targets
+ avformat/hls: disable http_persistent/http_multiple with custom io_open
+ avcodec/exr: check rle() return value in rle_uncompress()
+ avformat/wavdec: fix unchecked avio_read in w64_read_header
+ avfilter/scale_eval: reject non-positive output dimensions
+ avfilter/vidstabtransform: always use in-place transform path
+ avcodec/sbcenc: Don't output uninitialized data
+ avcodec/x86/sbcdsp: Fix calculating four-subbands stereo scalefactors
+ swscale/unscaled: fix planarCopyWrapper for float formats with same endianness
+ avutil/mem_internal: local align should always work
+ configure: arm: Don't add -march= to the compiler if no preference was passed
+ avfilter/vf_convolution: don't assume frame is multiple of 16 pixels wide
+ avformat/mov: don't leak on realloc failure
+ avcodec/h264_direct: await both fields of a colocated field pair
+ avcodec/h264_direct: move check before loading things
+ doc/t2h: Support texinfo 7.1 and 7.2 pretest
+
 version 4.4.8:
  avfilter: use ff_slice_pos() for per-slice boundary computation
  configure: Disable linker warnings for common symbols
