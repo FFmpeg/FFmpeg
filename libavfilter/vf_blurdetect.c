@@ -114,7 +114,10 @@ static int blurdetect_config_input(AVFilterLink *inlink)
     s->filterbuf  = av_malloc(bufsize);
     s->gradients  = av_calloc(bufsize, sizeof(*s->gradients));
     s->directions = av_malloc(bufsize);
-    s->blks       = av_calloc((inlink->w / s->block_width) * (inlink->h / s->block_height),
+    s->blks       = av_calloc(FFMAX(inlink->w / s->block_width,
+                                    AV_CEIL_RSHIFT(inlink->w, s->hsub) / AV_CEIL_RSHIFT(s->block_width, s->hsub)) *
+                              FFMAX(inlink->h / s->block_height,
+                                    AV_CEIL_RSHIFT(inlink->h, s->vsub) / AV_CEIL_RSHIFT(s->block_height, s->vsub)),
                               sizeof(*s->blks));
 
     if (!s->tmpbuf || !s->filterbuf || !s->gradients || !s->directions || !s->blks)
