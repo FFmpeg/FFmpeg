@@ -1,0 +1,11 @@
+f0dad47c0318afde30ba53ffe5ea55d9 *tests/data/fate/mpegts-dra-plus-remux.mpegts
+1128 tests/data/fate/mpegts-dra-plus-remux.mpegts
+#tb 0: 1/90000
+#media_type 0: audio
+#codec_id 0: dra
+#sample_rate 0: 48000
+#channel_layout_name 0: mono
+0,          0,          0,     3840,      160, 0x46fd4f1c, S=1, MPEGTS Stream ID,        1, 0x00bd00bd
+0,       3840,       3840,     3840,      160, 0xcdd45338, S=1, MPEGTS Stream ID,        1, 0x00bd00bd
+0,       7680,       7680,     3840,      160, 0x712a52af, S=1, MPEGTS Stream ID,        1, 0x00bd00bd
+stream|codec_name=dra|codec_tag_string=DRA1

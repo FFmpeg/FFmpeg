@@ -36,6 +36,26 @@ fate-mpegts-dra-demux: CMD = probe -v error -of compact -select_streams i:0x28a 
     -show_entries packet=pts,dts,duration,size,data_hash:stream=codec_name,codec_tag_string,sample_rate,channels,id,time_base \
     $(TARGET_SAMPLES)/dra/shanghai-522-dra.ts
 
+# Probe the radio excerpt on an unregistered private PID.
+FATE_MPEGTS_FFMPEG_FFPROBE-$(call DEMMUX, DATA DRA MPEGTS, MPEGTS, PIPE_PROTOCOL) += fate-mpegts-dra-probe-private-frames
+fate-mpegts-dra-probe-private-frames: CMD = ffmpeg -v error -f data -i $(TARGET_SAMPLES)/dra/cdr-02bf.dra \
+    -map 0:d -c copy -f mpegts pipe:1 | \
+    probe -v error -f mpegts -of compact -show_data_hash sha256 -show_entries stream=codec_name:packet=size,duration,data_hash pipe:
+
+# Start and end on DRA+ frame boundaries. The second apparent header
+# straddles a TS packet boundary. Only the middle PES is complete.
+FATE_MPEGTS_FFMPEG_FFPROBE-$(call DEMMUX, DRA MPEGTS, MPEGTS, PIPE_PROTOCOL) += fate-mpegts-dra-recovery-probe
+fate-mpegts-dra-recovery-probe: CMD = ffmpeg -v error -stream_loop 1 -f dra -i $(TARGET_SAMPLES)/dra/cdr-02bf.dra \
+    -bitexact -c copy -pes_payload_size 320 -pat_period 0.001 -f mpegts pipe:1 | \
+    dd bs=1 skip=590 count=1664 2>/dev/null | \
+    probe -v error -of compact -show_data_hash sha256 -show_entries packet=size,data_hash:format=format_name pipe:
+
+# The clip starts after the SBR configuration. The parser identifies the
+# doubled rate. The PMT carries the mono core rate and channel count.
+FATE_MPEGTS_FFMPEG_FFPROBE-$(call REMUX, MPEGTS, DRA_DEMUXER DRA_PARSER) += fate-mpegts-dra-plus-remux
+fate-mpegts-dra-plus-remux: CMD = stream_remux dra $(TARGET_SAMPLES)/dra/cdr-02bf.dra "" mpegts \
+    "" "" "-c:a copy" "-show_entries stream=codec_name,codec_tag_string -of compact"
+
 FATE_MPEGTS_FFMPEG_FFPROBE-$(call REMUX, MPEGTS, DRA_PARSER) += fate-mpegts-dra-remux
 fate-mpegts-dra-remux: CMD = stream_remux mpegts $(TARGET_SAMPLES)/dra/shanghai-522-dra.ts "" mpegts \
     "-map 0:a:0" "" "-c:a copy" "-show_entries stream=codec_name,codec_tag_string -of compact"

@@ -122,6 +122,10 @@ fate-lavf-flv: CMP =
 fate-api-seek: CMD = run $(APITESTSDIR)/api-seek-test$(EXESUF) $(TARGET_PATH)/tests/data/lavf/lavf.flv 0 720
 fate-api-seek: CMP = null
 
+FATE_API-$(CONFIG_MPEGTS_MUXER) += fate-api-mpegts-dra
+fate-api-mpegts-dra: $(APITESTSDIR)/api-mpegts-dra-test$(EXESUF)
+fate-api-mpegts-dra: CMD = run $(APITESTSDIR)/api-mpegts-dra-test$(EXESUF)
+
 FATE_API-$(call ALLYES, MP4_MUXER ISMV_MUXER) += fate-api-movenc
 fate-api-movenc: $(APITESTSDIR)/api-movenc-test$(EXESUF)
 fate-api-movenc: CMD = run $(APITESTSDIR)/api-movenc-test$(EXESUF)
