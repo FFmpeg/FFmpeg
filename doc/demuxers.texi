@@ -305,6 +305,13 @@ Dictionary of 16-byte key ID => 16-byte key, both in hex, to decrypt files encry
 
 @end table
 
+@section dra
+
+Read raw Dynamic Resolution Adaptation audio (GB/T 22726-2008) and DRA+
+(GD/J 058-2014). If automatic detection fails for a raw recording that
+starts mid-frame or contains damaged frames, use @code{-f dra}. A
+@file{.dra} extension also helps identify raw audio.
+
 @section dv
 
 When copying a DVCPRO50 recording whose second stereo pair starts late,

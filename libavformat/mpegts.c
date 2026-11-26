@@ -52,9 +52,6 @@
  * synchronization is lost */
 #define MAX_RESYNC_SIZE 65536
 
-/* payload of a TS packet which carries no adaptation field */
-#define TS_PAYLOAD_SIZE (TS_PACKET_SIZE - 4)
-
 #define MAX_MP4_DESCR_COUNT 16
 
 #define MOD_UNLIKELY(modulus, dividend, divisor, prev_dividend)                \

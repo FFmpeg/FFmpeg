@@ -28,6 +28,8 @@
 #define TS_DVHS_PACKET_SIZE 192
 #define TS_PACKET_SIZE 188
 #define TS_MAX_PACKET_SIZE 204
+/* Payload of a TS packet without an adaptation field. */
+#define TS_PAYLOAD_SIZE (TS_PACKET_SIZE - 4)
 
 #define NB_PID_MAX 8192
 #define USUAL_SECTION_SIZE 1024 /* except EIT which is limited to 4096 */
