@@ -373,28 +373,43 @@ static unsigned ogg_bitexact_serial(const OGGStreamContext *oggstream, unsigned 
     return crc;
 }
 
-static int ogg_serial_in_use(AVFormatContext *s, int nb_streams, unsigned serial_num)
+static int ogg_serial_in_use(AVFormatContext *s, const AVStream *st, unsigned serial_num)
 {
-    for (int i = 0; i < nb_streams; i++) {
+    for (int i = 0; i < s->nb_streams; i++) {
         const OGGStreamContext *oggstream = s->streams[i]->priv_data;
-        if (oggstream->serial_num == serial_num)
+        if (s->streams[i] != st && oggstream && oggstream->serial_num == serial_num)
             return 1;
     }
     return 0;
+}
+
+static void ogg_set_serial(AVFormatContext *s, AVStream *st)
+{
+    OGGContext *ogg = s->priv_data;
+    OGGStreamContext *oggstream = st->priv_data;
+    unsigned serial_num;
+
+    if (s->flags & AVFMT_FLAG_BITEXACT && ogg->serial_offset >= 0)
+        serial_num = st->index + ogg->serial_offset;
+    else if (s->flags & AVFMT_FLAG_BITEXACT)
+        serial_num = ogg_bitexact_serial(oggstream, st->index);
+    else
+        serial_num = av_get_random_seed();
+    while (ogg_serial_in_use(s, st, serial_num))
+        serial_num = s->flags & AVFMT_FLAG_BITEXACT ? serial_num + 1
+                                                    : av_get_random_seed();
+    oggstream->serial_num = serial_num;
 }
 
 // This function can be used on an initialized context to reinitialize the
 // streams.
 static int ogg_init(AVFormatContext *s)
 {
-    OGGContext *ogg = s->priv_data;
     OGGStreamContext *oggstream = NULL;
     int i;
 
     for (i = 0; i < s->nb_streams; i++) {
         AVStream *st = s->streams[i];
-        unsigned serial_num;
-
         const OGGMuxerMapping *mapping = ogg_find_mapping(st->codecpar->codec_id);
         int err;
 
@@ -438,16 +453,7 @@ static int ogg_init(AVFormatContext *s)
         if (err < 0)
             return err;
 
-        if (s->flags & AVFMT_FLAG_BITEXACT && ogg->serial_offset >= 0)
-            serial_num = i + ogg->serial_offset;
-        else if (s->flags & AVFMT_FLAG_BITEXACT)
-            serial_num = ogg_bitexact_serial(oggstream, i);
-        else
-            serial_num = av_get_random_seed();
-        while (ogg_serial_in_use(s, i, serial_num))
-            serial_num = s->flags & AVFMT_FLAG_BITEXACT ? serial_num + 1
-                                                        : av_get_random_seed();
-        oggstream->serial_num = serial_num;
+        ogg_set_serial(s, st);
     }
 
     return 0;
