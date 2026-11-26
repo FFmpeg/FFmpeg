@@ -92,6 +92,10 @@ FATE_FILTER_PALETTEUSE-$(call FILTERDEMDEC, PALETTEUSE SCALE, MATROSKA IMAGE2, H
 fate-filter-paletteuse: $(FATE_FILTER_PALETTEUSE-yes)
 FATE_FILTER_SAMPLES-yes += $(FATE_FILTER_PALETTEUSE-yes)
 
+FATE_MORPHO_WIDE := $(addprefix fate-filter-morpho-, erode-0 erode-320 dilate-0 dilate-320)
+FATE_FILTER-$(call FILTERFRAMECRC, MORPHO TESTSRC2 COLOR FORMAT PAD) += $(FATE_MORPHO_WIDE)
+$(FATE_MORPHO_WIDE): CMD = framecrc -lavfi "testsrc2=s=64x48:r=1:d=1,format=gray[m];color=white:s=320x5:r=1:d=1,format=gray,pad=640:5:$(word 5, $(subst -, ,$(@)))[s];[m][s]morpho=mode=$(word 4, $(subst -, ,$(@)))"
+
 FATE_FILTER-$(call FILTERFRAMECRC, LIFE, LAVFI_INDEV) += fate-filter-lavd-life
 fate-filter-lavd-life: CMD = framecrc -f lavfi -i life=s=40x40:r=5:seed=42:mold=64:ratio=0.1:death_color=red:life_color=green -t 2
 
