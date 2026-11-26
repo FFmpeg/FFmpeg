@@ -104,15 +104,17 @@ static int process_frame(FFFrameSync *fs)
         av_frame_copy_props(out, base);
 
         for (p = 0; p < s->nb_planes; p++) {
+            const int bytewidth = s->width[p] << (s->depth > 8);
+
             if (!((1 << p) & s->planes)) {
                 av_image_copy_plane(out->data[p], out->linesize[p], base->data[p], base->linesize[p],
-                                    s->width[p], s->height[p]);
+                                    bytewidth, s->height[p]);
                 continue;
             } else {
                 int y;
 
                 for (y = 0; y < s->height[p]; y++) {
-                    memset(out->data[p] + y * out->linesize[p], 0, s->width[p]);
+                    memset(out->data[p] + y * out->linesize[p], 0, bytewidth);
                 }
             }
 
