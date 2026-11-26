@@ -64,6 +64,8 @@ typedef struct MpegTSSection {
 
 typedef struct MpegTSService {
     MpegTSSection pmt; /* MPEG-2 PMT table context */
+    int pmt_version;
+    int pmt_dirty;
     int sid;           /* service ID */
     uint8_t name[256];
     uint8_t provider_name[256];
@@ -525,6 +527,18 @@ static int get_m2ts_stream_type(AVFormatContext *s, AVStream *st)
     return stream_type;
 }
 
+static int service_has_stream(const MpegTSService *service, unsigned index)
+{
+    const AVProgram *program = service->program;
+
+    if (!program)
+        return 1;
+    for (unsigned i = 0; i < program->nb_stream_indexes; i++)
+        if (program->stream_index[i] == index)
+            return 1;
+    return 0;
+}
+
 static int mpegts_write_pmt(AVFormatContext *s, MpegTSService *service)
 {
     MpegTSWrite *ts = s->priv_data;
@@ -559,19 +573,8 @@ static int mpegts_write_pmt(AVFormatContext *s, MpegTSService *service)
         const char *language = lang && strlen(lang->value) >= 3 ? lang->value : default_language;
         enum AVCodecID codec_id = st->codecpar->codec_id;
 
-        if (s->nb_programs) {
-            int k, found = 0;
-            AVProgram *program = service->program;
-
-            for (k = 0; k < program->nb_stream_indexes; k++)
-                if (program->stream_index[k] == i) {
-                    found = 1;
-                    break;
-                }
-
-            if (!found)
-                continue;
-        }
+        if (!service_has_stream(service, i))
+            continue;
 
         if (q - data > SECTION_LENGTH - 32) {
             err = 1;
@@ -898,7 +901,11 @@ static int mpegts_write_pmt(AVFormatContext *s, MpegTSService *service)
                "Try reducing the number of languages in the audio streams "
                "or the total number of streams.\n", i);
 
-    mpegts_write_section1(&service->pmt, PMT_TID, service->sid, ts->tables_version, 0, 0,
+    if (service->pmt_dirty) {
+        service->pmt_version = (service->pmt_version + 1) & 31;
+        service->pmt_dirty = 0;
+    }
+    mpegts_write_section1(&service->pmt, PMT_TID, service->sid, service->pmt_version, 0, 0,
                           data, q - data);
     return 0;
 }
@@ -1066,6 +1073,7 @@ static MpegTSService *mpegts_add_service(AVFormatContext *s, int sid,
     service = av_mallocz(sizeof(MpegTSService));
     if (!service)
         return NULL;
+    service->pmt_version   = ts->tables_version;
     service->pmt.pid       = ts->pmt_start_pid + ts->nb_services;
     service->sid           = sid;
     service->pcr_pid       = 0x1fff;
@@ -1615,7 +1623,7 @@ static void mpegts_write_pes(AVFormatContext *s, AVStream *st,
         force_pat = 1;
     }
 
-    if (ts->flags & MPEGTS_FLAG_REEMIT_PAT_PMT) {
+    if (payload_size > 0 && (ts->flags & MPEGTS_FLAG_REEMIT_PAT_PMT)) {
         force_pat = 1;
         force_sdt = 1;
         force_nit = 1;
