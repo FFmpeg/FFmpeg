@@ -30,6 +30,7 @@
  * @author Thilo Borgmann <thilo.borgmann _at_ mail.de>
  */
 
+#include "libavutil/imgutils.h"
 #include "libavutil/mem.h"
 #include "libavutil/opt.h"
 #include "libavutil/pixdesc.h"
@@ -97,8 +98,13 @@ static int blurdetect_config_input(AVFilterLink *inlink)
 {
     AVFilterContext *ctx = inlink->dst;
     BLRContext      *s   = ctx->priv;
-    const int bufsize    = inlink->w * inlink->h;
     const AVPixFmtDescriptor *pix_desc;
+    int bufsize;
+    int ret = av_image_check_size2(inlink->w, inlink->h, INT64_MAX, inlink->format, 0, ctx);
+
+    if (ret < 0)
+        return ret;
+    bufsize = inlink->w * inlink->h;
 
     pix_desc = av_pix_fmt_desc_get(inlink->format);
     s->hsub = pix_desc->log2_chroma_w;
