@@ -302,8 +302,9 @@ static void unquant_block(int16_t *block, int q, uint8_t *quant_matrix)
         int val  = (uint16_t)block[i];
         int sign = val & 1;
 
-        block[i] = (((val >> 1) ^ -sign) * q * quant_matrix[i] >> 4)
-                   + sign;
+        /* Scale the magnitude before restoring the sign. */
+        val = (((val + 1) >> 1) * q * quant_matrix[i]) >> 4;
+        block[i] = (val ^ -sign) + sign;
     }
 }
 
@@ -449,8 +450,10 @@ static av_cold int aic_decode_init(AVCodecContext *avctx)
 
     ff_idctdsp_init(&ctx->idsp, avctx);
 
+    /* The matrix is stored transposed relative to the coefficient layout. */
     for (i = 0; i < 64; i++)
-        ctx->quant_matrix[ctx->idsp.idct_permutation[i]] = aic_quant_matrix[i];
+        ctx->quant_matrix[ctx->idsp.idct_permutation[i]] =
+            aic_quant_matrix[((i & 7) << 3) | (i >> 3)];
 
     ctx->mb_width  = FFALIGN(avctx->width,  16) >> 4;
     ctx->mb_height = FFALIGN(avctx->height, 16) >> 4;
