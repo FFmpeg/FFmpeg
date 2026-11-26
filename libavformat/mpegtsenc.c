@@ -256,6 +256,7 @@ typedef struct MpegTSWriteStream {
     int cc;
     int discontinuity;
     int payload_size;
+    int payload_capacity;
     int first_timestamp_checked; ///< first pts/dts check needed
     int prev_payload_key;
     int64_t payload_pts;
@@ -1249,7 +1250,8 @@ static int mpegts_init(AVFormatContext *s)
 
         avpriv_set_pts_info(st, 33, 1, 90000);
 
-        ts_st->payload = av_mallocz(ts->pes_payload_size);
+        ts_st->payload_capacity = ts->pes_payload_size;
+        ts_st->payload = av_mallocz(ts_st->payload_capacity);
         if (!ts_st->payload) {
             return AVERROR(ENOMEM);
         }
@@ -1900,6 +1902,19 @@ static void mpegts_write_pes(AVFormatContext *s, AVStream *st,
     ts_st->prev_payload_key = key;
 }
 
+static void flush_audio_payload(AVFormatContext *s, AVStream *st, int stream_id)
+{
+    MpegTSWriteStream *ts_st = st->priv_data;
+
+    if (ts_st->payload_size) {
+        mpegts_write_pes(s, st, ts_st->payload, ts_st->payload_size,
+                         ts_st->payload_pts, ts_st->payload_dts,
+                         ts_st->payload_flags & AV_PKT_FLAG_KEY, stream_id);
+        ts_st->payload_size = 0;
+        ts_st->opus_queued_samples = 0;
+    }
+}
+
 static int check_h26x_startcode(AVFormatContext *s, const AVStream *st, const AVPacket *pkt, const char *codec)
 {
     if (pkt->size < 5 || AV_RB32(pkt->data) != 0x0000001 && AV_RB24(pkt->data) != 0x000001) {
@@ -2340,18 +2355,13 @@ static int mpegts_write_packet_internal(AVFormatContext *s, AVPacket *pkt)
         return 0;
     }
 
-    if (ts_st->payload_size && (ts_st->payload_size + size > ts->pes_payload_size ||
+    if (ts_st->payload_size && (size > ts_st->payload_capacity - ts_st->payload_size ||
         (dts != AV_NOPTS_VALUE && ts_st->payload_dts != AV_NOPTS_VALUE &&
          dts - ts_st->payload_dts >= max_audio_delay) ||
-        ts_st->opus_queued_samples + opus_samples >= 5760 /* 120ms */)) {
-        mpegts_write_pes(s, st, ts_st->payload, ts_st->payload_size,
-                         ts_st->payload_pts, ts_st->payload_dts,
-                         ts_st->payload_flags & AV_PKT_FLAG_KEY, stream_id);
-        ts_st->payload_size = 0;
-        ts_st->opus_queued_samples = 0;
-    }
+        ts_st->opus_queued_samples + opus_samples >= 5760 /* 120ms */))
+        flush_audio_payload(s, st, stream_id);
 
-    if (st->codecpar->codec_type != AVMEDIA_TYPE_AUDIO || size > ts->pes_payload_size) {
+    if (st->codecpar->codec_type != AVMEDIA_TYPE_AUDIO || size > ts_st->payload_capacity) {
         av_assert0(!ts_st->payload_size);
         // for video and subtitle, write a single pes packet
         mpegts_write_pes(s, st, buf, size, pts, dts,
@@ -2382,17 +2392,8 @@ static void mpegts_write_flush(AVFormatContext *s)
     int i;
 
     /* flush current packets */
-    for (i = 0; i < s->nb_streams; i++) {
-        AVStream *st = s->streams[i];
-        MpegTSWriteStream *ts_st = st->priv_data;
-        if (ts_st->payload_size > 0) {
-            mpegts_write_pes(s, st, ts_st->payload, ts_st->payload_size,
-                             ts_st->payload_pts, ts_st->payload_dts,
-                             ts_st->payload_flags & AV_PKT_FLAG_KEY, -1);
-            ts_st->payload_size = 0;
-            ts_st->opus_queued_samples = 0;
-        }
-    }
+    for (i = 0; i < s->nb_streams; i++)
+        flush_audio_payload(s, s->streams[i], -1);
 
     if (ts->m2ts_mode) {
         int packets = (avio_tell(s->pb) / (TS_PACKET_SIZE + 4)) % 32;
