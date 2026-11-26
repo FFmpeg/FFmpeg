@@ -28,6 +28,7 @@
 #include <float.h>
 #include <math.h>
 
+#include "libavutil/imgutils.h"
 #include "libavutil/mem.h"
 #include "libavutil/opt.h"
 #include "avfilter.h"
@@ -210,6 +211,10 @@ static int config_props(AVFilterLink *inlink)
     LensfunContext *lensfun = ctx->priv;
     int index;
     float a;
+    int ret = av_image_check_size2(inlink->w, inlink->h, INT64_MAX, inlink->format, 0, ctx);
+
+    if (ret < 0)
+        return ret;
 
     if (!lensfun->modifier) {
         if (lensfun->camera && lensfun->lens) {
