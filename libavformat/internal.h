@@ -23,6 +23,8 @@
 
 #include <stdint.h>
 
+#include "libavcodec/avcodec.h"
+
 #include "packet_internal.h"
 
 #include "avformat.h"
@@ -362,6 +364,10 @@ typedef struct FFStream {
     enum AVStreamParseType need_parsing;
     /** The buffered parser output already had its leading-only skip removed. */
     int parse_skip_filtered;
+    /** Start offset of the oldest packet in the parser's descriptor ring. */
+    int64_t parse_flags_start;
+    /** Parser descriptor slots, followed by the pending frame's flags. */
+    uint8_t parse_flags[AV_PARSER_PTS_NB + 1];
     struct AVCodecParserContext *parser;
 
     /**
