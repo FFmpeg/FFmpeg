@@ -1480,6 +1480,12 @@ fate-filter-refcmp-blockdetect-yuv: CMD = cmp_metadata blockdetect yuv420p 0.015
 FATE_FILTER_CMP_METADATA-$(CONFIG_BLURDETECT_FILTER) += fate-filter-refcmp-blurdetect-yuv
 fate-filter-refcmp-blurdetect-yuv: CMD = cmp_metadata blurdetect yuv420p 0.015
 
+FATE_FILTER_CMP_METADATA-$(CONFIG_BLURDETECT_FILTER) += fate-filter-refcmp-blurdetect-blocks
+fate-filter-refcmp-blurdetect-blocks: CMD = cmp_metadata blurdetect=block_width=75:block_height=50:planes=7 yuv420p 0.015
+
+FATE_FILTER_CMP_METADATA-$(call ALLYES, BLURDETECT_FILTER CROP_FILTER) += fate-filter-refcmp-blurdetect-chroma-blocks
+fate-filter-refcmp-blurdetect-chroma-blocks: CMD = cmp_metadata crop=287:31:0:0:exact=1,blurdetect=block_width=32:block_height=32:planes=6 yuv420p 0.015
+
 FATE_FILTER_CMP_METADATA-$(CONFIG_SITI_FILTER) += fate-filter-refcmp-siti-yuv
 fate-filter-refcmp-siti-yuv: CMD = cmp_metadata siti yuv420p 0.015
 
