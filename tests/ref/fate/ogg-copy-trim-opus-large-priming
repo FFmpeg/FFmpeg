@@ -4,12 +4,12 @@
 #codec_id 0: opus
 #sample_rate 0: 48000
 #channel_layout_name 0: stereo
-0,     -69040,     -69040,      960,      678, 0x2a0146ba, S=1, Skip Samples,       10, 0x12ed01fe
-0,     -68080,     -68080,      960,      345, 0x88bcac2b
-0,     -67120,     -67120,      960,      239, 0x6cf572c4
-0,     -66160,     -66160,      960,      246, 0xd8108289
-0,     -65200,     -65200,      960,      189, 0xfd0962e4
-0,     -64240,     -64240,      960,      191, 0xdd5c5cb2
+0,     -65535,     -65535,      960,      443, 0xc3d7d97c, S=1, Skip Samples,       10, 0x12ed01fe
+0,     -64575,     -64575,      960,      235, 0xb58f6d2f
+0,     -63615,     -63615,      960,      345, 0x88bcac2b
+0,     -62655,     -62655,      960,      239, 0x6cf572c4
+0,     -61695,     -61695,      960,      246, 0xd8108289
+0,     -60735,     -60735,      960,      189, 0xfd0962e4
 streams.stream.0.initial_padding=65535
-streams.stream.0.start_time="N/A"
-decoded copy: 695268 bytes, decoded source: 681248 bytes
+streams.stream.0.start_time="-0.093021"
+decoded copy: 699108 bytes, decoded source: 681248 bytes

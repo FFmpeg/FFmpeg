@@ -620,8 +620,10 @@ static int ogg_buffer_packet(AVFormatContext *s, AVStream *st,
     else
         granule = link_pts + pkt->duration + oggstream->packet_granule_offset;
 
+    /* In the units of ogg_granule_to_timestamp(), which ends the page. */
     if (oggstream->page.start_granule == AV_NOPTS_VALUE)
-        oggstream->page.start_granule = link_pts;
+        oggstream->page.start_granule = oggstream->mapping->packet_granule ? link_pts :
+                                        link_pts + oggstream->packet_granule_offset;
 
     ret = ogg_buffer_data(s, st, pkt->data, pkt->size, granule, 0);
     if (ret < 0)
