@@ -29,7 +29,9 @@ typedef struct LangEntry {
     uint16_t next_equivalent;
 } LangEntry;
 
-static const uint16_t lang_table_counts[] = { 484, 20, 190 };
+enum { ISO639_1_DEPRECATED_COUNT = 6 };
+
+static const uint16_t lang_table_counts[] = { 484, 20, 184 + ISO639_1_DEPRECATED_COUNT };
 static const uint16_t lang_table_offsets[] = { 0, 484, 504 };
 
 static const LangEntry lang_table[] = {
@@ -539,7 +541,7 @@ static const LangEntry lang_table[] = {
     /*0501*/ { "slk",  647 },
     /*0502*/ { "sqi",  652 },
     /*0503*/ { "zho",  686 },
-    /*----- AV_LANG_ISO639_1 entries (190) -----*/
+    /*----- AV_LANG_ISO639_1 entries (184) -----*/
     /*0504*/ { "aa" ,    0 },
     /*0505*/ { "ab" ,    1 },
     /*0506*/ { "ae" ,   33 },
@@ -724,6 +726,7 @@ static const LangEntry lang_table[] = {
     /*0685*/ { "za" ,  478 },
     /*0686*/ { "zh" ,   78 },
     /*0687*/ { "zu" ,  480 },
+    /*----- Deprecated AV_LANG_ISO639_1 entries (6) -----*/
     /*0688*/ { "in" ,  195 }, /* deprecated */
     /*0689*/ { "iw" ,  172 }, /* deprecated */
     /*0690*/ { "ji" ,  472 }, /* deprecated */
@@ -747,12 +750,18 @@ const char *ff_convert_lang_to(const char *lang, enum AVLangCodespace target_cod
     if (target_codespace >= NB_CODESPACES)
         return NULL;
 
-    for (i=0; !entry && i<NB_CODESPACES; i++)
-        entry = bsearch(lang,
-                        lang_table + lang_table_offsets[i],
-                        lang_table_counts[i],
-                        sizeof(LangEntry),
-                        lang_table_compare);
+    for (i = 0; !entry && i < NB_CODESPACES; i++) {
+        const LangEntry *table = lang_table + lang_table_offsets[i];
+        int count = lang_table_counts[i];
+
+        /* The deprecated ISO 639-1 entries follow the sorted main table. */
+        if (i == AV_LANG_ISO639_1)
+            count -= ISO639_1_DEPRECATED_COUNT;
+        entry = bsearch(lang, table, count, sizeof(*table), lang_table_compare);
+        if (!entry && i == AV_LANG_ISO639_1)
+            entry = bsearch(lang, table + count, ISO639_1_DEPRECATED_COUNT,
+                            sizeof(*table), lang_table_compare);
+    }
     if (!entry)
         return NULL;
 
