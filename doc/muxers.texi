@@ -3313,8 +3313,9 @@ Set the first PID for elementary streams. Default is @code{0x0100}, minimum is
 where the elementary stream PIDs are fixed.
 
 @item mpegts_m2ts_mode @var{boolean}
-Enable m2ts mode if set to @code{1}. Default value is @code{-1} which
-disables m2ts mode.
+Set to @code{1} to enable Blu-ray M2TS mode or @code{0} to disable it.
+The default @code{-1} enables this mode only for output filenames with
+the @file{.m2ts} extension.
 
 @item muxrate @var{integer}
 Set a constant muxrate. Default is VBR.

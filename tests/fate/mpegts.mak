@@ -36,6 +36,10 @@ fate-mpegts-dra-demux: CMD = probe -v error -of compact -select_streams i:0x28a 
     -show_entries packet=pts,dts,duration,size,data_hash:stream=codec_name,codec_tag_string,sample_rate,channels,id,time_base \
     $(TARGET_SAMPLES)/dra/shanghai-522-dra.ts
 
+FATE_MPEGTS_FFMPEG_FFPROBE-$(call REMUX, MPEGTS, DRA_PARSER) += fate-mpegts-dra-remux
+fate-mpegts-dra-remux: CMD = stream_remux mpegts $(TARGET_SAMPLES)/dra/shanghai-522-dra.ts "" mpegts \
+    "-map 0:a:0" "" "-c:a copy" "-show_entries stream=codec_name,codec_tag_string -of compact"
+
 FATE_MPEGTS_PROBE-$(call DEMDEC, MPEGTS, HEVC, LOAS_DEMUXER) += fate-mpegts-probe-program-compact
 fate-mpegts-probe-program-compact: SRC = $(TARGET_SAMPLES)/mpegts/loewe.ts
 fate-mpegts-probe-program-compact: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -v 0 -bitexact -of compact \

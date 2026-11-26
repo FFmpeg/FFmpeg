@@ -1,0 +1,20 @@
+08593c33072d1921fe49aafaac3e71c3 *tests/data/fate/mpegts-dra-remux.mpegts
+5264 tests/data/fate/mpegts-dra-remux.mpegts
+#tb 0: 1/90000
+#media_type 0: audio
+#codec_id 0: dra
+#sample_rate 0: 48000
+#channel_layout_name 0: stereo
+0,          0,          0,     1920,      340, 0x9286b363, S=1, MPEGTS Stream ID,        1, 0x00bd00bd
+0,       1920,       1920,     1920,      340, 0xfae6af34, S=1, MPEGTS Stream ID,        1, 0x00bd00bd
+0,       3840,       3840,     1920,      340, 0x0397b143, S=1, MPEGTS Stream ID,        1, 0x00bd00bd
+0,       5760,       5760,     1920,      340, 0xafadbc3a, S=1, MPEGTS Stream ID,        1, 0x00bd00bd
+0,       7680,       7680,     1920,      340, 0x2dadb71e, S=1, MPEGTS Stream ID,        1, 0x00bd00bd
+0,       9600,       9600,     1920,      340, 0x24d9abe4, S=1, MPEGTS Stream ID,        1, 0x00bd00bd
+0,      11520,      11520,     1920,      340, 0x482bb1b4, S=1, MPEGTS Stream ID,        1, 0x00bd00bd
+0,      13440,      13440,     1920,      340, 0x9cc8a1de, S=1, MPEGTS Stream ID,        1, 0x00bd00bd
+0,      15360,      15360,     1920,      340, 0xee5baea5, S=1, MPEGTS Stream ID,        1, 0x00bd00bd
+0,      17280,      17280,     1920,      340, 0x57b1aec4, S=1, MPEGTS Stream ID,        1, 0x00bd00bd
+0,      19200,      19200,     1920,      340, 0x319fb55c, S=1, MPEGTS Stream ID,        1, 0x00bd00bd
+0,      21120,      21120,     1920,      340, 0x561cb117, S=1, MPEGTS Stream ID,        1, 0x00bd00bd
+stream|codec_name=dra|codec_tag_string=DRA1

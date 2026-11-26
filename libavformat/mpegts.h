@@ -233,6 +233,9 @@ https://developer.apple.com/library/archive/documentation/AudioVideo/Conceptual/
 #define SUPPLEMENTARY_AUDIO_DESCRIPTOR 0x06
 #define AC4_DESCRIPTOR 0x15
 
+/* GB/T 22726-2008, Annex C */
+#define DRA_AUDIO_DESCRIPTOR 0xa0
+
 /** see "Dolby Vision Streams Within the MPEG-2 Transport Stream Format"
 https://professional.dolby.com/siteassets/content-creation/dolby-vision-for-content-creators/dolby-vision-bitstreams-in-mpeg-2-transport-stream-multiplex-v1.2.pdf */
 #define DOVI_VIDEO_STREAM_DESCRIPTOR 0xb0
