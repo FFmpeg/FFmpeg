@@ -123,6 +123,8 @@ static int config_input(AVFilterLink *inlink)
     s->pixel_depth = max_pixsteps[0];
     s->width = inlink->w;
     s->height = inlink->h;
+    if (s->width > SIZE_MAX / sizeof(float) / s->height)
+        return AVERROR(ENOMEM);
     pixel_sz = s->pixel_depth == 1 ? sizeof(uint8_t) : sizeof(uint16_t);
     data_sz = s->width * pixel_sz * s->height;
 
