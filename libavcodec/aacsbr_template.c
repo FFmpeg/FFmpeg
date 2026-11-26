@@ -49,11 +49,16 @@ static inline SpectralBandReplication *get_sbr(ChannelElement *ch)
     return &((ExtChannelElement*)ch)->sbr;
 }
 
-av_cold void AAC_RENAME(ff_aac_sbr_init)(void)
+static av_cold void ps_init_once(void)
 {
     static AVOnce init_static_once = AV_ONCE_INIT;
-    ff_aac_sbr_common_init_once();
     ff_thread_once(&init_static_once, AAC_RENAME(ff_ps_init));
+}
+
+av_cold void AAC_RENAME(ff_aac_sbr_init)(void)
+{
+    ff_aac_sbr_common_init_once();
+    ps_init_once();
 }
 
 /** Places SBR in pure upsampling mode. */
@@ -69,17 +74,24 @@ static void sbr_turnoff(SpectralBandReplication *sbr) {
     memset(&sbr->spectrum_params, -1, sizeof(SpectrumParameters));
 }
 
+av_cold void AAC_RENAME(ff_sbr_parse_init)(SpectralBandReplication *sbr,
+                                           void *logctx, int id_aac)
+{
+    ff_aac_sbr_common_init_once();
+    sbr->logctx = logctx;
+    sbr->kx[0] = sbr->kx[1];
+    sbr->id_aac = id_aac;
+    sbr_turnoff(sbr);
+}
+
 av_cold int AAC_RENAME(ff_sbr_ctx_init)(SpectralBandReplication *sbr,
                                         void *logctx, int id_aac)
 {
     int ret;
     float scale;
 
-    AAC_RENAME(ff_aac_sbr_init)();
-    sbr->logctx = logctx;
-    sbr->kx[0] = sbr->kx[1];
-    sbr->id_aac = id_aac;
-    sbr_turnoff(sbr);
+    AAC_RENAME(ff_sbr_parse_init)(sbr, logctx, id_aac);
+    ps_init_once();
     sbr->data[0].synthesis_filterbank_samples_offset = SBR_SYNTHESIS_BUF_SIZE - (1280 - 128);
     sbr->data[1].synthesis_filterbank_samples_offset = SBR_SYNTHESIS_BUF_SIZE - (1280 - 128);
     /* SBR requires samples to be scaled to +/-32768.0 to work correctly.

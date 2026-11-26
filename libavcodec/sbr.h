@@ -232,6 +232,10 @@ extern const VLCElem *ff_aac_sbr_vlc[10];
 
 void ff_aac_sbr_common_init_once(void);
 
+/** Initialize a zeroed SBR context for bitstream parsing. */
+void AAC_RENAME(ff_sbr_parse_init)(SpectralBandReplication *sbr, void *logctx,
+                                   int id_aac);
+
 /** Initialize an SBR context allocated and zeroed by the caller. */
 int AAC_RENAME(ff_sbr_ctx_init)(SpectralBandReplication *sbr, void *logctx,
                                 int id_aac);
