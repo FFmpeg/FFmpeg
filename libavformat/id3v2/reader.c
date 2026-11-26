@@ -361,6 +361,24 @@ end:
 }
 
 /**
+ * Return the ID3v1 genre index of a TCON value that is a number, or a number
+ * in parentheses optionally followed by a refinement, or -1 otherwise.
+ */
+static int tcon_genre_index(const char *str)
+{
+    int paren = *str == '(';
+    char *end;
+    unsigned long genre;
+
+    if (!av_isdigit(str[paren]))
+        return -1;
+    genre = strtoul(str + paren, &end, 10);
+    if (genre > ID3v1_GENRE_MAX || *end != (paren ? ')' : '\0'))
+        return -1;
+    return genre;
+}
+
+/**
  * Parse a text tag.
  */
 static void read_ttag(AVFormatContext *s, AVIOContext *pb, int taglen,
@@ -368,7 +386,7 @@ static void read_ttag(AVFormatContext *s, AVIOContext *pb, int taglen,
 {
     uint8_t *dst;
     int encoding, dict_flags = AV_DICT_DONT_OVERWRITE | AV_DICT_DONT_STRDUP_VAL;
-    unsigned genre;
+    int genre;
 
     if (taglen < 1)
         return;
@@ -381,9 +399,8 @@ static void read_ttag(AVFormatContext *s, AVIOContext *pb, int taglen,
         return;
     }
 
-    if (!(strcmp(key, "TCON") && strcmp(key, "TCO"))                         &&
-        (sscanf(dst, "(%d)", &genre) == 1 || sscanf(dst, "%d", &genre) == 1) &&
-        genre <= ID3v1_GENRE_MAX) {
+    if (!(strcmp(key, "TCON") && strcmp(key, "TCO")) &&
+        (genre = tcon_genre_index(dst)) >= 0) {
         av_freep(&dst);
         dst = av_strdup(ff_id3v1_genre_str[genre]);
     } else if (!(strcmp(key, "TXXX") && strcmp(key, "TXX"))) {

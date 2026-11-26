@@ -152,6 +152,51 @@ FATE_ID3V2_RAW-$(call REMUX, MP3) += fate-id3v2-comm-sort-eng
 fate-id3v2-comm-sort-eng: $(ID3V2_TESTBIN)
 fate-id3v2-comm-sort-eng: CMD = run_with_temp "$(FFMPEG) -nostdin -hide_banner -loglevel error -i $(TARGET_SAMPLES)/id3v2/id3v2_priv.mp3 -map_metadata -1 -c copy -fflags +bitexact -metadata comment-sort-eng=test -f mp3 -y" "$(ID3V2_TESTBIN)" mp3
 
+# a TCON text that only starts with a number is not an ID3v1 genre index
+FATE_ID3V2_RAW-$(call REMUX, MP3) += fate-id3v2-genre-text
+fate-id3v2-genre-text: $(ID3V2_TESTBIN)
+fate-id3v2-genre-text: CMD = run_with_temp "$(FFMPEG) -nostdin -hide_banner -loglevel error -i $(TARGET_SAMPLES)/id3v2/id3v2_priv.mp3 -map_metadata -1 -c copy -fflags +bitexact -metadata genre=80s -f mp3 -y" "$(ID3V2_TESTBIN)" mp3
+
+# a TCON text in parentheses that is not a number is not an ID3v1 genre index
+FATE_ID3V2_RAW-$(call REMUX, MP3) += fate-id3v2-genre-text-paren
+fate-id3v2-genre-text-paren: $(ID3V2_TESTBIN)
+fate-id3v2-genre-text-paren: CMD = run_with_temp "$(FFMPEG) -nostdin -hide_banner -loglevel error -i $(TARGET_SAMPLES)/id3v2/id3v2_priv.mp3 -map_metadata -1 -c copy -fflags +bitexact -metadata genre=(80s) -f mp3 -y" "$(ID3V2_TESTBIN)" mp3
+
+# a TCON number with a sign is not an ID3v1 genre index
+FATE_ID3V2_RAW-$(call REMUX, MP3) += fate-id3v2-genre-text-plus
+fate-id3v2-genre-text-plus: $(ID3V2_TESTBIN)
+fate-id3v2-genre-text-plus: CMD = run_with_temp "$(FFMPEG) -nostdin -hide_banner -loglevel error -i $(TARGET_SAMPLES)/id3v2/id3v2_priv.mp3 -map_metadata -1 -c copy -fflags +bitexact -metadata genre=+17 -f mp3 -y" "$(ID3V2_TESTBIN)" mp3
+
+# a TCON number with a sign is not an ID3v1 genre index
+FATE_ID3V2_RAW-$(call REMUX, MP3) += fate-id3v2-genre-text-minus
+fate-id3v2-genre-text-minus: $(ID3V2_TESTBIN)
+fate-id3v2-genre-text-minus: CMD = run_with_temp "$(FFMPEG) -nostdin -hide_banner -loglevel error -i $(TARGET_SAMPLES)/id3v2/id3v2_priv.mp3 -map_metadata -1 -c copy -fflags +bitexact -metadata genre=-17 -f mp3 -y" "$(ID3V2_TESTBIN)" mp3
+
+# a TCON number above the last ID3v1 genre is not an ID3v1 genre index
+FATE_ID3V2_RAW-$(call REMUX, MP3) += fate-id3v2-genre-text-range
+fate-id3v2-genre-text-range: $(ID3V2_TESTBIN)
+fate-id3v2-genre-text-range: CMD = run_with_temp "$(FFMPEG) -nostdin -hide_banner -loglevel error -i $(TARGET_SAMPLES)/id3v2/id3v2_priv.mp3 -map_metadata -1 -c copy -fflags +bitexact -metadata genre=192 -f mp3 -y" "$(ID3V2_TESTBIN)" mp3
+
+# a TCON number that does not fit in an int is not an ID3v1 genre index
+FATE_ID3V2_RAW-$(call REMUX, MP3) += fate-id3v2-genre-text-large
+fate-id3v2-genre-text-large: $(ID3V2_TESTBIN)
+fate-id3v2-genre-text-large: CMD = run_with_temp "$(FFMPEG) -nostdin -hide_banner -loglevel error -i $(TARGET_SAMPLES)/id3v2/id3v2_priv.mp3 -map_metadata -1 -c copy -fflags +bitexact -metadata genre=4294967313 -f mp3 -y" "$(ID3V2_TESTBIN)" mp3
+
+# a TCON that is a number is an ID3v1 genre index
+FATE_ID3V2_RAW-$(call REMUX, MP3) += fate-id3v2-genre-index
+fate-id3v2-genre-index: $(ID3V2_TESTBIN)
+fate-id3v2-genre-index: CMD = run_with_temp "$(FFMPEG) -nostdin -hide_banner -loglevel error -i $(TARGET_SAMPLES)/id3v2/id3v2_priv.mp3 -map_metadata -1 -c copy -fflags +bitexact -metadata genre=17 -f mp3 -y" "$(ID3V2_TESTBIN)" mp3
+
+# a TCON that is a parenthesized number is an ID3v1 genre index
+FATE_ID3V2_RAW-$(call REMUX, MP3) += fate-id3v2-genre-index-paren
+fate-id3v2-genre-index-paren: $(ID3V2_TESTBIN)
+fate-id3v2-genre-index-paren: CMD = run_with_temp "$(FFMPEG) -nostdin -hide_banner -loglevel error -i $(TARGET_SAMPLES)/id3v2/id3v2_priv.mp3 -map_metadata -1 -c copy -fflags +bitexact -metadata genre=(17) -f mp3 -y" "$(ID3V2_TESTBIN)" mp3
+
+# an ID3v2.3 TCON genre index may be followed by a refinement
+FATE_ID3V2_RAW-$(call REMUX, MP3) += fate-id3v2-genre-index-refinement
+fate-id3v2-genre-index-refinement: $(ID3V2_TESTBIN)
+fate-id3v2-genre-index-refinement: CMD = run_with_temp "$(FFMPEG) -nostdin -hide_banner -loglevel error -i $(TARGET_SAMPLES)/id3v2/id3v2_priv.mp3 -map_metadata -1 -c copy -fflags +bitexact -id3v2_version 3 -metadata genre=(4)Eurodisco -f mp3 -y" "$(ID3V2_TESTBIN)" mp3
+
 FATE_SAMPLES_FFPROBE        += $(FATE_ID3V2_FFPROBE-yes)
 FATE_SAMPLES_FFMPEG         += $(FATE_ID3V2_FFMPEG-yes) $(FATE_ID3V2_RAW-yes)
 FATE_SAMPLES_FFMPEG_FFPROBE += $(FATE_ID3V2_FFMPEG_FFPROBE-yes)
