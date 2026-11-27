@@ -586,9 +586,9 @@ int main(int argc, char **argv)
     av_dict_set(&opts, "movflags", "+frag_custom+delay_moov", 0);
     init(0, 0);
     mux_gops(1);
-    av_write_frame(ctx, NULL); // Force writing the moov
+    check(av_write_frame(ctx, NULL) == 0, "Header flush must leave media pending");
     check(out_size > 0, "No moov written");
-    av_write_frame(ctx, NULL);
+    check(av_write_frame(ctx, NULL) == 1, "Media flush must complete");
     mux_gops(1);
     av_write_frame(ctx, NULL);
     finish();

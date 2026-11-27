@@ -8348,8 +8348,11 @@ static int mov_write_packet(AVFormatContext *s, AVPacket *pkt)
     MOVTrack *trk;
 
     if (!pkt) {
-        mov_flush_fragment(s, 1);
-        return 1;
+        int ret = mov_flush_fragment(s, 1);
+
+        if (ret < 0)
+            return ret;
+        return !(mov->flags & FF_MOV_FLAG_FRAGMENT && mov->mdat_size);
     }
 
     if (s->streams[pkt->stream_index]->codecpar->codec_id == AV_CODEC_ID_TIMED_ID3) {
