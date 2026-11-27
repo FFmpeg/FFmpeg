@@ -47,6 +47,22 @@ $(foreach N,$(FATE_SEGMENT_ALLPARTS),$(eval $(N:%=fate-segment-adts-to-mkv-heade
 fate-segment-adts-to-mkv-header-%: CMD = framecrc -flags +bitexact -i $(TARGET_PATH)/tests/data/$(@:fate-segment-adts-to-mkv-header-%=adts-to-mkv-cated-%).mkv -c copy
 FATE_SEGMENT-$(call FRAMECRC, AAC HLS MATROSKA, AAC, AAC_ADTSTOASC_BSF MATROSKA_MUXER SEGMENT_MUXER) += $(FATE_SEGMENT_SPLIT)
 
-FATE_SAMPLES_FFMPEG += $(FATE_SEGMENT-yes)
+# The first shared-header segment must contain media, not just ftyp and moov.
+tests/data/segment_delay_moov-00.mp4: ffmpeg$(PROGSSUF)$(EXESUF) | tests/data
+	$(M)$(TARGET_EXEC) $(TARGET_PATH)/$< -nostdin -v error -y \
+	    -i $(TARGET_SAMPLES)/gapless/102400samples_qt-lc-aac.m4a \
+	    -frames:a 12 -c:a copy -bitexact -f segment -segment_time 0.1 \
+	    -individual_header_trailer 0 \
+	    -segment_format_options movflags=+delay_moov+default_base_moof+frag_custom \
+	    $(TARGET_PATH)/tests/data/segment_delay_moov-%02d.mp4
 
-fate-segment: $(FATE_SEGMENT-yes)
+FATE_SEGMENT_PROBE-$(call ALLYES, FFMPEG FFPROBE SEGMENT_MUXER MP4_MUXER MOV_DEMUXER FILE_PROTOCOL) += fate-segment-delay-moov
+fate-segment-delay-moov: tests/data/segment_delay_moov-00.mp4
+fate-segment-delay-moov: CLEANFILES = tests/data/segment_delay_moov-*.mp4
+fate-segment-delay-moov: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -v error -count_packets \
+    -show_entries stream=nb_read_packets -of default=nw=1 $(TARGET_PATH)/tests/data/segment_delay_moov-00.mp4
+
+FATE_SAMPLES_FFMPEG += $(FATE_SEGMENT-yes)
+FATE_SAMPLES_FFMPEG_FFPROBE += $(FATE_SEGMENT_PROBE-yes)
+
+fate-segment: $(FATE_SEGMENT-yes) $(FATE_SEGMENT_PROBE-yes)

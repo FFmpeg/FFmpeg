@@ -376,13 +376,19 @@ static int segment_end(AVFormatContext *s, int write_trailer, int is_last)
     if (!oc || !oc->pb)
         return AVERROR(EINVAL);
 
-    av_write_frame(oc, NULL); /* Flush any buffered data (fragmented mp4) */
-    if (write_trailer)
+    ret = av_write_frame(oc, NULL);
+    /* Finish pending media before rotating a shared-header output. */
+    if (ret == 0 && !write_trailer)
+        ret = av_write_frame(oc, NULL);
+    if (ret >= 0 && write_trailer)
         ret = av_write_trailer(oc);
 
-    if (ret < 0)
+    if (ret < 0) {
         av_log(s, AV_LOG_ERROR, "Failure occurred when ending segment '%s'\n",
                oc->url);
+        goto end;
+    }
+    ret = 0;
 
     if (seg->list) {
         if (seg->list_size || seg->list_type == LIST_TYPE_M3U8) {
