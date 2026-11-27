@@ -859,8 +859,11 @@ static int seg_write_header(AVFormatContext *s)
     }
 
     if (!seg->write_header_trailer || seg->header_filename) {
+        /* Write out what the muxer holds of the headers. */
+        ret = av_write_frame(oc, NULL);
+        if (ret < 0)
+            return ret;
         if (seg->header_filename) {
-            av_write_frame(oc, NULL);
             ff_format_io_close(oc, &oc->pb);
         } else {
             close_null_ctxp(&oc->pb);
