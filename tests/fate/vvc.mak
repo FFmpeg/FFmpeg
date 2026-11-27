@@ -49,6 +49,7 @@ $(VVC_TESTS_422_10BIT): SCALE_OPTS := -pix_fmt yuv422p10le -vf scale
 $(VVC_TESTS_444_10BIT): SCALE_OPTS := -pix_fmt yuv444p10le -vf scale
 fate-vvc-conformance-%: CMD = framecrc -c:v vvc -i $(TARGET_SAMPLES)/vvc-conformance/$(subst fate-vvc-conformance-,,$(@)).bit $(SCALE_OPTS)
 fate-vvc-16bit-mc: CMD = framecrc -c:v vvc -i $(TARGET_SAMPLES)/vvc/vvc-16bit-mc-rpc.vvc -pix_fmt yuv420p16le -vf scale -noautoscale
+fate-vvc-16bit-lmcs: CMD = framecrc -c:v vvc -i $(TARGET_SAMPLES)/vvc/vvc-16bit-lmcs.vvc -pix_fmt yuv420p16le -vf scale
 fate-vvc-output-ref: CMD = framecrc -c:v vvc -i $(TARGET_SAMPLES)/vvc/Hierarchical.bit $(SCALE_OPTS)
 fate-vvc-frames-with-ltr: CMD = framecrc -c:v vvc -i $(TARGET_SAMPLES)/vvc/vvc_frames_with_ltr.vvc -pix_fmt yuv420p10le -vf scale
 fate-vvc-wpp-single-slice-pic: CMD = framecrc -c:v vvc -i $(TARGET_SAMPLES)/vvc/wpp-single-slice-pic.vvc -pix_fmt yuv420p10le -vf scale
@@ -65,6 +66,7 @@ FATE_VVC-$(call FRAMECRC, VVC, VVC, VVC_PARSER SCALE_FILTER) +=                 
                                                     $(VVC_TESTS_422_10BIT)        \
                                                     $(VVC_TESTS_444_10BIT)        \
                                                     fate-vvc-16bit-mc             \
+                                                    fate-vvc-16bit-lmcs            \
                                                     fate-vvc-frames-with-ltr      \
                                                     fate-vvc-wpp-single-slice-pic \
                                                     fate-vvc-rpr-weighted-pred    \
