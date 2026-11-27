@@ -1070,28 +1070,14 @@ static bool get_vt_hevc_profile_level(AVCodecContext *avctx,
     return true;
 }
 
-static int get_cv_pixel_format(AVCodecContext* avctx,
-                               enum AVPixelFormat fmt,
-                               enum AVColorRange range,
-                               int* av_pixel_format,
-                               int* range_guessed)
+static uint32_t get_cv_pixel_format(enum AVPixelFormat fmt,
+                                    enum AVColorRange range,
+                                    int *range_guessed)
 {
-    const char *range_name;
-    if (range_guessed) *range_guessed = range != AVCOL_RANGE_MPEG &&
-                                        range != AVCOL_RANGE_JPEG;
+    *range_guessed = range != AVCOL_RANGE_MPEG && range != AVCOL_RANGE_JPEG;
 
     //MPEG range is used when no range is set
-    *av_pixel_format = av_map_videotoolbox_format_from_pixfmt2(fmt, range == AVCOL_RANGE_JPEG);
-    if (*av_pixel_format)
-        return 0;
-
-    range_name = av_color_range_name(range);
-    av_log(avctx, AV_LOG_ERROR,
-        "Could not get pixel format for color format '%s' range '%s'.\n",
-        av_get_pix_fmt_name(fmt),
-        range_name ? range_name : "Unknown");
-
-    return AVERROR(EINVAL);
+    return av_map_videotoolbox_format_from_pixfmt2(fmt, range == AVCOL_RANGE_JPEG);
 }
 
 static void add_color_attr(AVCodecContext *avctx, CFMutableDictionaryRef dict) {
@@ -1123,13 +1109,26 @@ static int create_cv_pixel_buffer_info(AVCodecContext* avctx,
     CFNumberRef width_num = NULL;
     CFNumberRef height_num = NULL;
     CFMutableDictionaryRef pixel_buffer_info = NULL;
-    int cv_color_format;
-    int status = get_cv_pixel_format(avctx,
-                                     avctx->pix_fmt,
-                                     avctx->color_range,
-                                     &cv_color_format,
-                                     NULL);
-    if (status) return status;
+    VTEncContext *vtctx = avctx->priv_data;
+    int range_guessed;
+    int cv_color_format = get_cv_pixel_format(avctx->pix_fmt,
+                                              avctx->color_range,
+                                              &range_guessed);
+
+    if (!cv_color_format) {
+        const char *range_name = av_color_range_name(avctx->color_range);
+        av_log(avctx, AV_LOG_ERROR,
+               "Could not get pixel format for color format '%s' range '%s'.\n",
+               av_get_pix_fmt_name(avctx->pix_fmt),
+               range_name ? range_name : "Unknown");
+        return AVERROR(EINVAL);
+    }
+
+    if (range_guessed && !vtctx->warned_color_range) {
+        vtctx->warned_color_range = true;
+        av_log(avctx, AV_LOG_WARNING, "Color range not set for %s. Using MPEG range.\n",
+               av_get_pix_fmt_name(avctx->pix_fmt));
+    }
 
     pixel_buffer_info = CFDictionaryCreateMutable(
                             kCFAllocatorDefault,
@@ -2468,22 +2467,6 @@ static int create_cv_pixel_buffer(AVCodecContext   *avctx,
         }
 
         return 0;
-    }
-
-    int range_guessed;
-    status = get_cv_pixel_format(avctx, frame->format, avctx->color_range,
-                                 &(int) {0}, &range_guessed);
-    if (status) {
-        av_log(avctx, AV_LOG_ERROR, "Cannot convert format %d color_range %d: %d\n",
-            frame->format, frame->color_range, status);
-        return status;
-    }
-    if (range_guessed) {
-        if (!vtctx->warned_color_range) {
-            vtctx->warned_color_range = true;
-            av_log(avctx, AV_LOG_WARNING, "Color range not set for %s. Using MPEG range.\n",
-                   av_get_pix_fmt_name(frame->format));
-        }
     }
 
     pix_buf_pool = VTCompressionSessionGetPixelBufferPool(vtctx->session);
