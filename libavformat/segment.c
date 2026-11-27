@@ -864,7 +864,9 @@ static int seg_write_header(AVFormatContext *s)
         if (ret < 0)
             return ret;
         if (seg->header_filename) {
-            ff_format_io_close(oc, &oc->pb);
+            ret = ff_format_io_close(oc, &oc->pb);
+            if (ret < 0)
+                return ret;
         } else {
             close_null_ctxp(&oc->pb);
             seg->is_nullctx = 0;
