@@ -354,7 +354,8 @@ static int vorbis_check_packet_order(AVFormatContext *s,
 static int64_t vorbis_page_start_pts(struct ogg_stream *os,
                                      struct oggvorbis_private *priv)
 {
-    int page_duration = os->pduration, flags = 0;
+    int64_t page_duration = os->pduration;
+    int flags = 0;
     uint8_t *last_pkt = os->buf + os->pstart + os->psize;
     uint8_t *next_pkt = last_pkt;
 
