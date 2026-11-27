@@ -1074,10 +1074,17 @@ static uint32_t get_cv_pixel_format(enum AVPixelFormat fmt,
                                     enum AVColorRange range,
                                     int *range_guessed)
 {
-    *range_guessed = range != AVCOL_RANGE_MPEG && range != AVCOL_RANGE_JPEG;
+    uint32_t video_range, full_range;
 
-    //MPEG range is used when no range is set
-    return av_map_videotoolbox_format_from_pixfmt2(fmt, range == AVCOL_RANGE_JPEG);
+    *range_guessed = 0;
+    if (range == AVCOL_RANGE_MPEG || range == AVCOL_RANGE_JPEG)
+        return av_map_videotoolbox_format_from_pixfmt2(fmt, range == AVCOL_RANGE_JPEG);
+
+    //MPEG range is used when no range is set, unless the format has none
+    video_range = av_map_videotoolbox_format_from_pixfmt2(fmt, false);
+    full_range  = av_map_videotoolbox_format_from_pixfmt2(fmt, true);
+    *range_guessed = video_range && full_range;
+    return video_range ? video_range : full_range;
 }
 
 static void add_color_attr(AVCodecContext *avctx, CFMutableDictionaryRef dict) {
