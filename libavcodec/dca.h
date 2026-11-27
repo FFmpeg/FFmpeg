@@ -34,6 +34,7 @@
 #include "get_bits.h"
 
 #define DCA_CORE_FRAME_HEADER_SIZE      18
+#define DCA_PCMBLOCK_SAMPLES            32
 
 enum DCAParseError {
     DCA_PARSE_ERROR_SYNC_WORD       = -1,

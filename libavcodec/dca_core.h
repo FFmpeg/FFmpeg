@@ -41,7 +41,6 @@
 #define DCA_SUBBANDS_X96        64
 #define DCA_SUBFRAMES           16
 #define DCA_SUBBAND_SAMPLES     8
-#define DCA_PCMBLOCK_SAMPLES    32
 #define DCA_LFE_HISTORY         8
 #define DCA_ABITS_MAX           26
 
