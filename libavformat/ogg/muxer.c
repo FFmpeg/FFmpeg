@@ -480,13 +480,14 @@ static int ogg_write_header(AVFormatContext *s)
 
     for (j = 0; j < s->nb_streams; j++) {
         oggstream = s->streams[j]->priv_data;
+        oggstream->page.flags |= 2; // bos
         ret = ogg_buffer_data(s, s->streams[j], oggstream->header[0],
                               oggstream->header_len[0], 0, 1);
         if (ret < 0)
             return ret;
-        oggstream->page.flags |= 2; // bos
-        ret = ogg_buffer_page(s, oggstream);
-        if (ret < 0)
+        /* 255 lacing values end the page within ogg_buffer_data(). */
+        if (oggstream->page.segments_count &&
+            (ret = ogg_buffer_page(s, oggstream)) < 0)
             return ret;
     }
     for (j = 0; j < s->nb_streams; j++) {

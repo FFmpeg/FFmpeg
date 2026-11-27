@@ -36,7 +36,9 @@ static int opus_build_headers(AVCodecParameters *par,
 {
     uint8_t *p;
 
-    if (par->extradata_size < OPUS_HEADER_SIZE)
+    /* The identification header is alone on the first page, which it must
+     * complete. */
+    if (par->extradata_size < OPUS_HEADER_SIZE || par->extradata_size >= MAX_PAGE_SIZE)
         return AVERROR_INVALIDDATA;
 
     /* first packet: Opus header */
