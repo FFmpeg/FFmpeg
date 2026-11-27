@@ -180,9 +180,8 @@ typedef struct MOVFragmentStreamInfo {
     int64_t first_tfra_pts;
     int64_t tfdt_dts;
     int64_t next_trun_dts;
-    // Index of the first sample/trun in the fragment.
+    // Index of the first sample in the fragment.
     int index_base;
-    int index_entry;
     MOVEncryptionIndex *encryption_index;
     int stsd_id; // current fragment stsd_id
 } MOVFragmentStreamInfo;
@@ -257,6 +256,7 @@ typedef struct MOVStreamContext {
     int time_scale;
     int64_t time_offset;  ///< time offset of the edit list entries
     int64_t min_corrected_pts;  ///< minimum Composition time shown by the edits excluding empty edits.
+    int stbl_index_entries; ///< initial index entries, after applying edits
     int current_sample;
     int64_t current_index;
     MOVIndexRange* index_ranges;
@@ -328,6 +328,9 @@ typedef struct MOVStreamContext {
     struct {
         struct AVAESCTR* aes_ctr;
         struct AVAES *aes_ctx;
+        MOVFragmentStreamInfo **sample_frags; ///< fragment of each indexed sample
+        unsigned int sample_frags_allocated_size;
+        int default_is_protected;
         unsigned int per_sample_iv_size;  // Either 0, 8, or 16.
         AVEncryptionInfo *default_encrypted_sample;
         MOVEncryptionIndex *encryption_index;

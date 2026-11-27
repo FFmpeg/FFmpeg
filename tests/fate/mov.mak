@@ -365,12 +365,31 @@ fate-mov-aac-cenc-frag-2tracks: CMD = transcode mp4 $(TARGET_SAMPLES)/aac/al04_4
   "-map 0:a -map 0:a -t 0.2 -c:a copy -movflags +empty_moov+omit_tfhd_offset -frag_interleave 1 -frag_duration 50000 -encryption_scheme cenc-aes-ctr -encryption_key 00112233445566778899aabbccddeeff -encryption_kid 00112233445566778899aabbccddeeff" \
   "-map 0:a -c copy" "" "" "-decryption_key 00112233445566778899aabbccddeeff"
 
-# Fragment headers larger than the non-seekable output buffer.
-FATE_MOV_FFMPEG_SAMPLES-$(call REMUX, MP4 MOV, AAC_DECODER MD5_MUXER PIPE_PROTOCOL) += fate-mov-aac-cenc-pipe
-fate-mov-aac-cenc-pipe: CMD = ffmpeg -bitexact -stream_loop 12 -i $(TARGET_SAMPLES)/aac/al04_44.mp4 \
-  -map 0:a -t 100 -c:a copy -movflags +empty_moov -frag_duration 100000000 \
+# CENC records in both the initial sample table and later fragments, with edits.
+FATE_MOV_FFMPEG_SAMPLES-$(call REMUX, MP4 MOV, AAC_DECODER) += fate-mov-aac-cenc-initial-moov
+fate-mov-aac-cenc-initial-moov: CMD = transcode mov $(TARGET_SAMPLES)/aac/al04_44.mp4 mp4 \
+  "-map 0:a -t 0.12 -c:a copy -movflags +frag_every_frame -use_editlist 1 -avoid_negative_ts disabled -encryption_scheme cenc-aes-ctr -encryption_key 00112233445566778899aabbccddeeff -encryption_kid 00112233445566778899aabbccddeeff" \
+  "-c:a copy" "" "" "-decryption_key 00112233445566778899aabbccddeeff"
+
+# Read a later fragment before indexing earlier fragments in the same file.
+FATE_MOV_FFMPEG_FFPROBE_SAMPLES-$(call DEMMUX, MOV, MP4) += fate-mov-aac-cenc-seek
+fate-mov-aac-cenc-seek: CMD = run_with_temp \
+  "ffmpeg$(PROGSSUF)$(EXESUF) -nostdin -v error -i $(TARGET_SAMPLES)/aac/al04_44.mp4 \
+  -map 0:a -c:a copy -t 0.8 -movflags +global_sidx -frag_duration 100000 \
   -encryption_scheme cenc-aes-ctr -encryption_key 00112233445566778899aabbccddeeff -encryption_kid 00112233445566778899aabbccddeeff \
-  -f mp4 pipe:1 > "$$outfile.mp4" && \
+  -bitexact -f mp4 -y" \
+  "ffprobe$(PROGSSUF)$(EXESUF) -v error -nofind_stream_info \
+  -decryption_key 00112233445566778899aabbccddeeff \
+  -read_intervals 0.6%+\#1,0.2%+\#1,0.6%+\#1,0%+\#1 \
+  -show_packets -show_data_hash CRC32 -show_entries packet=pts,dts,duration,data_hash:packet_side_data= -of compact" mp4
+
+# Initial moov and fragment headers larger than the non-seekable output buffer.
+FATE_MOV_FFMPEG_SAMPLES-$(call REMUX, MP4 MOV, AAC_DECODER MD5_MUXER PIPE_PROTOCOL) += fate-mov-aac-cenc-pipe
+fate-mov-aac-cenc-pipe: CMD = ffmpeg -bitexact -stream_loop 24 -i $(TARGET_SAMPLES)/aac/al04_44.mp4 \
+  -map 0:a -t 200 -c:a copy -frag_duration 100000000 \
+  -encryption_scheme cenc-aes-ctr -encryption_key 00112233445566778899aabbccddeeff -encryption_kid 00112233445566778899aabbccddeeff \
+  -bitexact -f mp4 pipe:1 > "$$outfile.mp4" && \
+  do_md5sum "$$outfile.mp4" && \
   ffmpeg -xerror -bitexact -decryption_key 00112233445566778899aabbccddeeff -i pipe:0 -c:a copy -f md5 - < "$$outfile.mp4" ; \
   ret=$$? ; rm -f "$$outfile.mp4" ; test $$ret -eq 0
 

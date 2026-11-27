@@ -2096,7 +2096,6 @@ static int update_frag_index(MOVContext *c, int64_t offset)
         frag_stream_info[i].next_trun_dts = AV_NOPTS_VALUE;
         frag_stream_info[i].first_tfra_pts = AV_NOPTS_VALUE;
         frag_stream_info[i].index_base = -1;
-        frag_stream_info[i].index_entry = -1;
         frag_stream_info[i].encryption_index = NULL;
         frag_stream_info[i].stsd_id = -1;
     }
@@ -2128,8 +2127,8 @@ static void fix_frag_index_entries(MOVFragmentIndex *frag_index, int index,
         return;
     for (i = index; i < frag_index->nb_items; i++) {
         frag_stream_info = get_frag_stream_info(frag_index, i, id);
-        if (frag_stream_info && frag_stream_info->index_entry >= 0)
-            frag_stream_info->index_entry += entries;
+        if (frag_stream_info && frag_stream_info->index_base >= 0)
+            frag_stream_info->index_base += entries;
     }
 }
 
@@ -6118,6 +6117,7 @@ static int mov_read_trak(MOVContext *c, AVIOContext *pb, MOVAtom atom)
     }
 
     mov_build_index(c, st);
+    sc->stbl_index_entries = ffstream(st)->nb_index_entries;
     /*
      * Fragment samples are appended later by mov_read_trun() and are not
      * covered by this non-fragmented track update.
@@ -6759,9 +6759,9 @@ static int mov_read_trun(MOVContext *c, AVIOContext *pb, MOVAtom atom)
     index_entry_pos = sti->nb_index_entries;
     for (i = c->frag_index.current + 1; i < c->frag_index.nb_items; i++) {
         frag_stream_info = get_frag_stream_info(&c->frag_index, i, frag->track_id);
-        if (frag_stream_info && frag_stream_info->index_entry >= 0) {
+        if (frag_stream_info && frag_stream_info->index_base >= 0) {
             next_frag_index = i;
-            index_entry_pos = frag_stream_info->index_entry;
+            index_entry_pos = frag_stream_info->index_base;
             break;
         }
     }
@@ -6882,6 +6882,15 @@ static int mov_read_trun(MOVContext *c, AVIOContext *pb, MOVAtom atom)
         return AVERROR(ENOMEM);
     sc->tts_data = tts_data;
 
+    if (sc->cenc.default_encrypted_sample) {
+        MOVFragmentStreamInfo **sample_frags =
+            av_fast_realloc(sc->cenc.sample_frags, &sc->cenc.sample_frags_allocated_size,
+                            (sti->nb_index_entries + entries) * sizeof(*sample_frags));
+        if (!sample_frags)
+            return AVERROR(ENOMEM);
+        sc->cenc.sample_frags = sample_frags;
+    }
+
     // In case there were samples without time to sample entries, ensure they get
     // zero valued entries. This ensures clips which mix boxes with and
     // without time to sample entries don't pickup uninitialized data.
@@ -6898,6 +6907,11 @@ static int mov_read_trun(MOVContext *c, AVIOContext *pb, MOVAtom atom)
         memmove(sc->tts_data + index_entry_pos + entries,
                 sc->tts_data + index_entry_pos,
                 sizeof(*sc->tts_data) * (sti->nb_index_entries - index_entry_pos));
+        if (sc->cenc.sample_frags)
+            memmove(sc->cenc.sample_frags + index_entry_pos + entries,
+                    sc->cenc.sample_frags + index_entry_pos,
+                    sizeof(*sc->cenc.sample_frags) *
+                    (sti->nb_index_entries - index_entry_pos));
         if (index_entry_pos <= sc->current_sample) {
             sc->current_sample += entries;
         }
@@ -6911,12 +6925,8 @@ static int mov_read_trun(MOVContext *c, AVIOContext *pb, MOVAtom atom)
     if (flags & MOV_TRUN_SAMPLE_CTS)
         sc->ctts_count = sti->nb_index_entries;
 
-    // Record the index_entry position in frag_index of this fragment
-    if (frag_stream_info) {
-        frag_stream_info->index_entry = index_entry_pos;
-        if (frag_stream_info->index_base < 0)
-            frag_stream_info->index_base = index_entry_pos;
-    }
+    if (frag_stream_info && frag_stream_info->index_base < 0)
+        frag_stream_info->index_base = index_entry_pos;
 
     if (index_entry_pos > 0)
         prev_dts = sti->index_entries[index_entry_pos-1].timestamp;
@@ -6981,6 +6991,8 @@ static int mov_read_trun(MOVContext *c, AVIOContext *pb, MOVAtom atom)
         sc->tts_data[index_entry_pos].count = 1;
         sc->tts_data[index_entry_pos].offset = ctts_duration;
         sc->tts_data[index_entry_pos].duration = sample_duration;
+        if (sc->cenc.sample_frags)
+            sc->cenc.sample_frags[index_entry_pos] = frag_stream_info;
         index_entry_pos++;
 
         av_log(c->fc, AV_LOG_TRACE, "AVIndex stream %d, sample %d, offset %"PRIx64", dts %"PRId64", "
@@ -7014,6 +7026,11 @@ static int mov_read_trun(MOVContext *c, AVIOContext *pb, MOVAtom atom)
                 sc->tts_data + index_entry_pos + gap,
                 sizeof(*sc->tts_data) *
                 (sc->tts_count - (index_entry_pos + gap)));
+        if (sc->cenc.sample_frags)
+            memmove(sc->cenc.sample_frags + index_entry_pos,
+                    sc->cenc.sample_frags + index_entry_pos + gap,
+                    sizeof(*sc->cenc.sample_frags) *
+                    (sti->nb_index_entries - (index_entry_pos + gap)));
 
         sti->nb_index_entries -= gap;
         sc->tts_count -= gap;
@@ -9043,12 +9060,7 @@ static int mov_read_tenc(MOVContext *c, AVIOContext *pb, MOVAtom atom)
     }
 
     is_protected = avio_r8(pb);
-    if (is_protected && !sc->cenc.encryption_index) {
-        // The whole stream should be by-default encrypted.
-        sc->cenc.encryption_index = av_mallocz(sizeof(MOVEncryptionIndex));
-        if (!sc->cenc.encryption_index)
-            return AVERROR(ENOMEM);
-    }
+    sc->cenc.default_is_protected = is_protected;
     iv_size = avio_r8(pb);
     if (iv_size != 0 && iv_size != 8 && iv_size != 16) {
         av_log(c->fc, AV_LOG_ERROR, "invalid per-sample IV size value\n");
@@ -9437,99 +9449,71 @@ static int cenc_decrypt(MOVContext *c, MOVStreamContext *sc, AVEncryptionInfo *s
     }
 }
 
-static MOVFragmentStreamInfo *get_frag_stream_info_from_pkt(MOVFragmentIndex *frag_index, AVPacket *pkt, int id)
+static int cenc_filter(MOVContext *mov, MOVStreamContext *sc, AVPacket *pkt,
+                       int64_t current_index)
 {
-    int current = frag_index->current;
+    int sample_index = sc->current_sample - 1;
+    MOVEncryptionIndex *encryption_index = NULL;
+    AVEncryptionInfo *encrypted_sample = NULL;
+    int64_t encrypted_index = current_index;
+    uint8_t *side_data;
+    size_t size;
+    int ret;
 
-    if (!frag_index->nb_items)
-        return NULL;
+    if (!sc->cenc.default_encrypted_sample)
+        return 0;
 
-    // Check frag_index->current is the right one for pkt. It can out of sync.
-    if (current >= 0 && current < frag_index->nb_items) {
-        if (frag_index->item[current].moof_offset < pkt->pos &&
-            (current + 1 == frag_index->nb_items ||
-             frag_index->item[current + 1].moof_offset > pkt->pos))
-            return get_frag_stream_info(frag_index, current, id);
-    }
-
-
-    for (int i = 0; i < frag_index->nb_items; i++) {
-        if (frag_index->item[i].moof_offset > pkt->pos)
-            break;
-        current = i;
-    }
-    frag_index->current = current;
-    return get_frag_stream_info(frag_index, current, id);
-}
-
-static int cenc_filter(MOVContext *mov, AVStream* st, MOVStreamContext *sc, AVPacket *pkt, int current_index)
-{
-    MOVFragmentStreamInfo *frag_stream_info;
-    MOVEncryptionIndex *encryption_index;
-    AVEncryptionInfo *encrypted_sample;
-    int encrypted_index, ret;
-
-    frag_stream_info = get_frag_stream_info_from_pkt(&mov->frag_index, pkt, sc->id);
-    encrypted_index = current_index;
-    encryption_index = NULL;
-    if (frag_stream_info) {
-        // Note this only supports encryption info in the first sample descriptor.
-        if (frag_stream_info->stsd_id == 1) {
-            if (frag_stream_info->encryption_index) {
-                encrypted_index = current_index - frag_stream_info->index_base;
-                encryption_index = frag_stream_info->encryption_index;
-            } else {
-                encryption_index = sc->cenc.encryption_index;
-            }
-        }
-    } else {
+    if (sample_index < sc->stbl_index_entries) {
         encryption_index = sc->cenc.encryption_index;
+    } else {
+        MOVFragmentStreamInfo *info = sc->cenc.sample_frags ?
+                                      sc->cenc.sample_frags[sample_index] : NULL;
+        if (info) {
+            // Note this only supports encryption info in the first sample descriptor.
+            if (info->stsd_id != 1)
+                return 0;
+            encrypted_index = sample_index - info->index_base;
+            encryption_index = info->encryption_index;
+        }
     }
 
-    if (encryption_index) {
-        if (encryption_index->auxiliary_info_sample_count &&
-            !encryption_index->nb_encrypted_samples) {
-            av_log(mov->fc, AV_LOG_ERROR, "saiz atom found without saio\n");
-            return AVERROR_INVALIDDATA;
-        }
-        if (encryption_index->auxiliary_offsets_count &&
-            !encryption_index->nb_encrypted_samples) {
-            av_log(mov->fc, AV_LOG_ERROR, "saio atom found without saiz\n");
-            return AVERROR_INVALIDDATA;
-        }
-
-        encrypted_sample = NULL;
-        if (!encryption_index->nb_encrypted_samples) {
-            // Full-sample encryption with default settings.
-            encrypted_sample = sc->cenc.default_encrypted_sample;
-        } else if (encrypted_index >= 0 && encrypted_index < encryption_index->nb_encrypted_samples) {
-            // Per-sample setting override.
-            encrypted_sample = encryption_index->encrypted_samples[encrypted_index];
-            if (!encrypted_sample) {
-                encrypted_sample = sc->cenc.default_encrypted_sample;
-            }
-        }
-
-        if (!encrypted_sample) {
+    if (encryption_index && encryption_index->nb_encrypted_samples) {
+        if (encrypted_index < 0 || encrypted_index >= encryption_index->nb_encrypted_samples) {
             av_log(mov->fc, AV_LOG_ERROR, "Incorrect number of samples in encryption info\n");
             return AVERROR_INVALIDDATA;
         }
-
-        if (mov->decryption_keys || mov->decryption_default_key) {
-            return cenc_decrypt(mov, sc, encrypted_sample, pkt->data, pkt->size);
-        } else {
-            size_t size;
-            uint8_t *side_data = av_encryption_info_add_side_data(encrypted_sample, &size);
-            if (!side_data)
-                return AVERROR(ENOMEM);
-            ret = av_packet_add_side_data(pkt, AV_PKT_DATA_ENCRYPTION_INFO, side_data, size);
-            if (ret < 0)
-                av_free(side_data);
-            return ret;
+        encrypted_sample = encryption_index->encrypted_samples[encrypted_index];
+    } else if (encryption_index) {
+        if (encryption_index->auxiliary_info_sample_count) {
+            av_log(mov->fc, AV_LOG_ERROR, "saiz atom found without saio\n");
+            return AVERROR_INVALIDDATA;
+        }
+        if (encryption_index->auxiliary_offsets_count) {
+            av_log(mov->fc, AV_LOG_ERROR, "saio atom found without saiz\n");
+            return AVERROR_INVALIDDATA;
         }
     }
 
-    return 0;
+    if (!encrypted_sample) {
+        if (!sc->cenc.default_is_protected)
+            return 0;
+        if (sc->cenc.per_sample_iv_size) {
+            av_log(mov->fc, AV_LOG_ERROR, "Missing per-sample encryption IV\n");
+            return AVERROR_INVALIDDATA;
+        }
+        encrypted_sample = sc->cenc.default_encrypted_sample;
+    }
+
+    if (mov->decryption_keys || mov->decryption_default_key)
+        return cenc_decrypt(mov, sc, encrypted_sample, pkt->data, pkt->size);
+
+    side_data = av_encryption_info_add_side_data(encrypted_sample, &size);
+    if (!side_data)
+        return AVERROR(ENOMEM);
+    ret = av_packet_add_side_data(pkt, AV_PKT_DATA_ENCRYPTION_INFO, side_data, size);
+    if (ret < 0)
+        av_free(side_data);
+    return ret;
 }
 
 /**
@@ -11617,6 +11601,7 @@ static void mov_free_stream_context(AVFormatContext *s, AVStream *st)
     av_freep(&sc->extradata_size);
 
     mov_free_encryption_index(&sc->cenc.encryption_index);
+    av_freep(&sc->cenc.sample_frags);
     av_encryption_info_free(sc->cenc.default_encrypted_sample);
     av_aes_ctr_free(sc->cenc.aes_ctr);
     av_freep(&sc->cenc.aes_ctx);
@@ -13716,6 +13701,7 @@ static int mov_read_packet(AVFormatContext *s, AVPacket *pkt)
             // Clear current sample
             mov_current_sample_set(msc, 0);
             msc->tts_index = 0;
+            msc->stbl_index_entries = 0;
 
             // Discard current index entries
             avsti = ffstream(avst);
@@ -13894,7 +13880,7 @@ static int mov_read_packet(AVFormatContext *s, AVPacket *pkt)
     if (mov->aax_mode)
         aax_filter(pkt->data, pkt->size, mov);
 
-    ret = cenc_filter(mov, st, sc, pkt, current_index);
+    ret = cenc_filter(mov, sc, pkt, current_index);
     if (ret < 0) {
         return ret;
     }

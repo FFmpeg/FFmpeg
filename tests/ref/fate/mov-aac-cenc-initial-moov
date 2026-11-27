@@ -1,0 +1,14 @@
+0372d64613a902c7e104c6e290be39d3 *tests/data/fate/mov-aac-cenc-initial-moov.mp4
+3119 tests/data/fate/mov-aac-cenc-initial-moov.mp4
+#extradata 0:        9, 0x0320011c
+#tb 0: 1/44100
+#media_type 0: audio
+#codec_id 0: aac
+#sample_rate 0: 44100
+#channel_layout_name 0: mono
+0,          0,          0,     1024,      194, 0xd4bd423e
+0,       1024,       1024,     1024,      169, 0xb6834b02
+0,       2048,       2048,     1024,      197, 0xc5f75be9
+0,       3072,       3072,     1024,      200, 0x65be5ab8
+0,       4096,       4096,     1024,      193, 0x130c5a84
+0,       5120,       5120,     1024,      183, 0x7d505262

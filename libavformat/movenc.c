@@ -3734,8 +3734,8 @@ static int mov_write_stbl_tag(AVFormatContext *s, AVIOContext *pb, MOVMuxContext
     mov_write_stsc_tag(pb, track);
     mov_write_stsz_tag(pb, track);
     mov_write_stco_tag(pb, track);
-    if (track->cenc.aes_ctr && !(mov->flags & FF_MOV_FLAG_FRAGMENT)) {
-        ff_mov_cenc_write_stbl_atoms(&track->cenc, pb, 0);
+    if (track->cenc.aes_ctr && (track->entry || !(mov->flags & FF_MOV_FLAG_FRAGMENT))) {
+        ff_mov_cenc_write_stbl_atoms(&track->cenc, pb, mov->moov_file_offset);
     }
     if (track->par->codec_id == AV_CODEC_ID_OPUS || track->par->codec_id == AV_CODEC_ID_AAC) {
         ret = mov_preroll_write_stbl_atoms(pb, track);
@@ -5889,13 +5889,17 @@ static int mov_write_initial_moov_tag(AVIOContext *pb, MOVMuxContext *mov,
     ret = avio_open_dyn_buf(&buf);
     if (ret < 0)
         return ret;
+    mov->moov_file_offset = avio_tell(pb);
     ret = mov_write_moov_tag(buf, mov, s);
+    mov->moov_file_offset = 0;
     if (ret >= 0) {
         size = mov_get_dyn_buf(buf, &data);
         if (size < 0)
             ret = size;
-        else
+        else {
             avio_write(pb, data, size);
+            ret = pb->error;
+        }
     }
     ffio_free_dyn_buf(&buf);
     return ret;
@@ -7246,6 +7250,32 @@ static void mov_shift_leading_pictures(MOVTrack *track)
     track->flags |= MOV_TRACK_CTTS;
 }
 
+static int mov_set_initial_moov_offsets(AVFormatContext *s, int64_t pos)
+{
+    MOVMuxContext *mov = s->priv_data;
+    int size, changed;
+
+    // The scratch moov starts at zero, but stbl saio offsets are absolute.
+    // Recount if replacing stco with co64 changes the moov size.
+    do {
+        mov->moov_file_offset = pos;
+        size = get_moov_size(s);
+        mov->moov_file_offset = 0;
+        if (size < 0)
+            return size;
+
+        changed = 0;
+        for (int i = 0; i < mov->nb_tracks; i++) {
+            MOVTrack *track = &mov->tracks[i];
+            int was_co64 = co64_required(track);
+            track->data_offset = pos + size + 8;
+            changed |= was_co64 != co64_required(track);
+        }
+    } while (changed);
+
+    return 0;
+}
+
 static int mov_flush_fragment_internal(AVFormatContext *s, int force)
 {
     MOVMuxContext *mov = s->priv_data;
@@ -7319,7 +7349,7 @@ static int mov_flush_fragment_internal(AVFormatContext *s, int force)
     if (!mov->moov_written) {
         int64_t pos = avio_tell(s->pb);
         uint8_t *buf;
-        int buf_size, moov_size;
+        int buf_size;
 
         for (i = 0; i < mov->nb_tracks; i++)
             if (!mov->tracks[i].entry && !is_cover_image(mov->tracks[i].st))
@@ -7335,13 +7365,9 @@ static int mov_flush_fragment_internal(AVFormatContext *s, int force)
                 mov_shift_leading_pictures(&mov->tracks[i]);
 
         /* An empty moov has no initial chunk offsets to calculate. */
-        if (!(mov->flags & FF_MOV_FLAG_EMPTY_MOOV)) {
-            moov_size = get_moov_size(s);
-            if (moov_size < 0)
-                return moov_size;
-            for (i = 0; i < mov->nb_tracks; i++)
-                mov->tracks[i].data_offset = pos + moov_size + 8;
-        }
+        if (!(mov->flags & FF_MOV_FLAG_EMPTY_MOOV) &&
+            (ret = mov_set_initial_moov_offsets(s, pos)) < 0)
+            return ret;
 
         avio_write_marker(s->pb, AV_NOPTS_VALUE, AVIO_DATA_MARKER_HEADER);
         if (mov->flags & FF_MOV_FLAG_DELAY_MOOV &&

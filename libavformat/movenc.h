@@ -242,6 +242,7 @@ typedef struct MOVMuxContext {
     int moov_written;
     int flush_error;
     int64_t *moov_end; ///< Optional caller-owned offset of the end of the initial moov.
+    int64_t moov_file_offset; ///< File offset when staging a moov in a buffer.
     int fragments;
     int max_fragment_duration;
     int min_fragment_duration;
