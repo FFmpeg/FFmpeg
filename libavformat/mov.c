@@ -54,6 +54,7 @@
 #include "libavutil/timecode.h"
 #include "libavutil/uuid.h"
 #include "libavcodec/ac3tab.h"
+#include "libavcodec/dca.h"
 #include "libavcodec/exif.h"
 #include "libavcodec/flac.h"
 #include "libavcodec/hevc/hevc.h"
@@ -9229,6 +9230,29 @@ static int cenc_filter(MOVContext *mov, AVStream* st, MOVStreamContext *sc, AVPa
 }
 
 /**
+ * @return the decoded length of a DTS packet from its core frame header, or
+ *         0 without one
+ */
+static int64_t mov_dts_packet_samples(AVStream *st, const AVPacket *pkt)
+{
+    uint8_t hdr[DCA_CORE_FRAME_HEADER_SIZE + AV_INPUT_BUFFER_PADDING_SIZE] = { 0 };
+    DCACoreFrameHeader h;
+    int ret;
+
+    if (pkt->size < DCA_CORE_FRAME_HEADER_SIZE)
+        return 0;
+    ret = avpriv_dca_convert_bitstream(pkt->data, DCA_CORE_FRAME_HEADER_SIZE,
+                                       hdr, DCA_CORE_FRAME_HEADER_SIZE);
+    if (ret < 0 || avpriv_dca_parse_core_frame_header(&h, hdr, ret) < 0)
+        return 0;
+    // The decoder can output an extension such as X96 at another rate than
+    // the core's. A core at the stream rate is assumed to decode at it.
+    if (ff_dca_sample_rates[h.sr_code] != st->codecpar->sample_rate)
+        return 0;
+    return h.npcmblocks * DCA_PCMBLOCK_SAMPLES;
+}
+
+/**
  * @return the decoded length of a packet, in samples, read from its payload,
  *         or 0 when unknown
  */
@@ -9267,6 +9291,10 @@ static int64_t mov_packet_samples(AVStream *st, const AVPacket *pkt,
         if (vorbis->sample_rate != st->codecpar->sample_rate)
             return 0;
         return FFMAX(samples, 0);
+    case AV_CODEC_ID_DTS:
+        // The frame size from the ddts box applies first.
+        return st->codecpar->frame_size > 0 ? 0
+                                            : mov_dts_packet_samples(st, pkt);
     default:
         return 0;
     }
