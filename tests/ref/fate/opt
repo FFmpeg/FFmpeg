@@ -1,3 +1,8 @@
+int64 literal: 0 9007199254740993
+negative int64 literal: 0 -9223372036854775807
+int64 rounded endpoint: 0 9007199254740992
+uint64 literal: 0 18446744073709551613
+uint64 literal overflow: 0 18446744073709551615
 Testing default values
 num=0
 unum=2147483648

@@ -425,6 +425,44 @@ static int set_string(void *obj, const AVOption *o, const char *val, uint8_t **d
                              ? opt->default_val.i64             \
                              : opt->default_val.dbl)
 
+/* The expression evaluator rounds to double, so store bare decimal 64-bit
+ * literals within [min, max] directly. Leave anything else to the evaluator. */
+static int set_decimal_integer(const AVOption *o, enum AVOptionType type,
+                               const char *val, void *dst)
+{
+    uint64_t u = 0;
+    double min, max;
+    int neg;
+
+    while (av_isspace(*val))
+        val++;
+    neg = *val == '-';
+    if (*val == '+' || neg)
+        val++;
+    if (!av_isdigit(*val) || (neg && type == AV_OPT_TYPE_UINT64))
+        return 0;
+    for (; av_isdigit(*val); val++) {
+        if (u > (UINT64_MAX - (*val - '0')) / 10)
+            return 0;
+        u = 10 * u + *val - '0';
+    }
+    while (av_isspace(*val))
+        val++;
+    if (*val || (type == AV_OPT_TYPE_INT64 && u > (uint64_t)INT64_MAX + neg))
+        return 0;
+
+    /* Compare the magnitude with the bounds without rounding it */
+    min = neg ? -o->max : o->min;
+    max = neg ? -o->min : o->max;
+    if ((min > 0 && (min >= 0x1p64 || u < (uint64_t)ceil(min))) ||
+        max < 0 || (max < 0x1p64 && u > (uint64_t)max))
+        return 0;
+
+    if (dst)
+        *(uint64_t *)dst = neg ? -u : u;
+    return 1;
+}
+
 static int set_string_number(void *obj, void *target_obj, const AVOption *o, const char *val, void *dst)
 {
     void *logctx = dst ? obj : NULL;
@@ -469,6 +507,9 @@ static int set_string_number(void *obj, void *target_obj, const AVOption *o, con
                     av_log(logctx, AV_LOG_WARNING, "The \"%s\" option is deprecated: %s\n",
                            o_named->name, o_named->help);
             } else {
+                if ((type == AV_OPT_TYPE_INT64 || type == AV_OPT_TYPE_UINT64) &&
+                    set_decimal_integer(o, type, val, dst))
+                    return 0;
                 if (o->unit) {
                     for (o_named = NULL; o_named = av_opt_next(target_obj, o_named); ) {
                         if (o_named->type == AV_OPT_TYPE_CONST &&
