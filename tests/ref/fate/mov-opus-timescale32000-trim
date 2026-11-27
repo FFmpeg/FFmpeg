@@ -1,0 +1,8 @@
+#extradata 0:       19, 0x3c4604cf
+#tb 0: 1/32000
+#media_type 0: audio
+#codec_id 0: opus
+#sample_rate 0: 48000
+#channel_layout_name 0: stereo
+0,          0,          0,      640,        3, 0x05f002f9
+0,        640,        640,      639,        3, 0x05f002f9

@@ -1,0 +1,9 @@
+d80c6a0cce6346e2a7547226c577bac9 *tests/data/fate/mov-mp4-dts-trim.mp4
+4458 tests/data/fate/mov-mp4-dts-trim.mp4
+#tb 0: 1/48000
+#media_type 0: audio
+#codec_id 0: dts
+#sample_rate 0: 48000
+#channel_layout_name 0: mono
+0,          0,          0,      512,     1884, 0x56d32840
+0,        512,        512,      496,     1884, 0x56d32840

@@ -1,0 +1,10 @@
+953f1e71b4689eb198ab0d43d456a277 *tests/data/fate/mov-mp4-vorbis-trim.mp4
+4051 tests/data/fate/mov-mp4-vorbis-trim.mp4
+#extradata 0:     3296, 0xe8f076bc
+#tb 0: 1/48000
+#media_type 0: audio
+#codec_id 0: vorbis
+#sample_rate 0: 48000
+#channel_layout_name 0: stereo
+0,          0,          0,     1024,       30, 0x03e00022
+0,       1024,       1024,     1008,       30, 0x03e00022

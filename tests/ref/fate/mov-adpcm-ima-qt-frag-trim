@@ -1,0 +1,24 @@
+8b1894bce4aef51e5024ac60209653be *tests/data/fate/mov-adpcm-ima-qt-frag-trim.mov
+1348 tests/data/fate/mov-adpcm-ima-qt-frag-trim.mov
+#tb 0: 1/44100
+#media_type 0: audio
+#codec_id 0: adpcm_ima_qt
+#sample_rate 0: 44100
+#channel_layout_name 0: mono
+0,          0,          0,       64,       34, 0xef1a0f7f
+0,         64,         64,       64,       34, 0x04d50e2b
+0,        128,        128,       64,       34, 0x223910ba
+0,        192,        192,       64,       34, 0x11d70eb2
+0,        256,        256,       64,       34, 0xdcb50db3
+0,        320,        320,       64,       34, 0xfcf80f07
+0,        384,        384,       64,       34, 0x0b770ecd
+0,        448,        448,       64,       34, 0x19661063
+0,        512,        512,       64,       34, 0x01bc0da4
+0,        576,        576,       64,       34, 0x25b51142
+0,        640,        640,       64,       34, 0xe2c60cc2
+0,        704,        704,       64,       34, 0x18c310dc
+0,        768,        768,       64,       34, 0xf2470dd4
+0,        832,        832,       50,       34, 0xf3720d42
+[STREAM]
+duration_ts=882
+[/STREAM]

@@ -1,0 +1,12 @@
+49daa6cbd5d595b275ccd202c1d0771a *tests/data/fate/mov-mp4-opus-cenc-trim.mp4
+820 tests/data/fate/mov-mp4-opus-cenc-trim.mp4
+#extradata 0:       19, 0x3c4604cf
+#tb 0: 1/48000
+#media_type 0: audio
+#codec_id 0: opus
+#sample_rate 0: 48000
+#channel_layout_name 0: stereo
+0,          0,          0,      960,        3, 0x05f002f9
+0,        960,        960,      168,        3, 0x05f002f9
+packet|duration=960|side_datum/encryption_info:side_data_type=Encryption info
+packet|duration=168|side_datum/encryption_info:side_data_type=Encryption info
