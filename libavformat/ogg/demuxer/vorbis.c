@@ -485,6 +485,9 @@ static int vorbis_packet(AVFormatContext *s, int idx)
         os->lastpts = os->lastdts = AV_NOPTS_VALUE;
 
     if (os->flags & OGG_FLAG_EOS) {
+        /* The priming packet returns no samples. */
+        int samples = bos ? 0 : os->pduration;
+
         /* Reset at the start of the EOS page to avoid carrying over stale
          * duration from a previously processed EOS page, as can happen on
          * short or chained ogg streams and when probing rescans the page.
@@ -494,9 +497,9 @@ static int vorbis_packet(AVFormatContext *s, int idx)
             priv->eos_page_duration = 0;
 
         if (os->segp != os->nsegs) {
-            priv->eos_page_duration += os->pduration;
+            priv->eos_page_duration += samples;
         } else {
-            int64_t skip = priv->eos_page_duration + os->pduration -
+            int64_t skip = priv->eos_page_duration + samples -
                            (os->granule - priv->last_page_granule);
             if (skip > 0)
                 os->end_trimming = skip;
