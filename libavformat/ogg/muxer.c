@@ -454,6 +454,7 @@ static int ogg_init(AVFormatContext *s)
         oggstream->page.stream_index = i;
         oggstream->mapping = mapping;
         oggstream->link_anchor = AV_NOPTS_VALUE;
+        oggstream->next_link_pts = AV_NOPTS_VALUE;
         if (mapping->priv_data_size) {
             oggstream->priv_data = av_mallocz(mapping->priv_data_size);
             if (!oggstream->priv_data)
@@ -697,11 +698,20 @@ static int ogg_write_packet_internal(AVFormatContext *s, AVPacket *pkt)
         oggstream->link_anchor = AV_NOPTS_VALUE;
     }
 
+    /* Audio granules count samples: the packet durations are followed while
+     * the timestamps agree with them within their rounding. */
+    if (oggstream->next_link_pts != AV_NOPTS_VALUE &&
+        FFABS(link_pts - oggstream->next_link_pts) <= ogg_timestamp_rounding(st))
+        link_pts = oggstream->next_link_pts;
+
     ret = ogg_buffer_packet(s, st, pkt, link_pts);
     if (ret < 0)
         return ret;
     if (new_link && pkt->duration > 0)
         oggstream->link_anchor = link_pts + pkt->duration;
+    if (st->codecpar->codec_type == AVMEDIA_TYPE_AUDIO)
+        oggstream->next_link_pts = pkt->duration > 0 ? link_pts + pkt->duration
+                                                     : AV_NOPTS_VALUE;
 
     ogg_write_pages(s, 0);
 

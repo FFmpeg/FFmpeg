@@ -66,6 +66,7 @@ typedef struct OGGStreamContext {
     int64_t link_pts_offset; ///< input timestamp at which the current link starts presenting
     /** End of the first packet of a later link, which the second one anchors to. */
     int64_t link_anchor;
+    int64_t next_link_pts; ///< end of the previous audio packet in its link
 } OGGStreamContext;
 
 /**
