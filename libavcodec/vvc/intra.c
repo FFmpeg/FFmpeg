@@ -449,13 +449,24 @@ static void itx_2d(const VVCFrameContext *fc, TransformBlock *tb, const enum VVC
         return;
     }
 
-    for (int x = 0; x < nzw; x++)
-        fc->vvcdsp.itx.itx[trv][tb->log2_tb_height - 1](tb->coeffs + x, w, nzh);
-    scale_clip(tb->coeffs, nzw, w, h, shift[0], sps->log2_transform_range);
+    if (h == 64 && sps->log2_transform_range > 18) {
+        for (int x = 0; x < nzw; x++)
+            ff_vvc_inv_dct2_64_scaled(tb->coeffs + x, w, nzh,
+                                     shift[0], sps->log2_transform_range);
+    } else {
+        for (int x = 0; x < nzw; x++)
+            fc->vvcdsp.itx.itx[trv][tb->log2_tb_height - 1](tb->coeffs + x, w, nzh);
+        scale_clip(tb->coeffs, nzw, w, h, shift[0], sps->log2_transform_range);
+    }
 
-    for (int y = 0; y < h; y++)
-        fc->vvcdsp.itx.itx[trh][tb->log2_tb_width - 1](tb->coeffs + y * w, 1, nzw);
-    scale(tb->coeffs, tb->coeffs, w, h, shift[1]);
+    if (w == 64 && sps->log2_transform_range > 18) {
+        for (int y = 0; y < h; y++)
+            ff_vvc_inv_dct2_64_scaled(tb->coeffs + y * w, 1, nzw, shift[1], 0);
+    } else {
+        for (int y = 0; y < h; y++)
+            fc->vvcdsp.itx.itx[trh][tb->log2_tb_width - 1](tb->coeffs + y * w, 1, nzw);
+        scale(tb->coeffs, tb->coeffs, w, h, shift[1]);
+    }
 }
 
 static void itx_1d(const VVCFrameContext *fc, TransformBlock *tb, const enum VVCTxType trh, const enum VVCTxType trv)
@@ -477,11 +488,16 @@ static void itx_1d(const VVCFrameContext *fc, TransformBlock *tb, const enum VVC
         return;
     }
 
-    if (w > 1)
-        fc->vvcdsp.itx.itx[trh][tb->log2_tb_width - 1](tb->coeffs, 1, nzw);
-    else
-        fc->vvcdsp.itx.itx[trv][tb->log2_tb_height - 1](tb->coeffs, 1, nzh);
-    scale(tb->coeffs, tb->coeffs, w, h, 6 + sps->log2_transform_range - sps->bit_depth);
+    if ((w == 64 || h == 64) && sps->log2_transform_range > 18) {
+        ff_vvc_inv_dct2_64_scaled(tb->coeffs, 1, w > 1 ? nzw : nzh,
+                                 6 + sps->log2_transform_range - sps->bit_depth, 0);
+    } else {
+        if (w > 1)
+            fc->vvcdsp.itx.itx[trh][tb->log2_tb_width - 1](tb->coeffs, 1, nzw);
+        else
+            fc->vvcdsp.itx.itx[trv][tb->log2_tb_height - 1](tb->coeffs, 1, nzh);
+        scale(tb->coeffs, tb->coeffs, w, h, 6 + sps->log2_transform_range - sps->bit_depth);
+    }
 }
 
 static void transform_bdpcm(TransformBlock *tb, const VVCLocalContext *lc, const CodingUnit *cu)

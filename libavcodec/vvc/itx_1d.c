@@ -456,7 +456,8 @@ transMatrix[64][64] = {
 }
  */
 
-void ff_vvc_inv_dct2_64(int *coeffs, const ptrdiff_t stride, const size_t nz)
+static av_always_inline void inv_dct2_64(int *coeffs, const ptrdiff_t stride, const size_t nz,
+                                        const int shift, const int clip_bits)
 {
     const int aa = 64, ab = 83, ac = 36, ad = 89, ae = 75, af = 50, ag = 18, ah = 90;
     const int ai = 87, aj = 80, ak = 70, al = 57, am = 43, an = 25, ao =  9, ap = 90;
@@ -575,6 +576,20 @@ void ff_vvc_inv_dct2_64(int *coeffs, const ptrdiff_t stride, const size_t nz)
         cj * x1 + G2(-cg * x3) + G4(+cd * x5 - ca * x7) + G8(+bx * x9 - bu * x11 + br * x13 - bo * x15) + G16(+bl * x17 - bi * x19 + bf * x21 - bh * x23 +  bk * x25 - bn * x27 + bq * x29 - bt * x31),
         ck * x1 + G2(-cj * x3) + G4(+ci * x5 - ch * x7) + G8(+cg * x9 - cf * x11 + ce * x13 - cd * x15) + G16(+cc * x17 - cb * x19 + ca * x21 - bz * x23 +  by * x25 - bx * x27 + bw * x29 - bv * x31),
     };
+
+    if (shift) {
+        const int add = 1 << (shift - 1);
+
+        for (int i = 0; i < 32; i++) {
+            const int a = ((int64_t)E[i] + O[i] + add) >> shift;
+            const int b = ((int64_t)E[i] - O[i] + add) >> shift;
+
+            coeffs[i * stride] = clip_bits ? av_clip_intp2(a, clip_bits) : a;
+            coeffs[(63 - i) * stride] = clip_bits ? av_clip_intp2(b, clip_bits) : b;
+        }
+        return;
+    }
+
     coeffs[0  * stride] = E[0 ] + O[0 ];
     coeffs[1  * stride] = E[1 ] + O[1 ];
     coeffs[2  * stride] = E[2 ] + O[2 ];
@@ -639,6 +654,17 @@ void ff_vvc_inv_dct2_64(int *coeffs, const ptrdiff_t stride, const size_t nz)
     coeffs[61 * stride] = E[2]  - O[2];
     coeffs[62 * stride] = E[1]  - O[1];
     coeffs[63 * stride] = E[0]  - O[0];
+}
+
+void ff_vvc_inv_dct2_64(int *coeffs, const ptrdiff_t stride, const size_t nz)
+{
+    inv_dct2_64(coeffs, stride, nz, 0, 0);
+}
+
+void ff_vvc_inv_dct2_64_scaled(int *coeffs, const ptrdiff_t stride, const size_t nz,
+                             const int shift, const int clip_bits)
+{
+    inv_dct2_64(coeffs, stride, nz, shift, clip_bits);
 }
 
 static void matrix_mul(int *coeffs, const ptrdiff_t stride, const int8_t* matrix, const int size, const size_t nz)
