@@ -1184,17 +1184,37 @@ static int amf_map_frame(AVHWFramesContext *device_ctx, AVFrame *dst, const AVFr
     const AMFGuid guid = IID_AMFSurface1();
     AMF_RESULT res = AMF_FAIL;
     size_t plane_count = 0;
+    enum AVPixelFormat format = dst->format;
+    enum AVPixelFormat sw_format;
+    AMF_SURFACE_FORMAT amf_format;
     int ret = -1;
 
+    if (format == AV_PIX_FMT_NONE && dst->hw_frames_ctx)
+        format = ((AVHWFramesContext *)dst->hw_frames_ctx->data)->format;
 #if CONFIG_D3D11VA
-    if (dst->format == AV_PIX_FMT_D3D11)
-        return amf_map_to_d3d11(device_ctx, dst, src);
+    if (format == AV_PIX_FMT_D3D11) {
+        ret = amf_map_to_d3d11(device_ctx, dst, src);
+        if (ret >= 0)
+            dst->format = AV_PIX_FMT_D3D11;
+        return ret;
+    }
 #endif
-    if (dst->format != AV_PIX_FMT_NONE &&
-        av_pix_fmt_desc_get(dst->format)->flags & AV_PIX_FMT_FLAG_HWACCEL)
+    if (format != AV_PIX_FMT_NONE &&
+        av_pix_fmt_desc_get(format)->flags & AV_PIX_FMT_FLAG_HWACCEL)
         return AVERROR(ENOSYS);
 
     AMF_RETURN_IF_FALSE(device_ctx, surface != NULL, AVERROR(EINVAL) , "Source surface is null");
+
+    amf_format = AMF_IFACE_CALL(surface, GetFormat);
+    sw_format = av_amf_to_av_format(amf_format);
+    if (sw_format == AV_PIX_FMT_NONE)
+        return AVERROR(ENOSYS);
+    if (format != AV_PIX_FMT_NONE && format != sw_format) {
+        if (format != device_ctx->sw_format ||
+            av_av_to_amf_format(format) != amf_format)
+            return AVERROR(ENOSYS);
+        sw_format = format;
+    }
 
     res = AMF_IFACE_CALL(surface, QueryInterface, &guid, (void**)&surface1);
     AMF_RETURN_IF_FALSE(device_ctx, res == AMF_OK, AVERROR_UNKNOWN, "QueryInterface(AMFSurface1) failed with error %d\n", res);
@@ -1212,8 +1232,6 @@ static int amf_map_frame(AVHWFramesContext *device_ctx, AVFrame *dst, const AVFr
     map = av_malloc_array(sizeof(uint8_t *), plane_count);
     AMF_GOTO_FAIL_IF_FALSE(device_ctx, map, AVERROR(ENOMEM), "Unable to allocate mapping buffer\n");
 
-    dst->format = av_amf_to_av_format(AMF_IFACE_CALL(surface, GetFormat));
-
     amf_ctx->lock(amf_ctx->lock_ctx);
     res = AMF_IFACE_CALL(surface1, Map, amf_mem_flags, plane_count, linesizes, (void**)map);
     amf_ctx->unlock(amf_ctx->lock_ctx);
@@ -1222,6 +1240,7 @@ static int amf_map_frame(AVHWFramesContext *device_ctx, AVFrame *dst, const AVFr
     ret = ff_hwframe_map_create(src->hw_frames_ctx, dst, src, &amf_unmap_frame, surface1);
     AMF_GOTO_FAIL_IF_FALSE(device_ctx, ret >= 0, ret, "ff_hwframe_map_create failed with error %d\n", ret);
 
+    dst->format = sw_format;
     dst->width  = src->width;
     dst->height = src->height;
     av_frame_copy_props(dst, src);
