@@ -194,6 +194,15 @@ typedef struct MOVIndexRange {
     int64_t end;
 } MOVIndexRange;
 
+/**
+ * What a Vorbis sample description needs to read the decoded length of its
+ * packets.
+ */
+typedef struct MOVVorbisDescription {
+    struct AVVorbisParseContext *parse;
+    uint32_t sample_rate; ///< from the identification header
+} MOVVorbisDescription;
+
 typedef struct MOVStreamContext {
     AVIOContext *pb;
     int refcount;
@@ -279,6 +288,9 @@ typedef struct MOVStreamContext {
     int *extradata_size;
     int last_stsd_index;
     int stsd_count;
+    /** for each sample description, to read the length of Vorbis packets */
+    MOVVorbisDescription *vorbis;
+    int64_t vorbis_next_index; ///< next media sample for which block history applies
     int stsd_gama_trc;  ///< transfer from the gama atom of the sample description being read
     int stsd_colr_trc;  ///< the colr atom of the sample description being read sets the transfer
     int stsd_version;
