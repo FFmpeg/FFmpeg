@@ -23,6 +23,10 @@
 #include "libavutil/pixdesc.h"
 #include "libavutil/opt.h"
 
+#if CONFIG_VIDEOTOOLBOX
+#include "libavutil/hwcontext_videotoolbox.h"
+#endif
+
 #include "avfilter.h"
 #include "filters.h"
 #include "formats.h"
@@ -157,6 +161,16 @@ static int hwupload_config_output(AVFilterLink *outlink)
     ctx->hwframes->width     = inlink->w;
     ctx->hwframes->height    = inlink->h;
 
+#if CONFIG_VIDEOTOOLBOX
+    /* Keep the default for a format that CoreVideo lacks in this range. */
+    if (ctx->hwframes->format == AV_PIX_FMT_VIDEOTOOLBOX &&
+        av_map_videotoolbox_format_from_pixfmt2(ctx->hwframes->sw_format,
+                                                inlink->color_range == AVCOL_RANGE_JPEG)) {
+        AVVTFramesContext *vt_frames = ctx->hwframes->hwctx;
+        vt_frames->color_range = inlink->color_range;
+    }
+#endif
+
     if (avctx->extra_hw_frames >= 0)
         ctx->hwframes->initial_pool_size = 2 + avctx->extra_hw_frames;
 
@@ -187,6 +201,29 @@ static int hwupload_filter_frame(AVFilterLink *link, AVFrame *input)
 
     if (input->format == outlink->format)
         return ff_filter_frame(outlink, input);
+
+#if CONFIG_VIDEOTOOLBOX
+    if (outlink->format == AV_PIX_FMT_VIDEOTOOLBOX) {
+        const AVVTFramesContext *vt_frames = ctx->hwframes->hwctx;
+        enum AVColorRange range = input->color_range;
+
+        /* The upload copies samples as they are, so they must be in the
+         * range of the buffer whenever CoreVideo has a format for theirs.
+         */
+        if (vt_frames->color_range != AVCOL_RANGE_UNSPECIFIED &&
+            range != AVCOL_RANGE_UNSPECIFIED &&
+            range != vt_frames->color_range &&
+            av_map_videotoolbox_format_from_pixfmt2(ctx->hwframes->sw_format,
+                                                    range == AVCOL_RANGE_JPEG)) {
+            av_log(ctx, AV_LOG_ERROR,
+                   "Frame color range %s differs from the negotiated range %s.\n",
+                   av_color_range_name(range),
+                   av_color_range_name(vt_frames->color_range));
+            err = AVERROR(EINVAL);
+            goto fail;
+        }
+    }
+#endif
 
     output = ff_get_video_buffer(outlink, outlink->w, outlink->h);
     if (!output) {
