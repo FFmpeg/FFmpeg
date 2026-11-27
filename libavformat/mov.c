@@ -71,6 +71,7 @@
 #include "riff.h"
 #include "isom.h"
 #include "libavcodec/get_bits.h"
+#include "libavcodec/opus/parse.h"
 #include "libavcodec/opus/tab.h"
 #include "id3v1.h"
 #include "mov_chan.h"
@@ -9191,6 +9192,45 @@ static int cenc_filter(MOVContext *mov, AVStream* st, MOVStreamContext *sc, AVPa
     return 0;
 }
 
+/**
+ * @return the decoded length of a packet, in samples, read from its payload,
+ *         or 0 when unknown
+ */
+static int64_t mov_packet_samples(AVStream *st, const AVPacket *pkt)
+{
+    int samples;
+
+    switch (st->codecpar->codec_id) {
+    case AV_CODEC_ID_OPUS:
+        samples = ff_opus_packet_samples(pkt->data, pkt->size);
+        return samples > 0 ? av_rescale(samples, st->codecpar->sample_rate,
+                                        OPUS_TIMESTAMP_RATE) : 0;
+    default:
+        return 0;
+    }
+}
+
+/**
+ * Apply the end trim with the decoded length of the packet, for codecs
+ * whose length is only in the payload.
+ */
+static int mov_end_trim(AVStream *st, AVPacket *pkt)
+{
+    int64_t samples;
+
+    // Without a decryption key, the payload is still encrypted.
+    if (st->codecpar->codec_type != AVMEDIA_TYPE_AUDIO ||
+        av_packet_get_side_data(pkt, AV_PKT_DATA_ENCRYPTION_INFO, NULL))
+        return 0;
+
+    // Without a discard range, no packet is trimmed.
+    if (!ffstream(st)->first_discard_sample)
+        return 0;
+
+    samples = mov_packet_samples(st, pkt);
+    return samples > 0 ? ff_end_trim_packet(st, pkt, samples) : 0;
+}
+
 static int mov_read_dops(MOVContext *c, AVIOContext *pb, MOVAtom atom)
 {
     const int OPUS_SEEK_PREROLL_MS = 80;
@@ -13455,7 +13495,7 @@ static int mov_read_packet(AVFormatContext *s, AVPacket *pkt)
         return ret;
     }
 
-    return 0;
+    return mov_end_trim(st, pkt);
 }
 
 static int mov_seek_fragment(AVFormatContext *s, AVStream *st, int64_t timestamp)

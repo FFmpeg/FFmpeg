@@ -7,4 +7,4 @@ dcb4e18e9a275929672ff5a1df480e81 *tests/data/fate/mov-mp4-opus-trim.mp4
 #sample_rate 0: 48000
 #channel_layout_name 0: stereo
 0,          0,          0,      960,        3, 0x05f002f9
-0,        960,        960,      168,        3, 0x05f002f9
+0,        960,        960,      168,        3, 0x05f002f9, S=1, Skip Samples,       10, 0x009f001b
