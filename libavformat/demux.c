@@ -1243,6 +1243,27 @@ static int end_trim_padding(AVStream *st, const AVPacket *pkt, int64_t min_durat
     return FFMIN(end_sample - sti->first_discard_sample, duration);
 }
 
+int ff_end_trim_packet(AVStream *st, AVPacket *pkt, int64_t samples)
+{
+    int discard = end_trim_padding(st, pkt, samples);
+    size_t size;
+    uint8_t *side;
+
+    if (!discard || pkt->duration <= 0)
+        return 0;
+
+    side = av_packet_get_side_data(pkt, AV_PKT_DATA_SKIP_SAMPLES, &size);
+    if (side && size >= 10) {
+        discard = FFMAX(discard, AV_RL32(side + 4));
+    } else {
+        side = av_packet_new_side_data(pkt, AV_PKT_DATA_SKIP_SAMPLES, 10);
+        if (!side)
+            return AVERROR(ENOMEM);
+    }
+    AV_WL32(side + 4, discard);
+    return 0;
+}
+
 /**
  * Parse a packet, add all split parts to parse_queue.
  *
