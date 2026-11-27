@@ -34,6 +34,13 @@
  */
 #define OPUS_TIMESTAMP_RATE 48000
 
+/**
+ * The pre-roll given to a decoder started inside the stream, in microseconds.
+ * It gives the decoder more time to converge than the 80 ms minimum of
+ * RFC 7845. A finite pre-roll does not guarantee bit-exact output.
+ */
+#define OPUS_SEEK_PREROLL_US 400000
+
 FF_VISIBILITY_PUSH_HIDDEN
 extern const uint16_t ff_opus_frame_duration[32];
 
