@@ -163,6 +163,7 @@ static int ogg_buffer_page(AVFormatContext *s, OGGStreamContext *oggstream)
     OGGContext *ogg = s->priv_data;
     OGGPageList **p = &ogg->page_list;
     OGGPageList *l = av_malloc(sizeof(*l));
+    unsigned earlier_pages = oggstream->page_count;
 
     if (!l) {
         ogg_reset_cur_page(oggstream);
@@ -175,8 +176,12 @@ static int ogg_buffer_page(AVFormatContext *s, OGGStreamContext *oggstream)
     oggstream->page_count++;
     ogg_reset_cur_page(oggstream);
 
+    /* A page with no completed packet has no granule to sort by. Keep
+     * each logical stream's pages in packet order across such pages. */
     while (*p) {
-        if (ogg_compare_granule(s, &(*p)->page, &l->page))
+        if ((*p)->page.stream_index == l->page.stream_index)
+            earlier_pages--;
+        else if (!earlier_pages && ogg_compare_granule(s, &(*p)->page, &l->page))
             break;
         p = &(*p)->next;
     }
