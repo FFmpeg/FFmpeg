@@ -160,7 +160,7 @@ static int parse_setup_header(AVVorbisParseContext *s,
     s->mode_count = mode_count = last_mode_count;
     /* Determine the number of bits required to code the mode and turn that
      * into a bitmask to directly access the mode from the first frame byte. */
-    s->mode_mask = ((1 << (av_log2(mode_count - 1) + 1)) - 1) << 1;
+    s->mode_mask = ((1 << av_ceil_log2(mode_count)) - 1) << 1;
     /* The previous window flag is the next bit after the mode */
     s->prev_mask = (s->mode_mask | 0x1) + 1;
 
