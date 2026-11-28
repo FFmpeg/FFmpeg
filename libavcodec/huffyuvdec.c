@@ -1100,11 +1100,11 @@ static int decode_slice(AVCodecContext *avctx, AVFrame *p, int height,
             case MEDIAN:
                 /* first line except first 2 pixels is left predicted */
                 decode_422_bitstream(s, width - 2);
-                lefty = s->llviddsp.add_left_pred(p->data[0] + 2, s->temp[0],
-                                                   width - 2, lefty);
+                lefty = ff_llvid_add_left_pred_c(p->data[0] + 2, s->temp[0],
+                                                 width - 2, lefty);
                 if (!(s->flags & AV_CODEC_FLAG_GRAY)) {
-                    leftu = s->llviddsp.add_left_pred(p->data[1] + 1, s->temp[1], width2 - 1, leftu);
-                    leftv = s->llviddsp.add_left_pred(p->data[2] + 1, s->temp[2], width2 - 1, leftv);
+                    leftu = ff_llvid_add_left_pred_c(p->data[1] + 1, s->temp[1], width2 - 1, leftu);
+                    leftv = ff_llvid_add_left_pred_c(p->data[2] + 1, s->temp[2], width2 - 1, leftv);
                 }
 
                 cy = y = 1;
@@ -1138,14 +1138,14 @@ static int decode_slice(AVCodecContext *avctx, AVFrame *p, int height,
                 /* next line except the first 4 pixels is median predicted */
                 lefttopy = p->data[0][3];
                 decode_422_bitstream(s, width - 4);
-                s->llviddsp.add_median_pred(p->data[0] + fake_ystride + 4,
-                                             p->data[0] + 4, s->temp[0],
-                                             width - 4, &lefty, &lefttopy);
+                ff_llvid_add_median_pred_c(p->data[0] + fake_ystride + 4,
+                                           p->data[0] + 4, s->temp[0],
+                                           width - 4, &lefty, &lefttopy);
                 if (!(s->flags & AV_CODEC_FLAG_GRAY)) {
                     lefttopu = p->data[1][1];
                     lefttopv = p->data[2][1];
-                    s->llviddsp.add_median_pred(p->data[1] + fake_ustride + 2, p->data[1] + 2, s->temp[1], width2 - 2, &leftu, &lefttopu);
-                    s->llviddsp.add_median_pred(p->data[2] + fake_vstride + 2, p->data[2] + 2, s->temp[2], width2 - 2, &leftv, &lefttopv);
+                    ff_llvid_add_median_pred_c(p->data[1] + fake_ustride + 2, p->data[1] + 2, s->temp[1], width2 - 2, &leftu, &lefttopu);
+                    ff_llvid_add_median_pred_c(p->data[2] + fake_vstride + 2, p->data[2] + 2, s->temp[2], width2 - 2, &leftv, &lefttopv);
                 }
                 y++;
                 cy++;
