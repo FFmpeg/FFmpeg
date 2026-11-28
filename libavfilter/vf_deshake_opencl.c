@@ -1516,7 +1516,7 @@ static int filter_frame(AVFilterLink *link, AVFrame *input_frame)
         goto fail;
     }
 
-    transforms[0] = deshake_ctx->transform_y;
+    transforms[0] = transforms[3] = deshake_ctx->transform_y;
     transforms[1] = transforms[2] = deshake_ctx->transform_uv;
 
     for (int p = 0; p < AV_VIDEO_MAX_PLANES; p++) {
@@ -1617,7 +1617,7 @@ static int filter_frame(AVFilterLink *link, AVFrame *input_frame)
         );
         update_needed_crop(&deshake_ctx->crop_uv, transform_crop_uv, chroma_width, chroma_height);
 
-        crops[0] = deshake_ctx->crop_y;
+        crops[0] = crops[3] = deshake_ctx->crop_y;
         crops[1] = crops[2] = deshake_ctx->crop_uv;
 
         for (int p = 0; p < AV_VIDEO_MAX_PLANES; p++) {
