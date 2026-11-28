@@ -53,6 +53,7 @@ typedef struct RASCContext {
     int             delta_size;
     uint8_t        *mv_scratch;
     unsigned int    mv_scratch_size;
+    int64_t         packet_written_area;
     uint8_t        *cursor;
     int             cursor_size;
     unsigned        cursor_w;
@@ -66,6 +67,19 @@ typedef struct RASCContext {
     AVFrame        *frame2;
     FFZStream       zstream;
 } RASCContext;
+
+static int count_written_area(AVCodecContext *avctx, int64_t area)
+{
+    RASCContext *s = avctx->priv_data;
+
+    s->packet_written_area += area;
+    if (s->packet_written_area > 16LL * avctx->width * avctx->height) {
+        avpriv_request_sample(avctx, "Packet writing more than 16 times the frame area");
+        return AVERROR_PATCHWELCOME;
+    }
+
+    return 0;
+}
 
 static void clear_plane(AVCodecContext *avctx, AVFrame *frame)
 {
@@ -279,6 +293,10 @@ static int decode_move(AVCodecContext *avctx,
 
         if (!s->frame2->data[0] || !s->frame1->data[0])
             return AVERROR_INVALIDDATA;
+
+        ret = count_written_area(avctx, w * h);
+        if (ret < 0)
+            return ret;
 
         b1 = s->frame1->data[0] + s->frame1->linesize[0] * (start_y + h - 1) + start_x * s->bpp;
         b2 = s->frame2->data[0] + s->frame2->linesize[0] * (start_y + h - 1) + start_x * s->bpp;
@@ -696,6 +714,7 @@ static int decode_frame(AVCodecContext *avctx, AVFrame *frame,
         return avpkt->size;
 
     s->frame = frame;
+    s->packet_written_area = 0;
 
     while (bytestream2_get_bytes_left(gb) > 0) {
         unsigned type, size = 0;
