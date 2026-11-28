@@ -1573,7 +1573,7 @@ static int load_input_picture(MPVMainEncContext *const m, const AVFrame *pic_arg
                         src += src_stride;
                     }
                 }
-                if ((s->c.width & 15) || (s->c.height & (vpad-1))) {
+                if ((s->c.width & 15) || s->c.height != 16 * s->c.mb_height) {
                     s->mpvencdsp.draw_edges(dst, dst_stride,
                                             w, h,
                                             16 >> h_shift,
