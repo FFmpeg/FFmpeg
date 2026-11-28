@@ -105,6 +105,7 @@ do {                                                          \
         if (cle != CL_SUCCESS)                                \
             av_log(avctx, AV_LOG_ERROR, "Failed to release "  \
                    "OpenCL kernel: %d.\n", cle);              \
+        k = NULL;                                             \
     }                                                         \
 } while(0)
 
@@ -118,6 +119,7 @@ do {                                                          \
         if (cle != CL_SUCCESS)                                \
             av_log(avctx, AV_LOG_ERROR, "Failed to release "  \
                    "OpenCL memory: %d.\n", cle);              \
+        m = NULL;                                             \
     }                                                         \
 } while(0)
 
@@ -131,6 +133,7 @@ do {                                                          \
         if (cle != CL_SUCCESS)                                \
             av_log(avctx, AV_LOG_ERROR, "Failed to release "  \
                    "OpenCL command queue: %d.\n", cle);       \
+        q = NULL;                                             \
     }                                                         \
 } while(0)
 
