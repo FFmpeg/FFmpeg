@@ -1786,7 +1786,7 @@ exit_loop:
         FFSWAP(AVDictionary *, p->metadata, s->frame_metadata);
         if (ret < 0) {
             av_log(avctx, AV_LOG_WARNING, "unable to attach EXIF buffer\n");
-            return ret;
+            goto fail;
         }
     }
 
