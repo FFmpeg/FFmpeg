@@ -2378,7 +2378,7 @@ static inline int tile_codeblocks(const Jpeg2000DecoderContext *s, Jpeg2000Tile 
             if (planar)                                                                           \
                 plane = s->cdef[compno] ? s->cdef[compno]-1 : (s->ncomponents-1);                 \
             else                                                                                  \
-                dstoffset = s->cdef[compno] ? s->cdef[compno] - 1 : compno;                       \
+                dstoffset = s->cdef[compno] ? s->cdef[compno] - 1 : s->ncomponents - 1;           \
                                                                                                   \
             y    = tile->comp[compno].coord[1][0] -                                               \
                    ff_jpeg2000_ceildiv(s->image_offset_y, s->cdy[compno]);                        \
