@@ -89,7 +89,7 @@ fail:
 static int neighbor_opencl_make_filter_params(AVFilterContext *avctx)
 {
     NeighborOpenCLContext *ctx = avctx->priv;
-    cl_int matrix[9];
+    cl_int matrix[9] = { 0 };
     cl_mem buffer;
     cl_int cle;
     int i;
@@ -98,7 +98,6 @@ static int neighbor_opencl_make_filter_params(AVFilterContext *avctx)
         ctx->threshold[i] /= 255.0;
     }
 
-    matrix[4] = 0;
     for (i = 0; i < 8; i++) {
         if (ctx->coordinates & (1 << i)) {
             matrix[i > 3 ? i + 1: i] = 1;
