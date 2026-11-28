@@ -185,7 +185,7 @@ int ff_opus_parse_packet(OpusPacket *pkt, const uint8_t *buf, int buf_size,
         /* read padding size */
         if (padding) {
             padding = xiph_lacing_full(&ptr, end);
-            if (padding < 0)
+            if (padding < 0 || padding > end - ptr)
                 goto fail;
         }
 
