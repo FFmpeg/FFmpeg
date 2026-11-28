@@ -282,6 +282,12 @@ int ff_ffv1_parse_header(FFV1Context *f, RangeCoder *c, uint8_t *state)
         f->plane_count    = 2 + f->transparency;
     }
 
+    if (f->version > 3 && f->colorspace && !f->chroma_planes) {
+        av_log(f->avctx, AV_LOG_ERROR,
+               "RGB and Bayer need chroma_planes 1\n");
+        return AVERROR(ENOSYS);
+    }
+
     if (f->colorspace == 0) {
         if (!f->transparency && !f->chroma_planes) {
             if (f->avctx->bits_per_raw_sample <= 8)
