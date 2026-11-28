@@ -1767,8 +1767,9 @@ static int estimate_best_b_count(MPVMainEncContext *const m)
 
         //rd += (out_size * lambda2) >> FF_LAMBDA_SHIFT;
 
-        for (int i = 0; i < m->max_b_frames + 1; i++) {
-            int is_p = i % (j + 1) == j || i == m->max_b_frames;
+        for (int i = 0; i < m->max_b_frames + 1 && m->input_picture[i]; i++) {
+            int is_p = i % (j + 1) == j || i == m->max_b_frames ||
+                       !m->input_picture[i + 1];
 
             m->tmp_frames[i + 1]->pict_type = is_p ?
                                      AV_PICTURE_TYPE_P : AV_PICTURE_TYPE_B;
