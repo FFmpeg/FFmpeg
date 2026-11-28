@@ -162,7 +162,7 @@ static int filter_frame(AVFilterLink *link, AVFrame *input_frame)
         goto fail;
     }
 
-    for (int p = 0; p < FF_ARRAY_ELEMS(output_frame->data); p++) {
+    for (int p = 0; p < AV_VIDEO_MAX_PLANES; p++) {
         cl_float4 pad_color_float;
         cl_int2 pad_pos;
 
