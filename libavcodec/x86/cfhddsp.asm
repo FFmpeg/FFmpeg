@@ -132,6 +132,7 @@ cglobal cfhd_horiz_filter, 7, 7, 8, output, x, low, y, high, temp, width, height
 %endif
     mov  word [outputq + 2], tempw
 
+    lea         tempq, [widthq - mmsize - 4]
     mov            xq, 0
 
 .loop:
@@ -210,12 +211,29 @@ cglobal cfhd_horiz_filter, 7, 7, 8, output, x, low, y, high, temp, width, height
     CLIPW          m0, [pw_0], [pw_%1]
 %endif
 
+    test        tempq, tempq
+    js .narrow
+
     movu  [outputq + xq * 2 + 4], m2
     movu  [outputq + xq * 2 + mmsize + 4], m0
 
     add            xq, mmsize
-    cmp            xq, widthq
+    cmp            xq, tempq
     jl .loop
+    sub            xq, mmsize
+    cmp            xq, tempq
+    mov            xq, tempq
+    jl .loop
+    jmp .loop_end
+
+.narrow:
+    movd  [outputq + xq * 2 + 4], m2
+    add            xq, 6
+    cmp            xq, widthq
+    lea            xq, [xq - 4]
+    jl .loop
+
+.loop_end:
 
     add          lowq, widthq
     add         highq, widthq
