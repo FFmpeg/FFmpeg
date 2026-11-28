@@ -231,11 +231,6 @@ static int activate(AVFilterContext *ctx)
             s->current_point++;
         }
 
-        if (s->current_point >= s->nb_points) {
-            av_frame_free(&frame);
-            return AVERROR(EINVAL);
-        }
-
         ret = ff_filter_frame(ctx->outputs[s->current_point], frame);
     }
 
