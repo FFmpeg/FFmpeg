@@ -366,8 +366,7 @@ static int decode_hybrid_varlen_uint(GetBitContext *gb, JXLEntropyDecoder *dec,
         ret = read_hybrid_uint(gb, &lz77dist->config, token, &distance);
         if (ret < 0)
             return ret;
-        distance++;
-        distance = FFMIN3(distance, dec->num_decoded, 1 << 20);
+        distance = FFMIN3(distance + UINT64_C(1), dec->num_decoded, 1 << 20);
         dec->copy_pos = dec->num_decoded - distance;
         return decode_hybrid_varlen_uint(gb, dec, bundle, context, hybrid_uint);
     }
