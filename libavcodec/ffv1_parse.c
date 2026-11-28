@@ -442,7 +442,7 @@ int ff_ffv1_parse_header(FFV1Context *f, RangeCoder *c, uint8_t *state)
             }
             f->use32bit = 1;
         }
-    } else if (f->colorspace == 2) {
+    } else if (f->bayer) {
         if (f->avctx->bits_per_raw_sample == 16) {
             f->pix_fmt = AV_PIX_FMT_BAYER_RGGB16;
             f->use32bit = 1;
