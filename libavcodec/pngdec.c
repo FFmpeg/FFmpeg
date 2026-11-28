@@ -346,9 +346,11 @@ static void png_handle_row(PNGDecContext *s, uint8_t *dst, ptrdiff_t dst_stride)
     uint8_t *ptr, *last_row;
     int got_line;
 
+    if (!s->subframe_packed)
+        dst += s->x_offset * s->bpp;
+
     if (!s->interlace_type) {
-        ptr = dst + dst_stride * (s->y + s->y_offset) +
-              (s->subframe_packed ? 0 : s->x_offset * s->bpp);
+        ptr = dst + dst_stride * (s->y + s->y_offset);
         if (s->y == 0)
             last_row = s->last_row;
         else
@@ -382,7 +384,7 @@ static void png_handle_row(PNGDecContext *s, uint8_t *dst, ptrdiff_t dst_stride)
     } else {
         got_line = 0;
         for (;;) {
-            ptr = dst + dst_stride * (s->y + s->y_offset) + s->x_offset * s->bpp;
+            ptr = dst + dst_stride * (s->y + s->y_offset);
             if ((ff_png_pass_ymask[s->pass] << (s->y & 7)) & 0x80) {
                 /* if we already read one row, it is time to stop to
                  * wait for the next one */
@@ -925,7 +927,7 @@ static int decode_idat_chunk(AVCodecContext *avctx, PNGDecContext *s,
          * offset, as that one is a pixel and not a byte offset. */
         s->subframe_packed = CONFIG_APNG_DECODER &&
                              avctx->codec_id == AV_CODEC_ID_APNG &&
-                             s->bits_per_pixel <= 4 && !s->interlace_type;
+                             s->bits_per_pixel <= 4;
 
         if ((s->bit_depth == 2 || s->bit_depth == 4 || s->bit_depth == 8) &&
                 s->color_type == PNG_COLOR_TYPE_RGB) {
