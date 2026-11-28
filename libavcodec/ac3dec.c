@@ -1440,17 +1440,17 @@ static int ac3_decode_frame(AVCodecContext *avctx, AVFrame *frame,
        of the buffer, which can be caused by a damaged input stream. */
     if (buf_size >= 2 && AV_RB16(buf) == 0x770B) {
         // seems to be byte-swapped AC-3
-        int cnt = FFMIN(buf_size, AC3_FRAME_BUFFER_SIZE) >> 1;
+        int cnt = buf_size >> 1;
         s->bdsp.bswap16_buf((uint16_t *) s->input_buffer,
                             (const uint16_t *) buf, cnt);
     } else
-        memcpy(s->input_buffer, buf, FFMIN(buf_size, AC3_FRAME_BUFFER_SIZE));
+        memcpy(s->input_buffer, buf, buf_size);
 
     /* if consistent noise generation is enabled, seed the linear feedback generator
      * with the contents of the AC-3 frame so that the noise is identical across
      * decodes given the same AC-3 frame data, for use with non-linear edititing software. */
     if (s->consistent_noise_generation)
-        av_lfg_init_from_data(&s->dith_state, s->input_buffer, FFMIN(buf_size, AC3_FRAME_BUFFER_SIZE));
+        av_lfg_init_from_data(&s->dith_state, s->input_buffer, buf_size);
 
     buf = s->input_buffer;
 dependent_frame:
