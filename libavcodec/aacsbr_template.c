@@ -1488,10 +1488,10 @@ static void sbr_qmf_synthesis(AVTXContext *mdct, av_tx_fn mdct_fn,
     int i, n;
     const INTFLOAT *sbr_qmf_window = div ? sbr_qmf_window_ds : sbr_qmf_window_us;
     const int step = 128 >> div;
+    const int saved_samples = (1280 - 128) >> div;
     INTFLOAT *v;
     for (i = 0; i < numTimeSlots*2; i++) {
-        if (*v_off < step) {
-            int saved_samples = (1280 - 128) >> div;
+        if (*v_off < step || *v_off > SBR_SYNTHESIS_BUF_SIZE - saved_samples) {
             memcpy(&v0[SBR_SYNTHESIS_BUF_SIZE - saved_samples], v0, saved_samples * sizeof(INTFLOAT));
             *v_off = SBR_SYNTHESIS_BUF_SIZE - saved_samples - step;
         } else {
