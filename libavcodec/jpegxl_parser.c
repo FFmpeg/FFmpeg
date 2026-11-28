@@ -359,6 +359,8 @@ static int decode_hybrid_varlen_uint(GetBitContext *gb, JXLEntropyDecoder *dec,
         if (ret < 0)
             return ret;
         dec->num_to_copy += bundle->lz77_min_length;
+        if (dec->num_to_copy < bundle->lz77_min_length)
+            return AVERROR_INVALIDDATA;
         if (bundle->use_prefix_code)
             token = read_prefix_symbol(gb, lz77dist);
         else
