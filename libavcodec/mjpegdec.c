@@ -1704,6 +1704,11 @@ int ff_mjpeg_decode_sos(MJpegDecodeContext *s)
                                       s->nb_components_sos);
         return AVERROR_PATCHWELCOME;
     }
+    if (s->nb_components_sos > s->nb_components) {
+        av_log(s->avctx, AV_LOG_ERROR, "decode_sos: %d components in a frame of %d\n",
+               s->nb_components_sos, s->nb_components);
+        return AVERROR_INVALIDDATA;
+    }
     if (len != 4 + 2 * s->nb_components_sos) {
         av_log(s->avctx, AV_LOG_ERROR, "decode_sos: len(%d) mismatch %d components\n", len, s->nb_components_sos);
         return AVERROR_INVALIDDATA;
