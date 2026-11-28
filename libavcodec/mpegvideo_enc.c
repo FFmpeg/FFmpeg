@@ -1742,7 +1742,9 @@ static int estimate_best_b_count(MPVMainEncContext *const m)
         c->width        = width;
         c->height       = height;
         c->flags        = AV_CODEC_FLAG_QSCALE | AV_CODEC_FLAG_PSNR;
-        c->flags       |= s->c.avctx->flags & AV_CODEC_FLAG_QPEL;
+        c->flags       |= s->c.avctx->flags & (AV_CODEC_FLAG_QPEL |
+                                                AV_CODEC_FLAG_BITEXACT);
+        c->dct_algo     = s->c.avctx->dct_algo;
         c->mb_decision  = s->c.avctx->mb_decision;
         c->me_cmp       = s->c.avctx->me_cmp;
         c->mb_cmp       = s->c.avctx->mb_cmp;
