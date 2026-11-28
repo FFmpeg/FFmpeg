@@ -655,6 +655,7 @@ static int create_rtp_muxer(AVFormatContext *s)
 
         rtp_ctx->pb = avio_alloc_context(buffer, buffer_size, 1, s, NULL, on_rtp_write_packet, NULL);
         if (!rtp_ctx->pb) {
+            av_free(buffer);
             ret = AVERROR(ENOMEM);
             goto end;
         }
@@ -692,11 +693,8 @@ static int create_rtp_muxer(AVFormatContext *s)
         RTC_ELAPSED(rtc->dtls_time,   rtc->srtp_time));
 
 end:
-    if (rtp_ctx) {
-        if (!rtp_ctx->pb)
-            av_freep(&buffer);
+    if (rtp_ctx)
         avio_context_free(&rtp_ctx->pb);
-    }
     avformat_free_context(rtp_ctx);
     av_dict_free(&opts);
     return ret;
