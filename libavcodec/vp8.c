@@ -1595,7 +1595,8 @@ void xchg_mb_border(uint8_t *top_border, uint8_t *src_y, uint8_t *src_cb,
             AV_COPY64(b, a);                                                  \
     } while (0)
 
-    XCHG(top_border_m1 + 8, src_y - 8, xchg);
+    if (mb_x)
+        XCHG(top_border_m1 + 8, src_y - 8, xchg);
     XCHG(top_border, src_y, xchg);
     XCHG(top_border + 8, src_y + 8, 1);
     if (mb_x < mb_width - 1)
@@ -1604,8 +1605,10 @@ void xchg_mb_border(uint8_t *top_border, uint8_t *src_y, uint8_t *src_cb,
     // only copy chroma for normal loop filter
     // or to initialize the top row to 127
     if (!simple || !mb_y) {
-        XCHG(top_border_m1 + 16, src_cb - 8, xchg);
-        XCHG(top_border_m1 + 24, src_cr - 8, xchg);
+        if (mb_x) {
+            XCHG(top_border_m1 + 16, src_cb - 8, xchg);
+            XCHG(top_border_m1 + 24, src_cr - 8, xchg);
+        }
         XCHG(top_border + 16, src_cb, 1);
         XCHG(top_border + 24, src_cr, 1);
     }
