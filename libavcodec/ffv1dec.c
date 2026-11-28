@@ -447,7 +447,6 @@ static int decode_slice(AVCodecContext *c, void *arg)
     AVFrame * const p = f->picture.f;
     const int      si = sc - f->slices;
     GetBitContext gb;
-    int ac = f->ac || sc->slice_coding_mode == 1;
 
     if (!f->key_frame && f->last_picture.f)
         ff_progress_frame_await(&f->last_picture, si);
@@ -467,6 +466,7 @@ static int decode_slice(AVCodecContext *c, void *arg)
             return AVERROR_INVALIDDATA;
         }
     }
+    int ac = f->ac || sc->slice_coding_mode == 1;
     if ((ret = ff_ffv1_init_slice_state(f, sc)) < 0)
         return ret;
     if (f->key_frame || sc->slice_reset_contexts) {
