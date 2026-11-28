@@ -2588,13 +2588,14 @@ static int mpeg_decode_frame(AVCodecContext *avctx, AVFrame *picture,
     if (buf_size == 0 || (buf_size == 4 && AV_RB32(buf) == SEQ_END_CODE)) {
         /* special case for last picture */
         if (s2->low_delay == 0 && s2->next_pic.ptr) {
-            int ret = av_frame_ref(picture, s2->next_pic.ptr->f);
-            if (ret < 0)
-                return ret;
+            if (!s2->next_pic.ptr->dummy) {
+                int ret = av_frame_ref(picture, s2->next_pic.ptr->f);
+                if (ret < 0)
+                    return ret;
 
+                *got_output = 1;
+            }
             ff_mpv_unref_picture(&s2->next_pic);
-
-            *got_output = 1;
         }
         return buf_size;
     }
