@@ -270,7 +270,7 @@ static int cinepak_decode_strip (CinepakContext *s,
     int      chunk_id, chunk_size;
 
     /* coordinate sanity checks */
-    if (strip->x2 > s->width   ||
+    if (strip->x1 + FFALIGN(strip->x2 - strip->x1, 4) > s->width ||
         strip->y2 > s->height  ||
         strip->x1 >= strip->x2 || strip->y1 >= strip->y2)
         return AVERROR_INVALIDDATA;
