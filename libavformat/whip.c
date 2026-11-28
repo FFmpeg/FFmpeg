@@ -693,8 +693,10 @@ static int create_rtp_muxer(AVFormatContext *s)
         RTC_ELAPSED(rtc->dtls_time,   rtc->srtp_time));
 
 end:
-    if (rtp_ctx)
+    if (rtp_ctx && rtp_ctx->pb) {
+        av_freep(&rtp_ctx->pb->buffer);
         avio_context_free(&rtp_ctx->pb);
+    }
     avformat_free_context(rtp_ctx);
     av_dict_free(&opts);
     return ret;
