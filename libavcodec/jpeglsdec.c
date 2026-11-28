@@ -186,7 +186,8 @@ static inline int ls_get_code_regular(GetBitContext *gb, JLSState *state, int Q)
 static inline int ls_get_code_runterm(GetBitContext *gb, JLSState *state,
                                       int RItype, int limit_add)
 {
-    int k, ret, temp, map;
+    int k, ret, map;
+    unsigned temp;
     int Q = 365 + RItype;
 
     temp = state->A[Q];
@@ -218,7 +219,7 @@ static inline int ls_get_code_runterm(GetBitContext *gb, JLSState *state,
         ret = ret >> 1;
     }
 
-    if (FFABS(ret) > 0xFFFF)
+    if (FFABS(ret) > 0xFFFF || FFABS(ret) - RItype > INT_MAX - state->A[Q])
         return -0x10000;
     /* update state */
     state->A[Q] += FFABS(ret) - RItype;
