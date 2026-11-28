@@ -1044,6 +1044,12 @@ static av_cold int encode_init_internal(AVCodecContext *avctx)
     if (ret < 0)
         return ret;
 
+    if (s->remap_mode && s->colorspace &&
+        !(av_pix_fmt_desc_get(avctx->pix_fmt)->flags & AV_PIX_FMT_FLAG_PLANAR)) {
+        av_log(avctx, AV_LOG_ERROR, "remap is not supported for packed RGB and Bayer\n");
+        return AVERROR(EINVAL);
+    }
+
     if (s->bayer && (avctx->width & 1 || avctx->height & 1)) {
         av_log(avctx, AV_LOG_ERROR, "bayer requires even dimensions\n");
         return AVERROR(EINVAL);
