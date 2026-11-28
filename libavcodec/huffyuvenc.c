@@ -903,6 +903,8 @@ static int encode_frame(AVCodecContext *avctx, AVPacket *pkt,
                 h >>= s->chroma_v_shift;
                 fake_stride = plane == 1 ? fake_ustride : fake_vstride;
             }
+            if (!w)
+                continue;
 
             left = sub_left_prediction(s, s->temp[0], p->data[plane], w , 0);
 
