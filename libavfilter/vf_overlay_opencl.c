@@ -109,10 +109,8 @@ static int overlay_opencl_load(AVFilterContext *avctx,
     return 0;
 
 fail:
-    if (ctx->command_queue)
-        clReleaseCommandQueue(ctx->command_queue);
-    if (ctx->kernel)
-        clReleaseKernel(ctx->kernel);
+    CL_RELEASE_QUEUE(ctx->command_queue);
+    CL_RELEASE_KERNEL(ctx->kernel);
     return err;
 }
 

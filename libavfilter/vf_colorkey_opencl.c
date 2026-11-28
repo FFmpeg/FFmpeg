@@ -79,10 +79,8 @@ static int colorkey_opencl_init(AVFilterContext *avctx)
     return 0;
 
 fail:
-    if (ctx->command_queue)
-        clReleaseCommandQueue(ctx->command_queue);
-    if (ctx->kernel_colorkey)
-        clReleaseKernel(ctx->kernel_colorkey);
+    CL_RELEASE_QUEUE(ctx->command_queue);
+    CL_RELEASE_KERNEL(ctx->kernel_colorkey);
     return err;
 }
 

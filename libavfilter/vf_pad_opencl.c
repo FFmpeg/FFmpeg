@@ -131,10 +131,8 @@ static int pad_opencl_init(AVFilterContext *avctx, AVFrame *input_frame)
     return 0;
 
 fail:
-    if (ctx->command_queue)
-        clReleaseCommandQueue(ctx->command_queue);
-    if (ctx->kernel_pad)
-        clReleaseKernel(ctx->kernel_pad);
+    CL_RELEASE_QUEUE(ctx->command_queue);
+    CL_RELEASE_KERNEL(ctx->kernel_pad);
     return err;
 }
 
