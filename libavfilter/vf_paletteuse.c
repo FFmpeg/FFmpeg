@@ -93,6 +93,7 @@ typedef struct PaletteUseContext {
     uint32_t palette[AVPALETTE_COUNT];
     int transparency_index; /* index in the palette of transparency. -1 if there is no transparency in the palette. */
     int trans_thresh;
+    int map_empty;
     int palette_loaded;
     int dither;
     int new;
@@ -255,6 +256,11 @@ static av_always_inline int color_get(PaletteUseContext *s, uint32_t color)
         e = &node->entries[i];
         if (e->color == color)
             return e->pal_entry;
+    }
+
+    if (s->map_empty) {
+        av_log(s, AV_LOG_ERROR, "The palette has no opaque color\n");
+        return AVERROR(EINVAL);
     }
 
     e = av_dynarray2_add((void**)&node->entries, &node->nb_entries,
@@ -672,9 +678,9 @@ static void load_colormap(PaletteUseContext *s)
     box.min[0] = box.min[1] = box.min[2] = -0xffff;
     box.max[0] = box.max[1] = box.max[2] = 0xffff;
 
-    colormap_insert(s->map, color_used, &nb_used, s->palette, s->trans_thresh, &box);
+    s->map_empty = colormap_insert(s->map, color_used, &nb_used, s->palette, s->trans_thresh, &box) < 0;
 
-    if (s->dot_filename)
+    if (s->dot_filename && !s->map_empty)
         disp_tree(s->map, s->dot_filename);
 }
 
