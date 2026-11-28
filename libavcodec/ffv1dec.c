@@ -251,7 +251,8 @@ static int decode_slice_header(const FFV1Context *f,
             sc->remap = ff_ffv1_get_symbol(c, state, 0);
             if (sc->remap > 2U ||
                 sc->remap && !f->flt ||
-                sc->remap && f->colorspace && f->avctx->bits_per_raw_sample <= 8) {
+                sc->remap && f->colorspace && f->avctx->bits_per_raw_sample <= 8 ||
+                sc->remap && f->bayer) {
                 av_log(f->avctx, AV_LOG_ERROR, "unsupported remap %d\n", sc->remap);
                 return AVERROR_INVALIDDATA;
             }
