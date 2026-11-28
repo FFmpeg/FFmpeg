@@ -200,6 +200,7 @@ typedef struct DeshakeOpenCLContext {
     AVLFG alfg;
 
     // FIFO frame queue used to buffer future frames for processing
+    FFFrameQueueGlobal fq_global;
     FFFrameQueue fq;
     // Ringbuffers for frame positions
     AbsoluteFrameMotion abs_motion;
@@ -1118,7 +1119,6 @@ static int deshake_opencl_init(AVFilterContext *avctx)
     cl_int cle;
     int err;
     cl_ulong8 zeroed_ulong8;
-    FFFrameQueueGlobal fqg;
     cl_image_format grayscale_format;
     cl_image_desc grayscale_desc;
     cl_command_queue_properties queue_props;
@@ -1152,8 +1152,8 @@ static int deshake_opencl_init(AVFilterContext *avctx)
     av_assert0(hw_frames_ctx);
     av_assert0(desc);
 
-    ff_framequeue_global_init(&fqg);
-    ff_framequeue_init(&ctx->fq, &fqg);
+    ff_framequeue_global_init(&ctx->fq_global);
+    ff_framequeue_init(&ctx->fq, &ctx->fq_global);
     ctx->eof = 0;
     ctx->smooth_window = (int)(av_q2d(inl->frame_rate) * ctx->smooth_window_multiplier);
     ctx->curr_frame = 0;
