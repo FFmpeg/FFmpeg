@@ -723,6 +723,8 @@ static int find_next_slice(AVCodecContext *avctx,
 
     if (buf_end - buf < v) {
         av_log(avctx, AV_LOG_ERROR, "Slice pointer chain broken\n");
+        if (!f->key_frame && f->last_picture.f)
+            ff_progress_frame_await(&f->last_picture, INT_MAX);
         ff_progress_frame_report(&f->picture, INT_MAX);
         return AVERROR_INVALIDDATA;
     }
@@ -914,9 +916,6 @@ static int decode_frame(AVCodecContext *avctx, AVFrame *rframe,
     ff_progress_frame_unref(&f->last_picture);
     av_refstruct_unref(&f->hwaccel_last_picture_private);
 
-    FFSWAP(ProgressFrame, f->picture, f->last_picture);
-    FFSWAP(void *, f->hwaccel_picture_private, f->hwaccel_last_picture_private);
-
     f->avctx = avctx;
     f->frame_damaged = 0;
 
@@ -934,10 +933,13 @@ static int decode_frame(AVCodecContext *avctx, AVFrame *rframe,
     if (avctx->hwaccel)
         hwaccel = ffhwaccel(avctx->hwaccel);
 
-    ret = ff_progress_frame_get_buffer(avctx, &f->picture,
+    ret = ff_progress_frame_get_buffer(avctx, &f->last_picture,
                                        AV_GET_BUFFER_FLAG_REF);
     if (ret < 0)
         return ret;
+
+    FFSWAP(ProgressFrame, f->picture, f->last_picture);
+    FFSWAP(void *, f->hwaccel_picture_private, f->hwaccel_last_picture_private);
 
     ret = ff_hwaccel_frame_priv_alloc(avctx, &f->hwaccel_picture_private);
     if (ret < 0)
