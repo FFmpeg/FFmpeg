@@ -152,7 +152,7 @@ static int filter(AVFilterContext *ctx, AVFrame *dst,
         filtered_planes |= 1 << plane;
 
         pixel_size = (comp->depth + comp->shift) / 8;
-        channels = comp->step / pixel_size;
+        channels = pixel_size ? comp->step / pixel_size : 0;
         if (pixel_size > 2 || channels > 2) {
             av_log(ctx, AV_LOG_ERROR, "Unsupported pixel format: %s\n", y->csp->name);
             ret = AVERROR(EINVAL);
