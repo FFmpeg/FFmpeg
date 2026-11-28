@@ -832,7 +832,9 @@ static int decode_frame_header(AVCodecContext *avctx,
         s->s.h.tiling.tile_cols = 1 << s->s.h.tiling.log2_tile_cols;
         s->active_tile_cols = avctx->active_thread_type == FF_THREAD_SLICE ?
                               s->s.h.tiling.tile_cols : 1;
-        vp9_alloc_entries(avctx, s->sb_rows);
+        ret = vp9_alloc_entries(avctx, s->sb_rows);
+        if (ret < 0)
+            return ret;
         if (avctx->active_thread_type == FF_THREAD_SLICE) {
             n_range_coders = 4; // max_tile_rows
         } else {
