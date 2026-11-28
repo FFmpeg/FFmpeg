@@ -310,6 +310,7 @@ static void color_frame(AVFrame *frame, int luma)
 int ff_mpv_alloc_dummy_frames(MpegEncContext *s)
 {
     AVCodecContext *avctx = s->avctx;
+    int luma_val = s->codec_id == AV_CODEC_ID_FLV1 || s->codec_id == AV_CODEC_ID_H263 ? 16 : 0x80;
     int ret;
 
     av_assert1(!s->last_pic.ptr || s->last_pic.ptr->f->buf[0]);
@@ -328,16 +329,17 @@ int ff_mpv_alloc_dummy_frames(MpegEncContext *s)
         if (ret < 0)
             return ret;
 
-        if (!avctx->hwaccel) {
-            int luma_val = s->codec_id == AV_CODEC_ID_FLV1 || s->codec_id == AV_CODEC_ID_H263 ? 16 : 0x80;
+        if (!avctx->hwaccel)
             color_frame(s->last_pic.ptr->f, luma_val);
-        }
     }
     if (!s->next_pic.ptr && s->pict_type == AV_PICTURE_TYPE_B) {
         /* Allocate a dummy frame */
         ret = alloc_dummy_frame(s, &s->next_pic);
         if (ret < 0)
             return ret;
+
+        if (!avctx->hwaccel)
+            color_frame(s->next_pic.ptr->f, luma_val);
     }
 
     av_assert0(s->pict_type == AV_PICTURE_TYPE_I || (s->last_pic.ptr &&
