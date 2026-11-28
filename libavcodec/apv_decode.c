@@ -102,8 +102,10 @@ static int apv_decode_check_format(AVCodecContext *avctx,
         apv->pix_fmt = pix_fmt;
 
         err = get_pixel_format(avctx, pix_fmt);
-        if (err < 0)
+        if (err < 0) {
+            apv->pix_fmt = AV_PIX_FMT_NONE;
             return err;
+        }
 
         avctx->pix_fmt = err;
     }
