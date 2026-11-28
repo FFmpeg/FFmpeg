@@ -2449,6 +2449,8 @@ int ff_mjpeg_decode_frame_from_buf(AVCodecContext *avctx, AVFrame *frame,
     s->buf_size = buf_size;
     s->raw_image_buffer      = NULL;
     s->raw_image_buffer_size = 0;
+    if (avctx->hwaccel)
+        s->got_picture = 0;
 
     av_exif_free(&s->exif_metadata);
     av_freep(&s->stereo3d);
