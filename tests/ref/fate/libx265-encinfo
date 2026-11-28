@@ -1,0 +1,10 @@
+default:
+libx265 has_b_frames=2
+b-pyramid=0:
+libx265 has_b_frames=1
+bframes=1:
+libx265 has_b_frames=2
+bframes=0:
+libx265 has_b_frames=0
+keyint=1:
+libx265 has_b_frames=0

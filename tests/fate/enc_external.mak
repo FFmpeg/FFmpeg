@@ -29,3 +29,13 @@ $(FATE_LIBSPEEX-yes): CMD = run_with_temp \
 
 FATE_FFMPEG_FFPROBE += $(FATE_LIBSPEEX-yes)
 fate-enc-external: $(FATE_LIBSPEEX-yes)
+
+# has_b_frames must match the B-frame setup x265_encoder_open() settles on
+FATE_LIBX265_ENCINFO = default b-pyramid=0 bframes=1 bframes=0 keyint=1
+FATE_ENC_EXTERNAL_ENCINFO-$(CONFIG_LIBX265_ENCODER) += fate-libx265-encinfo
+fate-libx265-encinfo: $(APITESTSDIR)/api-enc-info-test$(EXESUF)
+fate-libx265-encinfo: CMD = $(foreach p,$(FATE_LIBX265_ENCINFO),echo $(p): && \
+    run $(APITESTSDIR)/api-enc-info-test$(EXESUF) libx265 has_b_frames x265-params=log-level=error:pools=none:$(if $(filter default,$(p)),,$(p)) &&) true
+
+FATE-yes += $(FATE_ENC_EXTERNAL_ENCINFO-yes)
+fate-enc-external: $(FATE_ENC_EXTERNAL_ENCINFO-yes)
