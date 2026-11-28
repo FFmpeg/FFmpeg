@@ -406,8 +406,10 @@ static int decode_frame(AVCodecContext *avctx,
         s->pix_fmt = pix_fmt;
 
         ret = get_pixel_format(avctx, pix_fmt);
-        if (ret < 0)
+        if (ret < 0) {
+            s->pix_fmt = AV_PIX_FMT_NONE;
             return ret;
+        }
 
         avctx->pix_fmt = ret;
     }
