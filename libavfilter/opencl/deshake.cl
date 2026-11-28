@@ -96,10 +96,6 @@ const sampler_t sampler_linear_mirror = CLK_NORMALIZED_COORDS_TRUE |
 
 // Writes to a 1D array at loc, treating it as a 2D array with the same
 // dimensions as the global work size.
-static void write_to_1d_arrf(__global float *buf, int2 loc, float val) {
-    buf[loc.x + loc.y * get_global_size(0)] = val;
-}
-
 static void write_to_1d_arrul8(__global ulong8 *buf, int2 loc, ulong8 val) {
     buf[loc.x + loc.y * get_global_size(0)] = val;
 }
@@ -212,11 +208,6 @@ __kernel void harris_response(
 ) {
     int2 loc = (int2)(get_global_id(0), get_global_id(1));
 
-    if (loc.x > get_image_width(grayscale) - 1 || loc.y > get_image_height(grayscale) - 1) {
-        write_to_1d_arrf(harris_buf, loc, 0);
-        return;
-    }
-
     float scale = 1.0f / ((1 << 2) * HARRIS_RADIUS * 255.0f);
 
     float sobel_mask_x[3][3] = {
@@ -256,7 +247,8 @@ __kernel void harris_response(
     float r = (sumdx2 * sumdy2 - sumdxdy * sumdxdy) - 0.04f * (trace * trace) * pown(scale, 4);
 
     // Threshold the r value
-    harris_buf[loc.x + loc.y * get_image_width(grayscale)] = r * step(HARRIS_THRESHOLD, r);
+    if (loc.x < get_image_width(grayscale) && loc.y < get_image_height(grayscale))
+        harris_buf[loc.x + loc.y * get_image_width(grayscale)] = r * step(HARRIS_THRESHOLD, r);
 }
 
 // Gets a patch centered around a float coordinate from a grayscale image using
