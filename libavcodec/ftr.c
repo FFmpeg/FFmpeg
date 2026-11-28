@@ -125,6 +125,9 @@ static int ftr_decode_frame(AVCodecContext *avctx, AVFrame *frame,
             }
         }
 
+        while (avcodec_receive_frame(codec_avctx, s->frame) >= 0)
+            ;
+
         ret = avcodec_send_packet(codec_avctx, s->packet);
         if (ret < 0) {
             av_log(avctx, AV_LOG_ERROR, "Error submitting a packet for decoding\n");
