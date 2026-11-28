@@ -1155,7 +1155,7 @@ static int deshake_opencl_init(AVFilterContext *avctx)
     ff_framequeue_global_init(&ctx->fq_global);
     ff_framequeue_init(&ctx->fq, &ctx->fq_global);
     ctx->eof = 0;
-    ctx->smooth_window = (int)(av_q2d(inl->frame_rate) * ctx->smooth_window_multiplier);
+    ctx->smooth_window = av_clipd(av_q2d(inl->frame_rate) * ctx->smooth_window_multiplier, 2, INT_MAX);
     ctx->curr_frame = 0;
 
     memset(&zeroed_ulong8, 0, sizeof(cl_ulong8));
