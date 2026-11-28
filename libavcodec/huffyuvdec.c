@@ -955,6 +955,8 @@ static int decode_slice(AVCodecContext *avctx, AVFrame *p, int height,
                 h >>= s->chroma_v_shift;
                 fake_stride = plane == 1 ? fake_ustride : fake_vstride;
             }
+            if (!w)
+                continue;
 
             switch (s->predictor) {
             case LEFT:
