@@ -957,7 +957,7 @@ version 8.1.4:
  avcodec/x86/sbcdsp: Fix calculating four-subbands stereo scalefactors
  avcodec/vp9: Fixed memory leak when vp9_frame_alloc() function fails.
  avcodec/bsf/lcevc_metadata: fix copy-paste typo in chroma loc setup
- avcodec/bsf/lcevc_metadata: write Aditional Info blocks after the Global Config block
+ avcodec/bsf/lcevc_metadata: write Additional Info blocks after the Global Config block
  avcodec/ffv1dec: Allocate the minimum size for fltmap and fltmap32 with the current implementation
  configure: Add lcevc->cbs_lcevc dependency
  swscale/unscaled: fix planarCopyWrapper for float formats with same endianness
