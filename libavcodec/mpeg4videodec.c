@@ -3938,6 +3938,7 @@ static int mpeg4_update_thread_context(AVCodecContext *dst,
     s->cplx_estimation_trash_b   = s1->cplx_estimation_trash_b;
     s->rgb                       = s1->rgb;
     s->h.c.studio_profile        = s1->h.c.studio_profile;
+    s->h.c.context_reinit        = s1->h.c.context_reinit;
 
     s->h.skipped_last_frame      = s1->h.skipped_last_frame;
     s->h.padding_bug_score       = s1->h.padding_bug_score; // FIXME: racy
