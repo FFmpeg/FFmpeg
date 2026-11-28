@@ -31,6 +31,9 @@
 
 #include <stdint.h>
 
+#include "libavutil/attributes_internal.h"
+#include "libavutil/fixed_dsp.h"
+#include "libavutil/float_dsp.h"
 #include "libavutil/mem_internal.h"
 #include "libavutil/tx.h"
 
@@ -223,5 +226,37 @@ struct SpectralBandReplication {
     AACSBRContext      c;
     void              *logctx;
 };
+
+FF_VISIBILITY_PUSH_HIDDEN
+/**
+ * Decode Spectral Band Replication extension data; reference: table 4.55.
+ * sbr->sample_rate must be set. gb is positioned after the 4 bit
+ * extension_type, which cnt includes.
+ *
+ * @param   crc flag indicating the presence of CRC checksum
+ * @param   cnt length of TYPE_FIL syntactic element in bytes
+ * @param   ps_found set to 1 if Parametric Stereo data was read, left
+ *                   unchanged otherwise
+ *
+ * @return  Returns number of bytes consumed from the TYPE_FIL element.
+ */
+int AAC_RENAME(ff_sbr_decode_extension)(SpectralBandReplication *sbr,
+                                        GetBitContext *gb, int crc,
+                                        int cnt, int id_aac, int fl960,
+                                        int ps_allowed, int *ps_found);
+
+/**
+ * Apply one SBR element in place. L and R need room for 2048 samples and
+ * the alignment of an output of fdsp->vector_fmul(); R is also written for
+ * a single channel if ps is set. downsampled is 0 or 1.
+ */
+#if USE_FIXED
+void AAC_RENAME(ff_sbr_apply)(SpectralBandReplication *sbr, AVFixedDSPContext *fdsp,
+#else
+void AAC_RENAME(ff_sbr_apply)(SpectralBandReplication *sbr, AVFloatDSPContext *fdsp,
+#endif /* USE_FIXED */
+                              int id_aac, int fl960, int downsampled, int ps,
+                              INTFLOAT *L, INTFLOAT *R);
+FF_VISIBILITY_POP_HIDDEN
 
 #endif /* AVCODEC_SBR_H */
