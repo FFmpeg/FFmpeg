@@ -232,6 +232,11 @@ extern const VLCElem *ff_aac_sbr_vlc[10];
 
 void ff_aac_sbr_common_init_once(void);
 
+/** Initialize an SBR context allocated and zeroed by the caller. */
+int AAC_RENAME(ff_sbr_ctx_init)(SpectralBandReplication *sbr, void *logctx,
+                                int id_aac);
+void AAC_RENAME(ff_sbr_ctx_close)(SpectralBandReplication *sbr);
+
 /**
  * Decode Spectral Band Replication extension data; reference: table 4.55.
  * sbr->sample_rate must be set. gb is positioned after the 4 bit

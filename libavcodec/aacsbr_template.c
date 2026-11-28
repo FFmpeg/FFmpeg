@@ -36,6 +36,7 @@
 #include "avcodec.h"
 #include "libavutil/qsort.h"
 #include "libavutil/mem.h"
+#include "libavutil/thread.h"
 
 typedef struct ExtChannelElement {
     ChannelElement ch;
@@ -50,8 +51,9 @@ static inline SpectralBandReplication *get_sbr(ChannelElement *ch)
 
 av_cold void AAC_RENAME(ff_aac_sbr_init)(void)
 {
+    static AVOnce init_static_once = AV_ONCE_INIT;
     ff_aac_sbr_common_init_once();
-    AAC_RENAME(ff_ps_init)();
+    ff_thread_once(&init_static_once, AAC_RENAME(ff_ps_init));
 }
 
 /** Places SBR in pure upsampling mode. */
@@ -67,21 +69,14 @@ static void sbr_turnoff(SpectralBandReplication *sbr) {
     memset(&sbr->spectrum_params, -1, sizeof(SpectrumParameters));
 }
 
-av_cold int AAC_RENAME(ff_aac_sbr_ctx_alloc_init)(AACDecContext *ac,
-                                                  ChannelElement **che, int id_aac)
+av_cold int AAC_RENAME(ff_sbr_ctx_init)(SpectralBandReplication *sbr,
+                                        void *logctx, int id_aac)
 {
-    SpectralBandReplication *sbr;
-    ExtChannelElement *ext = av_mallocz(sizeof(*ext));
     int ret;
     float scale;
 
-    if (!ext)
-        return AVERROR(ENOMEM);
-    sbr = &ext->sbr;
-    ext->ch.ch[0].AAC_RENAME(predictor_state) = ext->predictor_state[0];
-    ext->ch.ch[1].AAC_RENAME(predictor_state) = ext->predictor_state[1];
-
-    sbr->logctx = ac->avctx;
+    AAC_RENAME(ff_aac_sbr_init)();
+    sbr->logctx = logctx;
     sbr->kx[0] = sbr->kx[1];
     sbr->id_aac = id_aac;
     sbr_turnoff(sbr);
@@ -109,19 +104,42 @@ av_cold int AAC_RENAME(ff_aac_sbr_ctx_alloc_init)(AACDecContext *ac,
     AAC_RENAME(ff_sbrdsp_init)(&sbr->dsp);
     aacsbr_func_ptr_init(&sbr->c);
 
-    *che = &ext->ch;
     return 0;
 fail:
     av_tx_uninit(&sbr->mdct);
-    av_free(ext);
     return ret;
+}
+
+av_cold void AAC_RENAME(ff_sbr_ctx_close)(SpectralBandReplication *sbr)
+{
+    av_tx_uninit(&sbr->mdct);
+    av_tx_uninit(&sbr->mdct_ana);
+}
+
+av_cold int AAC_RENAME(ff_aac_sbr_ctx_alloc_init)(AACDecContext *ac,
+                                                  ChannelElement **che, int id_aac)
+{
+    ExtChannelElement *ext = av_mallocz(sizeof(*ext));
+    int ret;
+
+    if (!ext)
+        return AVERROR(ENOMEM);
+    ext->ch.ch[0].AAC_RENAME(predictor_state) = ext->predictor_state[0];
+    ext->ch.ch[1].AAC_RENAME(predictor_state) = ext->predictor_state[1];
+
+    ret = AAC_RENAME(ff_sbr_ctx_init)(&ext->sbr, ac->avctx, id_aac);
+    if (ret < 0) {
+        av_free(ext);
+        return ret;
+    }
+
+    *che = &ext->ch;
+    return 0;
 }
 
 av_cold void AAC_RENAME(ff_aac_sbr_ctx_close)(ChannelElement *che)
 {
-    SpectralBandReplication *sbr = get_sbr(che);
-    av_tx_uninit(&sbr->mdct);
-    av_tx_uninit(&sbr->mdct_ana);
+    AAC_RENAME(ff_sbr_ctx_close)(get_sbr(che));
 }
 
 av_cold void AAC_RENAME(ff_aac_sbr_ctx_reset)(AACDecContext *ac, ChannelElement *che)
