@@ -73,7 +73,8 @@ static int adx_parse(AVCodecParserContext *s1,
             s->remaining = 0;
         } else
             s->remaining -= buf_size;
-    } else if (avctx->ch_layout.nb_channels > 0) {
+    } else if (avctx->ch_layout.nb_channels > 0 &&
+               avctx->ch_layout.nb_channels <= INT_MAX / BLOCK_SIZE) {
         if (!s->block_size)
             s->block_size = avctx->ch_layout.nb_channels * BLOCK_SIZE;
         if (!s->remaining)
