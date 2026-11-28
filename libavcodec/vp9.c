@@ -328,10 +328,9 @@ static int update_size(AVCodecContext *avctx, int w, int h)
         ff_vp9dsp_init(&s->dsp, s->s.h.bpp, avctx->flags & AV_CODEC_FLAG_BITEXACT);
         ff_videodsp_init(&s->vdsp, s->s.h.bpp);
         s->last_bpp = s->s.h.bpp;
-        changed = 1;
     }
 
-    return changed;
+    return 1;
 }
 
 static int update_block_buffers(AVCodecContext *avctx)
