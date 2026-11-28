@@ -1038,11 +1038,18 @@ static int decode_slice(AVCodecContext *avctx, AVFrame *p, int height,
             case LEFT:
             case PLANE:
                 decode_422_bitstream(s, width - 2);
-                lefty = s->llviddsp.add_left_pred(p->data[0] + p->linesize[0] * y_offset + 2, s->temp[0],
-                                                   width - 2, lefty);
+                memmove(s->temp[0] + 2, s->temp[0], width  - 2);
+                memmove(s->temp[1] + 1, s->temp[1], width2 - 1);
+                memmove(s->temp[2] + 1, s->temp[2], width2 - 1);
+                s->temp[0][0] = p->data[0][y_offset * p->linesize[0]];
+                s->temp[0][1] = lefty - s->temp[0][0];
+                s->temp[1][0] = leftu;
+                s->temp[2][0] = leftv;
+                lefty = s->llviddsp.add_left_pred(p->data[0] + p->linesize[0] * y_offset, s->temp[0],
+                                                   width, 0);
                 if (!(s->flags & AV_CODEC_FLAG_GRAY)) {
-                    leftu = s->llviddsp.add_left_pred(p->data[1] + p->linesize[1] * y_offset + 1, s->temp[1], width2 - 1, leftu);
-                    leftv = s->llviddsp.add_left_pred(p->data[2] + p->linesize[2] * y_offset + 1, s->temp[2], width2 - 1, leftv);
+                    leftu = s->llviddsp.add_left_pred(p->data[1] + p->linesize[1] * y_offset, s->temp[1], width2, 0);
+                    leftv = s->llviddsp.add_left_pred(p->data[2] + p->linesize[2] * y_offset, s->temp[2], width2, 0);
                 }
 
                 for (cy = y = 1; y < height; y++, cy++) {
