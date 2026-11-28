@@ -1089,7 +1089,7 @@ static int decode_frame(AVCodecContext *avctx, AVFrame *frame,
     GetByteContext *gbyte = &s->gbyte;
     int w, h, width, height, header;
     unsigned compressed_size;
-    long skip;
+    int64_t skip;
     int ret;
 
     if (!avpkt->size)
