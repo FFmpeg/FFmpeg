@@ -309,11 +309,11 @@ static int decode_remap(FFV1Context *f, FFV1SliceContext *sc)
         const size_t fltmap_ceil = 1ULL << av_ceil_log2(pixel_num);
 
         if (f->avctx->bits_per_raw_sample == 32) {
-            av_fast_malloc(&sc->fltmap32[p], &sc->fltmap32_size[p], fltmap_ceil * sizeof(*sc->fltmap32[p]));
+            av_fast_mallocz(&sc->fltmap32[p], &sc->fltmap32_size[p], fltmap_ceil * sizeof(*sc->fltmap32[p]));
             if (!sc->fltmap32[p])
                 return AVERROR(ENOMEM);
         } else {
-            av_fast_malloc(&sc->fltmap[p]  , &sc->fltmap_size[p]  , fltmap_ceil * sizeof(*sc->fltmap[p]));
+            av_fast_mallocz(&sc->fltmap[p]  , &sc->fltmap_size[p]  , fltmap_ceil * sizeof(*sc->fltmap[p]));
             if (!sc->fltmap[p])
                 return AVERROR(ENOMEM);
         }
