@@ -150,7 +150,7 @@ static void flip(AVCodecContext *avctx, AVFrame *frame)
  * Scale buffer to 16 bits per coded sample resolution
  */
 #define MKSCALE16(name, r16, w16) \
-static void name(AVCodecContext *avctx, uint8_t * dst, const uint8_t *buf, int buf_size, int packed) \
+static int name(AVCodecContext *avctx, uint8_t * dst, const uint8_t *buf, int buf_size, int packed) \
 { \
     int i; \
     if (!packed) { \
@@ -158,12 +158,15 @@ static void name(AVCodecContext *avctx, uint8_t * dst, const uint8_t *buf, int b
             w16(dst + i, SCALE16(r16(buf + i), avctx->bits_per_coded_sample)); \
     } else { \
         GetBitContext gb; \
-        init_get_bits(&gb, buf, buf_size * 8); \
+        int ret = init_get_bits8(&gb, buf, buf_size); \
+        if (ret < 0) \
+            return ret; \
         for (i = 0; i < avctx->width * avctx->height; i++) { \
             int sample = get_bits(&gb, avctx->bits_per_coded_sample); \
             w16(dst + i*2, SCALE16(sample, avctx->bits_per_coded_sample)); \
         } \
    } \
+   return 0; \
 }
 
 MKSCALE16(scale16be, AV_RB16, AV_WB16)
@@ -338,9 +341,11 @@ static int raw_decode(AVCodecContext *avctx, AVFrame *frame,
         }
 
         if (desc->flags & AV_PIX_FMT_FLAG_BE)
-            scale16be(avctx, dst, buf, buf_size, packed);
+            res = scale16be(avctx, dst, buf, buf_size, packed);
         else
-            scale16le(avctx, dst, buf, buf_size, packed);
+            res = scale16le(avctx, dst, buf, buf_size, packed);
+        if (res < 0)
+            return res;
 
         buf = dst;
     } else if (need_copy) {
