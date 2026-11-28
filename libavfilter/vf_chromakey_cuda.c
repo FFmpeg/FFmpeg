@@ -310,7 +310,7 @@ static int cudachromakey_process_internal(AVFilterContext *ctx,
     if (ret < 0)
         return ret;
 
-    for (i = 0; i < s->in_planes; i++)
+    for (i = 0; i < FFMIN(s->in_planes, FF_ARRAY_ELEMS(tex)); i++)
     {
         CUDA_TEXTURE_DESC tex_desc = {
             .filterMode = CU_TR_FILTER_MODE_LINEAR,
@@ -353,7 +353,7 @@ static int cudachromakey_process_internal(AVFilterContext *ctx,
         goto exit;
 
 exit:
-    for (i = 0; i < s->in_planes; i++)
+    for (i = 0; i < FF_ARRAY_ELEMS(tex); i++)
         if (tex[i])
             CHECK_CU(cu->cuTexObjectDestroy(tex[i]));
 
