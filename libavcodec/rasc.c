@@ -135,6 +135,10 @@ static int decode_fint(AVCodecContext *avctx,
     unsigned w, h, fmt;
     int ret;
 
+    ret = count_written_area(avctx, 2LL * avctx->width * avctx->height);
+    if (ret < 0)
+        return ret;
+
     if (bytestream2_peek_le32(gb) != 0x65) {
         if (!s->frame2->data[0] || !s->frame1->data[0])
             return AVERROR_INVALIDDATA;
