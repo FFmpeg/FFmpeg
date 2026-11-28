@@ -252,6 +252,7 @@ static av_cold int dvvideo_decode_init(AVCodecContext *avctx)
 
     avctx->chroma_sample_location = AVCHROMA_LOC_TOPLEFT;
 
+    avctx->bits_per_raw_sample = 0;
     ff_idctdsp_init(&s->idsp, avctx);
 
     for (i = 0; i < 64; i++)
