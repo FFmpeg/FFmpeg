@@ -2587,6 +2587,7 @@ eoi_parser:
             if (!avctx->hwaccel &&
                 s->progressive && s->cur_scan && s->got_picture)
                 mjpeg_idct_scan_progressive_ac(s);
+            int scan_decoded = s->cur_scan;
             s->cur_scan = 0;
             if (!s->got_picture) {
                 av_log(avctx, AV_LOG_WARNING,
@@ -2598,6 +2599,10 @@ eoi_parser:
                 /* if not bottom field, do not output image yet */
                 if (s->bottom_field == !s->interlace_polarity)
                     break;
+            }
+            if (!scan_decoded) {
+                s->got_picture = 0;
+                break;
             }
             if (avctx->hwaccel) {
                 ret = FF_HW_SIMPLE_CALL(avctx, end_frame);
