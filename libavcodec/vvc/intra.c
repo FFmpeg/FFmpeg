@@ -400,9 +400,10 @@ static const uint8_t* derive_scale_m(const VVCLocalContext *lc, const TransformB
 static av_always_inline int scale_coeff(const TransformBlock *tb, int coeff,
     const int scale, const int scale_m, const int log2_transform_range)
 {
-    coeff = ((int64_t) coeff * scale * scale_m + tb->bd_offset) >> tb->bd_shift;
-    coeff = av_clip_intp2(coeff, log2_transform_range);
-    return coeff;
+    const int64_t scaled = ((int64_t) coeff * scale * scale_m + tb->bd_offset) >> tb->bd_shift;
+    const int64_t max = (INT64_C(1) << log2_transform_range) - 1;
+
+    return av_clip64(scaled, -max - 1, max);
 }
 
 static void dequant(const VVCLocalContext *lc, const TransformUnit *tu, TransformBlock *tb)
