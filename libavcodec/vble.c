@@ -24,6 +24,7 @@
  * VBLE Decoder
  */
 
+#include "libavutil/cpu.h"
 #include "libavutil/imgutils.h"
 #include "libavutil/mem.h"
 
@@ -191,7 +192,7 @@ static av_cold int vble_decode_init(AVCodecContext *avctx)
     if (ctx->size < 0)
         return ctx->size;
 
-    ctx->val = av_malloc_array(ctx->size, sizeof(*ctx->val));
+    ctx->val = av_malloc(ctx->size + av_cpu_max_align());
 
     if (!ctx->val) {
         av_log(avctx, AV_LOG_ERROR, "Could not allocate values buffer.\n");
