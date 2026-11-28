@@ -221,6 +221,7 @@ static av_cold int decode_init(AVCodecContext *avctx)
 
     ff_blockdsp_init(&a->bdsp);
     ff_bswapdsp_init(&a->bbdsp);
+    avctx->bits_per_raw_sample = 0;
     ff_idctdsp_init(&a->idsp, avctx);
     ff_mpeg12_init_vlcs();
     ff_permute_scantable(a->permutated_scantable, ff_zigzag_direct,

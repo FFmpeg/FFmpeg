@@ -2888,6 +2888,7 @@ static av_cold int ipu_decode_init(AVCodecContext *avctx)
     avctx->pix_fmt = AV_PIX_FMT_YUV420P;
     m->avctx       = avctx;
 
+    avctx->bits_per_raw_sample = 0;
     ff_idctdsp_init(&m->idsp, avctx);
     ff_mpeg12_init_vlcs();
 

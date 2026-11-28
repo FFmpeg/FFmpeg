@@ -1239,6 +1239,7 @@ static av_cold int decode_init(AVCodecContext *avctx)
     }
 
     avctx->idct_algo = FF_IDCT_SIMPLE;
+    avctx->bits_per_raw_sample = 0;
     ff_idctdsp_init(&s->idsp, avctx);
     ff_permute_scantable(s->permutated_scantable, ff_zigzag_direct,
                          s->idsp.idct_permutation);

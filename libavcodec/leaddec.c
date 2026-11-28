@@ -82,6 +82,7 @@ static av_cold int lead_decode_init(AVCodecContext * avctx)
         return AVERROR_INVALIDDATA;
 
     ff_blockdsp_init(&s->bdsp);
+    avctx->bits_per_raw_sample = 0;
     ff_idctdsp_init(&s->idsp, avctx);
     ff_permute_scantable(s->permutated_scantable, ff_zigzag_direct, s->idsp.idct_permutation);
 

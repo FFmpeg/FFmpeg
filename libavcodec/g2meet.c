@@ -185,6 +185,7 @@ static av_cold int jpg_init(AVCodecContext *avctx, JPGContext *c)
         return ret;
 
     ff_blockdsp_init(&c->bdsp);
+    avctx->bits_per_raw_sample = 0;
     ff_idctdsp_init(&c->idsp, avctx);
     ff_permute_scantable(c->permutated_scantable, ff_zigzag_direct,
                          c->idsp.idct_permutation);

@@ -508,6 +508,7 @@ static av_cold int decode_init(AVCodecContext *avctx)
     IMM4Context *s = avctx->priv_data;
 
     ff_bswapdsp_init(&s->bdsp);
+    avctx->bits_per_raw_sample = 0;
     ff_idctdsp_init(&s->idsp, avctx);
 
     s->prev_frame = av_frame_alloc();

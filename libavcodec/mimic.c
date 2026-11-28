@@ -133,6 +133,7 @@ static av_cold int mimic_decode_init(AVCodecContext *avctx)
     ff_blockdsp_init(&ctx->bdsp);
     ff_bswapdsp_init(&ctx->bbdsp);
     ff_hpeldsp_init(&ctx->hdsp, avctx->flags);
+    avctx->bits_per_raw_sample = 0;
     ff_idctdsp_init(&ctx->idsp, avctx);
     ff_permute_scantable(ctx->permutated_scantable, col_zag, ctx->idsp.idct_permutation);
 

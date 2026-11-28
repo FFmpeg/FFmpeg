@@ -448,6 +448,7 @@ static av_cold int aic_decode_init(AVCodecContext *avctx)
 
     avctx->pix_fmt = AV_PIX_FMT_YUV420P;
 
+    avctx->bits_per_raw_sample = 0;
     ff_idctdsp_init(&ctx->idsp, avctx);
 
     /* The matrix is stored transposed relative to the coefficient layout. */

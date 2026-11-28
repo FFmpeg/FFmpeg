@@ -718,6 +718,7 @@ static av_cold int clv_decode_init(AVCodecContext *avctx)
     if (!c->pic || !c->prev || !c->mvi.mv)
         return AVERROR(ENOMEM);
 
+    avctx->bits_per_raw_sample = 0;
     ff_idctdsp_init(&c->idsp, avctx);
 
     ff_thread_once(&init_static_once, clv_init_static);
