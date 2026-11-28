@@ -1740,6 +1740,7 @@ static int vp9_decode_frame(AVCodecContext *avctx, AVFrame *frame,
     s->pass = s->s.frames[CUR_FRAME].uses_2pass =
         avctx->active_thread_type == FF_THREAD_FRAME && s->s.h.refreshctx && !s->s.h.parallelmode;
     if ((ret = update_block_buffers(avctx)) < 0) {
+        vp9_tile_data_free(&s->td[0]);
         av_log(avctx, AV_LOG_ERROR,
                "Failed to allocate block buffers\n");
         goto fail;
