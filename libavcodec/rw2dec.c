@@ -504,8 +504,10 @@ static int decode_frame(AVCodecContext *avctx, AVFrame *frame,
     if (cfa_fmts[h->cfa - 1] != s->pix_fmt) {
         s->pix_fmt = cfa_fmts[h->cfa - 1];
         ret = get_pixel_format(avctx, s->pix_fmt);
-        if (ret < 0)
+        if (ret < 0) {
+            s->pix_fmt = AV_PIX_FMT_NONE;
             return ret;
+        }
         avctx->pix_fmt = ret;
     }
     avctx->bits_per_raw_sample = h->bpp;
