@@ -907,7 +907,8 @@ static const inv_predict_func inverse_predict[14] = {
     inv_predict_12, inv_predict_13,
 };
 
-static void inverse_prediction(AVFrame *frame, enum PredictionMode m, int x, int y)
+static void inverse_prediction(AVFrame *frame, enum PredictionMode m, int x, int y,
+                               int width)
 {
     uint8_t *dec, *p_l, *p_tl, *p_t, *p_tr;
     uint8_t p[4];
@@ -916,7 +917,7 @@ static void inverse_prediction(AVFrame *frame, enum PredictionMode m, int x, int
     p_l  = GET_PIXEL(frame, x - 1, y);
     p_tl = GET_PIXEL(frame, x - 1, y - 1);
     p_t  = GET_PIXEL(frame, x,     y - 1);
-    if (x == frame->width - 1)
+    if (x == width - 1)
         p_tr = GET_PIXEL(frame, 0, y);
     else
         p_tr = GET_PIXEL(frame, x + 1, y - 1);
@@ -954,7 +955,7 @@ static int apply_predictor_transform(WebPContext *s)
                        "invalid predictor mode: %d\n", m);
                 return AVERROR_INVALIDDATA;
             }
-            inverse_prediction(img->frame, m, x, y);
+            inverse_prediction(img->frame, m, x, y, s->reduced_width);
         }
     }
     return 0;
