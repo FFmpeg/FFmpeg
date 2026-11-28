@@ -568,7 +568,7 @@ int ff_aac_usac_config_decode(AACDecContext *ac, AVCodecContext *avctx,
     int nb_elements = 0;
     uint8_t layout_map[MAX_ELEM_ID*4][3] = { 0 };
 
-    if (!ac)
+    if (!ac || ac->is_fixed)
         return AVERROR_PATCHWELCOME;
 
     for (int i = 0; i < usac->nb_elems; i++)
