@@ -160,7 +160,8 @@ static int blur_plane##bits(AVFilterContext *ctx,              \
                                                                \
     for (int y = slice_start; y < slice_end; y++) {            \
         for (int x = 0; x < w; x++) {                          \
-            const float radiusf = minr + (FFMAX(0.f, 2 * rptr[x] + 1 - minr)) * scaler; \
+            const float radiusf = av_clipf(minr + (FFMAX(0.f, 2 * rptr[x] + 1 - minr)) * scaler, \
+                                           minr, INT_MAX / 2); \
             const int radius = floorf(radiusf);                \
             const float factor = radiusf - radius;             \
             const int nradius = radius + 1;                    \
