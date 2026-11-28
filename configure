@@ -2698,6 +2698,7 @@ HAVE_LIST="
 
 # options emitted with CONFIG_ prefix but not available on the command line
 CONFIG_EXTRA="
+    aacsbr
     aandcttables
     ac3dsp
     adts_header
@@ -3086,7 +3087,7 @@ vvc_sei_select="golomb itut_t35"
 wmv2dsp_select="idctdsp"
 
 # decoders / encoders
-aac_decoder_select="adts_header mpeg4audio sinewin"
+aac_decoder_select="aacsbr adts_header mpeg4audio sinewin"
 aac_fixed_decoder_select="adts_header mpeg4audio"
 aac_encoder_select="audio_frame_queue lpc sinewin"
 aac_latm_decoder_select="aac_decoder aac_latm_parser"

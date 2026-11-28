@@ -40,7 +40,7 @@ X86ASM-OBJS-$(CONFIG_VP8DSP)           += x86/vp8dsp_init.o
 OBJS-$(CONFIG_XMM_CLOBBER_TEST)        += x86/w64xmmtest.o
 
 # decoders/encoders
-X86ASM-OBJS-$(CONFIG_AAC_DECODER)      += x86/aacpsdsp_init.o          \
+X86ASM-OBJS-$(CONFIG_AACSBR)           += x86/aacpsdsp_init.o          \
                                           x86/sbrdsp_init.o
 X86ASM-OBJS-$(CONFIG_AAC_ENCODER)      += x86/aacencdsp_init.o
 X86ASM-OBJS-$(CONFIG_ADPCM_G722_DECODER) += x86/g722dsp_init.o
@@ -143,7 +143,7 @@ X86ASM-OBJS-$(CONFIG_VP8DSP)           += x86/vp8dsp.o                  \
                                           x86/vp8dsp_loopfilter.o
 
 # decoders/encoders
-X86ASM-OBJS-$(CONFIG_AAC_DECODER)      += x86/aacpsdsp.o                \
+X86ASM-OBJS-$(CONFIG_AACSBR)           += x86/aacpsdsp.o                \
                                           x86/sbrdsp.o
 X86ASM-OBJS-$(CONFIG_AAC_ENCODER)      += x86/aacencdsp.o
 X86ASM-OBJS-$(CONFIG_ADPCM_G722_DECODER) += x86/g722dsp.o

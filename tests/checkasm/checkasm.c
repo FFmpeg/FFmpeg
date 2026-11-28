@@ -59,7 +59,7 @@ static const CheckasmTest tests[] = {
      * added in tests/fate/checkasm.mak, otherwise it doesn't get executed
      * as part of "make fate" or "make fate-checkasm". */
 #if CONFIG_AVCODEC
-    #if CONFIG_AAC_DECODER
+    #if CONFIG_AACSBR
         { "aacpsdsp", checkasm_check_aacpsdsp },
         { "sbrdsp",   checkasm_check_sbrdsp },
     #endif
