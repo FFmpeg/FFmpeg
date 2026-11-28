@@ -132,7 +132,7 @@ read_header:
 
     //XXX FIXME factorize, this looks very similar to the EOI code
 
-    if(!s->got_picture) {
+    if (!s->got_picture || !sos_offs) {
         av_log(avctx, AV_LOG_WARNING, "no picture\n");
         return buf_size;
     }
