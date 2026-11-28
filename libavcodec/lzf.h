@@ -26,9 +26,11 @@
 
 /**
  * Decompress LZF data into *buf, reallocating it as needed.
+ * Decompression stops once at least needed_size bytes have been output.
  * On success the output is followed by AV_INPUT_BUFFER_PADDING_SIZE
  * zeroed bytes.
  */
-int ff_lzf_uncompress(GetByteContext *gb, uint8_t **buf, size_t *size, unsigned *allocated_size);
+int ff_lzf_uncompress(GetByteContext *gb, uint8_t **buf, size_t *size, unsigned *allocated_size,
+                      size_t needed_size);
 
 #endif /* AVCODEC_LZF_H */
