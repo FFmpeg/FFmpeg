@@ -898,8 +898,7 @@ static int decode_hq_slice(const DiracContext *s, DiracSlice *slice, uint8_t *tm
                 const SubBand *b1 = &s->plane[i].band[level][orientation];
                 uint8_t *buf = b1->ibuf + c->top * b1->stride + (c->left << (s->pshift + 1));
 
-                /* Change to c->tot_h <= 4 for AVX2 dequantization */
-                const int qfunc = s->pshift + 2*(c->tot_h <= 2);
+                const int qfunc = s->pshift + 2*(!c->tot || c->tot_h & 3);
                 s->diracdsp.dequant_subband[qfunc](&tmp_buf[off], buf, b1->stride,
                                                    qfactor[level][orientation],
                                                    qoffset[level][orientation],
