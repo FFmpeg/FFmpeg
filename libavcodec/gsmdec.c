@@ -88,7 +88,9 @@ static int gsm_decode_frame(AVCodecContext *avctx, AVFrame *frame,
 
     switch (avctx->codec_id) {
     case AV_CODEC_ID_GSM:
-        init_get_bits(&gb, buf, buf_size * 8);
+        res = init_get_bits8(&gb, buf, buf_size);
+        if (res < 0)
+            return res;
         if (get_bits(&gb, 4) != 0xd)
             av_log(avctx, AV_LOG_WARNING, "Missing GSM magic!\n");
         res = gsm_decode_block(avctx, samples, &gb, GSM_13000);
