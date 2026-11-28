@@ -301,7 +301,9 @@ static int decode_frame(AVCodecContext *avctx, AVFrame *frame,
     s->bbdsp.bswap16_buf(s->bitstream_buf, (const uint16_t *)(buf + bytestream2_tell(&gb)),
                          bytestream2_get_bytes_left(&gb) / 2);
     memset((uint8_t*)s->bitstream_buf + bytestream2_get_bytes_left(&gb), 0, AV_INPUT_BUFFER_PADDING_SIZE);
-    init_get_bits(&s->gb, s->bitstream_buf, 8*(bytestream2_get_bytes_left(&gb)));
+    ret = init_get_bits8(&s->gb, s->bitstream_buf, bytestream2_get_bytes_left(&gb));
+    if (ret < 0)
+        return ret;
 
     for (int mb_y = 0; mb_y < (avctx->height + 15) / 16; mb_y++)
         for (int mb_x = 0; mb_x < (avctx->width + 15) / 16; mb_x++)
