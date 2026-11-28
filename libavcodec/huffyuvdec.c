@@ -606,7 +606,7 @@ static av_cold int decode_init(AVCodecContext *avctx)
     }
 
     for (int i = 0; i < 3; i++) {
-        s->temp[i] = av_malloc(4 * avctx->width + 16);
+        s->temp[i] = av_malloc(4 * avctx->width + AV_INPUT_BUFFER_PADDING_SIZE);
         if (!s->temp[i])
             return AVERROR(ENOMEM);
     }
