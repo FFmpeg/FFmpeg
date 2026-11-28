@@ -301,7 +301,7 @@ static int conv_cuda_convert(AVFilterContext* ctx, AVFrame* out, AVFrame* in)
 
         if (in->color_range != out->color_range) {
             void* args[] = {&in->data[i], &out->data[i], &in->linesize[i],
-                            &comp_id};
+                            &out->linesize[i], &comp_id};
             ret = CHECK_CU(cu->cuLaunchKernel(
                 s->cu_convert[out->color_range], DIV_UP(width, BLOCKX),
                 DIV_UP(height, BLOCKY), 1, BLOCKX, BLOCKY, 1, 0, s->cu_stream,

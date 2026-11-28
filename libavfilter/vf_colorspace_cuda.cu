@@ -48,14 +48,14 @@ __device__ int clamp(int val, int min, int max)
 }
 
 __global__ void to_jpeg_cuda(const unsigned char* src, unsigned char* dst,
-                             int pitch, int comp_id)
+                             int src_pitch, int dst_pitch, int comp_id)
 {
     int x = blockIdx.x * blockDim.x + threadIdx.x;
     int y = blockIdx.y * blockDim.y + threadIdx.y;
     int src_, dst_;
 
     // 8 bit -> 15 bit for better precision
-    src_ = static_cast<int>(src[x + y * pitch]) << 7;
+    src_ = static_cast<int>(src[x + y * src_pitch]) << 7;
 
     // Conversion
     dst_ = comp_id ? (min(src_, 30775) * 4663 - 9289992) >> 12    // chroma
@@ -66,18 +66,18 @@ __global__ void to_jpeg_cuda(const unsigned char* src, unsigned char* dst,
 
     // Back to 8 bit
     dst_ = clamp(dst_ >> 7, jpeg_min[comp_id], jpeg_max[comp_id]);
-    dst[x + y * pitch] = static_cast<unsigned char>(dst_);
+    dst[x + y * dst_pitch] = static_cast<unsigned char>(dst_);
 }
 
 __global__ void to_mpeg_cuda(const unsigned char* src, unsigned char* dst,
-                             int pitch, int comp_id)
+                             int src_pitch, int dst_pitch, int comp_id)
 {
     int x = blockIdx.x * blockDim.x + threadIdx.x;
     int y = blockIdx.y * blockDim.y + threadIdx.y;
     int src_, dst_;
 
     // 8 bit -> 15 bit for better precision
-    src_ = static_cast<int>(src[x + y * pitch]) << 7;
+    src_ = static_cast<int>(src[x + y * src_pitch]) << 7;
 
     // Conversion
     dst_ = comp_id ? (src_ * 1799 + 4081085) >> 11    // chroma
@@ -88,7 +88,7 @@ __global__ void to_mpeg_cuda(const unsigned char* src, unsigned char* dst,
 
     // Back to 8 bit
     dst_ = clamp(dst_ >> 7, mpeg_min[comp_id], mpeg_max[comp_id]);
-    dst[x + y * pitch] = static_cast<unsigned char>(dst_);
+    dst[x + y * dst_pitch] = static_cast<unsigned char>(dst_);
 }
 
 }
