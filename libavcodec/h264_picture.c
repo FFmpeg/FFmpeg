@@ -204,7 +204,7 @@ int ff_h264_field_end(H264Context *h, H264SliceContext *sl, int in_setup)
         h->poc.prev_frame_num        = h->poc.frame_num;
     }
 
-    if (avctx->hwaccel) {
+    if (avctx->hwaccel && h->current_slice) {
         err = FF_HW_SIMPLE_CALL(avctx, end_frame);
         if (err < 0)
             av_log(avctx, AV_LOG_ERROR,
