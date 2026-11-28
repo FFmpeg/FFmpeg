@@ -1678,6 +1678,8 @@ static int h264_field_start(H264Context *h, const H264SliceContext *sl,
                 /* This frame was already output, we cannot draw into it
                  * anymore.
                  */
+                ff_thread_report_progress(&h->cur_pic_ptr->tf, INT_MAX,
+                                          h->picture_structure==PICT_BOTTOM_FIELD);
                 h->first_field = 1;
                 h->cur_pic_ptr = NULL;
             } else {
