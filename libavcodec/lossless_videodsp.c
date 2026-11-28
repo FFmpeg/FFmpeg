@@ -40,9 +40,9 @@ static void add_bytes_c(uint8_t *dst, uint8_t *src, ptrdiff_t w)
         dst[i + 0] += src[i + 0];
 }
 
-static void add_median_pred_c(uint8_t *dst, const uint8_t *src1,
-                              const uint8_t *diff, ptrdiff_t w,
-                              int *left, int *left_top)
+void ff_llvid_add_median_pred_c(uint8_t *dst, const uint8_t *src1,
+                                const uint8_t *diff, ptrdiff_t w,
+                                int *left, int *left_top)
 {
     int i;
     uint8_t l, lt;
@@ -60,8 +60,8 @@ static void add_median_pred_c(uint8_t *dst, const uint8_t *src1,
     *left_top = lt;
 }
 
-static int add_left_pred_c(uint8_t *dst, const uint8_t *src, ptrdiff_t w,
-                           int acc)
+int ff_llvid_add_left_pred_c(uint8_t *dst, const uint8_t *src, ptrdiff_t w,
+                             int acc)
 {
     int i;
 
@@ -114,8 +114,8 @@ static void add_gradient_pred_c(uint8_t *src, const ptrdiff_t stride, const ptrd
 av_cold void ff_llviddsp_init(LLVidDSPContext *c)
 {
     c->add_bytes                  = add_bytes_c;
-    c->add_median_pred            = add_median_pred_c;
-    c->add_left_pred              = add_left_pred_c;
+    c->add_median_pred            = ff_llvid_add_median_pred_c;
+    c->add_left_pred              = ff_llvid_add_left_pred_c;
 
     c->add_left_pred_int16        = add_left_pred_int16_c;
     c->add_gradient_pred          = add_gradient_pred_c;

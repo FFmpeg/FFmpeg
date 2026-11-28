@@ -40,6 +40,14 @@ typedef struct LLVidDSPContext {
 } LLVidDSPContext;
 
 void ff_llviddsp_init(LLVidDSPContext *llviddsp);
+
+/* C implementations, these write exactly w bytes. */
+void ff_llvid_add_median_pred_c(uint8_t *dst, const uint8_t *top,
+                                const uint8_t *diff, ptrdiff_t w,
+                                int *left, int *left_top);
+int ff_llvid_add_left_pred_c(uint8_t *dst, const uint8_t *src,
+                             ptrdiff_t w, int left);
+
 void ff_llviddsp_init_aarch64(LLVidDSPContext *llviddsp);
 void ff_llviddsp_init_riscv(LLVidDSPContext *llviddsp);
 void ff_llviddsp_init_x86(LLVidDSPContext *llviddsp);
