@@ -2372,10 +2372,10 @@ static int vp8_decode_mv_mb_modes(AVCodecContext *avctx, VP8Frame *cur_frame,
         int sliced_threading = (avctx->active_thread_type == FF_THREAD_SLICE) && \
                                (num_jobs > 1);                                \
         int is_null          = !next_td || !prev_td;                          \
+        atomic_store(&td->thread_mb_pos, pos);                                \
         int pos_check        = (is_null) ? 1 :                                \
             (next_td != td && pos >= atomic_load(&next_td->wait_mb_pos)) ||   \
             (prev_td != td && pos >= atomic_load(&prev_td->wait_mb_pos));     \
-        atomic_store(&td->thread_mb_pos, pos);                                \
         if (sliced_threading && pos_check) {                                  \
             pthread_mutex_lock(&td->lock);                                    \
             pthread_cond_broadcast(&td->cond);                                \
