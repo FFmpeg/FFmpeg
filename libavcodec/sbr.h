@@ -228,6 +228,10 @@ struct SpectralBandReplication {
 };
 
 FF_VISIBILITY_PUSH_HIDDEN
+extern const VLCElem *ff_aac_sbr_vlc[10];
+
+void ff_aac_sbr_common_init_once(void);
+
 /**
  * Decode Spectral Band Replication extension data; reference: table 4.55.
  * sbr->sample_rate must be set. gb is positioned after the 4 bit

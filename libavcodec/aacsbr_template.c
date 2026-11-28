@@ -33,7 +33,6 @@
  */
 
 #include "aac/aacdec.h"
-#include "aac/aacdec_tab.h"
 #include "avcodec.h"
 #include "libavutil/qsort.h"
 #include "libavutil/mem.h"
@@ -51,6 +50,7 @@ static inline SpectralBandReplication *get_sbr(ChannelElement *ch)
 
 av_cold void AAC_RENAME(ff_aac_sbr_init)(void)
 {
+    ff_aac_sbr_common_init_once();
     AAC_RENAME(ff_ps_init)();
 }
 
