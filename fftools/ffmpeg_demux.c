@@ -1682,7 +1682,8 @@ static int ist_add(const OptionsContext *o, Demuxer *d, AVStream *st, AVDictiona
             ds->dec_opts.hwaccel_output_format = av_get_pix_fmt(hwaccel_output_format);
             if (ds->dec_opts.hwaccel_output_format == AV_PIX_FMT_NONE) {
                 av_log(ist, AV_LOG_FATAL, "Unrecognised hwaccel output "
-                       "format: %s", hwaccel_output_format);
+                       "format: %s\n", hwaccel_output_format);
+                return AVERROR(EINVAL);
             }
         } else {
             ds->dec_opts.hwaccel_output_format = AV_PIX_FMT_NONE;
