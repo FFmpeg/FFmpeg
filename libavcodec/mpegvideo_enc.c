@@ -1715,12 +1715,14 @@ static int estimate_best_b_count(MPVMainEncContext *const m)
                                        m->tmp_frames[i]->linesize[1],
                                        pre_input->data[1],
                                        pre_input->linesize[1],
-                                       width >> 1, height >> 1);
+                                       AV_CEIL_RSHIFT(width,  1),
+                                       AV_CEIL_RSHIFT(height, 1));
             s->mpvencdsp.shrink[scale](m->tmp_frames[i]->data[2],
                                        m->tmp_frames[i]->linesize[2],
                                        pre_input->data[2],
                                        pre_input->linesize[2],
-                                       width >> 1, height >> 1);
+                                       AV_CEIL_RSHIFT(width,  1),
+                                       AV_CEIL_RSHIFT(height, 1));
         }
     }
 
