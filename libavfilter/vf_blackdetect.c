@@ -136,7 +136,7 @@ static int config_input(AVFilterLink *inlink)
     s->time_base = inlink->time_base;
     s->black_min_duration = s->black_min_duration_time / av_q2d(s->time_base);
     s->counter = av_calloc(s->nb_threads, sizeof(*s->counter));
-    s->func = ff_blackdetect_get_fn(depth);
+    s->func = ff_blackdetect_get_fn(depth, inlink->w);
     if (!s->counter)
         return AVERROR(ENOMEM);
 

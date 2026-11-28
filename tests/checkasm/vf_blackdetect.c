@@ -46,7 +46,7 @@ static void check_blackdetect(int depth)
     if (depth == 16)
         w /= 2;
 
-    if (check_func(ff_blackdetect_get_fn(depth), "blackdetect%d", depth)) {
+    if (check_func(ff_blackdetect_get_fn(depth, w - 8), "blackdetect%d", depth)) {
         /* Ensure odd tail is handled correctly */
         unsigned count_ref = call_ref(in, STRIDE, w - 8, HEIGHT, threshold);
         unsigned count_new = call_new(in, STRIDE, w - 8, HEIGHT, threshold);

@@ -24,6 +24,18 @@
 
 SECTION .text
 
+%macro load_mask 2 ; depth, src
+        movu m0, %2
+    %if %1 == 8
+        pmaxub m0, m1
+        pcmpeqb m0, m1
+    %else
+        pmaxuw m0, m1
+        pcmpeqw m0, m1
+    %endif
+        pmovmskb r6d, m0
+%endmacro
+
 %macro count_pixels_fn 1 ; depth
 cglobal blackdetect_%1, 5, 7, 2, src, stride, width, height, threshold
         movd xm1, thresholdd
@@ -35,30 +47,26 @@ cglobal blackdetect_%1, 5, 7, 2, src, stride, width, height, threshold
     %endif
         add srcq, widthq
         neg widthq
+        add widthq, mmsize
         xor r4d, r4d
+.start:
         mov r5, widthq
-        jmp .start
+        test r5, r5
+        jge .tail
 .loop:
+        load_mask %1, [srcq + r5 - mmsize]
         popcnt r6d, r6d
         add r4d, r6d
-.start:
-        movu m0, [srcq + r5]
-    %if %1 == 8
-        pmaxub m0, m1
-        pcmpeqb m0, m1
-    %else
-        pmaxuw m0, m1
-        pcmpeqw m0, m1
-    %endif
-        pmovmskb r6d, m0
         add r5, mmsize
         jl .loop
-        ; handle tail by shifting away unused high elements
-        shlx r6d, r6d, r5d
+.tail:
+        ; the last load ends at the end of the row, shift away the low
+        ; elements, which were counted before
+        load_mask %1, [srcq - mmsize]
+        shrx r6d, r6d, r5d
         popcnt r6d, r6d
         add r4d, r6d
         add srcq, strideq
-        mov r5, widthq
         dec heightq
         jg .start
     %if %1 > 8
