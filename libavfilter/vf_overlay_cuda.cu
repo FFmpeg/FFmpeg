@@ -23,6 +23,7 @@ extern "C" {
 __global__ void Overlay_Cuda(
     int x_position, int y_position,
     unsigned char* main, int main_linesize,
+    int main_w, int main_h,
     unsigned char* overlay, int overlay_linesize,
     int overlay_w, int overlay_h,
     unsigned char* overlay_alpha, int alpha_linesize,
@@ -31,7 +32,9 @@ __global__ void Overlay_Cuda(
     int x = blockIdx.x * blockDim.x + threadIdx.x;
     int y = blockIdx.y * blockDim.y + threadIdx.y;
 
-    if (x >= overlay_w + x_position ||
+    if (x >= main_w ||
+        y >= main_h ||
+        x >= overlay_w + x_position ||
         y >= overlay_h + y_position ||
         x < x_position ||
         y < y_position ) {

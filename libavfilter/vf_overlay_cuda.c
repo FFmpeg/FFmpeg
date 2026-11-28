@@ -205,6 +205,7 @@ static int overlay_cuda_call_kernel(
     void* kernel_args[] = {
         &x_position, &y_position,
         &main_data, &main_linesize,
+        &main_width, &main_height,
         &overlay_data, &overlay_linesize,
         &overlay_width, &overlay_height,
         &alpha_data, &alpha_linesize,
