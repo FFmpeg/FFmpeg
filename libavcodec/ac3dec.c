@@ -1434,7 +1434,7 @@ static int ac3_decode_frame(AVCodecContext *avctx, AVFrame *frame,
     if (i < 0 || i > 10)
         return i;
     buf += i;
-    buf_size -= i;
+    buf_size = FFMIN(buf_size - i, AC3_FRAME_BUFFER_SIZE);
 
     /* copy input buffer to decoder context to avoid reading past the end
        of the buffer, which can be caused by a damaged input stream. */
