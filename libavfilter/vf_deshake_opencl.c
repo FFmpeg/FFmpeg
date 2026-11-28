@@ -1386,7 +1386,7 @@ static int filter_frame(AVFilterLink *link, AVFrame *input_frame)
     float transform_crop_uv[9];
     float transform_debug_rgb[9];
     size_t global_work[2];
-    int64_t duration;
+    int64_t duration = 0;
     cl_mem src, transformed, dst;
     cl_mem transforms[AV_VIDEO_MAX_PLANES];
     CropInfo crops[AV_VIDEO_MAX_PLANES];
@@ -1415,7 +1415,7 @@ static int filter_frame(AVFilterLink *link, AVFrame *input_frame)
 
     if (input_frame->duration) {
         duration = input_frame->duration;
-    } else {
+    } else if (outl->frame_rate.num) {
         duration = av_rescale_q(1, av_inv_q(outl->frame_rate), outlink->time_base);
     }
     deshake_ctx->duration = input_frame->pts + duration;
