@@ -494,6 +494,7 @@ int ff_aac_output_configure(AACDecContext *ac,
     uint64_t layout = 0;
     uint8_t id_map[TYPE_END][MAX_ELEM_ID] = {{ 0 }};
     uint8_t type_counts[TYPE_END] = { 0 };
+    uint8_t sorted_map[MAX_ELEM_ID * 4][3];
 
     if (get_new_frame && !ac->frame)
         return AVERROR_INVALIDDATA;
@@ -502,6 +503,7 @@ int ff_aac_output_configure(AACDecContext *ac,
         memcpy(ac->oc[1].layout_map, layout_map, tags * sizeof(layout_map[0]));
         ac->oc[1].layout_map_tags = tags;
     }
+    layout_map = memcpy(sorted_map, layout_map, tags * sizeof(layout_map[0]));
     for (i = 0; i < tags; i++) {
         int type =         layout_map[i][0];
         int id =           layout_map[i][1];
