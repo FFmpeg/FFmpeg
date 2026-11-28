@@ -282,6 +282,16 @@ static int overlay_cuda_blend(FFFrameSync *fs)
                ctx->var_values[VAR_Y], ctx->y_position);
     }
 
+    if (ctx->x_position >= input_main->width  || ctx->x_position <= -input_overlay->width ||
+        ctx->y_position >= input_main->height || ctx->y_position <= -input_overlay->height) {
+        CHECK_CU(cu->cuCtxPopCurrent(&dummy));
+        return ff_filter_frame(outlink, input_main);
+    }
+
+    int chroma_y = ctx->y_position / 2;
+    int chroma_h = FFMIN(AV_CEIL_RSHIFT(input_overlay->height, 1),
+                         AV_CEIL_RSHIFT(ctx->y_position + input_overlay->height, 1) - chroma_y);
+
     // overlay first plane
 
     overlay_cuda_call_kernel(ctx,
@@ -297,29 +307,29 @@ static int overlay_cuda_blend(FFFrameSync *fs)
     switch(ctx->in_format_overlay) {
     case AV_PIX_FMT_NV12:
         overlay_cuda_call_kernel(ctx,
-            ctx->x_position, ctx->y_position / 2,
+            ctx->x_position, chroma_y,
             input_main->data[1], input_main->linesize[1],
-            input_main->width, input_main->height / 2,
+            FFALIGN(input_main->width, 2), AV_CEIL_RSHIFT(input_main->height, 1),
             input_overlay->data[1], input_overlay->linesize[1],
-            input_overlay->width, input_overlay->height / 2,
+            FFALIGN(input_overlay->width, 2), chroma_h,
             0, 0, 0, 0);
         break;
     case AV_PIX_FMT_YUV420P:
     case AV_PIX_FMT_YUVA420P:
         overlay_cuda_call_kernel(ctx,
-            ctx->x_position / 2 , ctx->y_position / 2,
+            ctx->x_position / 2 , chroma_y,
             input_main->data[1], input_main->linesize[1],
-            input_main->width / 2, input_main->height / 2,
+            AV_CEIL_RSHIFT(input_main->width, 1), AV_CEIL_RSHIFT(input_main->height, 1),
             input_overlay->data[1], input_overlay->linesize[1],
-            input_overlay->width / 2, input_overlay->height / 2,
+            AV_CEIL_RSHIFT(input_overlay->width, 1), chroma_h,
             input_overlay->data[3], input_overlay->linesize[3], 2, 2);
 
         overlay_cuda_call_kernel(ctx,
-            ctx->x_position / 2 , ctx->y_position / 2,
+            ctx->x_position / 2 , chroma_y,
             input_main->data[2], input_main->linesize[2],
-            input_main->width / 2, input_main->height / 2,
+            AV_CEIL_RSHIFT(input_main->width, 1), AV_CEIL_RSHIFT(input_main->height, 1),
             input_overlay->data[2], input_overlay->linesize[2],
-            input_overlay->width / 2, input_overlay->height / 2,
+            AV_CEIL_RSHIFT(input_overlay->width, 1), chroma_h,
             input_overlay->data[3], input_overlay->linesize[3], 2, 2);
         break;
     default:
