@@ -1533,6 +1533,11 @@ static int jpeg2000_decode_packet(Jpeg2000DecoderContext *s, Jpeg2000Tile *tile,
             if (!cblk->nb_terminationsinc && !cblk->lengthinc)
                 continue;
             for (cwsno = 0; cwsno < cblk->nb_lengthinc; cwsno ++) {
+                if (cblk->length + cblk->lengthinc[cwsno] + 2 * !!cblk->nb_terminationsinc > UINT16_MAX) {
+                    avpriv_request_sample(s->avctx,
+                                          "Block with total length beyond 16 bits");
+                    return AVERROR_PATCHWELCOME;
+                }
                 if (cblk->data_allocated < cblk->length + cblk->lengthinc[cwsno] + 4) {
                     size_t new_size = FFMAX(2*cblk->data_allocated, cblk->length + cblk->lengthinc[cwsno] + 4);
                     void *new = av_realloc(cblk->data, new_size);
