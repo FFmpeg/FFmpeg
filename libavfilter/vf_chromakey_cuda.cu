@@ -50,7 +50,8 @@ __device__ static inline void change_alpha_channel(
     int window_size = 3;
     int start_r = x - window_size / 2;
     int start_c = y - window_size / 2;
-    int resize_ratio = width / width_uv;
+    int resize_ratio_x = (width  + width_uv  - 1) / width_uv;
+    int resize_ratio_y = (height + height_uv - 1) / height_uv;
     int counter = 0;
     float diff = 0.0f;
     float du, dv;
@@ -96,12 +97,12 @@ __device__ static inline void change_alpha_channel(
         alpha_value = (diff < similarity) ? 0 : 255;
 
     //write the value in the alpha channel with regarding the ratio of (alpha_size : uv_size)
-    for (uchar k = 0; k < resize_ratio; k++)
+    for (uchar k = 0; k < resize_ratio_x; k++)
     {
-        for (uchar l = 0; l < resize_ratio; l++)
+        for (uchar l = 0; l < resize_ratio_y; l++)
         {
-            int x_resize = x * resize_ratio + k;
-            int y_resize = y * resize_ratio + l;
+            int x_resize = x * resize_ratio_x + k;
+            int y_resize = y * resize_ratio_y + l;
             int a_channel_resize = y_resize * pitch + x_resize;
 
             if (y_resize >= height || x_resize >= width)
