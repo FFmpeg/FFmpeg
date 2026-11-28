@@ -6322,15 +6322,15 @@ static int mov_write_tfdt_tag(AVIOContext *pb, MOVTrack *track)
 }
 
 static int mov_write_traf_tag(AVIOContext *pb, MOVMuxContext *mov,
-                              MOVTrack *track, int64_t moof_offset,
-                              int moof_size)
+                              MOVTrack *track, int64_t moof_pos,
+                              int64_t moof_file_offset, int moof_size)
 {
     int64_t pos = avio_tell(pb);
     int i, start = 0;
     avio_wb32(pb, 0); /* size placeholder */
     ffio_wfourcc(pb, "traf");
 
-    mov_write_tfhd_tag(pb, mov, track, moof_offset);
+    mov_write_tfhd_tag(pb, mov, track, moof_file_offset);
     if (mov->mode != MODE_ISM)
         mov_write_tfdt_tag(pb, track);
     for (i = 1; i < track->entry; i++) {
@@ -6358,13 +6358,14 @@ static int mov_write_traf_tag(AVIOContext *pb, MOVMuxContext *mov,
     }
 
     if (track->cenc.aes_ctr && (mov->flags & FF_MOV_FLAG_FRAGMENT))
-        ff_mov_cenc_write_stbl_atoms(&track->cenc, pb, moof_offset);
+        ff_mov_cenc_write_stbl_atoms(&track->cenc, pb, -moof_pos);
 
     return update_size(pb, pos);
 }
 
 static int mov_write_moof_tag_internal(AVIOContext *pb, MOVMuxContext *mov,
-                                       int tracks, int moof_size)
+                                       int tracks, int moof_size,
+                                       int64_t file_offset)
 {
     int64_t pos = avio_tell(pb);
     int i;
@@ -6382,7 +6383,7 @@ static int mov_write_moof_tag_internal(AVIOContext *pb, MOVMuxContext *mov,
             continue;
         if (track->cenc.aes_ctr && (mov->flags & FF_MOV_FLAG_FRAGMENT))
             mov_write_pssh_tag(pb, track->st);
-        mov_write_traf_tag(pb, mov, track, pos, moof_size);
+        mov_write_traf_tag(pb, mov, track, pos, file_offset + pos, moof_size);
     }
 
     return update_size(pb, pos);
@@ -6551,7 +6552,7 @@ static int mov_write_moof_tag(AVIOContext *pb, MOVMuxContext *mov, int tracks,
 
     if ((ret = ffio_open_null_buf(&avio_buf)) < 0)
         return ret;
-    mov_write_moof_tag_internal(avio_buf, mov, tracks, 0);
+    mov_write_moof_tag_internal(avio_buf, mov, tracks, 0, 0);
     moof_size = ffio_close_null_buf(avio_buf);
     if (moof_size < 0)
         return moof_size;
@@ -6574,7 +6575,26 @@ static int mov_write_moof_tag(AVIOContext *pb, MOVMuxContext *mov, int tracks,
         }
     }
 
-    return mov_write_moof_tag_internal(pb, mov, tracks, moof_size);
+    if (!(pb->seekable & AVIO_SEEKABLE_NORMAL) &&
+        (pb->direct || moof_size >= pb->buf_end - pb->buf_ptr)) {
+        uint8_t *data;
+        int size;
+
+        // Backpatch large fragment headers before sending them to a pipe.
+        // The staged header still needs the file offset for tfhd.
+        if ((ret = avio_open_dyn_buf(&avio_buf)) < 0)
+            return ret;
+        mov_write_moof_tag_internal(avio_buf, mov, tracks, moof_size, avio_tell(pb));
+        ret = size = mov_get_dyn_buf(avio_buf, &data);
+        if (ret >= 0)
+            avio_write(pb, data, size);
+        ffio_free_dyn_buf(&avio_buf);
+        if (ret < 0)
+            return ret;
+    } else {
+        mov_write_moof_tag_internal(pb, mov, tracks, moof_size, 0);
+    }
+    return pb->error;
 }
 
 static int mov_write_tfra_tag(AVIOContext *pb, MOVTrack *track)

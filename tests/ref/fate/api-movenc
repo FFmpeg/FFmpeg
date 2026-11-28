@@ -175,3 +175,7 @@ write_data len 1207, time nopts, type header atom ftyp
 write_data len 144, time 140000, type sync atom moof
 write_data len 67, time nopts, type trailer atom -
 2a2c73294a5a08833dd3c0549f6ab9b2 1418 delay-moov-open-gop-restart
+write_data len 24, time nopts, type header atom ftyp
+write_data len 1283, time nopts, type header atom -
+write_data len 52, time 0, type boundary atom sidx
+04762f62c97161bbf5583d8cea05eae1 1359 failed-staged-moof

@@ -365,6 +365,15 @@ fate-mov-aac-cenc-frag-2tracks: CMD = transcode mp4 $(TARGET_SAMPLES)/aac/al04_4
   "-map 0:a -map 0:a -t 0.2 -c:a copy -movflags +empty_moov+omit_tfhd_offset -frag_interleave 1 -frag_duration 50000 -encryption_scheme cenc-aes-ctr -encryption_key 00112233445566778899aabbccddeeff -encryption_kid 00112233445566778899aabbccddeeff" \
   "-map 0:a -c copy" "" "" "-decryption_key 00112233445566778899aabbccddeeff"
 
+# Fragment headers larger than the non-seekable output buffer.
+FATE_MOV_FFMPEG_SAMPLES-$(call REMUX, MP4 MOV, AAC_DECODER MD5_MUXER PIPE_PROTOCOL) += fate-mov-aac-cenc-pipe
+fate-mov-aac-cenc-pipe: CMD = ffmpeg -bitexact -stream_loop 12 -i $(TARGET_SAMPLES)/aac/al04_44.mp4 \
+  -map 0:a -t 100 -c:a copy -movflags +empty_moov -frag_duration 100000000 \
+  -encryption_scheme cenc-aes-ctr -encryption_key 00112233445566778899aabbccddeeff -encryption_kid 00112233445566778899aabbccddeeff \
+  -f mp4 pipe:1 > "$$outfile.mp4" && \
+  ffmpeg -xerror -bitexact -decryption_key 00112233445566778899aabbccddeeff -i pipe:0 -c:a copy -f md5 - < "$$outfile.mp4" ; \
+  ret=$$? ; rm -f "$$outfile.mp4" ; test $$ret -eq 0
+
 # The empty moov written by delay_moov must not count the buffered audio.
 FATE_MOV_FFMPEG_FFPROBE-$(call ALLYES, PCM_S16LE_DECODER PCM_S16LE_ENCODER WAV_DEMUXER MOV_MUXER MOV_DEMUXER FRAMECRC_MUXER FILE_PROTOCOL PIPE_PROTOCOL) += fate-mov-pcm-delay-moov
 fate-mov-pcm-delay-moov: tests/data/asynth-44100-2.wav

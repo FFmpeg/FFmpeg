@@ -505,6 +505,44 @@ done:
     return ret;
 }
 
+static void test_failed_staged_moof(void)
+{
+    uint8_t data[8 + AV_INPUT_BUFFER_PADDING_SIZE] = { 0 };
+    int ret, failed_size;
+
+    init_out("failed-staged-moof");
+    av_dict_set(&opts, "movflags", "+empty_moov+dash+frag_custom", 0);
+    av_dict_set(&opts, "encryption_scheme", "cenc-aes-ctr", 0);
+    av_dict_set(&opts, "encryption_key", "00112233445566778899aabbccddeeff", 0);
+    av_dict_set(&opts, "encryption_kid", "00112233445566778899aabbccddeeff", 0);
+    init(0, 0);
+    for (int i = 0; i < 5000; i++) {
+        av_packet_unref(pkt);
+        pkt->data = data;
+        pkt->size = 8;
+        pkt->flags = AV_PKT_FLAG_KEY;
+        pkt->stream_index = audio_st->index;
+        pkt->duration = audio_duration;
+        pkt->pts = pkt->dts = i * audio_duration;
+        check(av_write_frame(ctx, pkt) >= 0, "Failed to buffer an audio packet");
+    }
+    av_packet_unref(pkt);
+
+    // Limit growth of the staged moof (40,000 bytes of IVs alone).
+    av_max_alloc(16000);
+    ret = av_write_frame(ctx, NULL);
+    av_max_alloc(INT_MAX);
+    check(ret == AVERROR(ENOMEM), "Expected ENOMEM from the staged moof, got %d", ret);
+    failed_size = out_size;
+    ret = av_write_trailer(ctx);
+    check(ret == AVERROR(ENOMEM), "Expected the trailer to retain ENOMEM, got %d", ret);
+    check(out_size == failed_size, "Trailer wrote data after the failed flush");
+    avio_context_free(&ctx->pb);
+    avformat_free_context(ctx);
+    ctx = NULL;
+    close_out();
+}
+
 static void help(void)
 {
     printf("movenc-test [-w] [-s file] [-r file]\n"
@@ -1009,6 +1047,8 @@ int main(int argc, char **argv)
         finish();
         close_out();
     }
+
+    test_failed_staged_moof();
 
 end:
     av_free(md5);
