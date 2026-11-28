@@ -38,8 +38,14 @@ layout(push_constant, std430) uniform pushConstants {
    int crop_h;
 };
 
+ivec2 mirror(ivec2 pos)
+{
+    ivec2 last = imageSize(src) - 1;
+    return clamp(last - abs(last - abs(pos)), ivec2(0), last);
+}
+
 #define LD(xo, yo) \
-    (imageLoad(src, pos + ivec2((xo), (yo))).r)
+    (imageLoad(src, mirror(pos + ivec2((xo), (yo)))).r)
 
 void debayer_bilinear(ivec2 pos)
 {
