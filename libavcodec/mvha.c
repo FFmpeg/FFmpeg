@@ -260,6 +260,9 @@ static int decode_frame(AVCodecContext *avctx, AVFrame *frame,
         ptrdiff_t stride = frame->linesize[p];
         uint8_t *dst;
 
+        if (!width)
+            continue;
+
         dst = frame->data[p] + (avctx->height - 1) * frame->linesize[p];
         s->llviddsp.add_left_pred(dst, dst, width, 0);
         if (avctx->height > 1) {
