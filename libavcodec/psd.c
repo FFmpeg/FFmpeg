@@ -23,6 +23,7 @@
 #include "bytestream.h"
 #include "codec_internal.h"
 #include "decode.h"
+#include "thread.h"
 
 enum PsdCompr {
     PSD_RAW,
@@ -469,7 +470,7 @@ static int decode_frame(AVCodecContext *avctx, AVFrame *picture,
         ptr_data = s->gb.buffer;
     }
 
-    if ((ret = ff_get_buffer(avctx, picture, 0)) < 0) {
+    if ((ret = ff_thread_get_buffer(avctx, picture, 0)) < 0) {
         av_freep(&s->tmp);
         return ret;
     }
