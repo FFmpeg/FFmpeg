@@ -2009,6 +2009,12 @@ static int parse_ext_ele(AACDecContext *ac, AACUsacElemConfig *e,
         pl_frag_end = get_bits1(gb); /* usacExtElementStop */
     }
 
+    if (get_bits_left(gb) < 8LL * len) {
+        av_log(ac->avctx, AV_LOG_ERROR,
+               "Extension payload of %"PRIu32" bytes is not in the frame\n", len);
+        return AVERROR_INVALIDDATA;
+    }
+
     if (pl_frag_start)
         e->ext.pl_data_offset = 0;
 
