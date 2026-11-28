@@ -129,6 +129,7 @@ static int filter(AVFilterContext *ctx, AVFrame *dst,
     CudaFunctions *cu = s->hwctx->internal->cuda_dl;
     CUcontext dummy;
     int i, ret;
+    unsigned filtered_planes = 0;
 
     ret = CHECK_CU(cu->cuCtxPushCurrent(s->hwctx->cuda_ctx));
     if (ret < 0)
@@ -139,12 +140,14 @@ static int filter(AVFilterContext *ctx, AVFrame *dst,
         CUarray_format format;
         int pixel_size, channels;
         const AVComponentDescriptor *comp = &y->csp->comp[i];
+        int plane = comp->plane;
 
-        if (comp->plane < i) {
+        if (filtered_planes & (1 << plane)) {
             // We process planes as a whole, so don't reprocess
             // them for additional components
             continue;
         }
+        filtered_planes |= 1 << plane;
 
         pixel_size = (comp->depth + comp->shift) / 8;
         channels = comp->step / pixel_size;
@@ -171,17 +174,17 @@ static int filter(AVFilterContext *ctx, AVFrame *dst,
                "Deinterlacing plane %d: pixel_size: %d channels: %d\n",
                comp->plane, pixel_size, channels);
         ret = call_kernel(ctx, func,
-                          (CUdeviceptr)y->prev->data[i],
-                          (CUdeviceptr)y->cur->data[i],
-                          (CUdeviceptr)y->next->data[i],
+                          (CUdeviceptr)y->prev->data[plane],
+                          (CUdeviceptr)y->cur->data[plane],
+                          (CUdeviceptr)y->next->data[plane],
                           format, channels,
-                          AV_CEIL_RSHIFT(y->cur->width, i ? y->csp->log2_chroma_w : 0),
-                          AV_CEIL_RSHIFT(y->cur->height, i ? y->csp->log2_chroma_h : 0),
-                          y->cur->linesize[i],
-                          (CUdeviceptr)dst->data[i],
-                          AV_CEIL_RSHIFT(dst->width, i ? y->csp->log2_chroma_w : 0),
-                          AV_CEIL_RSHIFT(dst->height, i ? y->csp->log2_chroma_h : 0),
-                          dst->linesize[i] / comp->step,
+                          AV_CEIL_RSHIFT(y->cur->width, plane ? y->csp->log2_chroma_w : 0),
+                          AV_CEIL_RSHIFT(y->cur->height, plane ? y->csp->log2_chroma_h : 0),
+                          y->cur->linesize[plane],
+                          (CUdeviceptr)dst->data[plane],
+                          AV_CEIL_RSHIFT(dst->width, plane ? y->csp->log2_chroma_w : 0),
+                          AV_CEIL_RSHIFT(dst->height, plane ? y->csp->log2_chroma_h : 0),
+                          dst->linesize[plane] / comp->step,
                           parity, tff);
         if (ret < 0)
             goto exit;
