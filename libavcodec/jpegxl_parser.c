@@ -1494,7 +1494,8 @@ static int jpegxl_parse(AVCodecParserContext *s, AVCodecContext *avctx,
                         const uint8_t *buf, int buf_size)
 {
     JXLParseContext *ctx = s->priv_data;
-    int next = END_NOT_FOUND, ret;
+    int64_t next = END_NOT_FOUND;
+    int ret;
     const uint8_t *pbuf = ctx->pc.buffer;
     int pindex = ctx->pc.index;
 
