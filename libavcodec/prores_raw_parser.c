@@ -28,6 +28,10 @@ static int prores_raw_parse(AVCodecParserContext *s, AVCodecContext *avctx,
 {
     GetByteContext gb;
 
+    /* This parser only performs analysis */
+    *poutbuf      = buf;
+    *poutbuf_size = buf_size;
+
     switch (avctx->codec_tag) {
     case 0:
         break;
@@ -89,10 +93,6 @@ static int prores_raw_parse(AVCodecParserContext *s, AVCodecContext *avctx,
     s->pict_type = AV_PICTURE_TYPE_I;
     s->field_order = AV_FIELD_PROGRESSIVE;
     s->picture_structure = AV_PICTURE_STRUCTURE_FRAME;
-
-    /* This parser only performs analysis */
-    *poutbuf      = buf;
-    *poutbuf_size = buf_size;
 
     return buf_size;
 }
