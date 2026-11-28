@@ -141,8 +141,8 @@ typedef struct JXLFrame {
     int is_last;
     int full_frame;
 
-    uint32_t total_length;
-    uint32_t body_length;
+    uint64_t total_length;
+    uint64_t body_length;
 } JXLFrame;
 
 typedef struct JXLCodestream {
@@ -1357,7 +1357,7 @@ static int parse_frame_header(void *avctx, JXLParseContext *ctx, GetBitContext *
     align_get_bits(gb);
 
     for (uint32_t i = 0; i < toc_count; i++) {
-        frame->body_length += 8 * jxl_u32(gb, 0, 1024, 17408, 4211712, 10, 14, 22, 30);
+        frame->body_length += UINT64_C(8) * jxl_u32(gb, 0, 1024, 17408, 4211712, 10, 14, 22, 30);
         if (get_bits_left(gb) < 0)
             return AVERROR_BUFFER_TOO_SMALL;
     }
