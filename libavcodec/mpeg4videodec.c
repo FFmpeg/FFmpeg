@@ -3605,6 +3605,8 @@ end:
             av_log(s->avctx, AV_LOG_ERROR, "Missing VOL header\n");
             return AVERROR_INVALIDDATA;
         }
+        if (CONFIG_MPEG4_DECODER && !parse_only && s->idsp.idct)
+            ff_mpv_idct_init(s);
         return decode_studio_vop_header(ctx, gb);
     } else
         return decode_vop_header(ctx, gb, parse_only);
