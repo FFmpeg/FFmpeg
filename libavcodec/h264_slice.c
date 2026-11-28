@@ -935,8 +935,9 @@ static enum AVPixelFormat get_pixel_format(H264Context *h, int force_callback,
         return AVERROR_INVALIDDATA;
     }
 
-    /* hwaccels take one self-contained slice NAL, not three */
-    if (data_partitioning) {
+    /* hwaccels take one self-contained slice NAL, not three,
+     * and all slices of a field in one packet */
+    if (data_partitioning || (h->avctx->flags2 & AV_CODEC_FLAG2_CHUNKS)) {
         pix_fmts[0] = fmt[-1];
         fmt         = pix_fmts + 1;
     }
