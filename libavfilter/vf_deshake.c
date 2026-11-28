@@ -398,6 +398,8 @@ static av_cold int init(AVFilterContext *ctx)
     deshake->refcount = 20; // XXX: add to options?
     deshake->blocksize /= 2;
     deshake->blocksize = av_clip(deshake->blocksize, 4, 128);
+    if (!deshake->rx || !deshake->ry)
+        deshake->search = EXHAUSTIVE;
 
     if (deshake->rx % 16) {
         av_log(ctx, AV_LOG_ERROR, "rx must be a multiple of 16\n");
