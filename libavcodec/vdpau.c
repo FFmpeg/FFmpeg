@@ -319,7 +319,7 @@ int ff_vdpau_common_start_frame(struct vdpau_picture_context *pic_ctx,
 {
     pic_ctx->bitstream_buffers_allocated = 0;
     pic_ctx->bitstream_buffers_used      = 0;
-    pic_ctx->bitstream_buffers           = NULL;
+    av_freep(&pic_ctx->bitstream_buffers);
     return 0;
 }
 
