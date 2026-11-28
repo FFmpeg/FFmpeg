@@ -657,6 +657,7 @@ static void load_colormap(PaletteUseContext *s)
 
     if (s->transparency_index >= 0) {
         FFSWAP(uint32_t, s->palette[s->transparency_index], s->palette[255]);
+        s->transparency_index = 255;
     }
 
     /* disable transparent colors and dups */
