@@ -364,6 +364,12 @@ static int caf_write_packet(AVFormatContext *s, AVPacket *pkt)
             caf->priming -= skip;
             return 0;
         }
+    } else if (duration == caf->frame_size) {
+        const AVPacketSideData *sd = av_packet_side_data_get(pkt->side_data, pkt->side_data_elems,
+                                                            AV_PKT_DATA_SKIP_SAMPLES);
+        /* A full-length packet carries its end trim as side data. */
+        if (sd && sd->size >= 10 && AV_RL32(sd->data + 4) < duration)
+            end_discard = AV_RL32(sd->data + 4);
     }
 
     if (!par->block_align || !caf->frame_size) {
@@ -395,12 +401,10 @@ static int caf_write_packet(AVFormatContext *s, AVPacket *pkt)
         caf->total_duration = st->nb_frames * caf->frame_size + duration;
         caf->end_discard    = end_discard;
     } else {
-        if (ff_mov_has_variable_frame_size(par->codec_id)) {
-            caf->end_discard = end_discard;
-            /* Only the final block can be short. */
-            if (caf->frame_size)
-                caf->total_duration = caf->packets * caf->frame_size;
-        }
+        caf->end_discard = end_discard;
+        /* Only the final block can be short. */
+        if (ff_mov_has_variable_frame_size(par->codec_id) && caf->frame_size)
+            caf->total_duration = caf->packets * caf->frame_size;
         caf->total_duration += duration;
     }
 
@@ -459,6 +463,8 @@ static int caf_write_trailer(AVFormatContext *s)
             av_log(s, AV_LOG_ERROR, "Padding requires a seekable output\n");
             return AVERROR(EINVAL);
         }
+    } else if (caf->end_discard > 0) {
+        padding = caf->end_discard;
     }
 
     if (pb->seekable & AVIO_SEEKABLE_NORMAL) {

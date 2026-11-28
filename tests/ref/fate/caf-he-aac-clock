@@ -1,0 +1,3 @@
+packet|pts=-43|duration=1024|side_datum/skip_samples:skip_samples=86|side_datum/skip_samples:discard_padding=0
+packet|pts=981|duration=1024|side_datum/skip_samples:skip_samples=0|side_datum/skip_samples:discard_padding=198
+stream|sample_rate=44100|initial_padding=86|time_base=1/22050|duration_ts=1906

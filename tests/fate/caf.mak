@@ -15,14 +15,40 @@ FATE_CAF_FFMPEG-$(call DEMMUX, CAF, FRAMECRC, PIPE_PROTOCOL) += fate-caf-ilbc-pi
 fate-caf-ilbc-pipe: CMD = cat $(SAMPLES)/caf/ilbc.caf | framecrc -i pipe: -c copy
 fate-caf-ilbc-pipe: REF = $(SRC_PATH)/tests/ref/fate/caf-ilbc-demux
 
-# Looped IMA4 stream copy writes a remainder exceeding one packet; the demuxer
-# must ignore the invalid remainder and read through the last packet.
+# Two AC-3 syncframes in one packet, with 50 samples of end trim.
+FATE_CAF_FFPROBE-$(call ALLYES, CAF_DEMUXER PIPE_PROTOCOL) += fate-caf-ac3-trim
+fate-caf-ac3-trim: CMD = \
+    { printf "caff\0\1\0\0desc\0\0\0\0\0\0\0\40\100\347\160\0\0\0\0\0ac-3\0\0\0\0" && \
+      printf "\0\0\14\0\0\0\14\0\0\0\0\4\0\0\0\0pakt\0\0\0\0\0\0\0\30" && \
+      printf "\0\0\0\0\0\0\0\1\0\0\0\0\0\0\13\316\0\0\0\0\0\0\0\62data\0\0\0\0\0\0\14\4\0\0\0\0" && \
+      dd if="$(SAMPLES)/ac3/millers_crossing_4.0.ac3" bs=3072 count=1 2>/dev/null; } | \
+    probe -v error -nofind_stream_info -f caf -show_entries packet=duration:packet_side_data=discard_padding -of csv=p=0 pipe:
+fate-caf-ac3-trim: CMP = oneline
+fate-caf-ac3-trim: REF = 3072,50
+
+# A last FLAC block of 1228 samples with 13 to trim, followed by the empty
+# packet that cafenc writes for the final STREAMINFO.
+FATE_CAF_FFPROBE-$(call ALLYES, CAF_DEMUXER PIPE_PROTOCOL) += fate-caf-flac-tail-trim
+fate-caf-flac-tail-trim: CMD = \
+    { printf "caff\0\1\0\0desc\0\0\0\0\0\0\0\40\100\345\210\200\0\0\0\0flac\0\0\0\1" && \
+      printf "\0\0\0\0\0\0\20\0\0\0\0\2\0\0\0\0pakt\0\0\0\0\0\0\0\33" && \
+      printf "\0\0\0\0\0\0\0\2\0\0\0\0\0\0\4\277\0\0\0\0\0\0\33\101\234\165\0data\0\0\0\0\0\0\16\171\0\0\0\0" && \
+      tail -c 3701 "$(SAMPLES)/filter/hdcd-false-positive.flac"; } | \
+    probe -v error -nofind_stream_info -f caf -show_entries packet=duration,size:packet_side_data=discard_padding -of csv=p=0 pipe:
+fate-caf-flac-tail-trim: CMP = oneline
+fate-caf-flac-tail-trim: REF = 1228,3701,13
+
+# Looped IMA4 stream copy must retain every coded packet.
 FATE_CAF_FFMPEG_FFPROBE-$(call REMUX, CAF) += fate-caf-ima4-loop-remux
 fate-caf-ima4-loop-remux: CMD = stream_remux caf $(TARGET_SAMPLES)/caf/ima4.caf "-stream_loop 1" caf "" \
     "-ss 0.4" "-c copy" "-count_packets -show_entries stream=duration_ts,nb_read_packets -of compact"
 
+# The copy must keep the priming and remainder frames.
+FATE_CAF_FFMPEG_FFPROBE-$(call REMUX, CAF) += fate-caf-ilbc-remux
+fate-caf-ilbc-remux: CMD = stream_remux caf $(TARGET_SAMPLES)/caf/ilbc.caf "" caf "" "" "-c copy" "-show_entries stream=duration_ts -of compact"
+
 FATE_CAF_FFMPEG_FFPROBE-$(call REMUX, CAF, MOV_DEMUXER) += fate-caf-alac-remux
-fate-caf-alac-remux: CMD = transcode m4a $(TARGET_SAMPLES)/lossless-audio/inside.m4a caf "-map 0:a -c copy -metadata major_brand= " "-c copy -t 0.2" "-show_entries format_tags"
+fate-caf-alac-remux: CMD = transcode m4a $(TARGET_SAMPLES)/lossless-audio/inside.m4a caf "-map 0:a -c copy -metadata major_brand= " "-c copy -t 0.2" "-read_intervals 0.5%+\#1 -show_entries packet=pts,flags:format_tags"
 
 FATE_CAF_FFMPEG-$(call REMUX, CAF, AMR_DEMUXER AMR_PARSER) += fate-caf-amr_nb-remux
 fate-caf-amr_nb-remux: CMD = transcode amr $(TARGET_SAMPLES)/amrnb/4.75k.amr caf "-c copy" "-c copy -t 0.2"
@@ -53,9 +79,14 @@ fate-caf-pcm_s24-remux: CMD = transcode wav $(TARGET_SAMPLES)/audio-reference/di
 FATE_CAF_FFMPEG-$(call REMUX, CAF, MOV_DEMUXER) += fate-caf-mace6-remux
 fate-caf-mace6-remux: CMD = transcode mov $(TARGET_SAMPLES)/qtrle/Animation-16Greys.mov caf "-map 0:a -c copy" "-c copy -t 0.003"
 
-# priming beyond the 16-bit OpusHead pre-skip
+# priming beyond the 16-bit OpusHead pre-skip, including a seek to sample 1
 FATE_CAF_FFPROBE-$(call DEMDEC, CAF, OPUS) += fate-caf-opus-large-priming
-fate-caf-opus-large-priming: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -show_data -show_entries stream=initial_padding,extradata $(TARGET_SAMPLES)/caf/opus-large-priming.caf
+fate-caf-opus-large-priming: CMD = \
+    probe -show_data -show_entries stream=initial_padding,extradata $(TARGET_SAMPLES)/caf/opus-large-priming.caf && \
+    probe -nofind_stream_info -read_intervals %+\#2,0%+\#1,0.000021%+\#1 -show_entries packet=pts,flags:packet_side_data=skip_samples \
+          -of compact $(TARGET_SAMPLES)/caf/opus-large-priming.caf && \
+    probe -nofind_stream_info -read_intervals 0.000021%+\#1 -show_entries packet=pts,flags:packet_side_data=skip_samples \
+          -of compact $(TARGET_SAMPLES)/caf/opus-large-priming.caf
 
 CAF_TEST_FILE = tests/data/fate/$(@:fate-%=%)
 FATE_CAF_LOCAL-$(call ENCDEC, FLAC, CAF, WAV_DEMUXER PCM_S16LE_DECODER PCM_S16LE_ENCODER CRC_MUXER PIPE_PROTOCOL) += fate-caf-flac
@@ -126,6 +157,26 @@ fate-caf-cookie: CMD = \
       printf "\000\000\000\000data\000\000\000\000\000\000\000\004\000\000\000\000"; } | \
     probe -v error -nofind_stream_info -f caf -show_data \
           -show_entries stream=codec_name,channel_layout,extradata,extradata_size -of compact pipe:
+
+# Two HE-AAC packets with 86/198 samples of priming and remainder at 44,100 Hz.
+# The explicit SBR file has a 22,050 Hz clock and a raw ES descriptor cookie. The
+# implicit SBR one already counts decoded samples.
+CAF_HE_AAC = $(SAMPLES)/aac/CT_DecoderCheck
+CAF_HE_AAC_TESTS = fate-caf-he-aac-clock fate-caf-he-aac-implicit-clock
+FATE_CAF_FFPROBE-$(call ALLYES, CAF_DEMUXER PIPE_PROTOCOL) += $(CAF_HE_AAC_TESTS)
+fate-caf-he-aac-clock:          DESC = \100\325\210\200\0\0\0\0aac \0\0\0\0\0\0\0\272\0\0\4\0
+fate-caf-he-aac-clock:          KUKI = printf "\51\3\47" && dd if="$(CAF_HE_AAC)/sbr_bc-ps_bc.mp4" bs=1 skip=523 count=39 2>/dev/null
+fate-caf-he-aac-clock:          TRIM = \7\162\0\0\0\53\0\0\0\143
+fate-caf-he-aac-implicit-clock: DESC = \100\345\210\200\0\0\0\0aac \0\0\0\0\0\0\0\272\0\0\10\0
+fate-caf-he-aac-implicit-clock: KUKI = printf "\53" && dd if="$(CAF_HE_AAC)/sbr_i-ps_i.mp4" bs=1 skip=514 count=43 2>/dev/null
+fate-caf-he-aac-implicit-clock: TRIM = \16\344\0\0\0\126\0\0\0\306
+$(CAF_HE_AAC_TESTS): CMD = \
+    { printf "caff\0\1\0\0desc\0\0\0\0\0\0\0\40$(DESC)\0\0\0\2\0\0\0\0kuki\0\0\0\0\0\0\0" && $(KUKI) && \
+      printf "pakt\0\0\0\0\0\0\0\30\0\0\0\0\0\0\0\2\0\0\0\0\0\0$(TRIM)" && \
+      printf "data\0\0\0\0\0\0\1\170\0\0\0\0" && dd if="$(CAF_HE_AAC)/sbr_bc-ps_bc.mp4" bs=1 skip=1603 count=372 2>/dev/null; } | \
+    probe -v error -nofind_stream_info -f caf \
+          -show_entries stream=sample_rate,time_base,initial_padding,duration_ts:packet=pts,duration:packet_side_data=skip_samples,discard_padding \
+          -of compact pipe:
 
 FATE_FFMPEG_FFPROBE         += $(FATE_CAF_LOCAL-yes)
 FATE_SAMPLES_FFMPEG         += $(FATE_CAF_FFMPEG-yes)

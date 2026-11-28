@@ -712,6 +712,8 @@ static int64_t mov_codec_packet_samples(const AVCodecParameters *par, const AVPa
         }
         return samples;
     }
+#endif
+#if CONFIG_MOV_DEMUXER || CONFIG_MOV_MUXER || CONFIG_CAF_DEMUXER
     case AV_CODEC_ID_OPUS: {
         int samples = ff_opus_packet_samples(pkt->data, pkt->size);
         return samples > 0 ? av_rescale(samples, par->sample_rate, OPUS_TIMESTAMP_RATE) : 0;

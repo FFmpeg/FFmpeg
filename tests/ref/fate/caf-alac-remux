@@ -9,6 +9,10 @@
 0,          0,          0,     4096,       32, 0xa0af0dfe
 0,       4096,       4096,     4096,     6701, 0xa9ddc14e
 0,       8192,       8192,     4096,     6639, 0x3ccda8d6
+[PACKET]
+pts=20480
+flags=K__
+[/PACKET]
 [FORMAT]
 TAG:album=OpenMusic
 TAG:track=5/13

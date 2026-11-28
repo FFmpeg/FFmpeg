@@ -41,19 +41,24 @@
 #include "libavutil/mem.h"
 #include "caf.h"
 
+#define CAF_MAX_PKT_SIZE 4096
+
 typedef struct CafContext {
     int bytes_per_packet;           ///< bytes in a packet, or 0 if variable
     int frames_per_packet;          ///< frames in a packet, or 0 if variable
-    int64_t num_bytes;              ///< total number of bytes in stream
+    int64_t indexed_bytes;          ///< total size from a variable packet table, or -1
 
-    int64_t num_packets;            ///< packet amount
     int64_t packet_cnt;             ///< packet counter
     int64_t frame_cnt;              ///< frame counter
 
     int64_t data_start;             ///< data start position, in bytes
     int64_t data_size;              ///< raw data size, in bytes
 
-    unsigned remainder;             ///< frames to discard from the last packet
+    unsigned priming;               ///< frames to discard from the start
+    unsigned remainder;             ///< frames to discard from the end
+    unsigned skip_samples;          ///< decoded samples to skip on the next packet
+
+    int pcm_packet_size;            ///< bytes per aggregated PCM packet
 } CafContext;
 
 static int probe(const AVProbeData *p)
@@ -90,7 +95,6 @@ static int read_desc_chunk(AVFormatContext *s)
     caf->bytes_per_packet  = avio_rb32(pb);
     st->codecpar->block_align = caf->bytes_per_packet;
     caf->frames_per_packet = avio_rb32(pb);
-    st->codecpar->frame_size = caf->frames_per_packet != 1 ? caf->frames_per_packet : 0;
     st->codecpar->ch_layout.nb_channels = avio_rb32(pb);
     st->codecpar->bits_per_coded_sample = avio_rb32(pb);
 
@@ -117,6 +121,11 @@ static int read_desc_chunk(AVFormatContext *s)
         if ((unsigned)flags < FF_ARRAY_ELEMS(bits_per_sample))
             st->codecpar->bits_per_raw_sample = bits_per_sample[flags];
     }
+    if (caf->frames_per_packet == 1 && caf->bytes_per_packet &&
+        av_get_exact_bits_per_sample(st->codecpar->codec_id))
+        caf->pcm_packet_size = CAF_MAX_PKT_SIZE / caf->bytes_per_packet * caf->bytes_per_packet;
+    else
+        st->codecpar->frame_size = caf->frames_per_packet;
     return 0;
 }
 
@@ -219,7 +228,6 @@ static int read_kuki_chunk(AVFormatContext *s, int64_t size)
         AV_WB32A(st->codecpar->extradata + 4, MKBETAG('H','e','a','d'));
         AV_WB8(st->codecpar->extradata + 8, 1); /* OpusHead version */
         AV_WB8(st->codecpar->extradata + 9, st->codecpar->ch_layout.nb_channels);
-        set_opus_pre_skip(s, st->codecpar);
         AV_WL32A(st->codecpar->extradata + 12, st->codecpar->sample_rate);
         AV_WL16A(st->codecpar->extradata + 16, 0);
         AV_WB8(st->codecpar->extradata + 18, 0);
@@ -246,37 +254,30 @@ static int read_kuki_chunk(AVFormatContext *s, int64_t size)
 }
 
 /** Read packet table chunk */
-static int read_pakt_chunk(AVFormatContext *s, int64_t size)
+static int read_pakt_chunk(AVFormatContext *s)
 {
     AVIOContext *pb = s->pb;
     AVStream *st      = s->streams[0];
     CafContext *caf   = s->priv_data;
-    int64_t pos = 0, ccount, num_packets;
-    unsigned priming;
-    int i, nb_frames = caf->frames_per_packet;
+    int64_t num_packets;
+    int i;
     int ret;
-
-    ccount = avio_tell(pb);
 
     num_packets = avio_rb64(pb);
     if (num_packets < 0 || INT32_MAX / sizeof(AVIndexEntry) < num_packets)
         return AVERROR_INVALIDDATA;
 
     st->nb_frames  = avio_rb64(pb); /* valid frames */
-    priming        = avio_rb32(pb); /* priming frames */
+    caf->priming   = avio_rb32(pb); /* priming frames */
     caf->remainder = avio_rb32(pb); /* remainder frames */
     /* both are SInt32 */
-    if (priming > INT32_MAX || caf->remainder > INT32_MAX ||
-        st->nb_frames < 0 || INT64_MAX - priming - caf->remainder < st->nb_frames)
+    if (caf->priming > INT32_MAX || caf->remainder > INT32_MAX ||
+        st->nb_frames < 0 || INT64_MAX - caf->priming - caf->remainder < st->nb_frames)
         return AVERROR_INVALIDDATA;
 
-    caf->frame_cnt = -(int64_t)priming;
-    st->codecpar->initial_padding = priming;
-    st->nb_frames += priming;
+    caf->frame_cnt = -(int64_t)caf->priming;
+    st->nb_frames += caf->priming;
     st->nb_frames += caf->remainder;
-
-    if (st->codecpar->codec_id == AV_CODEC_ID_OPUS && st->codecpar->extradata_size)
-        set_opus_pre_skip(s, st->codecpar);
 
     if (caf->bytes_per_packet > 0 && caf->frames_per_packet > 0) {
         if (!num_packets) {
@@ -291,40 +292,40 @@ static int read_pakt_chunk(AVFormatContext *s, int64_t size)
                                                 caf->frames_per_packet))
                 return AVERROR_INVALIDDATA;
         }
-        st->duration = caf->frames_per_packet * num_packets - priming;
-        pos          = caf-> bytes_per_packet * num_packets;
+        st->duration = caf->frames_per_packet * num_packets - caf->priming;
     } else {
+        int64_t pos = 0;
+
         st->duration = caf->frame_cnt;
         for (i = 0; i < num_packets; i++) {
-            if (avio_feof(pb))
+            int bytes  = caf->bytes_per_packet  ? caf->bytes_per_packet  : ff_mp4_read_descr_len(pb);
+            int frames = caf->frames_per_packet ? caf->frames_per_packet : ff_mp4_read_descr_len(pb);
+
+            if (pb->eof_reached)
                 return AVERROR_INVALIDDATA;
-            ret = av_add_index_entry(s->streams[0], pos, st->duration, 0, 0, AVINDEX_KEYFRAME);
+            /* cafenc records the FLAC encoder's final STREAMINFO update as
+             * an empty packet. Its entire frame slot must be padding. */
+            if (!bytes && i + 1 == num_packets &&
+                frames == caf->frames_per_packet && caf->remainder >= frames &&
+                st->nb_frames == st->duration + caf->priming + frames) {
+                st->nb_frames  -= frames;
+                caf->remainder -= frames;
+                break;
+            }
+            if (!bytes || !frames)
+                return AVERROR_INVALIDDATA;
+            ret = av_add_index_entry(st, pos, st->duration, 0, 0, AVINDEX_KEYFRAME);
             if (ret < 0)
                 return ret;
-            pos += caf->bytes_per_packet ? caf->bytes_per_packet : ff_mp4_read_descr_len(pb);
-            nb_frames = caf->frames_per_packet ? caf->frames_per_packet : ff_mp4_read_descr_len(pb);
-            st->duration += nb_frames;
+            pos          += bytes;
+            st->duration += frames;
         }
+        caf->indexed_bytes = pos;
     }
     if (st->duration < caf->remainder)
         return AVERROR_INVALIDDATA;
-    /* remainder frames are discarded from the last packet, so they cannot
-     * exceed the last packet's frame count; ignore impossible values rather
-     * than rejecting files with bad muxer accounting */
-    if (caf->remainder > nb_frames) {
-        av_log(s, AV_LOG_WARNING, "Ignoring remainder larger than the last packet\n");
-        caf->remainder = 0;
-    }
     st->duration -= caf->remainder;
 
-    if (avio_tell(pb) - ccount > size || size > INT64_MAX - ccount) {
-        av_log(s, AV_LOG_ERROR, "error reading packet table\n");
-        return AVERROR_INVALIDDATA;
-    }
-    avio_seek(pb, ccount + size, SEEK_SET);
-
-    caf->num_packets = num_packets;
-    caf->num_bytes = pos;
     return 0;
 }
 
@@ -349,14 +350,26 @@ static void read_info_chunk(AVFormatContext *s, int64_t size)
     }
 }
 
+static int64_t trim_samples(const AVStream *st, int64_t frames)
+{
+    /* With implicit SBR, desc can already use the decoded rate while the
+     * cookie gives only the core rate. */
+    if (st->codecpar->codec_id == AV_CODEC_ID_AAC &&
+        st->time_base.den == 2LL * st->codecpar->sample_rate)
+        return frames;
+    return av_rescale(frames, st->codecpar->sample_rate, st->time_base.den);
+}
+
 static int read_header(AVFormatContext *s)
 {
     AVIOContext *pb = s->pb;
     CafContext *caf = s->priv_data;
     AVStream *st;
     uint32_t tag = 0;
-    int found_data, ret;
-    int64_t size, pos;
+    int ret, time_scale;
+    int64_t size, pos, priming;
+
+    caf->indexed_bytes = -1;
 
     avio_skip(pb, 8); /* magic, version, file flags */
 
@@ -373,16 +386,10 @@ static int read_header(AVFormatContext *s)
     if (ret)
         return ret;
     st = s->streams[0];
+    time_scale = st->codecpar->sample_rate;
 
     /* parse each chunk */
-    found_data = 0;
     while (!avio_feof(pb)) {
-
-        /* stop at data chunk if seeking is not supported or
-           data chunk size is unknown */
-        if (found_data && (caf->data_size < 0 || !(pb->seekable & AVIO_SEEKABLE_NORMAL)))
-            break;
-
         tag  = avio_rb32(pb);
         size = avio_rb64(pb);
         pos  = avio_tell(pb);
@@ -395,13 +402,11 @@ static int read_header(AVFormatContext *s)
                 return AVERROR_INVALIDDATA;
             avio_skip(pb, 4); /* edit count */
             caf->data_start = avio_tell(pb);
-            caf->data_size  = size < 0 ? -1 : size - 4;
-            if (caf->data_start < 0 || caf->data_size > INT64_MAX - caf->data_start)
+            caf->data_size  = size < 0 ? caf->indexed_bytes : size - 4;
+            if (caf->data_start <= 0 || caf->data_size > INT64_MAX - caf->data_start)
                 return AVERROR_INVALIDDATA;
-
-            if (caf->data_size > 0 && (pb->seekable & AVIO_SEEKABLE_NORMAL))
-                avio_skip(pb, caf->data_size);
-            found_data = 1;
+            if (size < 0 || !(pb->seekable & AVIO_SEEKABLE_NORMAL))
+                goto end_of_chunks;
             break;
 
         case MKBETAG('c','h','a','n'):
@@ -418,7 +423,7 @@ static int read_header(AVFormatContext *s)
 
         /* packet table chunk */
         case MKBETAG('p','a','k','t'):
-            if (read_pakt_chunk(s, size))
+            if (read_pakt_chunk(s))
                 return AVERROR_INVALIDDATA;
             break;
 
@@ -432,45 +437,54 @@ static int read_header(AVFormatContext *s)
                    tag, av_fourcc2str(av_bswap32(tag)), size);
             av_fallthrough;
         case MKBETAG('f','r','e','e'):
-            if (size < 0 && found_data)
-                goto found_data;
+        /* AAC layers, also described by 'desc' and the magic cookie */
+        case MKBETAG('l','d','s','c'):
             if (size < 0)
-                return AVERROR_INVALIDDATA;
+                goto end_of_chunks;
             break;
         }
 
-        if (size >= 0 && (pos > INT64_MAX - size || avio_tell(pb) > pos + size))
+        /* skip the rest of the chunk */
+        if (size < 0 || pos > INT64_MAX - size || avio_tell(pb) > pos + size)
             return AVERROR_INVALIDDATA;
-        /* skip the rest of the chunk, without skipping data on pipes */
-        if (size > 0 && (tag != MKBETAG('d','a','t','a') ||
-                         (pb->seekable & AVIO_SEEKABLE_NORMAL))) {
-            avio_seek(pb, pos + size, SEEK_SET);
-        }
+        avio_seek(pb, pos + size, SEEK_SET);
     }
 
-    if (!found_data)
+end_of_chunks:
+    if (!caf->data_start)
         return AVERROR_INVALIDDATA;
 
-found_data:
+    /* Packet timestamps use the desc rate. Skip and discard count decoded samples. */
+    if (st->codecpar->sample_rate <= 0)
+        return AVERROR_INVALIDDATA;
+    if (time_scale <= 0)
+        time_scale = st->codecpar->sample_rate;
+    avpriv_set_pts_info(st, 64, 1, time_scale);
+
+    priming = trim_samples(st, caf->priming);
+    if (priming > INT_MAX)
+        return AVERROR_INVALIDDATA;
+    caf->skip_samples = st->codecpar->initial_padding = priming;
+    if (st->codecpar->codec_id == AV_CODEC_ID_OPUS && st->codecpar->extradata_size)
+        set_opus_pre_skip(s, st->codecpar);
+
     if (caf->bytes_per_packet > 0 && caf->frames_per_packet > 0) {
         if (caf->data_size > 0 && caf->data_size / caf->bytes_per_packet < INT64_MAX / caf->frames_per_packet)
             st->nb_frames = (caf->data_size / caf->bytes_per_packet) * caf->frames_per_packet;
-    } else if (ffstream(st)->nb_index_entries && st->duration > 0) {
-        if (st->codecpar->sample_rate && caf->data_size / st->duration > INT64_MAX / st->codecpar->sample_rate / 8) {
-            av_log(s, AV_LOG_ERROR, "Overflow during bit rate calculation %d * 8 * %"PRId64"\n",
-                   st->codecpar->sample_rate, caf->data_size / st->duration);
-            return AVERROR_INVALIDDATA;
-        }
-        st->codecpar->bit_rate = st->codecpar->sample_rate * 8LL *
-                                 (caf->data_size / st->duration);
-    } else {
+    } else if (!ffstream(st)->nb_index_entries &&
+               (caf->data_size || st->nb_frames || st->duration)) {
         av_log(s, AV_LOG_ERROR, "Missing packet table. It is required when "
                                 "block size or frame size are variable.\n");
         return AVERROR_INVALIDDATA;
+    } else if (caf->data_size > 0 && st->nb_frames > 0) {
+        st->codecpar->bit_rate = FFMAX(av_rescale_rnd(caf->data_size, 8LL * time_scale,
+                                                      st->nb_frames, AV_ROUND_DOWN), 0);
     }
 
-    avpriv_set_pts_info(st, 64, 1, st->codecpar->sample_rate);
     st->start_time = 0;
+    /* The packet table fixes the first DTS even before probing. */
+    if (caf->priming)
+        ffstream(st)->first_dts = caf->frame_cnt;
 
     /* position the stream at the start of data */
     if (caf->data_size >= 0)
@@ -482,17 +496,15 @@ found_data:
     return 0;
 }
 
-#define CAF_MAX_PKT_SIZE 4096
-
 static int read_packet(AVFormatContext *s, AVPacket *pkt)
 {
     AVIOContext *pb = s->pb;
     AVStream *st      = s->streams[0];
     FFStream *const sti = ffstream(st);
     CafContext *caf   = s->priv_data;
-    int res, pkt_size = 0, pkt_frames = 0;
-    unsigned priming = 0, remainder = 0;
-    int64_t left      = CAF_MAX_PKT_SIZE;
+    int res, pkt_size, pkt_frames;
+    int64_t discard = 0;
+    int64_t left      = INT64_MAX;
 
     if (avio_feof(pb))
         return AVERROR_EOF;
@@ -509,57 +521,59 @@ static int read_packet(AVFormatContext *s, AVPacket *pkt)
     pkt_frames = caf->frames_per_packet;
     pkt_size   = caf->bytes_per_packet;
 
-    if (pkt_size > 0 && pkt_frames == 1) {
-        pkt_size   = (CAF_MAX_PKT_SIZE / pkt_size) * pkt_size;
-        pkt_size   = FFMIN(pkt_size, left);
+    if (caf->pcm_packet_size) {
+        pkt_size   = FFMIN(caf->pcm_packet_size, left);
         pkt_frames = pkt_size / caf->bytes_per_packet;
     } else if (sti->nb_index_entries) {
-        if (caf->packet_cnt < sti->nb_index_entries - 1) {
-            pkt_size   = sti->index_entries[caf->packet_cnt + 1].pos       - sti->index_entries[caf->packet_cnt].pos;
-            pkt_frames = sti->index_entries[caf->packet_cnt + 1].timestamp - sti->index_entries[caf->packet_cnt].timestamp;
-        } else if (caf->packet_cnt == sti->nb_index_entries - 1) {
-            pkt_size   = caf->num_bytes - sti->index_entries[caf->packet_cnt].pos;
-            pkt_frames = st->duration   - sti->index_entries[caf->packet_cnt].timestamp;
-            remainder  = caf->remainder;
-        } else {
+        const AVIndexEntry *entry;
+
+        if (caf->packet_cnt >= sti->nb_index_entries)
             return AVERROR_INVALIDDATA;
+        entry = &sti->index_entries[caf->packet_cnt];
+        if (caf->packet_cnt < sti->nb_index_entries - 1) {
+            pkt_size   = entry[1].pos       - entry[0].pos;
+            pkt_frames = entry[1].timestamp - entry[0].timestamp;
+        } else {
+            pkt_size   = caf->indexed_bytes - entry->pos;
+            pkt_frames = st->duration + caf->remainder - entry->timestamp;
         }
-    } else if (caf->packet_cnt + 1 == caf->num_packets) {
-        pkt_frames -= caf->remainder;
-        remainder   = caf->remainder;
     }
 
-    if (pkt_size == 0 || pkt_frames == 0 || pkt_size > left)
+    if (pkt_size <= 0 || pkt_frames <= 0 || pkt_size > left)
         return AVERROR_INVALIDDATA;
 
     res = av_get_packet(pb, pkt, pkt_size);
     if (res < 0)
         return res;
 
-    /* A short final block may already omit part or all of the remainder. */
-    if (remainder && (st->codecpar->codec_id == AV_CODEC_ID_ALAC ||
-                      st->codecpar->codec_id == AV_CODEC_ID_FLAC)) {
+    /* Short blocks can also occur inside a looped stream. Count only
+     * coded samples so their unused space is not discarded again at EOF. */
+    if (caf->remainder && caf->frames_per_packet &&
+        (st->codecpar->codec_id == AV_CODEC_ID_ALAC ||
+         st->codecpar->codec_id == AV_CODEC_ID_FLAC ||
+         st->codecpar->codec_id == AV_CODEC_ID_OPUS)) {
         int64_t coded = ff_mov_packet_samples(st->codecpar, pkt, NULL);
-        if (coded > 0)
-            remainder = av_clip64(coded - pkt_frames, 0, remainder);
+        coded = av_rescale(coded, st->time_base.den, st->codecpar->sample_rate);
+        if (coded > 0 && coded < pkt_frames)
+            pkt_frames = coded;
     }
+    pkt->duration = pkt_frames;
+    if (caf->remainder)
+        discard = trim_samples(st, av_clip64(caf->frame_cnt + pkt_frames - st->duration,
+                                             0, pkt_frames));
 
-    if (!caf->packet_cnt)
-        priming = st->codecpar->initial_padding;
-
-    if (priming > 0 || remainder > 0) {
+    if (caf->skip_samples || discard) {
         uint8_t* side_data = av_packet_new_side_data(pkt,
                                                      AV_PKT_DATA_SKIP_SAMPLES,
                                                      10);
         if (!side_data)
             return AVERROR(ENOMEM);
 
-        AV_WL32A(side_data, priming);
-        AV_WL32A(side_data + 4, remainder);
+        AV_WL32A(side_data, caf->skip_samples);
+        AV_WL32A(side_data + 4, FFMIN(discard, UINT32_MAX));
+        caf->skip_samples = 0;
     }
 
-    pkt->duration       = pkt_frames;
-    pkt->size           = res;
     pkt->stream_index   = 0;
     pkt->dts = pkt->pts = caf->frame_cnt;
 
@@ -580,20 +594,16 @@ static int read_seek(AVFormatContext *s, int stream_index,
     timestamp = FFMAX(timestamp, 0);
 
     if (caf->frames_per_packet > 0 && caf->bytes_per_packet > 0) {
-        /* calculate new byte position based on target frame position */
         int64_t limit = caf->data_size >= 0 ? caf->data_size : INT64_MAX;
 
-        packet_cnt = timestamp / caf->frames_per_packet;
-        if (packet_cnt > limit / caf->bytes_per_packet) {
-            if (caf->data_size < 0)
-                return -1;
-            pos = limit;
-        } else {
-            pos = packet_cnt * caf->bytes_per_packet;
-        }
-        packet_cnt = pos / caf->bytes_per_packet;
-        frame_cnt  = caf->frames_per_packet * packet_cnt - st->codecpar->initial_padding;
+        /* Keep the earlier landing for fixed-block decoder history. */
+        packet_cnt = FFMIN(timestamp / caf->frames_per_packet, limit / caf->bytes_per_packet);
+        pos        = caf->bytes_per_packet  * packet_cnt;
+        frame_cnt  = caf->frames_per_packet * packet_cnt - caf->priming;
     } else if (sti->nb_index_entries) {
+        /* Keep priming packets when restarting indexed streams. */
+        if (!timestamp && (flags & AVSEEK_FLAG_BACKWARD))
+            timestamp = -(int64_t)caf->priming;
         packet_cnt = av_index_search_timestamp(st, timestamp, flags);
         if (packet_cnt < 0)
             return -1;
@@ -608,6 +618,7 @@ static int read_seek(AVFormatContext *s, int stream_index,
     if (avio_seek(s->pb, pos + caf->data_start, SEEK_SET) < 0)
         return -1;
 
+    caf->skip_samples = trim_samples(st, FFMAX(-frame_cnt, 0));
     caf->packet_cnt = packet_cnt;
     caf->frame_cnt  = frame_cnt;
 

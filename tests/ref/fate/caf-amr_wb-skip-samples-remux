@@ -7,5 +7,5 @@
 #sample_rate 0: 16000
 #channel_layout_name 0: mono
 0,         -7,         -7,      320,       61, 0xc8891fe9, S=1, Skip Samples,       10, 0x00460007
-0,        313,        313,      309,       61, 0xc2562027, S=1, Skip Samples,       10, 0x0042000b
+0,        313,        313,      320,       61, 0xc2562027, S=1, Skip Samples,       10, 0x0042000b
 stream|initial_padding=7|duration_ts=622

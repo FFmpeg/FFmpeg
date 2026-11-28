@@ -1,5 +1,5 @@
 packet|duration=4608
-packet|duration=4501|side_datum/skip_samples:discard_padding=11
+packet|duration=4512|side_datum/skip_samples:discard_padding=11
 stream|channel_layout=7.1|duration_ts=9109|nb_frames=9216
 frame|nb_samples=4608
 frame|nb_samples=4501

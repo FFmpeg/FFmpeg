@@ -5,3 +5,8 @@ extradata=
 00000010: 0000 00                                  ...
 
 [/STREAM]
+packet|pts=-70000|flags=K__|side_datum/skip_samples:skip_samples=70000
+packet|pts=-69040|flags=K__
+packet|pts=80|flags=K__
+packet|pts=-880|flags=K__|side_datum/skip_samples:skip_samples=880
+packet|pts=-880|flags=K__|side_datum/skip_samples:skip_samples=880

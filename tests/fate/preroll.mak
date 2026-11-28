@@ -371,7 +371,7 @@ fate-preroll-opus-mkv-seek-delayed-start: CMD = seek_output matroska $(PREROLL_M
 FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_MKV_CUES_DEPS)) += fate-preroll-opus-mkv-seek-delayed-start-unprobed
 fate-preroll-opus-mkv-seek-delayed-start-unprobed: CMD = seek_output matroska $(PREROLL_MKV_DELAYED) -find_stream_info 0 -stream_id 1 -seekmin 100000 -seekforw 100000 -seekmax 150000 -frames 4 -duration 0
 
-PREROLL_MKV_LATE = "-stream_loop 2 -i $(TARGET_SAMPLES)/caf/opus.caf -itsoffset 8 -i $(TARGET_SAMPLES)/caf/opus.caf -map 0:a -map 1:a -c copy"
+PREROLL_MKV_LATE = "-i $(TARGET_SAMPLES)/opus/testvector06.mka -itsoffset 8 -i $(TARGET_SAMPLES)/caf/opus.caf -map 0:a -map 1:a -c copy"
 
 # The second stream starts past the data avformat_find_stream_info() reads.
 FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_MKV_CUES_DEPS)) += fate-preroll-opus-mkv-seek-late-start
