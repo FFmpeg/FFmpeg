@@ -1520,7 +1520,7 @@ static int load_input_picture(MPVMainEncContext *const m, const AVFrame *pic_arg
             pic_arg->linesize[1] != s->c.uvlinesize ||
             pic_arg->linesize[2] != s->c.uvlinesize)
             direct = 0;
-        if ((s->c.width & 15) || (s->c.height & 15))
+        if ((s->c.width & 15) || s->c.height != 16 * s->c.mb_height)
             direct = 0;
         if (((intptr_t)(pic_arg->data[0])) & (STRIDE_ALIGN-1))
             direct = 0;
