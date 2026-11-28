@@ -544,10 +544,10 @@ static inline SliceBounds get_slice_bounds(const VC2EncContext *s,
                                            const SubBand *b, int sx, int sy)
 {
     return (SliceBounds) {
-        .left   = b->width  *  sx      / s->num_x,
-        .right  = b->width  * (sx + 1) / s->num_x,
-        .top    = b->height *  sy      / s->num_y,
-        .bottom = b->height * (sy + 1) / s->num_y,
+        .left   = b->width  * (int64_t)sx       / s->num_x,
+        .right  = b->width  * (int64_t)(sx + 1) / s->num_x,
+        .top    = b->height * (int64_t)sy       / s->num_y,
+        .bottom = b->height * (int64_t)(sy + 1) / s->num_y,
     };
 }
 
