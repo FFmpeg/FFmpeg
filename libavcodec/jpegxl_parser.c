@@ -1463,6 +1463,8 @@ static int64_t try_parse(AVCodecParserContext *s, AVCodecContext *avctx, JXLPars
     if (ret < 0)
         return ret;
 
+    if (ctx->codestream_length > get_bits_left(&gb))
+        return AVERROR_BUFFER_TOO_SMALL;
     skip_bits_long(&gb, ctx->codestream_length);
 
     if (!ctx->skipped_icc && ctx->codestream.meta.have_icc_profile) {
