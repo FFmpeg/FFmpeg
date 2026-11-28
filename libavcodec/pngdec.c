@@ -1714,7 +1714,7 @@ static int decode_frame_common(AVCodecContext *avctx, PNGDecContext *s,
             av_bprintf(&bp, "%i/%i", s->gamma, 100000);
             ret = av_bprint_finalize(&bp, &gamma_str);
             if (ret < 0)
-                return ret;
+                goto fail;
 
             av_dict_set(&s->frame_metadata, "gamma", gamma_str, AV_DICT_DONT_STRDUP_VAL);
 
