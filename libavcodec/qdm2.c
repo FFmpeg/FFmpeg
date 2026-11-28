@@ -1760,6 +1760,10 @@ static av_cold int qdm2_decode_init(AVCodecContext *avctx)
     av_channel_layout_default(&avctx->ch_layout, s->channels);
 
     avctx->sample_rate = bytestream2_get_be32u(&gb);
+    if (avctx->sample_rate <= 0) {
+        av_log(avctx, AV_LOG_ERROR, "Invalid sample rate %d\n", avctx->sample_rate);
+        return AVERROR_INVALIDDATA;
+    }
     avctx->bit_rate    = bytestream2_get_be32u(&gb);
     s->group_size      = bytestream2_get_be32u(&gb);
     s->fft_size        = bytestream2_get_be32u(&gb);
