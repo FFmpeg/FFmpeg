@@ -1542,8 +1542,10 @@ static int decode_frame_common(AVCodecContext *avctx, PNGDecContext *s,
         length = bytestream2_get_bytes_left(&s->gb);
         if (length <= 0) {
 
-            if (avctx->skip_frame >= AVDISCARD_ALL)
-                return 0;
+            if (avctx->skip_frame >= AVDISCARD_ALL) {
+                ret = 0;
+                goto fail;
+            }
 
             if (CONFIG_APNG_DECODER && avctx->codec_id == AV_CODEC_ID_APNG && length == 0) {
                 if (!(s->pic_state & PNG_IDAT))
@@ -1764,8 +1766,10 @@ exit_loop:
     if (!p)
         return AVERROR_INVALIDDATA;
 
-    if (avctx->skip_frame >= AVDISCARD_ALL)
-        return 0;
+    if (avctx->skip_frame >= AVDISCARD_ALL) {
+        ret = 0;
+        goto fail;
+    }
 
     if (percent_missing(s) > avctx->discard_damaged_percentage) {
         ret = AVERROR_INVALIDDATA;
