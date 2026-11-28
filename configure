@@ -2464,6 +2464,7 @@ HEADERS_LIST="
     malloc_h
     poll_h
     pthread_np_h
+    shine_shine_h
     sys_hwprobe_h
     sys_param_h
     sys_resource_h
@@ -7418,7 +7419,8 @@ enabled librist           && require_pkg_config librist "librist >= 0.2.7" libri
 enabled librsvg           && require_pkg_config librsvg librsvg-2.0 librsvg-2.0/librsvg/rsvg.h rsvg_handle_new_from_data
 enabled librtmp           && require_pkg_config librtmp librtmp librtmp/rtmp.h RTMP_Socket
 enabled librubberband     && require_pkg_config librubberband "rubberband >= 1.8.1" rubberband/rubberband-c.h rubberband_new -lstdc++ && append librubberband_extralibs "-lstdc++"
-enabled libshine          && require_pkg_config libshine shine shine/layer3.h shine_encode_buffer
+enabled libshine          && { check_pkg_config libshine shine shine/shine.h shine_encoder_delay ||
+                               require_pkg_config libshine shine shine/layer3.h shine_encode_buffer; }
 enabled libsmbclient      && { check_pkg_config libsmbclient smbclient libsmbclient.h smbc_init ||
                                require libsmbclient libsmbclient.h smbc_init -lsmbclient; }
 enabled libsnappy         && require libsnappy snappy-c.h snappy_compress -lsnappy -lstdc++

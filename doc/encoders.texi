@@ -1171,6 +1171,11 @@ The following options are supported by the libshine wrapper. The
 Set bitrate expressed in bits/s for CBR. @command{shineenc} @option{-b} option
 is expressed in kilobits/s.
 
+@item compression_level (@emph{-Q})
+Set the quality with shine 4.0 and later: @samp{0} is the fast path without
+the psychoacoustic model, @samp{1} enables the model and is the default.
+Ignored with shine 3.x.
+
 @end table
 
 @section libtwolame
