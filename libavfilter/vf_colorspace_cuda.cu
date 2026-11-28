@@ -48,11 +48,15 @@ __device__ int clamp(int val, int min, int max)
 }
 
 __global__ void to_jpeg_cuda(const unsigned char* src, unsigned char* dst,
+                             int width, int height,
                              int src_pitch, int dst_pitch, int comp_id)
 {
     int x = blockIdx.x * blockDim.x + threadIdx.x;
     int y = blockIdx.y * blockDim.y + threadIdx.y;
     int src_, dst_;
+
+    if (x >= width || y >= height)
+        return;
 
     // 8 bit -> 15 bit for better precision
     src_ = static_cast<int>(src[x + y * src_pitch]) << 7;
@@ -70,11 +74,15 @@ __global__ void to_jpeg_cuda(const unsigned char* src, unsigned char* dst,
 }
 
 __global__ void to_mpeg_cuda(const unsigned char* src, unsigned char* dst,
+                             int width, int height,
                              int src_pitch, int dst_pitch, int comp_id)
 {
     int x = blockIdx.x * blockDim.x + threadIdx.x;
     int y = blockIdx.y * blockDim.y + threadIdx.y;
     int src_, dst_;
+
+    if (x >= width || y >= height)
+        return;
 
     // 8 bit -> 15 bit for better precision
     src_ = static_cast<int>(src[x + y * src_pitch]) << 7;

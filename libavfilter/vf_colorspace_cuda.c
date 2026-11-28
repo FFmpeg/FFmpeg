@@ -283,10 +283,12 @@ static int conv_cuda_convert(AVFilterContext* ctx, AVFrame* out, AVFrame* in)
         case AV_PIX_FMT_YUV444P:
             break;
         case AV_PIX_FMT_YUV420P:
-            width = comp_id ? in->width / 2 : in->width;
-            av_fallthrough;
+            width  = AV_CEIL_RSHIFT(in->width,  comp_id);
+            height = AV_CEIL_RSHIFT(in->height, comp_id);
+            break;
         case AV_PIX_FMT_NV12:
-            height = comp_id ? in->height / 2 : in->height;
+            width  = comp_id ? FFALIGN(in->width, 2) : in->width;
+            height = AV_CEIL_RSHIFT(in->height, comp_id);
             break;
         default:
             av_log(ctx, AV_LOG_ERROR, "Unsupported pixel format: %s\n",
@@ -300,8 +302,8 @@ static int conv_cuda_convert(AVFilterContext* ctx, AVFrame* out, AVFrame* in)
         }
 
         if (in->color_range != out->color_range) {
-            void* args[] = {&in->data[i], &out->data[i], &in->linesize[i],
-                            &out->linesize[i], &comp_id};
+            void* args[] = {&in->data[i], &out->data[i], &width, &height,
+                            &in->linesize[i], &out->linesize[i], &comp_id};
             ret = CHECK_CU(cu->cuLaunchKernel(
                 s->cu_convert[out->color_range], DIV_UP(width, BLOCKX),
                 DIV_UP(height, BLOCKY), 1, BLOCKX, BLOCKY, 1, 0, s->cu_stream,
