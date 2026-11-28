@@ -496,6 +496,8 @@ int ff_jpegxl_collect_codestream_header(const uint8_t *input_buffer, int input_l
         if (tag == MKTAG('j','x','l','c'))
             last_box = 1;
 
+        size = FFMIN(size, INT_MAX);
+
         /*
          * size = 0 means "until EOF". this is legal but uncommon
          * here we just set it to the remaining size of the probe buffer
