@@ -234,6 +234,11 @@ static int decode_slice_header(const FFV1Context *f,
     if (f->version > 3) {
         sc->slice_reset_contexts = get_rac(c, state);
         sc->slice_coding_mode = ff_ffv1_get_symbol(c, state, 0);
+        if (sc->slice_coding_mode > 1U) {
+            av_log(f->avctx, AV_LOG_ERROR, "unsupported slice_coding_mode %d\n",
+                   sc->slice_coding_mode);
+            return AVERROR_INVALIDDATA;
+        }
         if (sc->slice_coding_mode != 1 && f->colorspace != 0) {
             sc->slice_rct_by_coef = ff_ffv1_get_symbol(c, state, 0);
             sc->slice_rct_ry_coef = ff_ffv1_get_symbol(c, state, 0);
