@@ -225,7 +225,8 @@ static int activate(AVFilterContext *ctx)
 
     if (ret > 0) {
         s->last_pts = frame->pts;
-        while (current_segment_finished(ctx, frame)) {
+        while (s->current_point < s->nb_points - 1 &&
+               current_segment_finished(ctx, frame)) {
             ff_outlink_set_status(ctx->outputs[s->current_point], AVERROR_EOF, frame->pts);
             s->current_point++;
         }
