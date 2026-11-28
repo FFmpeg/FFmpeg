@@ -2511,7 +2511,7 @@ static av_always_inline int decode_mb_row_no_filter(AVCodecContext *avctx, void 
         td->mv_bounds.mv_min.x -= 64;
         td->mv_bounds.mv_max.x -= 64;
 
-        if (mb_x == s->mb_width + 1) {
+        if (mb_x == s->mb_width - 1) {
             update_pos(td, mb_y, s->mb_width + 3);
         } else {
             update_pos(td, mb_y, mb_x);
