@@ -34,7 +34,7 @@ typedef struct AACAC3ParseContext {
     int (*sync)(uint64_t state, int *need_next_header, int *new_frame_start);
 
     const AVCRC *crc_ctx;
-    int remaining_size;
+    int64_t remaining_size;
     uint64_t state;
 
     int need_next_header;
