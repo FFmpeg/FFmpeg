@@ -117,9 +117,9 @@ static int sunrast_decode_frame(AVCodecContext *avctx, AVFrame *p,
     alen = len + (len & 1);
 
     // ensured by ff_set_dimensions()
-    av_assert0(h  <= INT32_MAX / (3 * len));
+    av_assert0(h  <= UINT32_MAX / (3 * len));
 
-    // maplength is limited to 768 and the right term is limited to INT32_MAX / 256 so the add needs no check
+    // maplength is limited to 768 and the right term is limited to UINT32_MAX / 256 so the add needs no check
     if (buf_end - buf < (uint64_t)maplength + (len * h) * 3 / 256)
         return AVERROR_INVALIDDATA;
 
