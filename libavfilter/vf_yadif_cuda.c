@@ -141,6 +141,7 @@ static int filter(AVFilterContext *ctx, AVFrame *dst,
         int pixel_size, channels;
         const AVComponentDescriptor *comp = &y->csp->comp[i];
         int plane = comp->plane;
+        int is_chroma = plane == 1 || plane == 2;
 
         if (filtered_planes & (1 << plane)) {
             // We process planes as a whole, so don't reprocess
@@ -178,12 +179,12 @@ static int filter(AVFilterContext *ctx, AVFrame *dst,
                           (CUdeviceptr)y->cur->data[plane],
                           (CUdeviceptr)y->next->data[plane],
                           format, channels,
-                          AV_CEIL_RSHIFT(y->cur->width, plane ? y->csp->log2_chroma_w : 0),
-                          AV_CEIL_RSHIFT(y->cur->height, plane ? y->csp->log2_chroma_h : 0),
+                          AV_CEIL_RSHIFT(y->cur->width, is_chroma ? y->csp->log2_chroma_w : 0),
+                          AV_CEIL_RSHIFT(y->cur->height, is_chroma ? y->csp->log2_chroma_h : 0),
                           y->cur->linesize[plane],
                           (CUdeviceptr)dst->data[plane],
-                          AV_CEIL_RSHIFT(dst->width, plane ? y->csp->log2_chroma_w : 0),
-                          AV_CEIL_RSHIFT(dst->height, plane ? y->csp->log2_chroma_h : 0),
+                          AV_CEIL_RSHIFT(dst->width, is_chroma ? y->csp->log2_chroma_w : 0),
+                          AV_CEIL_RSHIFT(dst->height, is_chroma ? y->csp->log2_chroma_h : 0),
                           dst->linesize[plane] / comp->step,
                           parity, tff);
         if (ret < 0)
