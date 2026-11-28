@@ -124,6 +124,10 @@ int ff_ffv1_read_extra_header(FFV1Context *f)
             av_log(f->avctx, AV_LOG_ERROR, "Unsupported bayer order %d\n", f->bayer_order);
             return AVERROR_PATCHWELCOME;
         }
+        if (f->transparency) {
+            av_log(f->avctx, AV_LOG_ERROR, "Bayer with transparency is not supported\n");
+            return AVERROR_PATCHWELCOME;
+        }
     }
     f->plane_count                = 1 + (f->chroma_planes || f->version<4) + f->transparency + f->bayer;
     f->num_h_slices               = 1 + ff_ffv1_get_symbol(&c, state, 0);
