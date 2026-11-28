@@ -1263,7 +1263,7 @@ retry:
             int rc = (ctx->qscale * ctx->m.c.mb_num ) + mb;
             max_bits -= ctx->mb_rc[rc].bits -
                         ctx->mb_rc[rc + ctx->m.c.mb_num].bits;
-            if (ctx->mb_qscale[mb] < 255)
+            if (ctx->mb_qscale[mb] < avctx->qmax - 1)
                 ctx->mb_qscale[mb]++;
             ctx->mb_bits[mb]   = ctx->mb_rc[rc + ctx->m.c.mb_num].bits;
         }
