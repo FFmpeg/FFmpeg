@@ -2058,9 +2058,9 @@ static int activate(AVFilterContext *ctx)
         // Finish processing the rest of the frames in the queue.
         while(ff_framequeue_queued_frames(&deshake_ctx->fq) != 0) {
             if (deshake_ctx->curr_frame > deshake_ctx->smooth_window / 2)
-            for (int i = 0; i < RingbufCount; i++) {
-                av_fifo_drain2(deshake_ctx->abs_motion.ringbuffers[i], 1);
-            }
+                for (int i = 0; i < RingbufCount; i++) {
+                    av_fifo_drain2(deshake_ctx->abs_motion.ringbuffers[i], 1);
+                }
 
             ret = filter_frame(inlink, ff_framequeue_take(&deshake_ctx->fq));
             if (ret < 0) {
