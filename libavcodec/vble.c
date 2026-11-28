@@ -100,12 +100,12 @@ static void vble_restore_plane(VBLEContext *ctx, AVFrame *pic,
                 val[j] = (v >> 1) ^ -(v & 1);
             }
         }
-        if (i) {
+        if (i && width) {
             left = 0;
             left_top = dst[-stride];
             ctx->llviddsp.add_median_pred(dst, dst - stride, val,
                                           width, &left, &left_top);
-        } else {
+        } else if (!i) {
             dst[0] = val[0];
             for (j = 1; j < width; j++)
                 dst[j] = val[j] + dst[j - 1];
