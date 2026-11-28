@@ -94,6 +94,10 @@ static av_cold int libspeex_decode_init(AVCodecContext *avctx)
     s->frame_size      =  160 << spx_mode;
     if (!avctx->sample_rate)
         avctx->sample_rate = 8000 << spx_mode;
+    if (avctx->sample_rate <= 0) {
+        av_log(avctx, AV_LOG_ERROR, "Invalid sample rate: %d\n", avctx->sample_rate);
+        return AVERROR_INVALIDDATA;
+    }
 
     if (channels < 1 || channels > 2) {
         /* libspeex can handle mono or stereo if initialized as stereo */
