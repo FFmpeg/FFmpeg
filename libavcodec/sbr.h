@@ -221,6 +221,7 @@ struct SpectralBandReplication {
     av_tx_fn           mdct_fn;
     SBRDSPContext      dsp;
     AACSBRContext      c;
+    void              *logctx;
 };
 
 #endif /* AVCODEC_SBR_H */

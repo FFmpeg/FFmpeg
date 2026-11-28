@@ -81,6 +81,7 @@ av_cold int AAC_RENAME(ff_aac_sbr_ctx_alloc_init)(AACDecContext *ac,
     ext->ch.ch[0].AAC_RENAME(predictor_state) = ext->predictor_state[0];
     ext->ch.ch[1].AAC_RENAME(predictor_state) = ext->predictor_state[1];
 
+    sbr->logctx = ac->avctx;
     sbr->kx[0] = sbr->kx[1];
     sbr->id_aac = id_aac;
     sbr_turnoff(sbr);
@@ -129,7 +130,7 @@ av_cold void AAC_RENAME(ff_aac_sbr_ctx_reset)(AACDecContext *ac, ChannelElement 
     int id_aac = sbr->id_aac;
 
     /* Discard all inter-frame state. The transform contexts (mdct_ana,
-     * mdct) and the function pointer tables (dsp, c) at the end of the
+     * mdct), the function pointer tables (dsp, c) and logctx at the end of the
      * struct are set up once in ff_aac_sbr_ctx_alloc_init() and hold no
      * stream state, so they are deliberately left untouched. */
     memset(sbr, 0, offsetof(SpectralBandReplication, mdct_ana));
@@ -276,15 +277,15 @@ static int array_min_int16(const int16_t *array, int nel)
     return min;
 }
 
-static int check_n_master(AVCodecContext *avctx, int n_master, int bs_xover_band)
+static int check_n_master(void *logctx, int n_master, int bs_xover_band)
 {
     // Requirements (14496-3 sp04 p205)
     if (n_master <= 0) {
-        av_log(avctx, AV_LOG_ERROR, "Invalid n_master: %d\n", n_master);
+        av_log(logctx, AV_LOG_ERROR, "Invalid n_master: %d\n", n_master);
         return -1;
     }
     if (bs_xover_band >= n_master) {
-        av_log(avctx, AV_LOG_ERROR,
+        av_log(logctx, AV_LOG_ERROR,
                "Invalid bitstream, crossover band index beyond array bounds: %d\n",
                bs_xover_band);
         return -1;
@@ -293,7 +294,7 @@ static int check_n_master(AVCodecContext *avctx, int n_master, int bs_xover_band
 }
 
 /// Master Frequency Band Table (14496-3 sp04 p194)
-static int sbr_make_f_master(AACDecContext *ac, SpectralBandReplication *sbr,
+static int sbr_make_f_master(SpectralBandReplication *sbr,
                              SpectrumParameters *spectrum)
 {
     unsigned int temp, max_qmf_subbands = 0;
@@ -322,7 +323,7 @@ static int sbr_make_f_master(AACDecContext *ac, SpectralBandReplication *sbr,
         sbr_offset_ptr = sbr_offset[5];
         break;
     default:
-        av_log(ac->avctx, AV_LOG_ERROR,
+        av_log(sbr->logctx, AV_LOG_ERROR,
                "Unsupported sample rate for SBR: %d\n", sbr->sample_rate);
         return -1;
     }
@@ -350,7 +351,7 @@ static int sbr_make_f_master(AACDecContext *ac, SpectralBandReplication *sbr,
     } else if (spectrum->bs_stop_freq == 15) {
         sbr->k[2] = 3*sbr->k[0];
     } else {
-        av_log(ac->avctx, AV_LOG_ERROR,
+        av_log(sbr->logctx, AV_LOG_ERROR,
                "Invalid bs_stop_freq: %d\n", spectrum->bs_stop_freq);
         return -1;
     }
@@ -367,7 +368,7 @@ static int sbr_make_f_master(AACDecContext *ac, SpectralBandReplication *sbr,
         av_assert0(0);
 
     if (sbr->k[2] - sbr->k[0] > max_qmf_subbands) {
-        av_log(ac->avctx, AV_LOG_ERROR,
+        av_log(sbr->logctx, AV_LOG_ERROR,
                "Invalid bitstream, too many QMF subbands: %d\n", sbr->k[2] - sbr->k[0]);
         return -1;
     }
@@ -377,7 +378,7 @@ static int sbr_make_f_master(AACDecContext *ac, SpectralBandReplication *sbr,
 
         dk = spectrum->bs_alter_scale + 1;
         sbr->n_master = ((sbr->k[2] - sbr->k[0] + (dk&2)) >> dk) << 1;
-        if (check_n_master(ac->avctx, sbr->n_master, sbr->spectrum_params.bs_xover_band))
+        if (check_n_master(sbr->logctx, sbr->n_master, sbr->spectrum_params.bs_xover_band))
             return -1;
 
         for (k = 1; k <= sbr->n_master; k++)
@@ -427,7 +428,7 @@ static int sbr_make_f_master(AACDecContext *ac, SpectralBandReplication *sbr,
 #endif /* USE_FIXED */
 
         if (num_bands_0 <= 0) { // Requirements (14496-3 sp04 p205)
-            av_log(ac->avctx, AV_LOG_ERROR, "Invalid num_bands_0: %d\n", num_bands_0);
+            av_log(sbr->logctx, AV_LOG_ERROR, "Invalid num_bands_0: %d\n", num_bands_0);
             return -1;
         }
 
@@ -441,7 +442,7 @@ static int sbr_make_f_master(AACDecContext *ac, SpectralBandReplication *sbr,
         vk0[0] = sbr->k[0];
         for (k = 1; k <= num_bands_0; k++) {
             if (vk0[k] <= 0) { // Requirements (14496-3 sp04 p205)
-                av_log(ac->avctx, AV_LOG_ERROR, "Invalid vDk0[%d]: %d\n", k, vk0[k]);
+                av_log(sbr->logctx, AV_LOG_ERROR, "Invalid vDk0[%d]: %d\n", k, vk0[k]);
                 return -1;
             }
             vk0[k] += vk0[k-1];
@@ -487,14 +488,14 @@ static int sbr_make_f_master(AACDecContext *ac, SpectralBandReplication *sbr,
             vk1[0] = sbr->k[1];
             for (k = 1; k <= num_bands_1; k++) {
                 if (vk1[k] <= 0) { // Requirements (14496-3 sp04 p205)
-                    av_log(ac->avctx, AV_LOG_ERROR, "Invalid vDk1[%d]: %d\n", k, vk1[k]);
+                    av_log(sbr->logctx, AV_LOG_ERROR, "Invalid vDk1[%d]: %d\n", k, vk1[k]);
                     return -1;
                 }
                 vk1[k] += vk1[k-1];
             }
 
             sbr->n_master = num_bands_0 + num_bands_1;
-            if (check_n_master(ac->avctx, sbr->n_master, sbr->spectrum_params.bs_xover_band))
+            if (check_n_master(sbr->logctx, sbr->n_master, sbr->spectrum_params.bs_xover_band))
                 return -1;
             memcpy(&sbr->f_master[0],               vk0,
                    (num_bands_0 + 1) * sizeof(sbr->f_master[0]));
@@ -503,7 +504,7 @@ static int sbr_make_f_master(AACDecContext *ac, SpectralBandReplication *sbr,
 
         } else {
             sbr->n_master = num_bands_0;
-            if (check_n_master(ac->avctx, sbr->n_master, sbr->spectrum_params.bs_xover_band))
+            if (check_n_master(sbr->logctx, sbr->n_master, sbr->spectrum_params.bs_xover_band))
                 return -1;
             memcpy(sbr->f_master, vk0, (num_bands_0 + 1) * sizeof(sbr->f_master[0]));
         }
@@ -513,7 +514,7 @@ static int sbr_make_f_master(AACDecContext *ac, SpectralBandReplication *sbr,
 }
 
 /// High Frequency Generation - Patch Construction (14496-3 sp04 p216 fig. 4.46)
-static int sbr_hf_calc_npatches(AACDecContext *ac, SpectralBandReplication *sbr)
+static int sbr_hf_calc_npatches(SpectralBandReplication *sbr)
 {
     int i, k, last_k = -1, last_msb = -1, sb = 0;
     int msb = sbr->k[0];
@@ -530,7 +531,7 @@ static int sbr_hf_calc_npatches(AACDecContext *ac, SpectralBandReplication *sbr)
     do {
         int odd = 0;
         if (k == last_k && msb == last_msb) {
-            av_log(ac->avctx, AV_LOG_ERROR, "patch construction failed\n");
+            av_log(sbr->logctx, AV_LOG_ERROR, "patch construction failed\n");
             return AVERROR_INVALIDDATA;
         }
         last_k = k;
@@ -545,7 +546,7 @@ static int sbr_hf_calc_npatches(AACDecContext *ac, SpectralBandReplication *sbr)
         // illegal however the Coding Technologies decoder check stream has a final
         // count of 6 patches
         if (sbr->num_patches > 5) {
-            av_log(ac->avctx, AV_LOG_ERROR, "Too many patches: %d\n", sbr->num_patches);
+            av_log(sbr->logctx, AV_LOG_ERROR, "Too many patches: %d\n", sbr->num_patches);
             return -1;
         }
 
@@ -571,7 +572,7 @@ static int sbr_hf_calc_npatches(AACDecContext *ac, SpectralBandReplication *sbr)
 }
 
 /// Derived Frequency Band Tables (14496-3 sp04 p197)
-static int sbr_make_f_derived(AACDecContext *ac, SpectralBandReplication *sbr)
+static int sbr_make_f_derived(SpectralBandReplication *sbr)
 {
     int k, temp;
 #if USE_FIXED
@@ -588,12 +589,12 @@ static int sbr_make_f_derived(AACDecContext *ac, SpectralBandReplication *sbr)
 
     // Requirements (14496-3 sp04 p205)
     if (sbr->kx[1] + sbr->m[1] > 64) {
-        av_log(ac->avctx, AV_LOG_ERROR,
+        av_log(sbr->logctx, AV_LOG_ERROR,
                "Stop frequency border too high: %d\n", sbr->kx[1] + sbr->m[1]);
         return -1;
     }
     if (sbr->kx[1] > 32) {
-        av_log(ac->avctx, AV_LOG_ERROR, "Start frequency border too high: %d\n", sbr->kx[1]);
+        av_log(sbr->logctx, AV_LOG_ERROR, "Start frequency border too high: %d\n", sbr->kx[1]);
         return -1;
     }
 
@@ -620,7 +621,7 @@ static int sbr_make_f_derived(AACDecContext *ac, SpectralBandReplication *sbr)
 #endif /* USE_FIXED */
 
     if (sbr->n_q > 5) {
-        av_log(ac->avctx, AV_LOG_ERROR, "Too many noise floor scale factors: %d\n", sbr->n_q);
+        av_log(sbr->logctx, AV_LOG_ERROR, "Too many noise floor scale factors: %d\n", sbr->n_q);
         sbr->n_q = 1;
         return -1;
     }
@@ -632,7 +633,7 @@ static int sbr_make_f_derived(AACDecContext *ac, SpectralBandReplication *sbr)
         sbr->f_tablenoise[k] = sbr->f_tablelow[temp];
     }
 
-    if (sbr_hf_calc_npatches(ac, sbr) < 0)
+    if (sbr_hf_calc_npatches(sbr) < 0)
         return -1;
 
     sbr_make_f_tablelim(sbr);
@@ -657,7 +658,7 @@ static const int8_t ceil_log2[] = {
     0, 1, 2, 2, 3, 3,
 };
 
-static int read_sbr_grid(AACDecContext *ac, SpectralBandReplication *sbr,
+static int read_sbr_grid(SpectralBandReplication *sbr,
                          GetBitContext *gb, SBRData *ch_data, int numTimeSlots)
 {
     int i;
@@ -675,7 +676,7 @@ static int read_sbr_grid(AACDecContext *ac, SpectralBandReplication *sbr,
     case FIXFIX:
         bs_num_env = 1 << get_bits(gb, 2);
         if (bs_num_env > (sbr->usac ? 8 : 5)) {
-            av_log(ac->avctx, AV_LOG_ERROR,
+            av_log(sbr->logctx, AV_LOG_ERROR,
                    "Invalid bitstream, too many SBR envelopes in FIXFIX type SBR frame: %d\n",
                    bs_num_env);
             return -1;
@@ -734,7 +735,7 @@ static int read_sbr_grid(AACDecContext *ac, SpectralBandReplication *sbr,
         bs_num_env                          = num_rel_lead + num_rel_trail + 1;
 
         if (bs_num_env > 5) {
-            av_log(ac->avctx, AV_LOG_ERROR,
+            av_log(sbr->logctx, AV_LOG_ERROR,
                    "Invalid bitstream, too many SBR envelopes in VARVAR type SBR frame: %d\n",
                    bs_num_env);
             return -1;
@@ -760,7 +761,7 @@ static int read_sbr_grid(AACDecContext *ac, SpectralBandReplication *sbr,
 
     av_assert0(bs_pointer >= 0);
     if (bs_pointer > ch_data->bs_num_env + 1) {
-        av_log(ac->avctx, AV_LOG_ERROR,
+        av_log(sbr->logctx, AV_LOG_ERROR,
                "Invalid bitstream, bs_pointer points to a middle noise border outside the time borders table: %d\n",
                bs_pointer);
         return -1;
@@ -768,7 +769,7 @@ static int read_sbr_grid(AACDecContext *ac, SpectralBandReplication *sbr,
 
     for (i = 1; i <= ch_data->bs_num_env; i++) {
         if (ch_data->t_env[i-1] >= ch_data->t_env[i]) {
-            av_log(ac->avctx, AV_LOG_ERROR, "Not strictly monotone time borders\n");
+            av_log(sbr->logctx, AV_LOG_ERROR, "Not strictly monotone time borders\n");
             return -1;
         }
     }
@@ -856,7 +857,7 @@ static void read_sbr_invf(SpectralBandReplication *sbr, GetBitContext *gb,
         ch_data->bs_invf_mode[0][i] = get_bits(gb, 2);
 }
 
-static int read_sbr_envelope(AACDecContext *ac, SpectralBandReplication *sbr, GetBitContext *gb,
+static int read_sbr_envelope(SpectralBandReplication *sbr, GetBitContext *gb,
                              SBRData *ch_data, int ch)
 {
     int bits;
@@ -894,7 +895,7 @@ static int read_sbr_envelope(AACDecContext *ac, SpectralBandReplication *sbr, Ge
                 for (j = 0; j < sbr->n[ch_data->bs_freq_res[i + 1]]; j++) {
                     ch_data->env_facs_q[i + 1][j] = ch_data->env_facs_q[i][j] + delta * get_vlc2(gb, t_huff, 9, 3);
                     if (ch_data->env_facs_q[i + 1][j] > 127U) {
-                        av_log(ac->avctx, AV_LOG_ERROR, "env_facs_q %d is invalid\n", ch_data->env_facs_q[i + 1][j]);
+                        av_log(sbr->logctx, AV_LOG_ERROR, "env_facs_q %d is invalid\n", ch_data->env_facs_q[i + 1][j]);
                         return AVERROR_INVALIDDATA;
                     }
                 }
@@ -903,7 +904,7 @@ static int read_sbr_envelope(AACDecContext *ac, SpectralBandReplication *sbr, Ge
                     k = (j + odd) >> 1; // find k such that f_tablelow[k] <= f_tablehigh[j] < f_tablelow[k + 1]
                     ch_data->env_facs_q[i + 1][j] = ch_data->env_facs_q[i][k] + delta * get_vlc2(gb, t_huff, 9, 3);
                     if (ch_data->env_facs_q[i + 1][j] > 127U) {
-                        av_log(ac->avctx, AV_LOG_ERROR, "env_facs_q %d is invalid\n", ch_data->env_facs_q[i + 1][j]);
+                        av_log(sbr->logctx, AV_LOG_ERROR, "env_facs_q %d is invalid\n", ch_data->env_facs_q[i + 1][j]);
                         return AVERROR_INVALIDDATA;
                     }
                 }
@@ -912,7 +913,7 @@ static int read_sbr_envelope(AACDecContext *ac, SpectralBandReplication *sbr, Ge
                     k = j ? 2*j - odd : 0; // find k such that f_tablehigh[k] == f_tablelow[j]
                     ch_data->env_facs_q[i + 1][j] = ch_data->env_facs_q[i][k] + delta * get_vlc2(gb, t_huff, 9, 3);
                     if (ch_data->env_facs_q[i + 1][j] > 127U) {
-                        av_log(ac->avctx, AV_LOG_ERROR, "env_facs_q %d is invalid\n", ch_data->env_facs_q[i + 1][j]);
+                        av_log(sbr->logctx, AV_LOG_ERROR, "env_facs_q %d is invalid\n", ch_data->env_facs_q[i + 1][j]);
                         return AVERROR_INVALIDDATA;
                     }
                 }
@@ -922,7 +923,7 @@ static int read_sbr_envelope(AACDecContext *ac, SpectralBandReplication *sbr, Ge
             for (j = 1; j < sbr->n[ch_data->bs_freq_res[i + 1]]; j++) {
                 ch_data->env_facs_q[i + 1][j] = ch_data->env_facs_q[i + 1][j - 1] + delta * get_vlc2(gb, f_huff, 9, 3);
                 if (ch_data->env_facs_q[i + 1][j] > 127U) {
-                    av_log(ac->avctx, AV_LOG_ERROR, "env_facs_q %d is invalid\n", ch_data->env_facs_q[i + 1][j]);
+                    av_log(sbr->logctx, AV_LOG_ERROR, "env_facs_q %d is invalid\n", ch_data->env_facs_q[i + 1][j]);
                     return AVERROR_INVALIDDATA;
                 }
             }
@@ -943,7 +944,7 @@ static int read_sbr_envelope(AACDecContext *ac, SpectralBandReplication *sbr, Ge
     return 0;
 }
 
-static int read_sbr_noise(AACDecContext *ac, SpectralBandReplication *sbr, GetBitContext *gb,
+static int read_sbr_noise(SpectralBandReplication *sbr, GetBitContext *gb,
                            SBRData *ch_data, int ch)
 {
     int i, j;
@@ -963,7 +964,7 @@ static int read_sbr_noise(AACDecContext *ac, SpectralBandReplication *sbr, GetBi
             for (j = 0; j < sbr->n_q; j++) {
                 ch_data->noise_facs_q[i + 1][j] = ch_data->noise_facs_q[i][j] + delta * get_vlc2(gb, t_huff, 9, 2);
                 if (ch_data->noise_facs_q[i + 1][j] > 30U) {
-                    av_log(ac->avctx, AV_LOG_ERROR, "noise_facs_q %d is invalid\n", ch_data->noise_facs_q[i + 1][j]);
+                    av_log(sbr->logctx, AV_LOG_ERROR, "noise_facs_q %d is invalid\n", ch_data->noise_facs_q[i + 1][j]);
                     return AVERROR_INVALIDDATA;
                 }
             }
@@ -972,7 +973,7 @@ static int read_sbr_noise(AACDecContext *ac, SpectralBandReplication *sbr, GetBi
             for (j = 1; j < sbr->n_q; j++) {
                 ch_data->noise_facs_q[i + 1][j] = ch_data->noise_facs_q[i + 1][j - 1] + delta * get_vlc2(gb, f_huff, 9, 3);
                 if (ch_data->noise_facs_q[i + 1][j] > 30U) {
-                    av_log(ac->avctx, AV_LOG_ERROR, "noise_facs_q %d is invalid\n", ch_data->noise_facs_q[i + 1][j]);
+                    av_log(sbr->logctx, AV_LOG_ERROR, "noise_facs_q %d is invalid\n", ch_data->noise_facs_q[i + 1][j]);
                     return AVERROR_INVALIDDATA;
                 }
             }
@@ -992,11 +993,11 @@ static void read_sbr_extension(AACDecContext *ac, SpectralBandReplication *sbr,
     switch (bs_extension_id) {
     case EXTENSION_ID_PS:
         if (!ac->oc[1].m4ac.ps) {
-            av_log(ac->avctx, AV_LOG_ERROR, "Parametric Stereo signaled to be not-present but was found in the bitstream.\n");
+            av_log(sbr->logctx, AV_LOG_ERROR, "Parametric Stereo signaled to be not-present but was found in the bitstream.\n");
             skip_bits_long(gb, *num_bits_left); // bs_fill_bits
             *num_bits_left = 0;
         } else {
-            *num_bits_left -= ff_ps_read_data(ac->avctx, gb, &sbr->ps.common, *num_bits_left);
+            *num_bits_left -= ff_ps_read_data(sbr->logctx, gb, &sbr->ps.common, *num_bits_left);
             ac->avctx->profile = AV_PROFILE_AAC_HE_V2;
             // ensure the warning is not printed if PS extension is present
             ac->warned_he_aac_mono = 1;
@@ -1005,15 +1006,14 @@ static void read_sbr_extension(AACDecContext *ac, SpectralBandReplication *sbr,
     default:
         // some files contain 0-padding
         if (bs_extension_id || *num_bits_left > 16 || show_bits(gb, *num_bits_left))
-            avpriv_request_sample(ac->avctx, "Reserved SBR extensions");
+            avpriv_request_sample(sbr->logctx, "Reserved SBR extensions");
         skip_bits_long(gb, *num_bits_left); // bs_fill_bits
         *num_bits_left = 0;
         break;
     }
 }
 
-static int read_sbr_single_channel_element(AACDecContext *ac,
-                                           SpectralBandReplication *sbr,
+static int read_sbr_single_channel_element(SpectralBandReplication *sbr,
                                            GetBitContext *gb, int numTimeSlots)
 {
     int ret;
@@ -1021,13 +1021,13 @@ static int read_sbr_single_channel_element(AACDecContext *ac,
     if (get_bits1(gb)) // bs_data_extra
         skip_bits(gb, 4); // bs_reserved
 
-    if (read_sbr_grid(ac, sbr, gb, &sbr->data[0], numTimeSlots))
+    if (read_sbr_grid(sbr, gb, &sbr->data[0], numTimeSlots))
         return -1;
     read_sbr_dtdf(sbr, gb, &sbr->data[0], 0);
     read_sbr_invf(sbr, gb, &sbr->data[0]);
-    if((ret = read_sbr_envelope(ac, sbr, gb, &sbr->data[0], 0)) < 0)
+    if((ret = read_sbr_envelope(sbr, gb, &sbr->data[0], 0)) < 0)
         return ret;
-    if((ret = read_sbr_noise(ac, sbr, gb, &sbr->data[0], 0)) < 0)
+    if((ret = read_sbr_noise(sbr, gb, &sbr->data[0], 0)) < 0)
         return ret;
 
     if ((sbr->data[0].bs_add_harmonic_flag = get_bits1(gb)))
@@ -1036,8 +1036,7 @@ static int read_sbr_single_channel_element(AACDecContext *ac,
     return 0;
 }
 
-static int read_sbr_channel_pair_element(AACDecContext *ac,
-                                         SpectralBandReplication *sbr,
+static int read_sbr_channel_pair_element(SpectralBandReplication *sbr,
                                          GetBitContext *gb, int numTimeSlots)
 {
     int ret;
@@ -1046,7 +1045,7 @@ static int read_sbr_channel_pair_element(AACDecContext *ac,
         skip_bits(gb, 8); // bs_reserved
 
     if ((sbr->bs_coupling = get_bits1(gb))) {
-        if (read_sbr_grid(ac, sbr, gb, &sbr->data[0], numTimeSlots))
+        if (read_sbr_grid(sbr, gb, &sbr->data[0], numTimeSlots))
             return -1;
         copy_sbr_grid(&sbr->data[1], &sbr->data[0]);
         read_sbr_dtdf(sbr, gb, &sbr->data[0], 0);
@@ -1054,29 +1053,29 @@ static int read_sbr_channel_pair_element(AACDecContext *ac,
         read_sbr_invf(sbr, gb, &sbr->data[0]);
         memcpy(sbr->data[1].bs_invf_mode[1], sbr->data[1].bs_invf_mode[0], sizeof(sbr->data[1].bs_invf_mode[0]));
         memcpy(sbr->data[1].bs_invf_mode[0], sbr->data[0].bs_invf_mode[0], sizeof(sbr->data[1].bs_invf_mode[0]));
-        if((ret = read_sbr_envelope(ac, sbr, gb, &sbr->data[0], 0)) < 0)
+        if((ret = read_sbr_envelope(sbr, gb, &sbr->data[0], 0)) < 0)
             return ret;
-        if((ret = read_sbr_noise(ac, sbr, gb, &sbr->data[0], 0)) < 0)
+        if((ret = read_sbr_noise(sbr, gb, &sbr->data[0], 0)) < 0)
             return ret;
-        if((ret = read_sbr_envelope(ac, sbr, gb, &sbr->data[1], 1)) < 0)
+        if((ret = read_sbr_envelope(sbr, gb, &sbr->data[1], 1)) < 0)
             return ret;
-        if((ret = read_sbr_noise(ac, sbr, gb, &sbr->data[1], 1)) < 0)
+        if((ret = read_sbr_noise(sbr, gb, &sbr->data[1], 1)) < 0)
             return ret;
     } else {
-        if (read_sbr_grid(ac, sbr, gb, &sbr->data[0], numTimeSlots) ||
-            read_sbr_grid(ac, sbr, gb, &sbr->data[1], numTimeSlots))
+        if (read_sbr_grid(sbr, gb, &sbr->data[0], numTimeSlots) ||
+            read_sbr_grid(sbr, gb, &sbr->data[1], numTimeSlots))
             return -1;
         read_sbr_dtdf(sbr, gb, &sbr->data[0], 0);
         read_sbr_dtdf(sbr, gb, &sbr->data[1], 0);
         read_sbr_invf(sbr, gb, &sbr->data[0]);
         read_sbr_invf(sbr, gb, &sbr->data[1]);
-        if((ret = read_sbr_envelope(ac, sbr, gb, &sbr->data[0], 0)) < 0)
+        if((ret = read_sbr_envelope(sbr, gb, &sbr->data[0], 0)) < 0)
             return ret;
-        if((ret = read_sbr_envelope(ac, sbr, gb, &sbr->data[1], 1)) < 0)
+        if((ret = read_sbr_envelope(sbr, gb, &sbr->data[1], 1)) < 0)
             return ret;
-        if((ret = read_sbr_noise(ac, sbr, gb, &sbr->data[0], 0)) < 0)
+        if((ret = read_sbr_noise(sbr, gb, &sbr->data[0], 0)) < 0)
             return ret;
-        if((ret = read_sbr_noise(ac, sbr, gb, &sbr->data[1], 1)) < 0)
+        if((ret = read_sbr_noise(sbr, gb, &sbr->data[1], 1)) < 0)
             return ret;
     }
 
@@ -1097,17 +1096,17 @@ static unsigned int read_sbr_data(AACDecContext *ac, SpectralBandReplication *sb
     sbr->ready_for_dequant = 1;
 
     if (id_aac == TYPE_SCE || id_aac == TYPE_CCE) {
-        if (read_sbr_single_channel_element(ac, sbr, gb, numTimeSlots)) {
+        if (read_sbr_single_channel_element(sbr, gb, numTimeSlots)) {
             sbr_turnoff(sbr);
             return get_bits_count(gb) - cnt;
         }
     } else if (id_aac == TYPE_CPE) {
-        if (read_sbr_channel_pair_element(ac, sbr, gb, numTimeSlots)) {
+        if (read_sbr_channel_pair_element(sbr, gb, numTimeSlots)) {
             sbr_turnoff(sbr);
             return get_bits_count(gb) - cnt;
         }
     } else {
-        av_log(ac->avctx, AV_LOG_ERROR,
+        av_log(sbr->logctx, AV_LOG_ERROR,
             "Invalid bitstream - cannot apply SBR to element type %d\n", id_aac);
         sbr_turnoff(sbr);
         return get_bits_count(gb) - cnt;
@@ -1123,7 +1122,7 @@ static unsigned int read_sbr_data(AACDecContext *ac, SpectralBandReplication *sb
             read_sbr_extension(ac, sbr, gb, get_bits(gb, 2), &num_bits_left); // bs_extension_id
         }
         if (num_bits_left < 0) {
-            av_log(ac->avctx, AV_LOG_ERROR, "SBR Extension over read.\n");
+            av_log(sbr->logctx, AV_LOG_ERROR, "SBR Extension over read.\n");
         }
         if (num_bits_left > 0)
             skip_bits(gb, num_bits_left);
@@ -1132,14 +1131,14 @@ static unsigned int read_sbr_data(AACDecContext *ac, SpectralBandReplication *sb
     return get_bits_count(gb) - cnt;
 }
 
-static void sbr_reset(AACDecContext *ac, SpectralBandReplication *sbr)
+static void sbr_reset(SpectralBandReplication *sbr)
 {
     int err;
-    err = sbr_make_f_master(ac, sbr, &sbr->spectrum_params);
+    err = sbr_make_f_master(sbr, &sbr->spectrum_params);
     if (err >= 0)
-        err = sbr_make_f_derived(ac, sbr);
+        err = sbr_make_f_derived(sbr);
     if (err < 0) {
-        av_log(ac->avctx, AV_LOG_ERROR,
+        av_log(sbr->logctx, AV_LOG_ERROR,
                "SBR reset failed. Switching SBR to pure upsampling mode.\n");
         sbr_turnoff(sbr);
     }
@@ -1186,7 +1185,7 @@ int AAC_RENAME(ff_aac_sbr_decode_extension)(AACDecContext *ac, ChannelElement *c
         num_sbr_bits += read_sbr_header(sbr, gb, 0);
 
     if (sbr->reset)
-        sbr_reset(ac, sbr);
+        sbr_reset(sbr);
 
     if (sbr->start)
         num_sbr_bits += read_sbr_data(ac, sbr, gb, id_aac, numTimeSlots);
@@ -1195,7 +1194,7 @@ int AAC_RENAME(ff_aac_sbr_decode_extension)(AACDecContext *ac, ChannelElement *c
     bytes_read = ((num_sbr_bits + num_align_bits + 4) >> 3);
 
     if (bytes_read > cnt) {
-        av_log(ac->avctx, AV_LOG_ERROR,
+        av_log(sbr->logctx, AV_LOG_ERROR,
                "Expected to read %d SBR bytes actually read %d.\n", cnt, bytes_read);
         sbr_turnoff(sbr);
     }
@@ -1287,23 +1286,23 @@ static int read_usac_sbr_data(AACDecContext *ac, SpectralBandReplication *sbr,
     sbr->kx_and_m_pushed = 1;
 
     if (sbr->reset)
-        sbr_reset(ac, sbr);
+        sbr_reset(sbr);
 
     sbr->ready_for_dequant = 1;
 
     if (sbr_ch == 1) { /* sbr_single_channel_element */
         /* if (harmonicSBR) ... */
 
-        if (read_sbr_grid(ac, sbr, gb, &sbr->data[0], 16))
+        if (read_sbr_grid(sbr, gb, &sbr->data[0], 16))
             return -1;
 
         read_sbr_dtdf(sbr, gb, &sbr->data[0], indep_flag);
         read_sbr_invf(sbr, gb, &sbr->data[0]);
 
-        if ((ret = read_sbr_envelope(ac, sbr, gb, &sbr->data[0], 0)) < 0)
+        if ((ret = read_sbr_envelope(sbr, gb, &sbr->data[0], 0)) < 0)
             return ret;
 
-        if ((ret = read_sbr_noise(ac, sbr, gb, &sbr->data[0], 0)) < 0)
+        if ((ret = read_sbr_noise(sbr, gb, &sbr->data[0], 0)) < 0)
             return ret;
 
         if ((sbr->data[0].bs_add_harmonic_flag = get_bits1(gb)))
@@ -1313,7 +1312,7 @@ static int read_usac_sbr_data(AACDecContext *ac, SpectralBandReplication *sbr,
 
         /* if (harmonicSBR) ... */
 
-        if (read_sbr_grid(ac, sbr, gb, &sbr->data[0], 16))
+        if (read_sbr_grid(sbr, gb, &sbr->data[0], 16))
             return -1;
         copy_sbr_grid(&sbr->data[1], &sbr->data[0]);
 
@@ -1326,14 +1325,14 @@ static int read_usac_sbr_data(AACDecContext *ac, SpectralBandReplication *sbr,
         memcpy(sbr->data[1].bs_invf_mode[0], sbr->data[0].bs_invf_mode[0],
                sizeof(sbr->data[1].bs_invf_mode[0]));
 
-        if ((ret = read_sbr_envelope(ac, sbr, gb, &sbr->data[0], 0)) < 0)
+        if ((ret = read_sbr_envelope(sbr, gb, &sbr->data[0], 0)) < 0)
             return ret;
-        if ((ret = read_sbr_noise(ac, sbr, gb, &sbr->data[0], 0)) < 0)
+        if ((ret = read_sbr_noise(sbr, gb, &sbr->data[0], 0)) < 0)
             return ret;
 
-        if ((ret = read_sbr_envelope(ac, sbr, gb, &sbr->data[1], 1)) < 0)
+        if ((ret = read_sbr_envelope(sbr, gb, &sbr->data[1], 1)) < 0)
             return ret;
-        if ((ret = read_sbr_noise(ac, sbr, gb, &sbr->data[1], 1)) < 0)
+        if ((ret = read_sbr_noise(sbr, gb, &sbr->data[1], 1)) < 0)
             return ret;
 
         if ((sbr->data[0].bs_add_harmonic_flag = get_bits1(gb)))
@@ -1345,9 +1344,9 @@ static int read_usac_sbr_data(AACDecContext *ac, SpectralBandReplication *sbr,
 
         /* if (harmonicSBR) ... */
 
-        if (read_sbr_grid(ac, sbr, gb, &sbr->data[0], 16))
+        if (read_sbr_grid(sbr, gb, &sbr->data[0], 16))
             return -1;
-        if (read_sbr_grid(ac, sbr, gb, &sbr->data[1], 16))
+        if (read_sbr_grid(sbr, gb, &sbr->data[1], 16))
             return -1;
 
         read_sbr_dtdf(sbr, gb, &sbr->data[0], indep_flag);
@@ -1356,14 +1355,14 @@ static int read_usac_sbr_data(AACDecContext *ac, SpectralBandReplication *sbr,
         read_sbr_invf(sbr, gb, &sbr->data[0]);
         read_sbr_invf(sbr, gb, &sbr->data[1]);
 
-        if ((ret = read_sbr_envelope(ac, sbr, gb, &sbr->data[0], 0)) < 0)
+        if ((ret = read_sbr_envelope(sbr, gb, &sbr->data[0], 0)) < 0)
             return ret;
-        if ((ret = read_sbr_envelope(ac, sbr, gb, &sbr->data[1], 1)) < 0)
+        if ((ret = read_sbr_envelope(sbr, gb, &sbr->data[1], 1)) < 0)
             return ret;
 
-        if ((ret = read_sbr_noise(ac, sbr, gb, &sbr->data[0], 0)) < 0)
+        if ((ret = read_sbr_noise(sbr, gb, &sbr->data[0], 0)) < 0)
             return ret;
-        if ((ret = read_sbr_noise(ac, sbr, gb, &sbr->data[1], 1)) < 0)
+        if ((ret = read_sbr_noise(sbr, gb, &sbr->data[1], 1)) < 0)
             return ret;
 
         if ((sbr->data[0].bs_add_harmonic_flag = get_bits1(gb)))
@@ -1523,7 +1522,7 @@ static int sbr_lf_gen(SpectralBandReplication *sbr,
 }
 
 /// High Frequency Generator (14496-3 sp04 p215)
-static int sbr_hf_gen(AACDecContext *ac, SpectralBandReplication *sbr,
+static int sbr_hf_gen(SpectralBandReplication *sbr,
                       INTFLOAT X_high[64][40][2], const INTFLOAT X_low[32][40][2],
                       const INTFLOAT (*alpha0)[2], const INTFLOAT (*alpha1)[2],
                       const INTFLOAT bw_array[5], const uint8_t *t_env,
@@ -1540,7 +1539,7 @@ static int sbr_hf_gen(AACDecContext *ac, SpectralBandReplication *sbr,
             g--;
 
             if (g < 0) {
-                av_log(ac->avctx, AV_LOG_ERROR,
+                av_log(sbr->logctx, AV_LOG_ERROR,
                        "ERROR : no subband found for frequency %d\n", k);
                 return -1;
             }
@@ -1597,7 +1596,7 @@ static int sbr_x_gen(SpectralBandReplication *sbr, INTFLOAT X[2][38][64],
 /** High Frequency Adjustment (14496-3 sp04 p217) and Mapping
  * (14496-3 sp04 p217)
  */
-static int sbr_mapping(AACDecContext *ac, SpectralBandReplication *sbr,
+static int sbr_mapping(SpectralBandReplication *sbr,
                         SBRData *ch_data, int e_a[2])
 {
     int e, i, m;
@@ -1609,7 +1608,7 @@ static int sbr_mapping(AACDecContext *ac, SpectralBandReplication *sbr,
         int k;
 
         if (sbr->kx[1] != table[0]) {
-            av_log(ac->avctx, AV_LOG_ERROR, "kx != f_table{high,low}[0]. "
+            av_log(sbr->logctx, AV_LOG_ERROR, "kx != f_table{high,low}[0]. "
                    "Derived frequency tables were not regenerated.\n");
             sbr_turnoff(sbr);
             return AVERROR_BUG;
@@ -1729,13 +1728,13 @@ void AAC_RENAME(ff_aac_sbr_apply)(AACDecContext *ac, ChannelElement *che,
     int numTimeSlots = fl960 ? 15 : 16;
 
     if (id_aac != sbr->id_aac) {
-        av_log(ac->avctx, id_aac == TYPE_LFE ? AV_LOG_VERBOSE : AV_LOG_WARNING,
+        av_log(sbr->logctx, id_aac == TYPE_LFE ? AV_LOG_VERBOSE : AV_LOG_WARNING,
             "element type mismatch %d != %d\n", id_aac, sbr->id_aac);
         sbr_turnoff(sbr);
     }
 
     if (sbr->start && !sbr->ready_for_dequant) {
-        av_log(ac->avctx, AV_LOG_ERROR,
+        av_log(sbr->logctx, AV_LOG_ERROR,
                "No quantized data read for sbr_dequant.\n");
         sbr_turnoff(sbr);
     }
@@ -1766,7 +1765,7 @@ void AAC_RENAME(ff_aac_sbr_apply)(AACDecContext *ac, ChannelElement *che,
                                          (const INTFLOAT (*)[40][2]) sbr->X_low, sbr->k[0]);
             sbr_chirp(sbr, &sbr->data[ch]);
             av_assert0(sbr->data[ch].bs_num_env > 0);
-            sbr_hf_gen(ac, sbr, sbr->X_high,
+            sbr_hf_gen(sbr, sbr->X_high,
                        (const INTFLOAT (*)[40][2]) sbr->X_low,
                        (const INTFLOAT (*)[2]) sbr->alpha0,
                        (const INTFLOAT (*)[2]) sbr->alpha1,
@@ -1774,7 +1773,7 @@ void AAC_RENAME(ff_aac_sbr_apply)(AACDecContext *ac, ChannelElement *che,
                        sbr->data[ch].bs_num_env);
 
             // hf_adj
-            err = sbr_mapping(ac, sbr, &sbr->data[ch], sbr->data[ch].e_a);
+            err = sbr_mapping(sbr, &sbr->data[ch], sbr->data[ch].e_a);
             if (!err) {
                 sbr_env_estimate(sbr->e_curr, sbr->X_high, sbr, &sbr->data[ch]);
                 sbr_gain_calc(sbr, &sbr->data[ch], sbr->data[ch].e_a);
