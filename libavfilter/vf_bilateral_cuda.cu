@@ -68,8 +68,8 @@ __device__ static inline float calculate_w(int x, int y, int r, int c,
  * @param dst_UV            UV channels of destination image if format is in nv12
  * @param width             width of Y channel
  * @param height            height of Y channel
- * @param width_uv          width of UV channels
- * @param height_uv         height of UV channels
+ * @param hsub              horizontal chroma subsampling shift
+ * @param vsub              vertical chroma subsampling shift
  * @param pitch             pitch of Y channel
  * @param pitch_uv          pitch of UV channels
  * @param x                 x coordinate of pixel to be filtered
@@ -82,7 +82,7 @@ __device__ static inline float calculate_w(int x, int y, int r, int c,
 __device__ static inline void apply_biltaeral(
     cudaTextureObject_t src_tex_Y, cudaTextureObject_t src_tex, cudaTextureObject_t src_tex_V,
     uchar *dst_Y, uchar *dst_U, uchar *dst_V, uchar2 *dst_UV,
-    int width, int height, int width_uv, int height_uv, int pitch, int pitch_uv,
+    int width, int height, int hsub, int vsub, int pitch, int pitch_uv,
     int x, int y,
     float sigma_space, float sigma_color, int window_size)
 {
@@ -92,20 +92,18 @@ __device__ static inline void apply_biltaeral(
     float Wp = 0.f;
     float4 new_pixel_value = make_float4(0.f, 0.f, 0.f, 0.f);
     float w = 0.f;
-
-    int channel_ratio = width / width_uv; // ratio between Y channel and UV channels
     float4 currrent_pixel;
 
     if (!src_tex_V) { // format is in nv12
-        float2 temp_uv   = tex2D<float2>(src_tex, x/channel_ratio, y/channel_ratio) * 255.f;
+        float2 temp_uv   = tex2D<float2>(src_tex, x >> hsub, y >> vsub) * 255.f;
         currrent_pixel.x = tex2D<float>(src_tex_Y, x, y) * 255.f;
         currrent_pixel.y = temp_uv.x;
         currrent_pixel.z = temp_uv.y;
         currrent_pixel.w = 0.f;
     } else { // format is fully planar
         currrent_pixel = make_float4(tex2D<float>(src_tex_Y, x, y) * 255.f,
-                                     tex2D<float>(src_tex,   x/channel_ratio, y/channel_ratio) * 255.f,
-                                     tex2D<float>(src_tex_V, x/channel_ratio, y/channel_ratio) * 255.f,
+                                     tex2D<float>(src_tex,   x >> hsub, y >> vsub) * 255.f,
+                                     tex2D<float>(src_tex_V, x >> hsub, y >> vsub) * 255.f,
                                      0.f);
     }
 
@@ -119,14 +117,14 @@ __device__ static inline void apply_biltaeral(
             if (in_bounds)
             {
                 if (!src_tex_V){
-                    float2 temp_uv = tex2D<float2>(src_tex, r/channel_ratio, c/channel_ratio);
+                    float2 temp_uv = tex2D<float2>(src_tex, r >> hsub, c >> vsub);
                     neighbor_pixel=make_float4(tex2D<float>(src_tex_Y, r, c) * 255.f,
                                                temp_uv.x * 255.f,
                                                temp_uv.y * 255.f, 0.f);
                 } else {
                     neighbor_pixel=make_float4(tex2D<float>(src_tex_Y, r, c) * 255.f,
-                                               tex2D<float>(src_tex, r/channel_ratio, c/channel_ratio) * 255.f,
-                                               tex2D<float>(src_tex_V, r/channel_ratio, c/channel_ratio) * 255.f, 0.f);
+                                               tex2D<float>(src_tex, r >> hsub, c >> vsub) * 255.f,
+                                               tex2D<float>(src_tex_V, r >> hsub, c >> vsub) * 255.f, 0.f);
                 }
                 w=calculate_w(x,y,r,c,currrent_pixel,neighbor_pixel,sigma_space,sigma_color);
                 Wp+=w;
@@ -139,10 +137,10 @@ __device__ static inline void apply_biltaeral(
     dst_Y[y*pitch + x] = new_pixel_value.x;
 
     if (!src_tex_V) {
-        dst_UV[(y/channel_ratio) * pitch_uv + (x/channel_ratio)] = make_uchar2(new_pixel_value.y, new_pixel_value.z);
+        dst_UV[(y >> vsub) * pitch_uv + (x >> hsub)] = make_uchar2(new_pixel_value.y, new_pixel_value.z);
     } else {
-        dst_U[(y/channel_ratio) * pitch_uv + (x/channel_ratio)]  = new_pixel_value.y;
-        dst_V[(y/channel_ratio) * pitch_uv + (x/channel_ratio)]  = new_pixel_value.z;
+        dst_U[(y >> vsub) * pitch_uv + (x >> hsub)]  = new_pixel_value.y;
+        dst_V[(y >> vsub) * pitch_uv + (x >> hsub)]  = new_pixel_value.z;
     }
 
     return;
@@ -152,7 +150,7 @@ __device__ static inline void apply_biltaeral(
 __global__ void Process_uchar(cudaTextureObject_t src_tex_Y, cudaTextureObject_t src_tex_U, cudaTextureObject_t src_tex_V,
                               uchar *dst_Y, uchar *dst_U, uchar *dst_V,
                               int width, int height, int pitch,
-                              int width_uv, int height_uv, int pitch_uv,
+                              int hsub, int vsub, int pitch_uv,
                               int window_size, float sigmaS, float sigmaR)
 {
 
@@ -163,7 +161,7 @@ __global__ void Process_uchar(cudaTextureObject_t src_tex_Y, cudaTextureObject_t
 
     apply_biltaeral(src_tex_Y, src_tex_U, src_tex_V,
                     dst_Y, dst_U, dst_V, (uchar2*)nullptr,
-                    width, height, width_uv, height_uv, pitch, pitch_uv,
+                    width, height, hsub, vsub, pitch, pitch_uv,
                     x, y,
                     sigmaS, sigmaR, window_size);
 }
@@ -172,7 +170,7 @@ __global__ void Process_uchar(cudaTextureObject_t src_tex_Y, cudaTextureObject_t
 __global__ void Process_uchar2(cudaTextureObject_t src_tex_Y, cudaTextureObject_t src_tex_UV, cudaTextureObject_t unused1,
                                uchar *dst_Y, uchar2 *dst_UV, uchar *unused2,
                                int width, int height, int pitch,
-                               int width_uv, int height_uv, int pitch_uv,
+                               int hsub, int vsub, int pitch_uv,
                                int window_size, float sigmaS, float sigmaR)
 {
     int x = blockIdx.x * blockDim.x + threadIdx.x;
@@ -182,7 +180,7 @@ __global__ void Process_uchar2(cudaTextureObject_t src_tex_Y, cudaTextureObject_
 
     apply_biltaeral(src_tex_Y, src_tex_UV, (cudaTextureObject_t)nullptr,
                     dst_Y, (uchar*)nullptr, (uchar*)nullptr, dst_UV,
-                    width, height, width_uv, height_uv, pitch, pitch_uv,
+                    width, height, hsub, vsub, pitch, pitch_uv,
                     x, y,
                     sigmaS, sigmaR, window_size);
 }

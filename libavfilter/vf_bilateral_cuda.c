@@ -210,7 +210,7 @@ static av_cold int cuda_bilateral_config_props(AVFilterLink *outlink)
 static int call_cuda_kernel(AVFilterContext *ctx, CUfunction func,
                             CUtexObject src_tex[3], AVFrame *out_frame,
                             int width, int height, int pitch,
-                            int width_uv, int height_uv, int pitch_uv,
+                            int hsub, int vsub, int pitch_uv,
                             int window_size, float sigmaS, float sigmaR)
 {
     CUDABilateralContext *s = ctx->priv;
@@ -225,7 +225,7 @@ static int call_cuda_kernel(AVFilterContext *ctx, CUfunction func,
         &src_tex[0], &src_tex[1], &src_tex[2],
         &dst_devptr[0], &dst_devptr[1], &dst_devptr[2],
         &width, &height, &pitch,
-        &width_uv, &height_uv, &pitch_uv,
+        &hsub, &vsub, &pitch_uv,
         &window_size, &sigmaS, &sigmaR
     };
 
@@ -282,8 +282,8 @@ static int cuda_bilateral_process_internal(AVFilterContext *ctx,
     ret = call_cuda_kernel(ctx, (s->in_plane_channels[1] > 1) ? s->cu_func_uv : s->cu_func,
                            tex, out,
                            out->width, out->height, out->linesize[0],
-                           AV_CEIL_RSHIFT(out->width, s->in_desc->log2_chroma_w),
-                           AV_CEIL_RSHIFT(out->height, s->in_desc->log2_chroma_h),
+                           s->in_desc->log2_chroma_w,
+                           s->in_desc->log2_chroma_h,
                            out->linesize[1] >> ((s->in_plane_channels[1] > 1) ? 1 : 0),
                            s->window_size, s->sigmaS, s->sigmaR);
 
