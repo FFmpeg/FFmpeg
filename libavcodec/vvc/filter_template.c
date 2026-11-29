@@ -266,40 +266,34 @@ static void FUNC(alf_filter_cc)(uint8_t *_dst, ptrdiff_t dst_stride, const uint8
     const int width, const int height, const int hs, const int vs, const int16_t *filter, const int vb_pos)
 {
     const ptrdiff_t stride = luma_stride / sizeof(pixel);
+    const int c0 = filter[0], c1 = filter[1], c2 = filter[2];
+    const int c3 = filter[3], c4 = filter[4], c5 = filter[5], c6 = filter[6];
+    const int center_coeff = c0 + c1 + c2 + c3 + c4 + c5 + c6;
 
     dst_stride /= sizeof(pixel);
-
     for (int y = 0; y < height; y++) {
+        pixel *dst = (pixel *)_dst + y * dst_stride;
+        const pixel *s1 = (const pixel *)_luma + (y << vs) * stride;
+        const pixel *s0 = s1 - stride;
+        const pixel *s2 = s1 + stride;
+        const pixel *s3 = s1 + 2 * stride;
+        const int pos = y << vs;
+
+        if (!vs && (pos == vb_pos || pos == vb_pos + 1))
+            continue;
+        if (pos == vb_pos - 2 || pos == vb_pos + 1)
+            s3 = s2;
+        else if (pos == vb_pos - 1 || pos == vb_pos)
+            s3 = s2 = s0 = s1;
+
         for (int x = 0; x < width; x++) {
-            int sum = 0;
-            pixel *dst  = (pixel *)_dst  + y * dst_stride + x;
-            const pixel *src  = (pixel *)_luma + (y << vs) * stride + (x << hs);
+            const int sx = x << hs;
+            int sum = c0 * s0[sx] + c1 * s1[sx - 1] + c2 * s1[sx + 1] +
+                      c3 * s2[sx - 1] + c4 * s2[sx] + c5 * s2[sx + 1] +
+                      c6 * s3[sx] - center_coeff * s1[sx];
 
-            const pixel *s0 = src - stride;
-            const pixel *s1 = src;
-            const pixel *s2 = src + stride;
-            const pixel *s3 = src + 2 * stride;
-
-            const int pos = y << vs;
-            if (!vs && (pos == vb_pos || pos == vb_pos + 1))
-                continue;
-
-            if (pos == (vb_pos - 2) || pos == (vb_pos + 1))
-                s3 = s2;
-            else  if (pos == (vb_pos - 1) || pos == vb_pos)
-                s3 = s2 = s0 = s1;
-
-
-            sum += filter[0] * (*s0 - *src);
-            sum += filter[1] * (*(s1 - 1) - *src);
-            sum += filter[2] * (*(s1 + 1) - *src);
-            sum += filter[3] * (*(s2 - 1) - *src);
-            sum += filter[4] * (*s2 - *src);
-            sum += filter[5] * (*(s2 + 1) - *src);
-            sum += filter[6] * (*s3 - *src);
             sum = av_clip((sum + 64) >> 7, -(1 << (BIT_DEPTH - 1)), (1 << (BIT_DEPTH - 1)) - 1);
-            sum += *dst;
-            *dst = av_clip_pixel(sum);
+            dst[x] = av_clip_pixel(sum + dst[x]);
         }
     }
 }
