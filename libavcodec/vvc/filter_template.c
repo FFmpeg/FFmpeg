@@ -28,11 +28,55 @@ static void FUNC(lmcs_filter_luma)(uint8_t *_dst, ptrdiff_t dst_stride, const in
     pixel *dst = (pixel*)_dst;
     dst_stride /= sizeof(pixel);
 
-    for (int y = 0; y < height; y++) {
-        for (int x = 0; x < width; x++)
-            dst[x] = lut[dst[x]];
-        dst += dst_stride;
+#define LUT2(x)  dst[(x) + 0] = lut[dst[(x) + 0]]; \
+                 dst[(x) + 1] = lut[dst[(x) + 1]]
+#define LUT4(x)  LUT2(x); LUT2((x) + 2)
+#define LUT8(x)  LUT4(x); LUT4((x) + 4)
+#define LUT16(x) LUT8(x); LUT8((x) + 8)
+#define LUT_ROWS(n) do {                         \
+        for (int y = 0; y < height; y++) {       \
+            for (int x = 0; x < width; x += n) { \
+                LUT ## n(x);                     \
+            }                                    \
+            dst += dst_stride;                   \
+        }                                        \
+    } while (0)
+
+    if (!(width & 15))
+        LUT_ROWS(16);
+    else if (width == 8) {
+        for (int y = 0; y < height; y++) {
+            LUT8(0);
+            dst += dst_stride;
+        }
+    } else if (width == 4) {
+        for (int y = 0; y < height; y++) {
+            LUT4(0);
+            dst += dst_stride;
+        }
+    } else if (width == 2) {
+        for (int y = 0; y < height; y++) {
+            LUT2(0);
+            dst += dst_stride;
+        }
+    } else if (!(width & 7))
+        LUT_ROWS(8);
+    else if (!(width & 3))
+        LUT_ROWS(4);
+    else if (!(width & 1))
+        LUT_ROWS(2);
+    else {
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++)
+                dst[x] = lut[dst[x]];
+            dst += dst_stride;
+        }
     }
+#undef LUT_ROWS
+#undef LUT16
+#undef LUT8
+#undef LUT4
+#undef LUT2
 }
 
 /* Returning int lets x86-64 GCC and MSVC omit the sign extension
