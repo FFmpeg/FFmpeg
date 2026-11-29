@@ -2406,20 +2406,24 @@ static inline int residual_coding_subblock(VVCLocalContext *lc, ResidualCoding *
     return 0;
 }
 
+static inline int diag_scan_pos(int x, int y, int w, int h)
+{
+    const int d       = x + y;
+    const int dw      = d > w ? d - w : 0;
+    const int first_x = d >= h ? d - h + 1 : 0;
+
+    return ((d * (d + 1) - dw * (dw + 1) - first_x * (first_x + 1)) >> 1) + x;
+}
+
 static void derive_last_scan_pos(ResidualCoding *rc)
 {
-    int xc, yc, xs, ys;
-    do {
-        if (!rc->last_scan_pos) {
-            rc->last_scan_pos = rc->num_sb_coeff;
-            rc->last_sub_block--;
-        }
-        rc->last_scan_pos--;
-        xs = rc->sb_scan_x_off[rc->last_sub_block];
-        ys = rc->sb_scan_y_off[rc->last_sub_block];
-        xc = (xs << rc->log2_sb_w) + rc->scan_x_off[rc->last_scan_pos];
-        yc = (ys << rc->log2_sb_h) + rc->scan_y_off[rc->last_scan_pos];
-    } while ((xc != rc->last_significant_coeff_x) || (yc != rc->last_significant_coeff_y));
+    const int x   = rc->last_significant_coeff_x;
+    const int y   = rc->last_significant_coeff_y;
+    const int sbw = 1 << rc->log2_sb_w;
+    const int sbh = 1 << rc->log2_sb_h;
+
+    rc->last_sub_block = diag_scan_pos(x >> rc->log2_sb_w, y >> rc->log2_sb_h, rc->width_in_sbs, rc->height_in_sbs);
+    rc->last_scan_pos  = diag_scan_pos(x & (sbw - 1), y & (sbh - 1), sbw, sbh);
 }
 
 static void last_significant_coeff_x_y_decode(ResidualCoding *rc, VVCLocalContext *lc,
