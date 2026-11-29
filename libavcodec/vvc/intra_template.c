@@ -705,21 +705,30 @@ static void FUNC(intra_pred)(const VVCLocalContext *lc, int x0, int y0,
 static av_always_inline void FUNC(pred_planar)(uint8_t *_src, const uint8_t *_top,
     const uint8_t *_left, const int w, const int h, const ptrdiff_t stride)
 {
-    int x, y;
     pixel *src        = (pixel *)_src;
     const pixel *top  = (const pixel *)_top;
     const pixel *left = (const pixel *)_left;
-    const int logw  = av_log2(w);
-    const int logh  = av_log2(h);
-    const int size  =  w * h;
-    const int shift = (logw + logh + 1);
-    for (y = 0; y < h; y++) {
-        for (x = 0; x < w; x++) {
-            const int pred_v = ((h - 1 - y) * top[x]  + (y + 1) * left[h]) << logw;
-            const int pred_h = ((w - 1 - x) * left[y] + (x + 1) * top[w]) << logh;
-            const int pred = (pred_v + pred_h + size) >> shift;
-            POS(x, y) = pred;
+    const int size    = w * h;
+    const int shift   = av_log2(w) + av_log2(h) + 1;
+    const int bottom  = left[h];
+    const int right   = top[w];
+    int vertical[MAX_PB_SIZE], delta[MAX_PB_SIZE];
+
+    for (int x = 0; x < w; x++) {
+        vertical[x] = top[x] * size;
+        delta[x]    = (bottom - top[x]) * w;
+    }
+
+    for (int y = 0; y < h; y++) {
+        const int step = (right - left[y]) * h;
+        int horizontal = left[y] * size + step;
+
+        for (int x = 0; x < w; x++) {
+            vertical[x] += delta[x];
+            src[x] = (vertical[x] + horizontal + size) >> shift;
+            horizontal += step;
         }
+        src += stride;
     }
 }
 
