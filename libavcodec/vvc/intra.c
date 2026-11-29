@@ -439,13 +439,44 @@ static void itx_2d(const VVCFrameContext *fc, TransformBlock *tb, const enum VVC
     const size_t nzh    = tb->max_scan_y + 1;
     const int shift[]   = { 7, 5 + sps->log2_transform_range - sps->bit_depth };
 
-    if (w == h && nzw == 1 && nzh == 1 && trh == VVC_DCT2 && trv == VVC_DCT2) {
+    if (nzw == 1 && nzh == 1 && trh == VVC_DCT2 && trv == VVC_DCT2) {
         const int add[] = { 1 << (shift[0] - 1), 1 << (shift[1] - 1) };
         const int t     = (tb->coeffs[0] * DCT_A + add[0]) >> shift[0];
         const int dc    = (t * DCT_A + add[1]) >> shift[1];
 
         for (int i = 0; i < w * h; i++)
             tb->coeffs[i] = dc;
+
+        return;
+    }
+
+    if (nzh == 1 && trv == VVC_DCT2 && sps->log2_transform_range <= 18) {
+        for (int x = 0; x < nzw; x++)
+            tb->coeffs[x] *= DCT_A;
+
+        scale_clip(tb->coeffs, nzw, w, 1, shift[0], sps->log2_transform_range);
+
+        fc->vvcdsp.itx.itx[trh][tb->log2_tb_width - 1](tb->coeffs, 1, nzw);
+        scale(tb->coeffs, tb->coeffs, w, 1, shift[1]);
+        for (int y = 1; y < h; y++)
+            memcpy(tb->coeffs + y * w, tb->coeffs, w * sizeof(*tb->coeffs));
+
+        return;
+    }
+
+    if (nzw == 1 && trh == VVC_DCT2 && sps->log2_transform_range <= 18) {
+        const int add0 = 1 << (shift[0] - 1);
+        const int add1 = 1 << (shift[1] - 1);
+
+        fc->vvcdsp.itx.itx[trv][tb->log2_tb_height - 1](tb->coeffs, w, nzh);
+        for (int y = 0; y < h; y++) {
+            const int scaled = (tb->coeffs[y * w] + add0) >> shift[0];
+            const int t      = av_clip_intp2(scaled, sps->log2_transform_range);
+            const int dc     = (t * DCT_A + add1) >> shift[1];
+
+            for (int x = 0; x < w; x++)
+                tb->coeffs[y * w + x] = dc;
+        }
 
         return;
     }
