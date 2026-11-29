@@ -35,7 +35,13 @@ static void FUNC(lmcs_filter_luma)(uint8_t *_dst, ptrdiff_t dst_stride, const in
     }
 }
 
+/* Returning int lets x86-64 GCC and MSVC omit the sign extension
+ * of the clipped sum before coefficient multiplication. */
+#if ARCH_X86_64 && !defined(__clang__) && (defined(__GNUC__) || defined(_MSC_VER))
+static av_always_inline int FUNC(alf_clip)(pixel curr, pixel v0, pixel v1, tpixel clip)
+#else
 static av_always_inline tpixel FUNC(alf_clip)(pixel curr, pixel v0, pixel v1, tpixel clip)
+#endif
 {
     return av_clip(v0 - curr, -clip, clip) + av_clip(v1 - curr, -clip, clip);
 }
