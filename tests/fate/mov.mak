@@ -856,6 +856,36 @@ FATE_MOV_FFMPEG_SAMPLES-$(call REMUX, MP4 MOV, H264_PARSER) \
                           += fate-mov-mp4-multiple-stsd-muxing
 fate-mov-mp4-multiple-stsd-muxing: CMD = transcode mov $(TARGET_SAMPLES)/h264/extradata-reload-multi-stsd.mov mp4 "-c:v copy" "-c:v copy"
 
+# Preserve the complete edit when copying the short final ALAC packet.
+FATE_MOV_FFMPEG_SAMPLES-$(call ALLYES, MOV_DEMUXER MOV_MUXER ALAC_DECODER PCM_S16LE_ENCODER ARESAMPLE_FILTER MD5_MUXER FILE_PROTOCOL PIPE_PROTOCOL) += fate-mov-alac-edit-end-remux
+fate-mov-alac-edit-end-remux: CMD = transcode mov $(TARGET_SAMPLES)/mov/alac.mov mov \
+    "-map 0:a -c:a copy -use_editlist 1 -movie_timescale 48000 -frag_duration 1000000" \
+    "-map 0:a -af aresample -c:a pcm_s16le" "" "" "" "" md5
+
+# Decode the shortened final ALAC sample from a pipe.
+FATE_MOV_FFMPEG_SAMPLES-$(call ALLYES, MOV_DEMUXER MOV_MUXER ALAC_DECODER PCM_S16LE_ENCODER ARESAMPLE_FILTER MD5_MUXER FILE_PROTOCOL PIPE_PROTOCOL) += fate-mov-alac-edit-end-empty
+fate-mov-alac-edit-end-empty: CMD = md5 -i $(TARGET_SAMPLES)/mov/alac.mov \
+    -map 0:a -c:a copy -use_editlist 1 -movie_timescale 48000 -movflags +delay_moov -bitexact -f mov \
+    && ffmpeg -i pipe:0 -map 0:a -af aresample -c:a pcm_s16le -f md5 - < "$$encfile"
+
+# Priming and movie-clock rounding must not expose the coded tail.
+FATE_MOV_FFMPEG_FFPROBE_SAMPLES-$(call ALLYES, MOV_DEMUXER MOV_MUXER AAC_DECODER SETTS_BSF FILE_PROTOCOL) += fate-mov-aac-rounded-end
+fate-mov-aac-rounded-end: CMP = oneline
+fate-mov-aac-rounded-end: REF = 32
+fate-mov-aac-rounded-end: CMD = cleanfiles="$$cleanfiles $$outfile.mov" && \
+    ffmpeg -ignore_editlist 1 -i $(TARGET_SAMPLES)/mov/aac-fragmented-v1.mov -map 0:a -frames:a 2 -c:a copy \
+    -bsf:a "setts=time_base=1/48000:prescale=1:ts=N*1024-1024:duration=if(eq(N\,1)\,32\,1024)" \
+    -use_editlist 1 -movie_timescale 1000 -avoid_negative_ts disabled -f mov -y "$$(target_path "$$outfile.mov")" && \
+    probe -v error -select_streams a -show_entries frame=nb_samples -of csv=p=0 \
+        "$$(target_path "$$outfile.mov")" | tail -n 1
+
+# A populated initial table may contain only AAC priming.
+FATE_MOV_FFMPEG_FFPROBE_SAMPLES-$(call ALLYES, FFMPEG FFPROBE MOV_DEMUXER MOV_MUXER AAC_DECODER FILE_PROTOCOL) += fate-mov-aac-priming-before-first-cut
+fate-mov-aac-priming-before-first-cut: CMD = md5 -i $(TARGET_SAMPLES)/gapless/102400samples_qt-lc-aac.m4a \
+    -map 0:a -c:a copy -use_editlist 1 -movie_timescale 44100 -movflags +frag_every_frame -bitexact -f mov \
+    && probe -v error -select_streams a:0 -show_entries frame=nb_samples -of csv=p=0 \
+        "$$(target_path "$$encfile")" | awk "{ total += \$$1 } END { print total }"
+
 # ALAC config stored in the wave atom without an atom header
 FATE_MOV_FFMPEG_SAMPLES-$(call REMUX, MP4 MOV, ALAC_DECODER) += fate-mov-alac-bare-wave-remux
 fate-mov-alac-bare-wave-remux: CMD = transcode mov $(TARGET_SAMPLES)/mov/01snd09.mov mp4 "-c copy -frames:a 1" "-c copy"
@@ -1533,6 +1563,13 @@ fate-mov-aac-trim-video-fragment: CMD = cleanfiles="$$cleanfiles $$outfile.mp4 $
 fate-mov-aac-hybrid-contiguous-trim: CMD = run_with_temp \
     "$(FFMPEG) -nostdin -v error -i $(TARGET_PATH)/tests/data/mov-aac-frag-contiguous-trim.mp4 -map 0:a -c:a copy -movflags +frag_every_frame -f mp4 -y" \
     "ffprobe$(PROGSSUF)$(EXESUF) -v error -select_streams a -show_entries frame=pts,nb_samples -of csv=p=0" mp4
+
+FATE_MOV_FFMPEG_FFPROBE_SAMPLES-$(call ALLYES, AAC_DECODER SETTS_BSF MP4_MUXER MOV_MUXER MOV_DEMUXER FILE_PROTOCOL PIPE_PROTOCOL) += fate-mov-aac-quicktime-contiguous-trim
+fate-mov-aac-quicktime-contiguous-trim: tests/data/mov-aac-frag-contiguous-trim.mp4
+fate-mov-aac-quicktime-contiguous-trim: REF = $(SRC_PATH)/tests/ref/fate/mov-aac-frag-contiguous-trim
+fate-mov-aac-quicktime-contiguous-trim: CMD = run_with_temp \
+    "$(FFMPEG) -nostdin -v error -i $(TARGET_PATH)/$(filter %.mp4,$^) -map 0:a -c:a copy -use_editlist 1 -movflags +frag_every_frame -f mov -y" \
+    "ffprobe$(PROGSSUF)$(EXESUF) -v error -select_streams a -show_entries frame=pts,nb_samples -of csv=p=0" mov
 
 # Cut 100 samples out of the middle of one AAC packet. Compare the entire
 # decode across a free box between the shared packet and its preroll.

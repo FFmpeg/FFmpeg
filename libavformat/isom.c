@@ -658,6 +658,43 @@ static int dts_packet_samples(int rate, const AVPacket *pkt)
         return 0;
     return h.npcmblocks * DCA_PCMBLOCK_SAMPLES;
 }
+
+static int64_t amr_packet_samples(const AVCodecParameters *par, const AVPacket *pkt)
+{
+    int64_t samples = 0;
+    int frame_samples = par->codec_id == AV_CODEC_ID_AMR_NB ? 160 : 320;
+
+    for (int pos = 0; pos < pkt->size; ) {
+        int bytes = ff_amr_frame_size(par->codec_id, pkt->data[pos] >> 3);
+        if (!bytes || bytes > pkt->size - pos)
+            return 0;
+        pos += bytes;
+        samples += frame_samples;
+    }
+    return samples;
+}
+
+static int64_t eac3_packet_samples(const AVPacket *pkt)
+{
+    AC3HeaderInfo header, *hdr = &header;
+    int64_t samples = 0;
+
+    for (int pos = 0; pos < pkt->size; pos += header.frame_size) {
+        int remaining = pkt->size - pos;
+        int bits;
+
+        if (remaining < 7)
+            return 0;
+        bits = avpriv_ac3_parse_header(&hdr, pkt->data + pos, remaining);
+        if (bits < 0 || header.frame_size > remaining || bits > 8 * header.frame_size)
+            return 0;
+
+        /* Dependent substreams add channels at the same time position. */
+        if (header.frame_type != EAC3_FRAME_TYPE_DEPENDENT)
+            samples += header.num_blocks * AC3_BLOCK_SIZE;
+    }
+    return samples;
+}
 #endif
 
 static int flac_frame_samples(const uint8_t *buf, int size)
@@ -698,6 +735,9 @@ static int64_t mov_codec_packet_samples(const AVCodecParameters *par, const AVPa
 {
     switch (par->codec_id) {
 #if CONFIG_MOV_DEMUXER || CONFIG_MOV_MUXER
+    case AV_CODEC_ID_AMR_NB:
+    case AV_CODEC_ID_AMR_WB:
+        return amr_packet_samples(par, pkt);
     case AV_CODEC_ID_G723_1: {
         int64_t channels = FFMAX(1, par->ch_layout.nb_channels);
         int64_t samples = 0;
@@ -724,6 +764,8 @@ static int64_t mov_codec_packet_samples(const AVCodecParameters *par, const AVPa
     case AV_CODEC_ID_ALAC:
         return alac_frame_samples(pkt->data, pkt->size, par->extradata, par->extradata_size);
 #if CONFIG_MOV_DEMUXER || CONFIG_MOV_MUXER
+    case AV_CODEC_ID_EAC3:
+        return eac3_packet_samples(pkt);
     case AV_CODEC_ID_DTS:
         /* The frame size from ddts takes precedence over the core. */
         return par->frame_size > 0 ? par->frame_size : dts_packet_samples(par->sample_rate, pkt);

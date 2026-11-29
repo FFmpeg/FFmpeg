@@ -148,6 +148,10 @@ typedef struct MOVTrack {
     int64_t     start_cts;
     int64_t     end_pts;
     int64_t     elst_end_pts;
+    int64_t     edit_start;    ///< presentation start of the first sample
+    int64_t     edit_duration; ///< edit known to be finite, in movie ticks, or 0
+    int         end_shortened; ///< ticks removed from the last run, or 1 if it was stored short
+    int64_t     retained_duration_hint; ///< Retained duration for a nonterminal run, or 0.
     int         end_reliable;
     int         end_trimmed; ///< trailing discard fixes the end independently of the next DTS
     int64_t     dts_shift;
@@ -243,6 +247,7 @@ typedef struct MOVMuxContext {
 
     int moov_written;
     int flush_error;
+    int writing_trailer;
     int64_t *moov_end; ///< Optional caller-owned offset of the end of the initial moov.
     int64_t moov_file_offset; ///< File offset when staging a moov in a buffer.
     int fragments;

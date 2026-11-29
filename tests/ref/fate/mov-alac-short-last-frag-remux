@@ -1,4 +1,4 @@
-1c2765f03bf1c15ee40740691644a3b9 *tests/data/fate/mov-alac-short-last-frag-remux.mp4
+b3f6fc78029a337dc2859c837ca0f45f *tests/data/fate/mov-alac-short-last-frag-remux.mp4
 4156 tests/data/fate/mov-alac-short-last-frag-remux.mp4
 #extradata 0:       36, 0x435d0438
 #tb 0: 1/48000
