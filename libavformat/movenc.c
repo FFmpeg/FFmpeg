@@ -7811,7 +7811,7 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
             /* a last packet of whole blocks may be shorter than its blocks */
             discard = FFMAX(coded_samples - av_rescale_q(pkt->duration, trk->st->time_base,
                                                          (AVRational){ 1, par->sample_rate }), 0);
-    } else if (sd) {
+    } else if (sd && (discard || !pkt->duration)) {
         coded_samples = av_get_audio_frame_duration2(par, pkt->size);
         if (coded_samples <= 0)
             coded_samples = par->frame_size;
