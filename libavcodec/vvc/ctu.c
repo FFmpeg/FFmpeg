@@ -21,6 +21,7 @@
  */
 
 #include "libavutil/error.h"
+#include "libavutil/intreadwrite.h"
 #include "libavutil/refstruct.h"
 
 #include "cabac.h"
@@ -40,6 +41,59 @@ typedef enum VVCModeType {
     MODE_TYPE_INTRA,
 } VVCModeType;
 
+static av_always_inline void fill_tab_row(uint8_t *dst, int width, uint8_t value,
+    uint64_t repeated)
+{
+    if (width == 1)
+        *dst = value;
+    else if (width == 2)
+        AV_WN16(dst, repeated);
+    else if (width == 4)
+        AV_WN32(dst, repeated);
+    else
+        for (int x = 0; x < width; x += 8)
+            AV_WN64(dst + x, repeated);
+}
+
+static av_always_inline void fill_tabs(uint8_t *const dst[], const uint8_t values[],
+    int nb_planes, ptrdiff_t stride, int width, int height)
+{
+    ptrdiff_t offset = 0;
+    uint64_t repeated[VVC_MAX_SAMPLE_ARRAYS];
+
+    for (int p = 0; p < nb_planes; p++)
+        repeated[p] = UINT64_C(0x0101010101010101) * values[p];
+
+    switch (width) {
+#define FILL_TABS_W(w)                                                    \
+    case w:                                                               \
+        for (int y = 0; y < height; y++) {                                \
+            for (int p = 0; p < nb_planes; p++)                           \
+                fill_tab_row(dst[p] + offset, w, values[p], repeated[p]); \
+            offset += stride;                                             \
+        }                                                                 \
+        break
+        FILL_TABS_W(1);
+        FILL_TABS_W(2);
+        FILL_TABS_W(4);
+        FILL_TABS_W(8);
+        FILL_TABS_W(16);
+        FILL_TABS_W(32);
+        FILL_TABS_W(64);
+#undef FILL_TABS_W
+    default:
+        for (int y = 0; y < height; y++, offset += stride)
+            for (int p = 0; p < nb_planes; p++)
+                memset(dst[p] + offset, values[p], width);
+    }
+}
+
+static void fill_tab(uint8_t *dst, ptrdiff_t stride, int width, int height,
+                     uint8_t value)
+{
+    fill_tabs(&dst, &value, 1, stride, width, height);
+}
+
 static void set_tb_size(const VVCFrameContext *fc, const TransformBlock *tb)
 {
     const int x_tb      = tb->x0 >> MIN_TU_LOG2;
@@ -48,13 +102,15 @@ static void set_tb_size(const VVCFrameContext *fc, const TransformBlock *tb)
     const int vs        = fc->ps.sps->vshift[tb->c_idx];
     const int is_chroma = tb->c_idx != 0;
     const int width     = FFMAX(1, tb->tb_width >> (MIN_TU_LOG2 - hs));
-    const int end       = y_tb + FFMAX(1, tb->tb_height >> (MIN_TU_LOG2 - vs));
+    const int height    = FFMAX(1, tb->tb_height >> (MIN_TU_LOG2 - vs));
+    const int stride    = fc->ps.pps->min_tu_width;
+    const int off       = y_tb * stride + x_tb;
 
-    for (int y = y_tb; y < end; y++) {
-        const int off = y * fc->ps.pps->min_tu_width + x_tb;
-        memset(fc->tab.tb_width [is_chroma] + off, tb->tb_width,  width);
-        memset(fc->tab.tb_height[is_chroma] + off, tb->tb_height, width);
-    }
+    uint8_t *const dst[]   = { fc->tab.tb_width[is_chroma] + off,
+                               fc->tab.tb_height[is_chroma] + off };
+    const uint8_t values[] = { tb->tb_width, tb->tb_height };
+
+    fill_tabs(dst, values, FF_ARRAY_ELEMS(dst), stride, width, height);
 }
 
 static void set_tb_tab(uint8_t *tab, uint8_t v, const VVCFrameContext *fc,
@@ -63,12 +119,10 @@ static void set_tb_tab(uint8_t *tab, uint8_t v, const VVCFrameContext *fc,
     const int width  = tb->tb_width  << fc->ps.sps->hshift[tb->c_idx];
     const int height = tb->tb_height << fc->ps.sps->vshift[tb->c_idx];
 
-    for (int h = 0; h < height; h += MIN_TU_SIZE) {
-        const int y = (tb->y0 + h) >> MIN_TU_LOG2;
-        const int off = y * fc->ps.pps->min_tu_width + (tb->x0 >> MIN_TU_LOG2);
-        const int w = FFMAX(1, width >> MIN_TU_LOG2);
-        memset(tab + off, v, w);
-    }
+    const int stride = fc->ps.pps->min_tu_width;
+    const int off = (tb->y0 >> MIN_TU_LOG2) * stride + (tb->x0 >> MIN_TU_LOG2);
+
+    fill_tab(tab + off, stride, FFMAX(1, width >> MIN_TU_LOG2), (height + MIN_TU_SIZE - 1) >> MIN_TU_LOG2, v);
 }
 
 // 8.7.1 Derivation process for quantization parameters
@@ -129,14 +183,9 @@ static void set_cb_tab(const VVCLocalContext *lc, uint8_t *tab, const uint8_t v)
     const int y_cb              = cu->y0 >> log2_min_cb_size;
     const int cb_width          = cu->cb_width;
     const int cb_height         = cu->cb_height;
-    int x                       = y_cb * pps->min_cb_width + x_cb;
+    const int off              = y_cb * pps->min_cb_width + x_cb;
 
-    for (int y = 0; y < (cb_height >> log2_min_cb_size); y++) {
-        const int width = cb_width >> log2_min_cb_size;
-
-        memset(&tab[x], v, width);
-        x += pps->min_cb_width;
-    }
+    fill_tab(tab + off, pps->min_cb_width, cb_width >> log2_min_cb_size, cb_height >> log2_min_cb_size, v);
 }
 
 static int set_qp_y(VVCLocalContext *lc, const int x0, const int y0, const int has_qp_delta)
