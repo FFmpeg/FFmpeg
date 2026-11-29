@@ -3023,6 +3023,15 @@ static int mxf_parse_structural_metadata(MXFContext *mxf)
                                                           descriptor->field_dominance);
                             }
                         }
+                    } else if (descriptor->frame_layout == SeparateFields &&
+                               st->codecpar->codec_id == AV_CODEC_ID_FFV1 &&
+                               !descriptor->video_line_map[0] && !descriptor->video_line_map[1]) {
+                        /* FFV1 decodes the stored raster, where field 1 is upper
+                         * when there is no line map to associate with an interface. */
+                        if (descriptor->field_dominance == MXF_FIELD_DOMINANCE_FF)
+                            st->codecpar->field_order = AV_FIELD_TT;
+                        else if (descriptor->field_dominance == MXF_FIELD_DOMINANCE_FL)
+                            st->codecpar->field_order = AV_FIELD_BB;
                     }
                     /* Turn field height into frame height. */
                     st->codecpar->height *= 2;

@@ -95,6 +95,14 @@ fate-mxf-prores-bff: CMD = transcode "rawvideo -s 352x288 -pix_fmt yuv420p" test
     "-frames:v 2 -vf scale=720:576,format=yuv422p10,setfield=bff -c:v prores -flags +ildct" "-c copy" "-nofind_stream_info -show_entries stream=field_order"
 $(FATE_MXF_PRORES_FIELDS-yes): tests/data/vsynth1.yuv
 
+# The stored FFV1 raster retains its field order without an interface line map.
+FATE_MXF_FFV1-$(call ENCDEC, FFV1, MXF, FFMPEG FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER \
+    TESTSRC2_FILTER SETFIELD_FILTER) += fate-mxf-ffv1-no-line-map
+fate-mxf-ffv1-no-line-map: CMD = run_with_temp \
+    "$(FFMPEG) -nostdin -v error -f lavfi -i testsrc2=size=720x486:rate=25,setfield=bff -frames:v 1 -c:v ffv1 -level 1 -threads 1 -flags +bitexact -fflags +bitexact -y" \
+    "ffprobe$(PROGSSUF)$(EXESUF) -bitexact -v error -fflags +noparse+nofillin -show_entries stream=field_order:frame=interlaced_frame,top_field_first -of compact" mxf
+
+FATE_FFMPEG_FFPROBE += $(FATE_MXF_FFV1-yes)
 FATE_SAMPLES_FFMPEG += $(FATE_MXF-yes)
 FATE_SAMPLES_FFMPEG_FFPROBE += $(FATE_MXF_FFMPEG_FFPROBE-yes)
 FATE_SAMPLES_FFPROBE += $(FATE_MXF_PROBE-yes)
@@ -130,4 +138,4 @@ FATE_FFMPEG_FFPROBE += $(FATE_MXF_INDEX_FFPROBE-yes)
 
 fate-mxf: $(if $(CONFIG_FFMPEG),$(FATE_MXF-yes) $(FATE_MXF_INDEX-yes))
 fate-mxf: $(if $(CONFIG_FFPROBE),$(FATE_MXF_PROBE-yes))
-fate-mxf: $(if $(call ALLYES, FFMPEG FFPROBE),$(FATE_MXF_FFMPEG_FFPROBE-yes) $(FATE_MXF_INDEX_FFPROBE-yes) $(FATE_MXF_PRORES_FIELDS-yes))
+fate-mxf: $(if $(call ALLYES, FFMPEG FFPROBE),$(FATE_MXF_FFMPEG_FFPROBE-yes) $(FATE_MXF_INDEX_FFPROBE-yes) $(FATE_MXF_PRORES_FIELDS-yes) $(FATE_MXF_FFV1-yes))
