@@ -21,7 +21,7 @@
  */
 
 #include "libavutil/frame.h"
-#include "libavutil/imgutils.h"
+#include "libavutil/intreadwrite.h"
 
 #include "ctu.h"
 #include "data.h"
@@ -91,14 +91,27 @@ static int get_qPc(const VVCFrameContext *fc, const int x0, const int y0, const 
     return fc->tab.qp[chroma][x + y * min_tu_width];
 }
 
-static void copy_ctb(uint8_t *dst, const uint8_t *src, const int width, const int height,
+static av_always_inline void copy_ctb(uint8_t *dst, const uint8_t *src, const int width, const int height,
     const ptrdiff_t dst_stride, const ptrdiff_t src_stride)
 {
-    for (int y = 0; y < height; y++) {
-        memcpy(dst, src, width);
-
-        dst += dst_stride;
-        src += src_stride;
+    switch (width) {
+#define COPY_CTB_W(w)                                              \
+    case w:                                                        \
+        for (int y = 0; y < height; y++)                           \
+            memcpy(dst + y * dst_stride, src + y * src_stride, w); \
+        break
+    COPY_CTB_W(1);
+    COPY_CTB_W(2);
+    COPY_CTB_W(3);
+    COPY_CTB_W(4);
+    COPY_CTB_W(6);
+    COPY_CTB_W(8);
+    COPY_CTB_W(16);
+#undef COPY_CTB_W
+    default:
+        for (int y = 0; y < height; y++)
+            memcpy(dst + y * dst_stride, src + y * src_stride, width);
+        break;
     }
 }
 
@@ -113,20 +126,7 @@ static void copy_pixel(uint8_t *dst, const uint8_t *src, const int pixel_shift)
 static void copy_vert(uint8_t *dst, const uint8_t *src, const int pixel_shift, const int height,
     const ptrdiff_t dst_stride, const ptrdiff_t src_stride)
 {
-    int i;
-    if (pixel_shift == 0) {
-        for (i = 0; i < height; i++) {
-            *dst = *src;
-            dst += dst_stride;
-            src += src_stride;
-        }
-    } else {
-        for (i = 0; i < height; i++) {
-            *(uint16_t *)dst = *(uint16_t *)src;
-            dst += dst_stride;
-            src += src_stride;
-        }
-    }
+    copy_ctb(dst, src, 1 << pixel_shift, height, dst_stride, src_stride);
 }
 
 static void copy_ctb_to_hv(VVCFrameContext *fc, const uint8_t *src,
@@ -309,7 +309,7 @@ static void sao_restore_vb(uint8_t *dst, ptrdiff_t dst_stride, const uint8_t *sr
     dst += dy * dst_stride +(dx << ps);
     src += dy * src_stride +(dx << ps);
 
-    av_image_copy_plane(dst, dst_stride, src, src_stride, w << ps, h);
+    copy_ctb(dst, src, w << ps, h, dst_stride, src_stride);
 }
 
 void ff_vvc_sao_filter(VVCLocalContext *lc, int x0, int y0)
@@ -924,12 +924,7 @@ void ff_vvc_deblock_horizontal(const VVCLocalContext *lc, const int x0, const in
 static void alf_copy_border(uint8_t *dst, const uint8_t *src,
     const int pixel_shift, int width, const int height, const ptrdiff_t dst_stride, const ptrdiff_t src_stride)
 {
-    width <<= pixel_shift;
-    for (int i = 0; i < height; i++) {
-        memcpy(dst, src, width);
-        dst += dst_stride;
-        src += src_stride;
-    }
+    copy_ctb(dst, src, width << pixel_shift, height, dst_stride, src_stride);
 }
 
 static void alf_extend_vert(uint8_t *_dst, const uint8_t *_src,
@@ -958,11 +953,7 @@ static void alf_extend_vert(uint8_t *_dst, const uint8_t *_src,
 static void alf_extend_horz(uint8_t *dst, const uint8_t *src,
     const int pixel_shift, int width, const int height, const ptrdiff_t stride)
 {
-    width <<= pixel_shift;
-    for (int i = 0; i < height; i++) {
-        memcpy(dst, src, width);
-        dst += stride;
-    }
+    copy_ctb(dst, src, width << pixel_shift, height, stride, 0);
 }
 
 static void alf_copy_ctb_to_hv(VVCFrameContext *fc, const uint8_t *src, const ptrdiff_t src_stride,
