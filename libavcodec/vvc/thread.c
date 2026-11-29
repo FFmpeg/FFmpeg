@@ -563,7 +563,7 @@ static int run_deblock_h(VVCContext *s, VVCLocalContext *lc, VVCTask *t)
         ff_vvc_decode_neighbour(lc, x0, y0, t->rx, t->ry, t->rs);
         ff_vvc_deblock_horizontal(lc, x0, y0, t->rs);
     }
-    if (fc->ps.sps->r->sps_sao_enabled_flag)
+    if (fc->sao_mask)
         ff_vvc_sao_copy_ctb_to_hv(lc, t->rx, t->ry, t->ry == ft->ctu_height - 1);
 
     return 0;
@@ -577,7 +577,7 @@ static int run_sao(VVCContext *s, VVCLocalContext *lc, VVCTask *t)
     const int x0        = t->rx * ctb_size;
     const int y0        = t->ry * ctb_size;
 
-    if (fc->ps.sps->r->sps_sao_enabled_flag) {
+    if (fc->sao_mask) {
         ff_vvc_decode_neighbour(lc, x0, y0, t->rx, t->ry, t->rs);
         ff_vvc_sao_filter(lc, x0, y0);
     }

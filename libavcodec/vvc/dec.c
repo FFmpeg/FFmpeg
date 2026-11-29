@@ -419,6 +419,14 @@ fail:
 
 int ff_vvc_per_frame_init(VVCFrameContext *fc)
 {
+    fc->sao_mask = 0;
+    if (fc->ps.sps->r->sps_sao_enabled_flag) {
+        for (int i = 0; i < fc->nb_slices; i++) {
+            const H266RawSliceHeader *sh = fc->slices[i]->sh.r;
+            fc->sao_mask |= sh->sh_sao_luma_used_flag |
+                (sh->sh_sao_chroma_used_flag ? (1 << CB) | (1 << CR) : 0);
+        }
+    }
     return frame_context_for_each_tl(fc, tl_zero);
 }
 

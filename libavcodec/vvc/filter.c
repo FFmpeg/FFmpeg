@@ -168,6 +168,9 @@ static void sao_copy_ctb_to_hv(VVCLocalContext *lc, const int rx, const int ry, 
         const int width            = FFMIN(ctb_size_h, (fc->ps.pps->width  >> fc->ps.sps->hshift[c_idx]) - x);
         const int height           = FFMIN(ctb_size_v, (fc->ps.pps->height >> fc->ps.sps->vshift[c_idx]) - y);
         const uint8_t *src         = POS(c_idx, x0, y0);
+        if (!(fc->sao_mask & (1 << c_idx)))
+            continue;
+
         copy_ctb_to_hv(fc, src, src_stride, x, y, width, height, c_idx, rx, ry, top);
     }
 }
@@ -344,6 +347,9 @@ void ff_vvc_sao_filter(VVCLocalContext *lc, int x0, int y0)
         const int height                 = FFMIN(sps->ctb_size_y, fc->ps.pps->height - y0) >> vs;
         const int tab                    = sao_tab[(FFALIGN(width, 8) >> 3) - 1];
         const int sao_eo_class           = sao->eo_class[c_idx];
+
+        if (!(fc->sao_mask & (1 << c_idx)))
+            continue;
 
         switch (sao->type_idx[c_idx]) {
             case SAO_BAND:
