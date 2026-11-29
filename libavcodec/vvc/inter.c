@@ -933,6 +933,84 @@ static void derive_sb_mv(VVCLocalContext *lc, MvField *mv, MvField *orig_mv, int
     }
 }
 
+static int same_subblock_motion(const MvField *a, const MvField *b)
+{
+    if (a->pred_flag != b->pred_flag || a->bcw_idx != b->bcw_idx ||
+        a->hpel_if_idx != b->hpel_if_idx || a->ciip_flag != b->ciip_flag)
+        return 0;
+    for (int i = L0; i <= L1; i++) {
+        if (a->pred_flag & (i + 1)) {
+            if (a->ref_idx[i] != b->ref_idx[i] ||
+                AV_RN64A(a->mv + i) != AV_RN64A(b->mv + i))
+                return 0;
+        }
+    }
+    return 1;
+}
+
+static int can_merge_subblocks(const VVCLocalContext *lc, int sbw, int sbh)
+{
+    const CodingUnit *cu     = lc->cu;
+    const PredictionUnit *pu = &cu->pu;
+    const RefPicList *rpl    = lc->sc->rpl;
+
+    if (!pu->merge_subblock_flag || pu->dmvr_flag || pu->bdof_flag || cu->ciip_flag ||
+        sbw != 8 || sbh != 8 || (pu->mi.num_sb_x == 1 && pu->mi.num_sb_y == 1) ||
+        lc->fc->ps.pps->r->pps_ref_wraparound_enabled_flag)
+        return 0;
+
+    return rpl[L0].refs[0].ref && !rpl[L0].refs[0].is_scaled &&
+        (!IS_B(lc->sc->sh.r) ||
+         (rpl[L1].refs[0].ref && !rpl[L1].refs[0].is_scaled));
+}
+
+static void pred_merged_subblocks(VVCLocalContext *lc, int sbw, int sbh)
+{
+    const VVCFrameContext *fc  = lc->fc;
+    const CodingUnit *cu       = lc->cu;
+    const MotionInfo *mi       = &cu->pu.mi;
+    const int vertical         = cu->cb_height > cu->cb_width;
+    const int outer            = vertical ? mi->num_sb_x : mi->num_sb_y;
+    const int inner            = vertical ? mi->num_sb_y : mi->num_sb_x;
+    const int stride           = fc->ps.pps->min_pu_width;
+    const ptrdiff_t base       = (ptrdiff_t)(cu->y0 >> MIN_PU_LOG2) * stride + (cu->x0 >> MIN_PU_LOG2);
+    const ptrdiff_t outer_step = vertical ? sbw >> MIN_PU_LOG2 : (sbh >> MIN_PU_LOG2) * stride;
+    const ptrdiff_t inner_step = vertical ? (sbh >> MIN_PU_LOG2) * stride : sbw >> MIN_PU_LOG2;
+
+    for (int i = 0; i < outer; i++) {
+        for (int j = 0; j < inner;) {
+            const ptrdiff_t row = base + i * outer_step;
+            const MvField *cur  = fc->tab.mvf + row + j * inner_step;
+            int x               = cu->x0 + (vertical ? i : j) * sbw;
+            int y               = cu->y0 + (vertical ? j : i) * sbh;
+            int end             = j + 1;
+
+            while (end < inner &&
+                   same_subblock_motion(cur, fc->tab.mvf + row + end * inner_step))
+                end++;
+
+            if (vertical) {
+                const int length = (end - j) * sbh;
+                const int height = length > 16 && (length & 15) ? length & ~15 : length;
+
+                pred_regular(lc, cur, cur, x, y, sbw, height, 0, LUMA);
+                if (height != length)
+                    pred_regular(lc, cur, cur, x, y + height, sbw, length - height, 0, LUMA);
+            } else {
+                int length = (end - j) * sbw;
+
+                while (length) {
+                    const int width = 1 << av_log2(length);
+                    pred_regular(lc, cur, cur, x, y, width, sbh, 0, LUMA);
+                    x += width;
+                    length -= width;
+                }
+            }
+            j = end;
+        }
+    }
+}
+
 static void pred_regular_blk(VVCLocalContext *lc, const int skip_ciip)
 {
     const CodingUnit *cu = lc->cu;
@@ -946,6 +1024,10 @@ static void pred_regular_blk(VVCLocalContext *lc, const int skip_ciip)
 
     sbw = cu->cb_width / mi->num_sb_x;
     sbh = cu->cb_height / mi->num_sb_y;
+    if (can_merge_subblocks(lc, sbw, sbh)) {
+        pred_merged_subblocks(lc, sbw, sbh);
+        return;
+    }
 
     for (int sby = 0; sby < mi->num_sb_y; sby++) {
         for (int sbx = 0; sbx < mi->num_sb_x; sbx++) {
