@@ -644,13 +644,21 @@ FATE_IMAGE_TRANSCODE += $(FATE_IMAGE_TRANSCODE-yes)
 FATE_JPEG_MPF-$(call ALLYES, LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER SCALE_FILTER FORMAT_FILTER \
     SPLIT_FILTER SETPARAMS_FILTER GAINMAP_FILTER MJPEG_ENCODER JPEG_MPF_MUXER \
     JPEG_MPF_DEMUXER MJPEG_DECODER RAWVIDEO_ENCODER FRAMECRC_MUXER PIPE_PROTOCOL \
-    FILE_PROTOCOL FFPROBE) += fate-jpeg-mpf-gainmap
+    FILE_PROTOCOL FFPROBE) += fate-jpeg-mpf-gainmap fate-jpeg-mpf-gainmap-noxmp
 fate-jpeg-mpf-gainmap: tests/data/filtergraphs/jpeg_mpf_gainmap
 fate-jpeg-mpf-gainmap: CMD = transcode lavfi testsrc2=s=64x48:r=1:d=1 jpeg_mpf \
     "-sws_flags +accurate_rnd+bitexact \
      -/filter_complex $(TARGET_PATH)/tests/data/filtergraphs/jpeg_mpf_gainmap \
      -map [base] -map [gain] -stream_group type=gain_map:st=0:st=1:el_index=1 \
      -pix_fmt yuvj444p -c:v mjpeg -dct int" "-map 0" \
+    "-show_entries stream_group=index,type,nb_streams:stream_group_stream=index:frame=stream_index:frame_side_data_list -of compact"
+
+fate-jpeg-mpf-gainmap-noxmp: tests/data/filtergraphs/jpeg_mpf_gainmap
+fate-jpeg-mpf-gainmap-noxmp: CMD = transcode lavfi testsrc2=s=64x48:r=1:d=1 jpeg_mpf \
+    "-sws_flags +accurate_rnd+bitexact \
+     -/filter_complex $(TARGET_PATH)/tests/data/filtergraphs/jpeg_mpf_gainmap \
+     -map [base] -map [gain] -stream_group type=gain_map:st=0:st=1:el_index=1 \
+     -pix_fmt yuvj444p -c:v mjpeg -dct int -xmp_gain_map 0" "-map 0" \
     "-show_entries stream_group=index,type,nb_streams:stream_group_stream=index:frame=stream_index:frame_side_data_list -of compact"
 
 FATE_FFMPEG_FFPROBE += $(FATE_JPEG_MPF-yes)
