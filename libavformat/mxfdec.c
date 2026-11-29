@@ -208,11 +208,10 @@ typedef struct MXFDescriptor {
     int width;
     int height; /* Field height, not frame height */
     int frame_layout; /* See MXFFrameLayout enum */
-    int video_line_map[2];
-#define MXF_FIELD_DOMINANCE_DEFAULT 0
-#define MXF_FIELD_DOMINANCE_FF 1 /* coded first, displayed first */
-#define MXF_FIELD_DOMINANCE_FL 2 /* coded first, displayed last */
+#define MXF_FIELD_DOMINANCE_FIRST  1
+#define MXF_FIELD_DOMINANCE_SECOND 2
     int field_dominance;
+    int has_field_dominance;
     int32_t display_f2_offset;
     int has_display_f2_offset;
     int channels;
@@ -1365,7 +1364,6 @@ static void mxf_read_pixel_layout(AVIOContext *pb, MXFDescriptor *descriptor)
 static int mxf_read_generic_descriptor(void *arg, AVIOContext *pb, int tag, int size, UID uid, int64_t klv_offset)
 {
     MXFDescriptor *descriptor = arg;
-    int entry_count, entry_size;
 
     switch(tag) {
     case 0x3F01:
@@ -1395,21 +1393,6 @@ static int mxf_read_generic_descriptor(void *arg, AVIOContext *pb, int tag, int 
     case 0x320C:
         descriptor->frame_layout = avio_r8(pb);
         break;
-    case 0x320D:
-        entry_count = avio_rb32(pb);
-        entry_size = avio_rb32(pb);
-        if (entry_size == 4) {
-            if (entry_count > 0)
-                descriptor->video_line_map[0] = avio_rb32(pb);
-            else
-                descriptor->video_line_map[0] = 0;
-            if (entry_count > 1)
-                descriptor->video_line_map[1] = avio_rb32(pb);
-            else
-                descriptor->video_line_map[1] = 0;
-        } else
-            av_log(NULL, AV_LOG_WARNING, "VideoLineMap element size %d currently not supported\n", entry_size);
-        break;
     case 0x320E:
         descriptor->aspect_ratio.num = avio_rb32(pb);
         descriptor->aspect_ratio.den = avio_rb32(pb);
@@ -1419,6 +1402,7 @@ static int mxf_read_generic_descriptor(void *arg, AVIOContext *pb, int tag, int 
         break;
     case 0x3212:
         descriptor->field_dominance = avio_r8(pb);
+        descriptor->has_field_dominance = 1;
         break;
     case 0x3217:
         descriptor->display_f2_offset = avio_rb32(pb);
@@ -2788,6 +2772,32 @@ static int parse_mca_labels(MXFContext *mxf, MXFTrack *source_track, MXFDescript
     return 0;
 }
 
+static enum AVFieldOrder mxf_get_field_order(const MXFDescriptor *descriptor,
+                                             enum AVCodecID codec_id, int height)
+{
+    int first = descriptor->has_field_dominance ? descriptor->field_dominance :
+                                                 MXF_FIELD_DOMINANCE_FIRST;
+    int field1_is_top;
+
+    /* RDD 44 Table 6 defines ProRes interlace order through DisplayF2Offset. */
+    if (codec_id == AV_CODEC_ID_PRORES && descriptor->frame_layout == SeparateFields &&
+        descriptor->has_display_f2_offset &&
+        (descriptor->display_f2_offset == 0 || descriptor->display_f2_offset == -1))
+        return descriptor->display_f2_offset ? AV_FIELD_BB : AV_FIELD_TT;
+
+    if (first != MXF_FIELD_DOMINANCE_FIRST && first != MXF_FIELD_DOMINANCE_SECOND)
+        return AV_FIELD_UNKNOWN;
+
+    /* Report the order of the stored raster. StoredF2Offset only changes
+     * which field is upper in the sampled rectangle (ST 377-1 G.2.18). */
+    field1_is_top = 1;
+    if (codec_id == AV_CODEC_ID_DVVIDEO && (height == 480 || height == 576))
+        field1_is_top = 0; // SD DV starts with field 2 (ST 314).
+
+    return (first == MXF_FIELD_DOMINANCE_FIRST) == field1_is_top ?
+           AV_FIELD_TT : AV_FIELD_BB;
+}
+
 static int mxf_parse_structural_metadata(MXFContext *mxf)
 {
     MXFPackage *material_package = NULL;
@@ -3018,6 +3028,10 @@ static int mxf_parse_structural_metadata(MXFContext *mxf)
                 st->codecpar->codec_id = container_ul->id;
             st->codecpar->width = descriptor->width;
             st->codecpar->height = descriptor->height; /* Field height, not frame height */
+            av_log(mxf->fc, AV_LOG_DEBUG, "FrameLayout: %d\n", descriptor->frame_layout);
+            if (descriptor->has_field_dominance)
+                av_log(mxf->fc, AV_LOG_DEBUG, "FieldDominance: %d\n",
+                       descriptor->field_dominance);
             switch (descriptor->frame_layout) {
                 case FullFrame:
                     st->codecpar->field_order = AV_FIELD_PROGRESSIVE;
@@ -3028,72 +3042,19 @@ static int mxf_parse_structural_metadata(MXFContext *mxf)
                     break; /* The correct thing to do here is fall through, but by breaking we might be
                               able to decode some streams at half the vertical resolution, rather than not al all.
                               It's also for compatibility with the old behavior. */
-                case MixedFields:
-                    break;
                 case SegmentedFrame:
                     st->codecpar->field_order = AV_FIELD_PROGRESSIVE;
                     if (st->codecpar->codec_id == AV_CODEC_ID_PRORES)
                         break; /* StoredHeight is the frame height (ST 377-1 G.2.7). */
-                    av_fallthrough;
-                case SeparateFields:
-                    av_log(mxf->fc, AV_LOG_DEBUG, "video_line_map: (%d, %d), field_dominance: %d\n",
-                           descriptor->video_line_map[0], descriptor->video_line_map[1],
-                           descriptor->field_dominance);
-                    /* RDD 44 Table 6 signals separate-field ProRes order
-                     * through DisplayF2Offset: 0 for TFF, -1 for BFF. */
-                    if (descriptor->frame_layout == SeparateFields &&
-                        st->codecpar->codec_id == AV_CODEC_ID_PRORES &&
-                        descriptor->has_display_f2_offset &&
-                        (descriptor->display_f2_offset == 0 || descriptor->display_f2_offset == -1)) {
-                        st->codecpar->field_order = descriptor->display_f2_offset ? AV_FIELD_BB : AV_FIELD_TT;
-                    } else if ((descriptor->video_line_map[0] > 0) && (descriptor->video_line_map[1] > 0)) {
-                        /* Detect coded field order from VideoLineMap:
-                         *  (even, even) => bottom field coded first
-                         *  (even, odd)  => top field coded first
-                         *  (odd, even)  => top field coded first
-                         *  (odd, odd)   => bottom field coded first
-                         */
-                        if ((descriptor->video_line_map[0] + descriptor->video_line_map[1]) % 2) {
-                            switch (descriptor->field_dominance) {
-                                case MXF_FIELD_DOMINANCE_DEFAULT:
-                                case MXF_FIELD_DOMINANCE_FF:
-                                    st->codecpar->field_order = AV_FIELD_TT;
-                                    break;
-                                case MXF_FIELD_DOMINANCE_FL:
-                                    st->codecpar->field_order = AV_FIELD_TB;
-                                    break;
-                                default:
-                                    avpriv_request_sample(mxf->fc,
-                                                          "Field dominance %d support",
-                                                          descriptor->field_dominance);
-                            }
-                        } else {
-                            switch (descriptor->field_dominance) {
-                                case MXF_FIELD_DOMINANCE_DEFAULT:
-                                case MXF_FIELD_DOMINANCE_FF:
-                                    st->codecpar->field_order = AV_FIELD_BB;
-                                    break;
-                                case MXF_FIELD_DOMINANCE_FL:
-                                    st->codecpar->field_order = AV_FIELD_BT;
-                                    break;
-                                default:
-                                    avpriv_request_sample(mxf->fc,
-                                                          "Field dominance %d support",
-                                                          descriptor->field_dominance);
-                            }
-                        }
-                    } else if (descriptor->frame_layout == SeparateFields &&
-                               st->codecpar->codec_id == AV_CODEC_ID_FFV1 &&
-                               !descriptor->video_line_map[0] && !descriptor->video_line_map[1]) {
-                        /* FFV1 decodes the stored raster, where field 1 is upper
-                         * when there is no line map to associate with an interface. */
-                        if (descriptor->field_dominance == MXF_FIELD_DOMINANCE_FF)
-                            st->codecpar->field_order = AV_FIELD_TT;
-                        else if (descriptor->field_dominance == MXF_FIELD_DOMINANCE_FL)
-                            st->codecpar->field_order = AV_FIELD_BB;
-                    }
-                    /* Turn field height into frame height. */
                     st->codecpar->height *= 2;
+                    break;
+                case SeparateFields:
+                    st->codecpar->height *= 2;
+                    av_fallthrough;
+                case MixedFields:
+                    st->codecpar->field_order = mxf_get_field_order(descriptor,
+                                                                  st->codecpar->codec_id,
+                                                                  st->codecpar->height);
                     break;
                 default:
                     av_log(mxf->fc, AV_LOG_INFO, "Unknown frame layout type: %d\n", descriptor->frame_layout);
