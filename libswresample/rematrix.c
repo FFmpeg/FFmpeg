@@ -66,13 +66,8 @@ int swr_set_matrix(struct SwrContext *s, const double *matrix, int stride)
     int nb_in, nb_out, in, out;
     int user_in_chlayout_nb_channels, user_out_chlayout_nb_channels;
 
-    if (!s || s->in_convert ||   // s needs to be allocated but not initialized
-        swri_check_chlayout(s, &s->user_in_chlayout , "input") ||
-        swri_check_chlayout(s, &s->user_out_chlayout, "output")
-    )
+    if (!s || s->in_convert) // s needs to be allocated but not initialized
         return AVERROR(EINVAL);
-    memset(s->matrix, 0, sizeof(s->matrix));
-    memset(s->matrix_flt, 0, sizeof(s->matrix_flt));
 
 #if FF_API_OLD_CHANNEL_LAYOUT
 FF_DISABLE_DEPRECATION_WARNINGS
@@ -98,6 +93,10 @@ FF_ENABLE_DEPRECATION_WARNINGS
              (s->user_out_ch_count > 0) ? s->user_out_ch_count :
 #endif
              user_out_chlayout_nb_channels;
+    if (nb_in <= 0 || nb_in > SWR_CH_MAX || nb_out <= 0 || nb_out > SWR_CH_MAX)
+        return AVERROR(EINVAL);
+    memset(s->matrix, 0, sizeof(s->matrix));
+    memset(s->matrix_flt, 0, sizeof(s->matrix_flt));
     for (out = 0; out < nb_out; out++) {
         for (in = 0; in < nb_in; in++)
             s->matrix_flt[out][in] = s->matrix[out][in] = matrix[in];
