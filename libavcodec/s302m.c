@@ -393,7 +393,7 @@ static int s302m_decode_frame(AVCodecContext *avctx, AVFrame *frame,
                 break;
             default:
                 avctx->ch_layout.order       = AV_CHANNEL_ORDER_UNSPEC;
-                avctx->ch_layout.nb_channels = channels;
+                avctx->ch_layout.nb_channels = s->channels;
                 break;
         }
 
