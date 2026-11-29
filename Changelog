@@ -2,6 +2,27 @@ Entries are sorted chronologically from oldest to youngest within each release,
 releases are sorted from youngest to oldest.
 
 version 8.1.4:
+ avfilter/vf_transpose_npp: set the size of the frames taken from the pool
+ avformat/movenc: drop CENC entries of every track in a shared moof
+ avcodec/mediacodecenc: fix memleak of the private extradata
+ avcodec/vulkan_encode_av1: zero constantQIndex when rate control is on
+ avcodec/vulkan_encode_av1: name the second P reference consistently
+ avcodec/exif: bound the value bytes of an IFD tree by the size of the EXIF buffer
+ avcodec/libaribcaption: free the render result after converting it
+ avformat/aiffdec: improved handling of unaligned chunks
+ avcodec/apv_decode: set AVFrame.pkt_dts
+ avformat/cbs: move AV1 feature definition to their own header
+ avfilter/dnn_backend_torch: fix missing ret in async error path
+ avcodec/snowenc: fix chroma reference edge extension for odd width
+ avcodec/decode: don't discard the existing skip_samples value if a new side data doesn't report any
+ fftools/ffmpeg_filter: free input filter channel layout
+ fftools/ffmpeg_filter: fix frame reference leak in fg_output_step
+ avfilter/avfilter: fix memory leak of filter name in ff_filter_alloc error path
+ avutil/hwcontext_vulkan: fix resource leak on alloc_mem failure
+ avformat/movenc: fix dynamic buffer leaks on error paths
+ avcodec/cbs_h266: fix wrong condition for chroma MTT depth in PH
+ avcodec/libjxlenc: fix frame->linesize raw pointer read
+ avcodec/libvorbisenc: Fix leak of vorbis_comment upon error
  avcodec/h264dec: do not duplicate side data when outputting f_grain
  avcodec/aac: do not return AVERROR_BUG for an unsupported LD/ELD sample rate index
  avcodec/av1dec: remove the coding bias from exported chroma grain params
