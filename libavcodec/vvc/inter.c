@@ -20,6 +20,7 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 #include "libavutil/frame.h"
+#include "libavutil/intreadwrite.h"
 
 #include "data.h"
 #include "inter.h"
@@ -731,9 +732,19 @@ static void pred_regular(VVCLocalContext *lc, const MvField *mvf, const MvField 
     const VVCFrameContext *fc = lc->fc;
     const int c_end           = fc->ps.sps->r->sps_chroma_format_idc ? CR : LUMA;
     VVCRefPic *refp[2];
+    MvField mv;
 
     if (pred_get_refs(lc, refp, mvf) < 0)
         return;
+
+    if (mvf->pred_flag == PF_BI && IS_B(lc->sc->sh.r) &&
+        !fc->ps.pps->r->pps_weighted_bipred_flag && !lc->cu->pu.dmvr_flag && !sb_bdof_flag &&
+        refp[L0]->ref == refp[L1]->ref && !refp[L0]->is_scaled && !refp[L1]->is_scaled &&
+        AV_RN64A(mvf->mv + L0) == AV_RN64A(mvf->mv + L1)) {
+        mv           = *mvf;
+        mv.pred_flag = PF_L0;
+        mvf          = &mv;
+    }
 
     for (int c_idx = c_start; c_idx <= c_end; c_idx++) {
         uint8_t *dst                 = POS(c_idx, x0, y0);
