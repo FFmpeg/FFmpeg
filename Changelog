@@ -2,6 +2,18 @@ Entries are sorted chronologically from oldest to youngest within each release,
 releases are sorted from youngest to oldest.
 
 version 8.1.4:
+ avcodec/h264dec: do not duplicate side data when outputting f_grain
+ avcodec/aac: do not return AVERROR_BUG for an unsupported LD/ELD sample rate index
+ avcodec/av1dec: remove the coding bias from exported chroma grain params
+ avcodec/opus/dec: only add offsets to valid channel pointers
+ avformat/mp3enc: fix underflow of the LAME encoder delay
+ avutil/hwcontext_cuda: drain queued copies on transfer error
+ avutil/hwcontext_vulkan: query the actual image format in try_export_flags
+ libavutil/vulkan: fix elem_size computation in vulkan_export_to_cuda
+ avutil/hwcontext_vulkan: reject unsupported semi-planar CUDA imports
+ avutil/hwcontext_vulkan: CUDA interop semaphores are per image
+ avutil/hwcontext_vulkan: fix CUDA interop for packed formats
+ avcodec/ffv1enc_vulkan: fix format specifier for VkDeviceSize
  doc/general: state the minimum LCEVCdec version
  avcodec/v210dec: keep SIMD stores within the decoded row
  avcodec/hevc: initialize inverse quantization tables through QP 75
