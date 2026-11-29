@@ -968,6 +968,24 @@ static void derive_affine_mvc(MvField *mvc, const VVCFrameContext *fc, const MvF
     ff_vvc_round_mv(mvc->mv + 1, 0, 1);
 }
 
+static int identical_affine_motion(const VVCLocalContext *lc)
+{
+    const VVCFrameContext *fc = lc->fc;
+    const MotionInfo *mi = &lc->cu->pu.mi;
+    const VVCRefPic *ref0, *ref1;
+
+    if (mi->pred_flag != PF_BI || !IS_B(lc->sc->sh.r) ||
+        fc->ps.pps->r->pps_weighted_bipred_flag)
+        return 0;
+
+    ref0 = lc->sc->rpl[L0].refs + mi->ref_idx[L0];
+    ref1 = lc->sc->rpl[L1].refs + mi->ref_idx[L1];
+    if (!ref0->ref || ref0->ref != ref1->ref || ref0->is_scaled || ref1->is_scaled)
+        return 0;
+
+    return !memcmp(mi->mv[L0], mi->mv[L1], (mi->motion_model_idc + 1) * sizeof(Mv));
+}
+
 static void pred_affine_plane(VVCLocalContext *lc, VVCRefPic *const refp[2],
     const MvField *first, int c_idx, int sbw, int sbh)
 {
@@ -1090,6 +1108,9 @@ static void pred_affine_blk(VVCLocalContext *lc)
 
     if (pred_get_refs(lc, refp, &first) < 0)
         return;
+
+    if (identical_affine_motion(lc))
+        first.pred_flag = PF_L0;
 
     pred_affine_plane(lc, refp, &first, LUMA, sbw, sbh);
 
