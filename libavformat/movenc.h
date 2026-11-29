@@ -92,6 +92,11 @@ typedef struct MovTag {
     uint32_t   *id; ///< trackID of the referenced track
 } MovTag;
 
+typedef struct MOVFragmentBounds {
+    int64_t start;
+    int64_t end;
+} MOVFragmentBounds;
+
 typedef struct MOVTrack {
     int         mode;
     int         entry_version;
@@ -99,6 +104,7 @@ typedef struct MOVTrack {
     unsigned    timescale;
     uint64_t    time;
     int64_t     track_duration;
+    MOVFragmentBounds *fragment_bounds;
     int         last_sample_is_subtitle_end;
 
     /* multiple stsd */
@@ -234,7 +240,7 @@ typedef struct MOVMuxContext {
     int iods_audio_profile;
 
     int moov_written;
-    int64_t moov_end; ///< End of the initial moov atom.
+    int64_t *moov_end; ///< Optional caller-owned offset of the end of the initial moov.
     int fragments;
     int max_fragment_duration;
     int min_fragment_duration;
@@ -310,8 +316,13 @@ typedef struct MOVMuxContext {
 
 int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt);
 
+/* The caller owns bounds and keeps it alive until the child is finalized. */
+void ff_mov_set_audio_fragment_bounds(AVFormatContext *s, int stream_index,
+                                       MOVFragmentBounds *bounds);
+
 int ff_mov_set_fragment_end_hint(AVFormatContext *s, int stream_index,
-                                 const AVPacket *pkt, AVRational src_time_base);
+                                 const AVPacket *pkt, AVRational src_time_base,
+                                 int64_t *cut_pts);
 
 int ff_mov_init_hinting(AVFormatContext *s, int index, int src_index);
 int ff_mov_add_hinted_packet(AVFormatContext *s, AVPacket *pkt,

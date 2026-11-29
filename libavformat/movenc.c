@@ -1325,6 +1325,14 @@ static int mov_get_lpcm_flags(enum AVCodecID codec_id)
     }
 }
 
+static int64_t mov_sample_cts(const MOVMuxContext *mov, const MOVIentry *sample)
+{
+    /* Version 0 of ctts and trun stores composition offsets as unsigned. */
+    if (mov->flags & FF_MOV_FLAG_NEGATIVE_CTS_OFFSETS)
+        return sample->cts;
+    return (uint32_t)sample->cts;
+}
+
 static int get_cluster_duration(MOVTrack *track, int cluster_idx)
 {
     int64_t next_dts;
@@ -6450,6 +6458,12 @@ static int mov_write_prft_tag(AVIOContext *pb, MOVMuxContext *mov, int tracks)
     return update_size(pb, pos);
 }
 
+static int mov_has_local_sidx(const MOVMuxContext *mov)
+{
+    return (mov->flags & FF_MOV_FLAG_DASH) &&
+           !(mov->flags & (FF_MOV_FLAG_GLOBAL_SIDX | FF_MOV_FLAG_SKIP_SIDX));
+}
+
 static int mov_write_moof_tag(AVIOContext *pb, MOVMuxContext *mov, int tracks,
                               int64_t mdat_size)
 {
@@ -6463,8 +6477,7 @@ static int mov_write_moof_tag(AVIOContext *pb, MOVMuxContext *mov, int tracks,
     if (moof_size < 0)
         return moof_size;
 
-    if (mov->flags & FF_MOV_FLAG_DASH &&
-        !(mov->flags & (FF_MOV_FLAG_GLOBAL_SIDX | FF_MOV_FLAG_SKIP_SIDX)))
+    if (mov_has_local_sidx(mov))
         mov_write_sidx_tags(pb, mov, tracks, moof_size + 8 + mdat_size);
 
     if (mov->write_prft > MOV_PRFT_NONE && mov->write_prft < MOV_PRFT_NB)
@@ -7053,6 +7066,26 @@ static int mov_finish_fragment(MOVMuxContext *mov, MOVTrack *track,
     }
     if (track->cenc.aes_ctr)
         ff_mov_cenc_flush(&track->cenc);
+    if (track->fragment_bounds) {
+        int64_t start = track->cluster[0].dts;
+        int64_t end   = av_sat_add64(track->start_dts, track->track_duration);
+
+        if (track->flags & MOV_TRACK_CTTS) {
+            start = INT64_MAX;
+            end   = INT64_MIN;
+            for (int i = 0; i < track->entry; i++) {
+                const MOVIentry *sample = &track->cluster[i];
+                int64_t pts = av_sat_add64(sample->dts, mov_sample_cts(mov, sample));
+
+                start = FFMIN(start, pts);
+                end   = FFMAX(end, av_sat_add64(pts, get_cluster_duration(track, i)));
+            }
+        }
+        if (end > start) {
+            track->fragment_bounds->start = FFMIN(track->fragment_bounds->start, start);
+            track->fragment_bounds->end   = FFMAX(track->fragment_bounds->end, end);
+        }
+    }
     track->entry = 0;
     track->entries_flushed = 0;
     track->end_reliable = 0;
@@ -7205,7 +7238,8 @@ static int mov_flush_fragment(AVFormatContext *s, int force)
             mov_write_identification(s->pb, s);
         if ((ret = mov_write_moov_tag(s->pb, mov, s)) < 0)
             return ret;
-        mov->moov_end = avio_tell(s->pb);
+        if (mov->moov_end)
+            *mov->moov_end = avio_tell(s->pb);
 
         if (mov->flags & FF_MOV_FLAG_DELAY_MOOV) {
             if (mov->flags & FF_MOV_FLAG_GLOBAL_SIDX)
@@ -7378,13 +7412,34 @@ static int check_pkt(AVFormatContext *s, MOVTrack *trk, AVPacket *pkt,
     return 0;
 }
 
+void ff_mov_set_audio_fragment_bounds(AVFormatContext *s, int stream_index,
+                                       MOVFragmentBounds *bounds)
+{
+    MOVMuxContext *mov = s->priv_data;
+    MOVTrack *track = s->streams[stream_index]->priv_data;
+
+    bounds->start = INT64_MAX;
+    bounds->end = INT64_MIN;
+    if (mov->flags & FF_MOV_FLAG_FRAG_CUSTOM &&
+        track->par->codec_type == AVMEDIA_TYPE_AUDIO)
+        track->fragment_bounds = bounds;
+}
+
+static int mov_frag_needs_pts_continuity(const MOVMuxContext *mov)
+{
+    return mov_has_local_sidx(mov) || mov->mode == MODE_ISM;
+}
+
 int ff_mov_set_fragment_end_hint(AVFormatContext *s, int stream_index,
-                                 const AVPacket *pkt, AVRational src_time_base)
+                                 const AVPacket *pkt, AVRational src_time_base,
+                                 int64_t *cut_pts)
 {
     MOVMuxContext *mov = s->priv_data;
     AVStream *st;
     MOVTrack *track;
-    int64_t offset, dts, pts, candidate_duration;
+    const struct eac3_info *info;
+    int64_t offset, dts, pts, candidate_duration, end_pts;
+    int needs_pts_continuity;
 
     if (!(mov->flags & FF_MOV_FLAG_FRAGMENT) ||
         stream_index < 0 || stream_index >= s->nb_streams ||
@@ -7393,31 +7448,81 @@ int ff_mov_set_fragment_end_hint(AVFormatContext *s, int stream_index,
 
     st = s->streams[stream_index];
     track = st->priv_data;
-    if (!track->entry || track->start_dts == AV_NOPTS_VALUE)
+    info = track->eac3_priv;
+    if (track->start_dts == AV_NOPTS_VALUE || (!track->entry && !cut_pts))
         return 0;
 
-    if (ff_get_muxer_ts_offset(s, stream_index, &offset) < 0)
+    if (info && info->pkt && info->pkt->size) {
+        /* A buffered E-AC-3 syncframe already starts the next MP4 sample. */
+        pkt = info->pkt;
+        dts = pkt->dts;
+        pts = pkt->pts;
+    } else {
+        if (ff_get_muxer_ts_offset(s, stream_index, &offset) < 0)
+            return 0;
+
+        dts = av_rescale_q(pkt->dts, src_time_base, st->time_base) + offset;
+        pts = pkt->pts == AV_NOPTS_VALUE
+            ? AV_NOPTS_VALUE
+            : av_rescale_q(pkt->pts, src_time_base, st->time_base) + offset;
+        if (track->dts_shift != AV_NOPTS_VALUE)
+            dts += track->dts_shift;
+    }
+
+    candidate_duration = av_sat_sub64(dts, track->start_dts);
+    if (candidate_duration < 0 ||
+        (track->entry && (dts <= track->cluster[track->entry - 1].dts ||
+                          dts - (uint64_t)track->cluster[track->entry - 1].dts > INT_MAX)))
         return 0;
 
-    dts = av_rescale_q(pkt->dts, src_time_base, st->time_base) + offset;
-    pts = pkt->pts == AV_NOPTS_VALUE
-        ? AV_NOPTS_VALUE
-        : av_rescale_q(pkt->pts, src_time_base, st->time_base) + offset;
-    if (track->dts_shift != AV_NOPTS_VALUE)
-        dts += track->dts_shift;
+    needs_pts_continuity = !track->frag_discont && mov_frag_needs_pts_continuity(mov);
+    /* Trailing discard can leave the presentation endpoint before the
+     * decode boundary. Now that we have a successor, update the index too:
+     * forcing its PTS back to that endpoint would retime it. */
+    if (candidate_duration == track->track_duration) {
+        int64_t full_end = dts;
 
-    candidate_duration = dts - track->start_dts;
-    if (dts <= track->cluster[track->entry - 1].dts ||
-        candidate_duration < 0 || candidate_duration >= track->track_duration)
+        /* Compare presentation endpoints to detect trim in either trun version. */
+        if (track->entry) {
+            const MOVIentry *last = &track->cluster[track->entry - 1];
+
+            full_end = av_sat_add64(dts, mov_sample_cts(mov, last));
+        }
+        if (!track->entry || !needs_pts_continuity ||
+            track->par->codec_type != AVMEDIA_TYPE_AUDIO || track->end_pts >= full_end)
+            goto keep_endpoint;
+    }
+    if (!track->entry)
         return 0;
+
+    end_pts = pts != AV_NOPTS_VALUE ? pts : dts;
+    if (mov_has_local_sidx(mov)) {
+        const MOVIentry *first = &track->cluster[0];
+
+        /* Match mov_write_sidx_tag's earliest_presentation_time. */
+        int64_t start_pts = FFMAX(av_sat_add64(first->dts, first->cts), 0);
+
+        /* The index stores subsegment_duration as an unsigned 32-bit value. */
+        if (end_pts < start_pts || end_pts - (uint64_t)start_pts > UINT32_MAX)
+            goto keep_endpoint;
+    }
+    if (cut_pts)
+        *cut_pts = pts;
 
     track->track_duration = candidate_duration;
-    track->end_pts = pts != AV_NOPTS_VALUE ? pts : dts;
+    track->end_pts = end_pts;
     if (!(pkt->flags & AV_PKT_FLAG_DISCARD))
         track->elst_end_pts = track->end_pts;
     track->end_reliable = 1;
 
     return 1;
+
+keep_endpoint:
+    if (cut_pts) {
+        // If the indexed endpoint is unchanged, it is also the next start.
+        *cut_pts = needs_pts_continuity ? track->end_pts : pts;
+    }
+    return 0;
 }
 
 /**
@@ -7818,9 +7923,7 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
              * the next fragment. This means the cts of the first sample must
              * be the same in all fragments, unless end_pts was updated by
              * the packet causing the fragment to be written. */
-            if ((mov->flags & FF_MOV_FLAG_DASH &&
-                !(mov->flags & (FF_MOV_FLAG_GLOBAL_SIDX | FF_MOV_FLAG_SKIP_SIDX))) ||
-                mov->mode == MODE_ISM)
+            if (mov_frag_needs_pts_continuity(mov))
                 pkt->pts = pkt->dts + trk->end_pts - trk->cluster[trk->entry].dts;
         } else {
             /* New fragment, but discontinuous from previous fragments.
@@ -9623,7 +9726,8 @@ static int mov_write_header(AVFormatContext *s)
         if ((ret = mov_write_moov_tag(pb, mov, s)) < 0)
             return ret;
         mov->moov_written = 1;
-        mov->moov_end = avio_tell(pb);
+        if (mov->moov_end)
+            *mov->moov_end = avio_tell(pb);
         if (mov->flags & FF_MOV_FLAG_GLOBAL_SIDX)
             mov->reserved_header_pos = avio_tell(pb);
     }
