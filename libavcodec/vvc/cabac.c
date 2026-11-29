@@ -885,26 +885,29 @@ static void vvc_refill2(CABACContext* c) {
         c->bytestream += CABAC_BITS / 8;
 }
 
-static int inline vvc_get_cabac(CABACContext *c, VVCCabacState* base, const int ctx)
+static inline int vvc_get_cabac(CABACContext *c, VVCCabacState *base, const int ctx)
 {
     VVCCabacState *s = base + ctx;
-    const int qRangeIdx = c->range >> 5;
+    int range = c->range;
+    int low = c->low;
+    const int qRangeIdx = range >> 5;
     const int pState = s->state[1] + (s->state[0] << 4);
     const int valMps = pState >> 14;
-    const int RangeLPS = (qRangeIdx * ((valMps ? 32767 - pState : pState) >> 9 ) >> 1) + 4;
+    const int probability = (pState >> 9) ^ (-valMps & 63);
+    const int RangeLPS = ((qRangeIdx * probability) >> 1) + 4;
     int bit, lps_mask;
 
-    c->range -= RangeLPS;
-    lps_mask = ((c->range<<(CABAC_BITS+1)) - c->low)>>31;
+    range -= RangeLPS;
+    lps_mask = ((range << (CABAC_BITS + 1)) - low) >> 31;
 
-    c->low -= (c->range<<(CABAC_BITS+1)) & lps_mask;
-    c->range += (RangeLPS - c->range) & lps_mask;
+    low -= (range << (CABAC_BITS + 1)) & lps_mask;
+    range += (RangeLPS - range) & lps_mask;
 
     bit = valMps ^ (lps_mask & 1);
 
-    lps_mask = ff_h264_norm_shift[c->range];
-    c->range <<= lps_mask;
-    c->low  <<= lps_mask;
+    lps_mask = ff_h264_norm_shift[range];
+    c->range = range << lps_mask;
+    c->low   = low << lps_mask;
 
     if (!(c->low & CABAC_MASK))
         vvc_refill2(c);
