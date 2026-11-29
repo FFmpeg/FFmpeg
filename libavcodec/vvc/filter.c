@@ -808,6 +808,19 @@ static int get_qp(const VVCFrameContext *fc, const uint8_t *src, const int x, co
     return get_qp_c(fc, x, y, c_idx, vertical);
 }
 
+static av_always_inline int deblock_has_nonzero_bs(const uint8_t *bs,
+    int stride, int count)
+{
+    if (count == 4)
+        return stride == 1 ? AV_RN32(bs) != 0 :
+               (bs[0] | bs[stride] | bs[2 * stride] | bs[3 * stride]) != 0;
+    if (count == 2)
+        return stride == 1 ? AV_RN16(bs) != 0 : (bs[0] | bs[stride]) != 0;
+    if (count == 3)
+        return (bs[0] | bs[stride] | bs[2 * stride]) != 0;
+    return bs[0] != 0;
+}
+
 static void vvc_deblock(const VVCLocalContext *lc, int x0, int y0, const int rs, const int vertical)
 {
     VVCFrameContext *fc        = lc->fc;
@@ -819,6 +832,8 @@ static void vvc_deblock(const VVCLocalContext *lc, int x0, int y0, const int rs,
     int y_end                  = FFMIN(y0 + ctb_size, fc->ps.pps->height);
     const int log2_min_cb_size = fc->ps.sps->min_cb_log2_size_y;
     const int min_cb_width     = fc->ps.pps->min_cb_width;
+    const int bs_stride        = fc->ps.pps->min_tu_width;
+    const int bs_segment_step  = vertical ? bs_stride : 1;
 
     if (!vertical) {
         FFSWAP(int, x_end, y_end);
@@ -832,30 +847,44 @@ static void vvc_deblock(const VVCLocalContext *lc, int x0, int y0, const int rs,
         const int tc_offset   = params->tc_offset[c_idx];
         const int beta_offset = params->beta_offset[c_idx];
         const int src_stride  = fc->frame->linesize[c_idx];
+        const int x_start     = x0 ? x0 : grid;
+        const int bs_step     = (grid >> MIN_TU_LOG2) * (vertical ? 1 : bs_stride);
+        const uint8_t *bs_map = fc->tab.bs[vertical][c_idx];
+
+        if (x_start >= x_end)
+            continue;
 
         for (int y = y0; y < y_end; y += (DEBLOCK_STEP << vs)) {
-            for (int x = x0 ? x0 : grid; x < x_end; x += grid) {
+            const int nb_bs = FFMIN(DEBLOCK_STEP >> (2 - vs),
+                                    (y_end - y + MIN_TU_SIZE - 1) >> MIN_TU_LOG2);
+            ptrdiff_t bs_off = vertical ? (y >> MIN_TU_LOG2) * bs_stride + (x_start >> MIN_TU_LOG2) :
+                                         (x_start >> MIN_TU_LOG2) * bs_stride + (y >> MIN_TU_LOG2);
+
+            for (int x = x_start; x < x_end; x += grid, bs_off += bs_step) {
+                const uint8_t *bs_ptr = bs_map + bs_off;
+
+                if (!deblock_has_nonzero_bs(bs_ptr, bs_segment_step, nb_bs))
+                    continue;
+
                 const uint8_t horizontal_ctu_edge = !vertical && !(x % ctb_size);
-                int32_t bs[4], beta[4], tc[4] = { 0 }, all_zero_bs = 1;
+                int32_t beta[4], tc[4] = { 0 };
                 uint8_t max_len_p[4], max_len_q[4];
                 uint8_t no_p[4] = { 0 };
                 uint8_t no_q[4] = { 0 };
 
-                for (int i = 0; i < DEBLOCK_STEP >> (2 - vs); i++) {
-                    int tx         = x;
-                    int ty         = y + (i << 2);
-                    const int end  = ty >= y_end;
+                for (int i = 0; i < nb_bs; i++) {
+                    int tx       = x;
+                    int ty       = y + (i << 2);
+                    const int bs = bs_ptr[i * bs_segment_step];
 
                     if (!vertical)
                         FFSWAP(int, tx, ty);
 
-                    bs[i] = end ? 0 : TAB_BS(fc->tab.bs[vertical][c_idx], tx, ty);
-                    if (bs[i]) {
+                    if (bs) {
                         const int qp = get_qp(fc, POS(c_idx, tx, ty), tx, ty, c_idx, vertical);
                         beta[i] = betatable[av_clip(qp + beta_offset, 0, MAX_QP)];
-                        tc[i] = TC_CALC(qp, bs[i]) ;
-                        max_filter_length(fc, tx, ty, c_idx, vertical, horizontal_ctu_edge, bs[i], &max_len_p[i], &max_len_q[i]);
-                        all_zero_bs = 0;
+                        tc[i] = TC_CALC(qp, bs);
+                        max_filter_length(fc, tx, ty, c_idx, vertical, horizontal_ctu_edge, bs, &max_len_p[i], &max_len_q[i]);
 
                         if (sps->r->sps_palette_enabled_flag) {
                             const int cu_q = (ty             >> log2_min_cb_size) * min_cb_width + (tx            >> log2_min_cb_size);
@@ -866,13 +895,11 @@ static void vvc_deblock(const VVCLocalContext *lc, int x0, int y0, const int rs,
                     }
                 }
 
-                if (!all_zero_bs) {
-                    uint8_t *src = vertical ? POS(c_idx, x, y) : POS(c_idx, y, x);
-                    if (!c_idx)
-                        fc->vvcdsp.lf.filter_luma[vertical](src, src_stride, beta, tc, no_p, no_q, max_len_p, max_len_q, horizontal_ctu_edge);
-                    else
-                        fc->vvcdsp.lf.filter_chroma[vertical](src, src_stride, beta, tc, no_p, no_q, max_len_p, max_len_q, vs);
-                }
+                uint8_t *src = vertical ? POS(c_idx, x, y) : POS(c_idx, y, x);
+                if (!c_idx)
+                    fc->vvcdsp.lf.filter_luma[vertical](src, src_stride, beta, tc, no_p, no_q, max_len_p, max_len_q, horizontal_ctu_edge);
+                else
+                    fc->vvcdsp.lf.filter_chroma[vertical](src, src_stride, beta, tc, no_p, no_q, max_len_p, max_len_q, vs);
             }
         }
     }
