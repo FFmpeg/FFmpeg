@@ -528,41 +528,39 @@ static void vvc_deblock_subblock_bs(const VVCLocalContext *lc,
     }
 }
 
-static av_always_inline int deblock_bs(const VVCLocalContext *lc,
-    const int x_p, const int y_p, const int x_q, const int y_q, const CodingUnit *cu, const TransformUnit *tu,
-    const RefPicList *rpl_p, const int c_idx, const int off_to_cb, const uint8_t has_sub_block)
+static av_always_inline int deblock_bs_common(const VVCFrameContext *fc,
+    const CodingUnit *cu, const MvField *mvf_p, const MvField *mvf_q,
+    int ch_type, int cb_p, int pred_mode_p)
 {
-    const VVCFrameContext *fc  = lc->fc;
-    const MvField *tab_mvf     = fc->tab.mvf;
-    const int log2_min_pu_size = MIN_PU_LOG2;
-    const int log2_min_tu_size = MIN_TU_LOG2;
-    const int log2_min_cb_size = fc->ps.sps->min_cb_log2_size_y;
-    const int min_pu_width     = fc->ps.pps->min_pu_width;
-    const int min_tu_width     = fc->ps.pps->min_tu_width;
-    const int min_cb_width     = fc->ps.pps->min_cb_width;
-    const int pu_p             = (y_p >> log2_min_pu_size) * min_pu_width  + (x_p >>  log2_min_pu_size);
-    const int pu_q             = (y_q >> log2_min_pu_size) * min_pu_width  + (x_q >>  log2_min_pu_size);
-    const MvField *mvf_p       = &tab_mvf[pu_p];
-    const MvField *mvf_q       = &tab_mvf[pu_q];
-    const uint8_t chroma       = !!c_idx;
-    const int tu_p             = (y_p >> log2_min_tu_size) * min_tu_width  + (x_p >>  log2_min_tu_size);
-    const int cb_p             = (y_p >> log2_min_cb_size) * min_cb_width  + (x_p >>  log2_min_cb_size);
-    const uint8_t pcmf         = fc->tab.pcmf[chroma][cb_p] && cu->bdpcm_flag[chroma];
-    const uint8_t intra        = fc->tab.cpm[chroma][cb_p] == MODE_INTRA || cu->pred_mode == MODE_INTRA;
-    const uint8_t same_mode    = fc->tab.cpm[chroma][cb_p] == cu->pred_mode;
-
-    if (pcmf)
+    if (fc->tab.pcmf[ch_type][cb_p] && cu->bdpcm_flag[ch_type])
         return 0;
 
-    if (intra || mvf_p->ciip_flag || mvf_q->ciip_flag)
+    if (pred_mode_p == MODE_INTRA || cu->pred_mode == MODE_INTRA ||
+        mvf_p->ciip_flag || mvf_q->ciip_flag)
         return 2;
 
-    if (chroma) {
-        return fc->tab.tu_coded_flag[c_idx][tu_p] ||
-               fc->tab.tu_joint_cbcr_residual_flag[tu_p] ||
-               tu->coded_flag[c_idx] ||
-               tu->joint_cbcr_residual_flag;
-    }
+    return -1;
+}
+
+static av_always_inline int deblock_bs_luma(const VVCLocalContext *lc,
+    int x_p, int y_p, int x_q, int y_q, const CodingUnit *cu, const TransformUnit *tu,
+    const RefPicList *rpl_p, int off_to_cb, uint8_t has_sub_block)
+{
+    const VVCFrameContext *fc  = lc->fc;
+    const VVCPPS *pps          = fc->ps.pps;
+    const int log2_cb          = fc->ps.sps->min_cb_log2_size_y;
+    const int pu_p             = (y_p >> MIN_PU_LOG2) * pps->min_pu_width + (x_p >> MIN_PU_LOG2);
+    const int pu_q             = (y_q >> MIN_PU_LOG2) * pps->min_pu_width + (x_q >> MIN_PU_LOG2);
+    const MvField *mvf_p       = &fc->tab.mvf[pu_p];
+    const MvField *mvf_q       = &fc->tab.mvf[pu_q];
+    const int tu_p             = (y_p >> MIN_TU_LOG2) * pps->min_tu_width + (x_p >> MIN_TU_LOG2);
+    const int cb_p             = (y_p >> log2_cb) * pps->min_cb_width + (x_p >> log2_cb);
+    const int pred_mode_p      = fc->tab.cpm[LUMA][cb_p];
+    const int bs               = deblock_bs_common(fc, cu, mvf_p, mvf_q,
+                                                   LUMA, cb_p, pred_mode_p);
+
+    if (bs >= 0)
+        return bs;
 
     if (fc->tab.tu_coded_flag[LUMA][tu_p] || tu->coded_flag[LUMA])
         return 1;
@@ -570,7 +568,7 @@ static av_always_inline int deblock_bs(const VVCLocalContext *lc,
     if ((off_to_cb && ((off_to_cb % 8) || !has_sub_block)))
         return 0;                                     // inside a cu, not aligned to 8 or with no subblocks
 
-    if (!same_mode)
+    if (pred_mode_p != cu->pred_mode)
         return 1;
 
     return boundary_strength(lc, mvf_q, mvf_p, rpl_p);
@@ -633,7 +631,9 @@ static void vvc_deblock_bs_luma(const VVCLocalContext *lc,
             const int x = x0 + i * !vertical;
             const int y = y0 + i * vertical;
             uint8_t max_len_p, max_len_q;
-            const int bs = is_vb ? 0 : deblock_bs(lc, x - vertical, y - !vertical, x, y, cu, tu, rpl_p, LUMA, off, has_sb);
+            const int bs = is_vb ? 0 :
+                deblock_bs_luma(lc, x - vertical, y - !vertical, x, y,
+                                cu, tu, rpl_p, off, has_sb);
 
             TAB_BS(fc->tab.bs[vertical][LUMA], x, y) = bs;
 
@@ -645,6 +645,40 @@ static void vvc_deblock_bs_luma(const VVCLocalContext *lc,
 
     if (has_sb)
         vvc_deblock_subblock_bs(lc, cb, x0, y0, width, height, vertical);
+}
+
+static av_always_inline void deblock_bs_chroma(const VVCFrameContext *fc,
+    const CodingUnit *cu, const TransformUnit *tu, int x, int y, int vertical,
+    int is_vb, uint8_t *bs_cb, uint8_t *bs_cr)
+{
+    const VVCSPS *sps = fc->ps.sps;
+    const VVCPPS *pps = fc->ps.pps;
+    const int px      = x - vertical;
+    const int py      = y - !vertical;
+
+    const int cb_p = (py >> sps->min_cb_log2_size_y) * pps->min_cb_width +
+                     (px >> sps->min_cb_log2_size_y);
+    const int pu_p = (py >> MIN_PU_LOG2) * pps->min_pu_width +
+                     (px >> MIN_PU_LOG2);
+    const int pu_q = (y  >> MIN_PU_LOG2) * pps->min_pu_width +
+                     (x  >> MIN_PU_LOG2);
+
+    const int bs = is_vb ? 0 :
+        deblock_bs_common(fc, cu, &fc->tab.mvf[pu_p], &fc->tab.mvf[pu_q],
+                          CHROMA, cb_p, fc->tab.cpm[CHROMA][cb_p]);
+
+    if (bs >= 0) {
+        *bs_cb = bs;
+        *bs_cr = bs;
+    } else {
+        const int tu_p  = (py >> MIN_TU_LOG2) * pps->min_tu_width +
+                          (px >> MIN_TU_LOG2);
+        const int joint = fc->tab.tu_joint_cbcr_residual_flag[tu_p] |
+                          tu->joint_cbcr_residual_flag;
+
+        *bs_cb = !!(fc->tab.tu_coded_flag[CB][tu_p] | tu->coded_flag[CB] | joint);
+        *bs_cr = !!(fc->tab.tu_coded_flag[CR][tu_p] | tu->coded_flag[CR] | joint);
+    }
 }
 
 static void vvc_deblock_bs_chroma(const VVCLocalContext *lc,
@@ -659,15 +693,15 @@ static void vvc_deblock_bs_chroma(const VVCLocalContext *lc,
     if (deblock_is_boundary(lc, pos > 0 && !(pos & mask), pos, rs, vertical)) {
         const int is_vb = is_virtual_boundary(fc, pos, vertical);
         const int size  = vertical ? height : width;
+        const int start = -(vertical ? y0 : x0) & 3;
 
-        for (int c_idx = CB; c_idx <= CR; c_idx++) {
-            for (int i = 0; i < size; i += 2) {
-                const int x  = x0 + i * !vertical;
-                const int y  = y0 + i * vertical;
-                const int bs = is_vb ? 0 : deblock_bs(lc, x - vertical, y - !vertical, x, y, cu, tu, NULL, c_idx, 0, 0);
+        for (int i = start; i < size; i += 4) {
+            const int x    = x0 + i * !vertical;
+            const int y    = y0 + i * vertical;
+            uint8_t *bs_cb = &TAB_BS(fc->tab.bs[vertical][CB], x, y);
+            uint8_t *bs_cr = &TAB_BS(fc->tab.bs[vertical][CR], x, y);
 
-                TAB_BS(fc->tab.bs[vertical][c_idx], x, y) = bs;
-            }
+            deblock_bs_chroma(fc, cu, tu, x, y, vertical, is_vb, bs_cb, bs_cr);
         }
     }
 }
