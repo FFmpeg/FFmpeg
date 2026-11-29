@@ -438,15 +438,26 @@ static void FUNC(alf_recon_coeff_and_clip)(int16_t *coeff, int16_t *_clip,
     };
 
     tpixel *clip = (tpixel *)_clip;
+    int offsets[FF_ARRAY_ELEMS(index)][ALF_NUM_FILTERS_LUMA] = { 0 };
 
-    for (int i = 0; i < size; i++) {
-        const int16_t  *src_coeff = coeff_set + class_to_filt[class_idx[i]] * ALF_NUM_COEFF_LUMA;
-        const uint8_t *clip_idx  = clip_idx_set + class_idx[i] * ALF_NUM_COEFF_LUMA;
+    for (int i = 0, offset = 0; i < size; i++, offset += ALF_NUM_COEFF_LUMA) {
+        const int c      = class_idx[i];
+        const int t      = transpose_idx[i];
+        const int cached = offsets[t][c];
 
-        for (int j = 0; j < ALF_NUM_COEFF_LUMA; j++) {
-            const int idx = index[transpose_idx[i]][j];
-            *coeff++ = src_coeff[idx];
-            *clip++  = clip_set[clip_idx[idx]];
+        if (cached) {
+            memcpy(coeff + offset, coeff + cached - 1, ALF_NUM_COEFF_LUMA * sizeof(*coeff));
+            memcpy(clip  + offset, clip  + cached - 1, ALF_NUM_COEFF_LUMA * sizeof(*clip));
+        } else {
+            const int16_t *src_coeff = coeff_set + class_to_filt[c] * ALF_NUM_COEFF_LUMA;
+            const uint8_t *clip_idx  = clip_idx_set + c * ALF_NUM_COEFF_LUMA;
+
+            for (int j = 0; j < ALF_NUM_COEFF_LUMA; j++) {
+                const int idx     = index[t][j];
+                coeff[offset + j] = src_coeff[idx];
+                clip[offset + j]  = clip_set[clip_idx[idx]];
+            }
+            offsets[t][c] = offset + 1;
         }
     }
 }
