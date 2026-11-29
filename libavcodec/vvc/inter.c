@@ -198,6 +198,24 @@ static void emulated_edge(const VVCLocalContext *lc, uint8_t *dst,
     emulated_edge(lc, dst, src, src_stride, ref, x_off, y_off, x_off, y_off, pred_w, pred_h, wrap_enabled, 0,                   \
         BILINEAR_EXTRA_BEFORE, BILINEAR_EXTRA_AFTER)
 
+static av_always_inline const uint8_t *affine_src(VVCLocalContext *lc,
+    const VVCFrame *ref, const VVCRect *bounds, const uint8_t *src, ptrdiff_t *stride,
+    int x, int y, int w, int h, int is_chroma)
+{
+    const VVCFrameContext *fc = lc->fc;
+    const int wrap_enabled    = fc->ps.pps->r->pps_ref_wraparound_enabled_flag;
+
+    if (!wrap_enabled && x >= bounds->l && y >= bounds->t && x < bounds->r && y < bounds->b)
+        return src + y * *stride + x * (1 << fc->ps.sps->pixel_shift);
+
+    emulated_edge(lc, lc->pred.edge_emu_buffer, &src, stride, ref,
+        x, y, x, y, w, h, wrap_enabled, is_chroma,
+        is_chroma ? CHROMA_EXTRA_BEFORE : LUMA_EXTRA_BEFORE,
+        is_chroma ? CHROMA_EXTRA_AFTER  : LUMA_EXTRA_AFTER);
+
+    return src;
+}
+
 // part of 8.5.6.6 Weighted sample prediction process
 static int derive_weight_uni(int *denom, int *wx, int *ox,
     const VVCLocalContext *lc, const MvField *mvf, const int c_idx)
@@ -219,9 +237,8 @@ static int derive_weight_uni(int *denom, int *wx, int *ox,
 }
 
 // part of 8.5.6.6 Weighted sample prediction process
-static void apply_averaging(uint8_t *dst, const ptrdiff_t dst_stride,
-                            const int16_t *src0, const int16_t *src1, int width, int height,
-                            const VVCLocalContext *lc, const MvField *mvf, const int c_idx, const int dmvr_flag)
+static int derive_weight_bi(int *denom, int *w0, int *w1, int *o,
+    const VVCLocalContext *lc, const MvField *mvf, const int c_idx, const int dmvr_flag)
 {
     const VVCFrameContext *fc = lc->fc;
     const VVCPPS *pps         = fc->ps.pps;
@@ -229,27 +246,46 @@ static void apply_averaging(uint8_t *dst, const ptrdiff_t dst_stride,
     const int bcw_idx         = mvf->bcw_idx;
     av_assert2(IS_B(sh->r));
     const int weight_flag     = pps->r->pps_weighted_bipred_flag && !dmvr_flag;
-    if ((!weight_flag && !bcw_idx) || (bcw_idx && lc->cu->ciip_flag)) {
-        fc->vvcdsp.inter.avg(dst, dst_stride, src0, src1, width, height);
-        return;
-    }
+    if ((!weight_flag && !bcw_idx) || (bcw_idx && lc->cu->ciip_flag))
+        return 0;
 
-    int denom, w0, w1, o;
     if (bcw_idx) {
-        denom = 2;
-        w1 = bcw_w_lut[bcw_idx];
-        w0 = 8 - w1;
-        o  = 0;
+        *denom = 2;
+        *w1    = bcw_w_lut[bcw_idx];
+        *w0    = 8 - *w1;
+        *o     = 0;
     } else {
         const PredWeightTable *w = pps->r->pps_wp_info_in_ph_flag ? &fc->ps.ph.pwt : &sh->pwt;
 
-        denom = w->log2_denom[c_idx > 0];
-        w0 = w->weight[L0][c_idx][mvf->ref_idx[L0]];
-        w1 = w->weight[L1][c_idx][mvf->ref_idx[L1]];
-        o  = w->offset[L0][c_idx][mvf->ref_idx[L0]]
-           + w->offset[L1][c_idx][mvf->ref_idx[L1]];
+        *denom = w->log2_denom[c_idx > 0];
+        *w0    = w->weight[L0][c_idx][mvf->ref_idx[L0]];
+        *w1    = w->weight[L1][c_idx][mvf->ref_idx[L1]];
+        *o     = w->offset[L0][c_idx][mvf->ref_idx[L0]]
+            + w->offset[L1][c_idx][mvf->ref_idx[L1]];
     }
-    fc->vvcdsp.inter.w_avg(dst, dst_stride, src0, src1, width, height, denom, w0, w1, o);
+    return 1;
+}
+
+static av_always_inline void affine_average(const VVCInterDSPContext *p, uint8_t *dst, ptrdiff_t dst_stride,
+    int16_t *const tmp[2], int w, int h, int weighted, int denom, int w0, int w1, int offset)
+{
+    if (weighted)
+        p->w_avg(dst, dst_stride, tmp[L0], tmp[L1], w, h, denom, w0, w1, offset);
+    else
+        p->avg(dst, dst_stride, tmp[L0], tmp[L1], w, h);
+}
+
+static void apply_averaging(uint8_t *dst, const ptrdiff_t dst_stride,
+                            const int16_t *src0, const int16_t *src1, int width, int height,
+                            const VVCLocalContext *lc, const MvField *mvf, const int c_idx, const int dmvr_flag)
+{
+    const VVCInterDSPContext *inter = &lc->fc->vvcdsp.inter;
+    int denom, w0, w1, o;
+
+    if (derive_weight_bi(&denom, &w0, &w1, &o, lc, mvf, c_idx, dmvr_flag))
+        inter->w_avg(dst, dst_stride, src0, src1, width, height, denom, w0, w1, o);
+    else
+        inter->avg(dst, dst_stride, src0, src1, width, height);
 }
 
 #define INTER_FILTER(t, frac)  (is_chroma ? ff_vvc_inter_chroma_filters[t][frac] : ff_vvc_inter_luma_filters[t][frac])
@@ -497,6 +533,14 @@ static void mc_uni_scaled(VVCLocalContext *lc, uint8_t *dst, const ptrdiff_t dst
     }
 }
 
+static av_always_inline void luma_prof_fetch(const VVCInterDSPContext *p, int16_t *tmp,
+    const uint8_t *src, ptrdiff_t stride, const int8_t *hf, const int8_t *vf,
+    int idx, int mx, int my)
+{
+    p->put[LUMA][idx][!!my][!!mx](tmp, src, stride, AFFINE_MIN_BLOCK_SIZE, hf, vf, AFFINE_MIN_BLOCK_SIZE);
+    p->fetch_samples(tmp, src, stride, mx, my);
+}
+
 static void mc_bi_scaled(VVCLocalContext *lc, uint8_t *dst, const ptrdiff_t dst_stride,
    const VVCRefPic *refp0, const VVCRefPic *refp1, const MvField *mvf,
    const int x_off, const int y_off, const int block_w, const int block_h, const int c_idx)
@@ -517,91 +561,70 @@ static void mc_bi_scaled(VVCLocalContext *lc, uint8_t *dst, const ptrdiff_t dst_
                     lc, mvf, c_idx, lc->cu->pu.dmvr_flag);
 }
 
-static void luma_prof_uni(VVCLocalContext *lc, uint8_t *dst, const ptrdiff_t dst_stride,
-    const VVCFrame *ref, const MvField *mvf, int x_off, int y_off, const int block_w, const int block_h,
-    const int cb_prof_flag, const int16_t *diff_mv_x, const int16_t *diff_mv_y)
+static av_always_inline void luma_prof_uni(VVCLocalContext *lc, uint8_t *dst, ptrdiff_t dst_stride,
+    int16_t *prof_tmp, const VVCFrame *ref, const Mv *mv, const VVCRect *bounds,
+    const uint8_t *src, ptrdiff_t stride, int x, int y, int w, int h, int idx, int lx,
+    int weighted, int denom, int weight, int offset)
 {
-    const VVCFrameContext *fc = lc->fc;
-    const uint8_t *src        = ref->frame->data[LUMA];
-    ptrdiff_t src_stride      = ref->frame->linesize[LUMA];
-    int16_t *prof_tmp         = lc->pred.tmp + PROF_TEMP_OFFSET * HIGHBD_MULTIPLIER(fc->ps.sps->bit_depth);
-    const int idx             = av_log2(block_w) - 1;
-    const int lx              = mvf->pred_flag - PF_L0;
-    const Mv *mv              = mvf->mv + lx;
-    const int mx              = mv->x & 0xf;
-    const int my              = mv->y & 0xf;
-    const int8_t *hf          = ff_vvc_inter_luma_filters[VVC_INTER_LUMA_FILTER_TYPE_AFFINE][mx];
-    const int8_t *vf          = ff_vvc_inter_luma_filters[VVC_INTER_LUMA_FILTER_TYPE_AFFINE][my];
-    int denom, wx, ox;
-    const int weight_flag     = derive_weight_uni(&denom, &wx, &ox, lc, mvf, LUMA);
-    const int wrap_enabled    = fc->ps.pps->r->pps_ref_wraparound_enabled_flag;
-    const int is_chroma       = 0;
+    const VVCInterDSPContext *p = &lc->fc->vvcdsp.inter;
+    const PredictionUnit *pu    = &lc->cu->pu;
+    const int mx                = mv->x & 0xf;
+    const int my                = mv->y & 0xf;
+    const int8_t *hf            = ff_vvc_inter_luma_filters[VVC_INTER_LUMA_FILTER_TYPE_AFFINE][mx];
+    const int8_t *vf            = ff_vvc_inter_luma_filters[VVC_INTER_LUMA_FILTER_TYPE_AFFINE][my];
 
-    x_off += mv->x >> 4;
-    y_off += mv->y >> 4;
-
-    MC_EMULATED_EDGE(lc->pred.edge_emu_buffer, &src, &src_stride, x_off, y_off);
-    if (cb_prof_flag) {
-        fc->vvcdsp.inter.put[LUMA][idx][!!my][!!mx](prof_tmp, src, src_stride, AFFINE_MIN_BLOCK_SIZE, hf, vf, AFFINE_MIN_BLOCK_SIZE);
-        fc->vvcdsp.inter.fetch_samples(prof_tmp, src, src_stride, mx, my);
-        if (!weight_flag)
-            fc->vvcdsp.inter.apply_prof_uni(dst, dst_stride, prof_tmp, diff_mv_x, diff_mv_y);
+    src = affine_src(lc, ref, bounds, src, &stride, x + (mv->x >> 4), y + (mv->y >> 4), w, h, 0);
+    if (pu->cb_prof_flag[lx]) {
+        luma_prof_fetch(p, prof_tmp, src, stride, hf, vf, idx, mx, my);
+        if (weighted)
+            p->apply_prof_uni_w(dst, dst_stride, prof_tmp, pu->diff_mv_x[lx], pu->diff_mv_y[lx],
+                denom, weight, offset);
         else
-            fc->vvcdsp.inter.apply_prof_uni_w(dst, dst_stride, prof_tmp, diff_mv_x, diff_mv_y, denom, wx, ox);
+            p->apply_prof_uni(dst, dst_stride, prof_tmp, pu->diff_mv_x[lx], pu->diff_mv_y[lx]);
+    } else if (weighted) {
+        p->put_uni_w[LUMA][idx][!!my][!!mx](dst, dst_stride, src, stride, h, denom, weight, offset, hf, vf, w);
     } else {
-        if (!weight_flag)
-            fc->vvcdsp.inter.put_uni[LUMA][idx][!!my][!!mx](dst, dst_stride, src, src_stride, block_h, hf, vf, block_w);
-        else
-            fc->vvcdsp.inter.put_uni_w[LUMA][idx][!!my][!!mx](dst, dst_stride, src, src_stride, block_h, denom, wx, ox, hf, vf, block_w);
+        p->put_uni[LUMA][idx][!!my][!!mx](dst, dst_stride, src, stride, h, hf, vf, w);
     }
 }
 
-static void luma_prof(VVCLocalContext *lc, int16_t *dst, const VVCFrame *ref,
-    const Mv *mv , const int x_off, const int y_off, const int block_w, const int block_h, const int lx)
+static av_always_inline void luma_prof(VVCLocalContext *lc, int16_t *dst, int16_t *prof_tmp,
+    const VVCFrame *ref, const Mv *mv, const VVCRect *bounds, const uint8_t *src, ptrdiff_t stride,
+    int x, int y, int w, int h, int idx, int lx)
 {
-    const VVCFrameContext *fc = lc->fc;
-    const PredictionUnit *pu  = &lc->cu->pu;
-    const int mx              = mv->x & 0xf;
-    const int my              = mv->y & 0xf;
-    const int ox              = x_off + (mv->x >> 4);
-    const int oy              = y_off + (mv->y >> 4);
-    const int idx             = av_log2(block_w) - 1;
-    const int is_chroma       = 0;
-    int16_t *prof_tmp         = lc->pred.prof_tmp + PROF_TEMP_OFFSET * HIGHBD_MULTIPLIER(fc->ps.sps->bit_depth);
-    ptrdiff_t src_stride      = ref->frame->linesize[LUMA];
-    const uint8_t *src        = ref->frame->data[LUMA];
-    const int8_t *hf          = ff_vvc_inter_luma_filters[VVC_INTER_LUMA_FILTER_TYPE_AFFINE][mx];
-    const int8_t *vf          = ff_vvc_inter_luma_filters[VVC_INTER_LUMA_FILTER_TYPE_AFFINE][my];
-    const int wrap_enabled    = fc->ps.pps->r->pps_ref_wraparound_enabled_flag;
+    const VVCInterDSPContext *p = &lc->fc->vvcdsp.inter;
+    const PredictionUnit *pu    = &lc->cu->pu;
+    const int mx                = mv->x & 0xf;
+    const int my                = mv->y & 0xf;
+    const int8_t *hf            = ff_vvc_inter_luma_filters[VVC_INTER_LUMA_FILTER_TYPE_AFFINE][mx];
+    const int8_t *vf            = ff_vvc_inter_luma_filters[VVC_INTER_LUMA_FILTER_TYPE_AFFINE][my];
 
-    MC_EMULATED_EDGE(lc->pred.edge_emu_buffer, &src, &src_stride, ox, oy);
-    if (!pu->cb_prof_flag[lx]) {
-        fc->vvcdsp.inter.put[LUMA][idx][!!my][!!mx](dst, src, src_stride, block_h, hf, vf, block_w);
+    src = affine_src(lc, ref, bounds, src, &stride, x + (mv->x >> 4), y + (mv->y >> 4), w, h, 0);
+    if (pu->cb_prof_flag[lx]) {
+        luma_prof_fetch(p, prof_tmp, src, stride, hf, vf, idx, mx, my);
+        p->apply_prof(dst, prof_tmp, pu->diff_mv_x[lx], pu->diff_mv_y[lx]);
     } else {
-        fc->vvcdsp.inter.put[LUMA][idx][!!my][!!mx](prof_tmp, src, src_stride, AFFINE_MIN_BLOCK_SIZE, hf, vf, AFFINE_MIN_BLOCK_SIZE);
-        fc->vvcdsp.inter.fetch_samples(prof_tmp, src, src_stride, mx, my);
-        fc->vvcdsp.inter.apply_prof(dst, prof_tmp, pu->diff_mv_x[lx], pu->diff_mv_y[lx]);
+        p->put[LUMA][idx][!!my][!!mx](dst, src, stride, h, hf, vf, w);
     }
 }
 
-static void luma_prof_bi(VVCLocalContext *lc, uint8_t *dst, const ptrdiff_t dst_stride,
-    const VVCRefPic *ref0, const VVCRefPic *ref1, const MvField *mvf, const int x_off, const int y_off,
-    const int block_w, const int block_h)
+static av_always_inline void luma_prof_bi(VVCLocalContext *lc, uint8_t *dst, ptrdiff_t dst_stride,
+    int16_t *const tmp[2], int16_t *prof_tmp, VVCRefPic *const refp[2], const MvField *mvf,
+    const VVCRect bounds[2], const uint8_t *const src[2], const ptrdiff_t stride[2],
+    int x, int y, int w, int h, int idx, int weighted, int denom, int w0, int w1, int offset)
 {
-    const VVCRefPic *refps[]  = { ref0, ref1 };
-    int16_t *tmp[]            = { lc->pred.tmp, lc->pred.tmp1 };
+    for (int lx = L0; lx <= L1; lx++) {
+        const VVCRefPic *ref = refp[lx];
+        const Mv *mv        = &mvf->mv[lx];
 
-    for (int i = L0; i <= L1; i++) {
-        const VVCRefPic *refp = refps[i];
-        const Mv *mv          = mvf->mv + i;
-
-        if (refp->is_scaled)
-            mc_scaled(lc, tmp[i], refp, mv, x_off, y_off, block_w, block_h, LUMA);
+        if (ref->is_scaled)
+            mc_scaled(lc, tmp[lx], ref, mv, x, y, w, h, LUMA);
         else
-            luma_prof(lc, tmp[i], refp->ref, mv, x_off, y_off, block_w, block_h, i);
+            luma_prof(lc, tmp[lx], prof_tmp, ref->ref, mv, &bounds[lx], src[lx], stride[lx],
+                x, y, w, h, idx, lx);
     }
 
-    apply_averaging(dst, dst_stride, tmp[L0], tmp[L1], block_w, block_h, lc, mvf, LUMA, 0);
+    affine_average(&lc->fc->vvcdsp.inter, dst, dst_stride, tmp, w, h, weighted, denom, w0, w1, offset);
 }
 
 static int pred_get_refs(const VVCLocalContext *lc, VVCRefPic *refp[2], const MvField *mv)
@@ -945,54 +968,155 @@ static void derive_affine_mvc(MvField *mvc, const VVCFrameContext *fc, const MvF
     ff_vvc_round_mv(mvc->mv + 1, 0, 1);
 }
 
+static void pred_affine_plane(VVCLocalContext *lc, VVCRefPic *const refp[2],
+    const MvField *first, int c_idx, int sbw, int sbh)
+{
+    const VVCFrameContext *fc       = lc->fc;
+    const CodingUnit *cu            = lc->cu;
+    const PredictionUnit *pu        = &cu->pu;
+    const MotionInfo *mi            = &pu->mi;
+    const VVCSPS *sps               = fc->ps.sps;
+    const VVCInterDSPContext *inter = &fc->vvcdsp.inter;
+    const int is_chroma             = !!c_idx;
+    const int hs                    = sps->hshift[c_idx];
+    const int vs                    = sps->vshift[c_idx];
+    const int mv_shift_x            = 4 + hs;
+    const int mv_shift_y            = 4 + vs;
+    const int mask_x                = (1 << mv_shift_x) - 1;
+    const int mask_y                = (1 << mv_shift_y) - 1;
+    const int idx                   = av_log2(sbw) - 1;
+    const int before                = is_chroma ? CHROMA_EXTRA_BEFORE : LUMA_EXTRA_BEFORE;
+    const int after                 = is_chroma ? CHROMA_EXTRA_AFTER  : LUMA_EXTRA_AFTER;
+    const int subpic_idx            = lc->sc->sh.r->curr_subpic_idx;
+    const int pixel_size            = 1 << sps->pixel_shift;
+    const int is_bi                 = first->pred_flag == PF_BI;
+    const int first_lx              = is_bi ? L0 : first->pred_flag - PF_L0;
+    const int last_lx               = is_bi ? L1 : first_lx;
+    const ptrdiff_t dst_stride      = fc->frame->linesize[c_idx];
+    uint8_t *const dst_base         = fc->frame->data[c_idx];
+    const int mv_stride             = fc->ps.pps->min_pu_width;
+    int16_t *const tmp[]            = { lc->pred.tmp, lc->pred.tmp1 };
+    int16_t *const prof_tmp         = (is_bi ? lc->pred.prof_tmp : tmp[0]) +
+        PROF_TEMP_OFFSET * HIGHBD_MULTIPLIER(sps->bit_depth);
+    const uint8_t *src_base[2];
+    ptrdiff_t src_stride[2];
+    VVCRect bounds[2];
+    int denom = 0, w0 = 0, w1 = 0, offset = 0;
+    const int weighted = is_bi ?
+        derive_weight_bi(&denom, &w0, &w1, &offset, lc, first, c_idx, 0) :
+        derive_weight_uni(&denom, &w0, &offset, lc, first, c_idx);
+
+    for (int lx = first_lx; lx <= last_lx; lx++) {
+        if (!refp[lx]->is_scaled) {
+            const VVCFrame *ref = refp[lx]->ref;
+            src_base[lx]   = ref->frame->data[c_idx];
+            src_stride[lx] = ref->frame->linesize[c_idx];
+
+            subpic_get_rect(&bounds[lx], ref, subpic_idx, is_chroma);
+            bounds[lx].l += before;
+            bounds[lx].t += before;
+            bounds[lx].r -= sbw + after;
+            bounds[lx].b -= sbh + after;
+        }
+    }
+
+    for (int sby = 0; sby < mi->num_sb_y; sby += 1 << vs) {
+        const int y0       = cu->y0 + sby * sbh;
+        const int y        = y0 >> vs;
+        const MvField *row = fc->tab.mvf + (ptrdiff_t)(y0 >> MIN_PU_LOG2) * mv_stride;
+
+        for (int sbx = 0; sbx < mi->num_sb_x; sbx += 1 << hs) {
+            const int x0       = cu->x0 + sbx * sbw;
+            const int x        = x0 >> hs;
+            const MvField *mvf = row + (x0 >> MIN_PU_LOG2);
+            uint8_t *dst       = dst_base + y * dst_stride + x * pixel_size;
+            MvField mvc;
+
+            if (!is_chroma) {
+                if (is_bi) {
+                    luma_prof_bi(lc, dst, dst_stride, tmp, prof_tmp, refp, mvf, bounds, src_base, src_stride,
+                        x, y, sbw, sbh, idx, weighted, denom, w0, w1, offset);
+                } else if (refp[first_lx]->is_scaled) {
+                    mc_uni_scaled(lc, dst, dst_stride, refp[first_lx], mvf, x, y, sbw, sbh, LUMA);
+                } else {
+                    luma_prof_uni(lc, dst, dst_stride, prof_tmp, refp[first_lx]->ref, &mvf->mv[first_lx],
+                        &bounds[first_lx], src_base[first_lx], src_stride[first_lx],
+                        x, y, sbw, sbh, idx, first_lx, weighted, denom, w0, offset);
+                }
+                continue;
+            }
+
+            derive_affine_mvc(&mvc, fc, mvf, x0, y0, sbw, sbh);
+
+            for (int lx = first_lx; lx <= last_lx; lx++) {
+                const Mv *mv       = &mvc.mv[lx];
+                const int mx       = ((unsigned)mv->x & mask_x) << (1 - hs);
+                const int my       = ((unsigned)mv->y & mask_y) << (1 - vs);
+                const int ox       = x + (mv->x >> mv_shift_x);
+                const int oy       = y + (mv->y >> mv_shift_y);
+                const int8_t *hf   = ff_vvc_inter_chroma_filters[0][mx];
+                const int8_t *vf   = ff_vvc_inter_chroma_filters[0][my];
+                ptrdiff_t stride   = src_stride[lx];
+                const uint8_t *src = affine_src(lc, refp[lx]->ref, &bounds[lx], src_base[lx], &stride,
+                    ox, oy, sbw, sbh, 1);
+
+                if (is_bi) {
+                    inter->put[CHROMA][idx][!!my][!!mx](tmp[lx], src, stride, sbh, hf, vf, sbw);
+                } else if (weighted) {
+                    inter->put_uni_w[CHROMA][idx][!!my][!!mx](dst, dst_stride, src, stride, sbh,
+                        denom, w0, offset, hf, vf, sbw);
+                } else {
+                    inter->put_uni[CHROMA][idx][!!my][!!mx](dst, dst_stride, src, stride, sbh, hf, vf, sbw);
+                }
+            }
+
+            if (is_bi)
+                affine_average(inter, dst, dst_stride, tmp, sbw, sbh, weighted, denom, w0, w1, offset);
+        }
+    }
+}
+
 static void pred_affine_blk(VVCLocalContext *lc)
 {
     const VVCFrameContext *fc = lc->fc;
     const CodingUnit *cu      = lc->cu;
     const PredictionUnit *pu  = &cu->pu;
     const MotionInfo *mi      = &pu->mi;
-    const int x0              = cu->x0;
-    const int y0              = cu->y0;
+    const VVCSPS *sps         = fc->ps.sps;
     const int sbw             = cu->cb_width / mi->num_sb_x;
     const int sbh             = cu->cb_height / mi->num_sb_y;
-    const int hs              = fc->ps.sps->hshift[1];
-    const int vs              = fc->ps.sps->vshift[1];
-    const int dst_stride      = fc->frame->linesize[LUMA];
+    MvField first             = *ff_vvc_get_mvf(fc, cu->x0, cu->y0);
+    VVCRefPic *refp[2]        = { NULL };
 
-    for (int sby = 0; sby < mi->num_sb_y; sby++) {
-        for (int sbx = 0; sbx < mi->num_sb_x; sbx++) {
-            const int x = x0 + sbx * sbw;
-            const int y = y0 + sby * sbh;
+    if (pred_get_refs(lc, refp, &first) < 0)
+        return;
 
-            uint8_t *dst0 = POS(0, x, y);
-            const MvField *mv = ff_vvc_get_mvf(fc, x, y);
-            VVCRefPic *refp[2];
+    pred_affine_plane(lc, refp, &first, LUMA, sbw, sbh);
 
-            if (pred_get_refs(lc, refp, mv) < 0)
-                return;
+    if (!sps->r->sps_chroma_format_idc)
+        return;
 
-            if (mi->pred_flag != PF_BI) {
-                const int lx = mi->pred_flag - PF_L0;
-                if (refp[lx]->is_scaled) {
-                    mc_uni_scaled(lc, dst0, dst_stride, refp[lx], mv, x, y, sbw, sbh, LUMA);
-                } else {
-                    luma_prof_uni(lc, dst0, dst_stride, refp[lx]->ref,
-                        mv, x, y, sbw, sbh, pu->cb_prof_flag[lx],
-                        pu->diff_mv_x[lx], pu->diff_mv_y[lx]);
-                }
-            } else {
-                luma_prof_bi(lc, dst0, dst_stride, refp[L0], refp[L1], mv, x, y, sbw, sbh);
+    if (cu->ciip_flag || pu->dmvr_flag ||
+        ((first.pred_flag & PF_L0) && refp[L0]->is_scaled) ||
+        ((first.pred_flag & PF_L1) && refp[L1]->is_scaled)) {
+        const int hs = sps->hshift[CB];
+        const int vs = sps->vshift[CB];
+
+        for (int sby = 0; sby < mi->num_sb_y; sby += 1 << vs) {
+            for (int sbx = 0; sbx < mi->num_sb_x; sbx += 1 << hs) {
+                const int x       = cu->x0 + sbx * sbw;
+                const int y       = cu->y0 + sby * sbh;
+                const MvField *mv = ff_vvc_get_mvf(fc, x, y);
+                MvField mvc;
+
+                derive_affine_mvc(&mvc, fc, mv, x, y, sbw, sbh);
+                mvc.pred_flag = first.pred_flag;
+                pred_regular(lc, &mvc, NULL, x, y, sbw << hs, sbh << vs, 0, CB);
             }
-            if (fc->ps.sps->r->sps_chroma_format_idc) {
-                if (!av_zero_extend(sby, vs) && !av_zero_extend(sbx, hs)) {
-                    MvField mvc;
-
-                    derive_affine_mvc(&mvc, fc, mv, x, y, sbw, sbh);
-                    pred_regular(lc, &mvc, NULL, x, y, sbw << hs, sbh << vs, 0, CB);
-                }
-            }
-
         }
+    } else {
+        for (int c_idx = CB; c_idx <= CR; c_idx++)
+            pred_affine_plane(lc, refp, &first, c_idx, sbw, sbh);
     }
 }
 
