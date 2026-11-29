@@ -338,7 +338,7 @@ typedef struct CodingUnit {
 
     int8_t qp[4];                                   ///< QpY, Qp′Cb, Qp′Cr, Qp′CbCr
 
-    Palette plt[VVC_MAX_SAMPLE_ARRAYS];
+    Palette *plt;                                  ///< allocated only for palette-coded CUs
 
     PredictionUnit pu;
 

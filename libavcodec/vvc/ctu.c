@@ -22,6 +22,7 @@
 
 #include "libavutil/error.h"
 #include "libavutil/intreadwrite.h"
+#include "libavutil/mem.h"
 #include "libavutil/refstruct.h"
 
 #include "cabac.h"
@@ -1904,7 +1905,12 @@ static TransformUnit* palette_add_tu(VVCLocalContext *lc, const int start, const
             set_tb_size(lc->fc, tb);
     }
 
-    for (int i = 0; i < FF_ARRAY_ELEMS(cu->plt); i++)
+    if (!cu->plt) {
+        cu->plt = av_calloc(VVC_MAX_SAMPLE_ARRAYS, sizeof(*cu->plt));
+        if (!cu->plt)
+            return NULL;
+    }
+    for (int i = 0; i < VVC_MAX_SAMPLE_ARRAYS; i++)
         cu->plt[i].size = 0;
 
     return tu;
@@ -3012,6 +3018,8 @@ void ff_vvc_ctu_free_cus(CodingUnit **cus)
         }
         cu->tus.tail = NULL;
 
+        if (cu->plt)
+            av_freep(&cu->plt);
         av_refstruct_unref(&cu);
     }
 }
