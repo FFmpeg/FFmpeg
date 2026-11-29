@@ -3715,7 +3715,10 @@ static int mov_write_stbl_tag(AVFormatContext *s, AVIOContext *pb, MOVMuxContext
         ff_mov_cenc_write_stbl_atoms(&track->cenc, pb, 0);
     }
     if (track->par->codec_id == AV_CODEC_ID_OPUS || track->par->codec_id == AV_CODEC_ID_AAC) {
-        mov_preroll_write_stbl_atoms(pb, track);
+        ret = mov_preroll_write_stbl_atoms(pb, track);
+        /* Preserve the omission of unrepresentable roll groups. */
+        if (ret < 0 && ret != AVERROR_INVALIDDATA)
+            return ret;
     }
     return update_size(pb, pos);
 }
@@ -4699,6 +4702,13 @@ static int mov_write_track_kinds(AVIOContext *pb, AVStream *st)
     return 0;
 }
 
+/* Like avio_get_dyn_buf(), but return the error of a failed write. */
+static int mov_get_dyn_buf(AVIOContext *pb, uint8_t **buf)
+{
+    int size = avio_get_dyn_buf(pb, buf);
+    return pb && pb->error < 0 ? pb->error : size;
+}
+
 static int mov_write_track_udta_tag(AVIOContext *pb, MOVMuxContext *mov,
                                     AVStream *st)
 {
@@ -4721,11 +4731,12 @@ static int mov_write_track_udta_tag(AVIOContext *pb, MOVMuxContext *mov,
             goto end;
     }
 
-    if ((size = avio_get_dyn_buf(pb_buf, &buf)) > 0) {
+    if ((size = mov_get_dyn_buf(pb_buf, &buf)) > 0) {
         avio_wb32(pb, size + 8);
         ffio_wfourcc(pb, "udta");
         avio_write(pb, buf, size);
     }
+    ret = FFMIN(size, 0);
 end:
     ffio_free_dyn_buf(&pb_buf);
 
@@ -4783,7 +4794,8 @@ static int mov_write_trak_tag(AVFormatContext *s, AVIOContext *pb, MOVMuxContext
             mov_write_tapt_tag(pb, track);
         }
     }
-    mov_write_track_udta_tag(pb, mov, st);
+    if ((ret = mov_write_track_udta_tag(pb, mov, st)) < 0)
+        return ret;
     track->entry = entry_backup;
     track->chunkCount = chunk_backup;
     track->sample_count = sample_count_backup;
@@ -5517,14 +5529,14 @@ static int mov_write_udta_tag(AVIOContext *pb, MOVMuxContext *mov,
     if (s->nb_chapters && !(mov->flags & FF_MOV_FLAG_DISABLE_CHPL))
         mov_write_chpl_tag(pb_buf, s);
 
-    if ((size = avio_get_dyn_buf(pb_buf, &buf)) > 0) {
+    if ((size = mov_get_dyn_buf(pb_buf, &buf)) > 0) {
         avio_wb32(pb, size + 8);
         ffio_wfourcc(pb, "udta");
         avio_write(pb, buf, size);
     }
     ffio_free_dyn_buf(&pb_buf);
 
-    return 0;
+    return FFMIN(size, 0);
 }
 
 static void mov_write_psp_udta_tag(AVIOContext *pb,
@@ -5850,8 +5862,11 @@ static int mov_write_moov_tag(AVIOContext *pb, MOVMuxContext *mov,
 
     if (mov->mode == MODE_PSP)
         mov_write_uuidusmt_tag(pb, s);
-    else if (mov->mode != MODE_AVIF)
-        mov_write_udta_tag(pb, mov, s);
+    else if (mov->mode != MODE_AVIF) {
+        int ret = mov_write_udta_tag(pb, mov, s);
+        if (ret < 0)
+            return ret;
+    }
     for (i = 0; i < mov->nb_streams; i++)
         mov_write_pssh_tag(pb, mov->tracks[i].st);
 
@@ -6513,8 +6528,9 @@ static int mov_write_moof_tag(AVIOContext *pb, MOVMuxContext *mov, int tracks,
     if (moof_size < 0)
         return moof_size;
 
-    if (mov_has_local_sidx(mov))
-        mov_write_sidx_tags(pb, mov, tracks, moof_size + 8 + mdat_size);
+    if (mov_has_local_sidx(mov) &&
+        (ret = mov_write_sidx_tags(pb, mov, tracks, moof_size + 8 + mdat_size)) < 0)
+        return ret;
 
     if (mov->write_prft > MOV_PRFT_NONE && mov->write_prft < MOV_PRFT_NB)
         mov_write_prft_tag(pb, mov, tracks);
@@ -6588,8 +6604,11 @@ static int mov_write_mfra_tag(AVIOContext *pb, MOVMuxContext *mov)
 done_mfra:
 
     sz  = update_size(mfra_pb, 0);
-    ret = avio_get_dyn_buf(mfra_pb, &buf);
-    avio_write(pb, buf, ret);
+    ret = mov_get_dyn_buf(mfra_pb, &buf);
+    if (ret < 0)
+        sz = ret;
+    else
+        avio_write(pb, buf, ret);
     ffio_free_dyn_buf(&mfra_pb);
 
     return sz;
@@ -7000,7 +7019,9 @@ static int mov_flush_fragment_interleaving(AVFormatContext *s, MOVTrack *track)
         if ((ret = avio_open_dyn_buf(&mov->mdat_buf)) < 0)
             return ret;
     }
-    buf_size = avio_get_dyn_buf(track->mdat_buf, &buf);
+    buf_size = mov_get_dyn_buf(track->mdat_buf, &buf);
+    if (buf_size < 0)
+        return buf_size;
 
     offset = avio_tell(mov->mdat_buf);
     avio_write(mov->mdat_buf, buf, buf_size);
@@ -7176,7 +7197,7 @@ static void mov_shift_leading_pictures(MOVTrack *track)
     track->flags |= MOV_TRACK_CTTS;
 }
 
-static int mov_flush_fragment(AVFormatContext *s, int force)
+static int mov_flush_fragment_internal(AVFormatContext *s, int force)
 {
     MOVMuxContext *mov = s->priv_data;
     int i, first_track = -1;
@@ -7264,9 +7285,14 @@ static int mov_flush_fragment(AVFormatContext *s, int force)
             for (i = 0; i < mov->nb_tracks; i++)
                 mov_shift_leading_pictures(&mov->tracks[i]);
 
-        moov_size = get_moov_size(s);
-        for (i = 0; i < mov->nb_tracks; i++)
-            mov->tracks[i].data_offset = pos + moov_size + 8;
+        /* An empty moov has no initial chunk offsets to calculate. */
+        if (!(mov->flags & FF_MOV_FLAG_EMPTY_MOOV)) {
+            moov_size = get_moov_size(s);
+            if (moov_size < 0)
+                return moov_size;
+            for (i = 0; i < mov->nb_tracks; i++)
+                mov->tracks[i].data_offset = pos + moov_size + 8;
+        }
 
         avio_write_marker(s->pb, AV_NOPTS_VALUE, AVIO_DATA_MARKER_HEADER);
         if (mov->flags & FF_MOV_FLAG_DELAY_MOOV &&
@@ -7286,7 +7312,9 @@ static int mov_flush_fragment(AVFormatContext *s, int force)
         }
 
         if (mov->mdat_buf) {
-            buf_size = avio_get_dyn_buf(mov->mdat_buf, &buf);
+            buf_size = mov_get_dyn_buf(mov->mdat_buf, &buf);
+            if (buf_size < 0)
+                return buf_size;
             avio_wb32(s->pb, buf_size + 8);
             ffio_wfourcc(s->pb, "mdat");
             avio_write(s->pb, buf, buf_size);
@@ -7299,7 +7327,8 @@ static int mov_flush_fragment(AVFormatContext *s, int force)
         mov->moov_written = 1;
         mov->mdat_size = 0;
         for (i = 0; i < mov->nb_tracks; i++)
-            mov_finish_fragment(mov, &mov->tracks[i], 0);
+            if ((ret = mov_finish_fragment(mov, &mov->tracks[i], 0)) < 0)
+                return ret;
         avio_write_marker(s->pb, AV_NOPTS_VALUE, AVIO_DATA_MARKER_FLUSH_POINT);
         return 0;
     }
@@ -7366,7 +7395,8 @@ static int mov_flush_fragment(AVFormatContext *s, int force)
         if (write_moof) {
             avio_write_marker(s->pb, AV_NOPTS_VALUE, AVIO_DATA_MARKER_FLUSH_POINT);
 
-            mov_write_moof_tag(s->pb, mov, moof_tracks, mdat_size);
+            if ((ret = mov_write_moof_tag(s->pb, mov, moof_tracks, mdat_size)) < 0)
+                return ret;
             mov->fragments++;
 
             avio_wb32(s->pb, mdat_size + 8);
@@ -7374,17 +7404,22 @@ static int mov_flush_fragment(AVFormatContext *s, int force)
             mdat_start = avio_tell(s->pb);
         }
 
-        mov_finish_fragment(mov, &mov->tracks[i], mdat_start);
+        if ((ret = mov_finish_fragment(mov, track, mdat_start)) < 0)
+            return ret;
         if (!mov->frag_interleave) {
             if (!track->mdat_buf)
                 continue;
-            buf_size = avio_get_dyn_buf(track->mdat_buf, &buf);
+            buf_size = mov_get_dyn_buf(track->mdat_buf, &buf);
+            if (buf_size < 0)
+                return buf_size;
             avio_write(s->pb, buf, buf_size);
             ffio_reset_dyn_buf(track->mdat_buf);
         } else {
             if (!mov->mdat_buf)
                 continue;
-            buf_size = avio_get_dyn_buf(mov->mdat_buf, &buf);
+            buf_size = mov_get_dyn_buf(mov->mdat_buf, &buf);
+            if (buf_size < 0)
+                return buf_size;
             avio_write(s->pb, buf, buf_size);
             ffio_reset_dyn_buf(mov->mdat_buf);
         }
@@ -7394,6 +7429,18 @@ static int mov_flush_fragment(AVFormatContext *s, int force)
 
     avio_write_marker(s->pb, AV_NOPTS_VALUE, AVIO_DATA_MARKER_FLUSH_POINT);
     return 0;
+}
+
+/* A failed flush may have written part of a box or consumed samples, so the
+ * file cannot be finished; return the same error from then on. */
+static int mov_flush_fragment(AVFormatContext *s, int force)
+{
+    MOVMuxContext *mov = s->priv_data;
+    int ret = mov->flush_error;
+
+    if (!ret && (ret = mov_flush_fragment_internal(s, force)) < 0)
+        mov->flush_error = ret;
+    return ret;
 }
 
 static int mov_auto_flush_fragment(AVFormatContext *s, int force)
@@ -8271,7 +8318,8 @@ static int mov_write_single_packet(AVFormatContext *s, AVPacket *pkt)
                     trk->elst_end_pts = trk->end_pts;
                 trk->end_reliable = 1;
             }
-            mov_auto_flush_fragment(s, 0);
+            if ((ret = mov_auto_flush_fragment(s, 0)) < 0)
+                return ret;
             /* The flush may have lowered the shift for leading pictures. */
             if (dts_shift != AV_NOPTS_VALUE)
                 pkt->dts += trk->dts_shift - dts_shift;
@@ -8382,6 +8430,9 @@ static int mov_write_packet(AVFormatContext *s, AVPacket *pkt)
 {
     MOVMuxContext *mov = s->priv_data;
     MOVTrack *trk;
+
+    if (mov->flush_error)
+        return mov->flush_error;
 
     if (!pkt) {
         int ret = mov_flush_fragment(s, 1);
@@ -8776,7 +8827,7 @@ static void mov_free(AVFormatContext *s)
             av_packet_free(&info->pkt);
             av_freep(&track->eac3_priv);
         }
-        for (int j = 0; j < track->stsd_count; j++)
+        for (int j = 0; track->extradata && j < track->stsd_count; j++)
             av_freep(&track->extradata[j]);
         av_freep(&track->extradata);
         av_freep(&track->extradata_size);
@@ -9781,27 +9832,28 @@ static int mov_write_header(AVFormatContext *s)
 
 static int get_moov_size(AVFormatContext *s)
 {
-    int ret;
+    int ret, size;
     AVIOContext *moov_buf;
     MOVMuxContext *mov = s->priv_data;
 
     if ((ret = ffio_open_null_buf(&moov_buf)) < 0)
         return ret;
-    if ((ret = mov_write_moov_tag(moov_buf, mov, s)) < 0)
-        return ret;
-    return ffio_close_null_buf(moov_buf);
+    ret = mov_write_moov_tag(moov_buf, mov, s);
+    size = ffio_close_null_buf(moov_buf);
+    return ret < 0 ? ret : size;
 }
 
 static int get_sidx_size(AVFormatContext *s)
 {
-    int ret;
+    int ret, size;
     AVIOContext *buf;
     MOVMuxContext *mov = s->priv_data;
 
     if ((ret = ffio_open_null_buf(&buf)) < 0)
         return ret;
-    mov_write_sidx_tags(buf, mov, -1, 0);
-    return ffio_close_null_buf(buf);
+    ret = mov_write_sidx_tags(buf, mov, -1, 0);
+    size = ffio_close_null_buf(buf);
+    return ret < 0 ? ret : size;
 }
 
 /*
@@ -9895,6 +9947,9 @@ static int mov_write_trailer(AVFormatContext *s)
     int i;
     int64_t moov_pos;
 
+    if (mov->flush_error)
+        return mov->flush_error;
+
     /*
      * Before actually writing the trailer, make sure that there are no
      * dangling subtitles, that need a terminating sample.
@@ -9903,7 +9958,8 @@ static int mov_write_trailer(AVFormatContext *s)
         MOVTrack *trk = &mov->tracks[i];
         if (trk->par->codec_id == AV_CODEC_ID_MOV_TEXT &&
             !trk->last_sample_is_subtitle_end) {
-            mov_write_subtitle_end_packet(s, i, trk->track_duration);
+            if ((res = mov_write_subtitle_end_packet(s, i, trk->track_duration)) < 0)
+                return res;
             trk->last_sample_is_subtitle_end = 1;
         }
     }
@@ -9948,7 +10004,8 @@ static int mov_write_trailer(AVFormatContext *s)
     if (!(mov->flags & FF_MOV_FLAG_FRAGMENT) ||
         mov->flags & FF_MOV_FLAG_HYBRID_FRAGMENTED) {
         if (mov->flags & FF_MOV_FLAG_HYBRID_FRAGMENTED) {
-            mov_auto_flush_fragment(s, 1);
+            if ((res = mov_auto_flush_fragment(s, 1)) < 0)
+                return res;
             mov->mdat_size = avio_tell(pb) - mov->mdat_pos - 8;
             for (i = 0; i < mov->nb_tracks; i++) {
                 MOVTrack *track = &mov->tracks[i];
@@ -10008,7 +10065,8 @@ static int mov_write_trailer(AVFormatContext *s)
 
         res = 0;
     } else {
-        mov_auto_flush_fragment(s, 1);
+        if ((res = mov_auto_flush_fragment(s, 1)) < 0)
+            return res;
         for (i = 0; i < mov->nb_tracks; i++)
            mov->tracks[i].data_offset = 0;
         if (mov->flags & FF_MOV_FLAG_GLOBAL_SIDX) {
@@ -10019,7 +10077,8 @@ static int mov_write_trailer(AVFormatContext *s)
                 return res;
             end = avio_tell(pb);
             avio_seek(pb, mov->reserved_header_pos, SEEK_SET);
-            mov_write_sidx_tags(pb, mov, -1, 0);
+            if ((res = mov_write_sidx_tags(pb, mov, -1, 0)) < 0)
+                return res;
             avio_seek(pb, end, SEEK_SET);
         }
         if (!(mov->flags & FF_MOV_FLAG_SKIP_TRAILER)) {
@@ -10055,7 +10114,7 @@ static int avif_write_trailer(AVFormatContext *s)
     MOVMuxContext *mov = s->priv_data;
     int64_t pos_backup, extent_offsets[2];
     uint8_t *buf;
-    int buf_size, moov_size;
+    int buf_size;
 
     if (mov->moov_written) return 0;
 
@@ -10074,17 +10133,20 @@ static int avif_write_trailer(AVFormatContext *s)
     mov_write_identification(pb, s);
     mov_write_meta_tag(pb, mov, s);
 
-    moov_size = get_moov_size(s);
-    for (int i = 0; i < mov->nb_tracks; i++)
-        mov->tracks[i].data_offset = avio_tell(pb) + moov_size + 8;
-
     if (mov->is_animated_avif) {
-        int ret;
+        int ret, moov_size = get_moov_size(s);
+        if (moov_size < 0)
+            return moov_size;
+        for (int i = 0; i < mov->nb_tracks; i++)
+            mov->tracks[i].data_offset = avio_tell(pb) + moov_size + 8;
+
         if ((ret = mov_write_moov_tag(pb, mov, s)) < 0)
             return ret;
     }
 
-    buf_size = avio_get_dyn_buf(mov->mdat_buf, &buf);
+    buf_size = mov_get_dyn_buf(mov->mdat_buf, &buf);
+    if (buf_size < 0)
+        return buf_size;
     avio_wb32(pb, buf_size + 8);
     ffio_wfourcc(pb, "mdat");
 
