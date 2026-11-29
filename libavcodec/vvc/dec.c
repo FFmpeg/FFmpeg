@@ -369,6 +369,8 @@ static int pic_arrays_init(VVCContext *s, VVCFrameContext *fc)
     const VVCPPS *pps            = fc->ps.pps;
     const int ctu_count          = pps->ctb_count;
     const int pic_size_in_min_pu = pps->min_pu_width * pps->min_pu_height;
+    const int pic_size_in_col_mvf = AV_CEIL_RSHIFT(pps->width, COL_MVF_LOG2) *
+                                    AV_CEIL_RSHIFT(pps->height, COL_MVF_LOG2);
 
     free_cus(fc);
 
@@ -387,10 +389,10 @@ static int pic_arrays_init(VVCContext *s, VVCFrameContext *fc)
             goto fail;
     }
 
-    if (fc->tab.sz.pic_size_in_min_pu != pic_size_in_min_pu) {
+    if (fc->tab.sz.pic_size_in_col_mvf != pic_size_in_col_mvf) {
         av_refstruct_pool_uninit(&fc->tab_dmvr_mvf_pool);
         fc->tab_dmvr_mvf_pool = av_refstruct_pool_alloc(
-            pic_size_in_min_pu * sizeof(MvField), AV_REFSTRUCT_POOL_FLAG_ZERO_EVERY_TIME);
+            pic_size_in_col_mvf * sizeof(MvField), AV_REFSTRUCT_POOL_FLAG_ZERO_EVERY_TIME);
         if (!fc->tab_dmvr_mvf_pool)
             goto fail;
     }
@@ -399,6 +401,7 @@ static int pic_arrays_init(VVCContext *s, VVCFrameContext *fc)
     fc->tab.sz.ctu_size           = 1 << sps->ctb_log2_size_y << sps->ctb_log2_size_y;
     fc->tab.sz.pic_size_in_min_cb = pps->min_cb_width * pps->min_cb_height;
     fc->tab.sz.pic_size_in_min_pu = pic_size_in_min_pu;
+    fc->tab.sz.pic_size_in_col_mvf = pic_size_in_col_mvf;
     fc->tab.sz.pic_size_in_min_tu = pps->min_tu_width * pps->min_tu_height;
     fc->tab.sz.width              = pps->width;
     fc->tab.sz.height             = pps->height;

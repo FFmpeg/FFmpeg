@@ -870,15 +870,14 @@ static void dmvr_mv_refine(VVCLocalContext *lc, MvField *mvf, MvField *orig_mv, 
 
 static void set_dmvr_info(VVCFrameContext *fc, const int x0, const int y0,
     const int width, const int height, const MvField *mvf)
-
 {
-    const VVCPPS *pps = fc->ps.pps;
+    const int stride = AV_CEIL_RSHIFT(fc->ps.pps->width, COL_MVF_LOG2);
+    const int x1 = AV_CEIL_RSHIFT(x0 + width, COL_MVF_LOG2);
+    const int y1 = AV_CEIL_RSHIFT(y0 + height, COL_MVF_LOG2);
 
-    for (int y = y0; y < y0 + height; y += MIN_PU_SIZE) {
-        for (int x = x0; x < x0 + width; x += MIN_PU_SIZE) {
-            const int idx = pps->min_pu_width * (y >> MIN_PU_LOG2) + (x >> MIN_PU_LOG2);
-            fc->ref->tab_dmvr_mvf[idx] = *mvf;
-        }
+    for (int y = AV_CEIL_RSHIFT(y0, COL_MVF_LOG2); y < y1; y++) {
+        for (int x = AV_CEIL_RSHIFT(x0, COL_MVF_LOG2); x < x1; x++)
+            fc->ref->tab_dmvr_mvf[y * stride + x] = *mvf;
     }
 }
 

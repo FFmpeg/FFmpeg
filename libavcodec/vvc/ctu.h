@@ -42,6 +42,9 @@
 
 #define MIN_PU_SIZE             4
 
+#define COL_MVF_LOG2            3
+#define COL_MVF_SIZE            (1 << COL_MVF_LOG2)
+
 #define MAX_TB_SIZE             64
 #define MIN_TU_SIZE             4
 #define MAX_TUS_IN_CU           64

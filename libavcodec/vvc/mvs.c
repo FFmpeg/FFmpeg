@@ -186,6 +186,9 @@ static int derive_temporal_colocated_mvs(const VVCLocalContext *lc, MvField temp
 #define TAB_MVF(x, y)                                                   \
     tab_mvf[((y) >> MIN_PU_LOG2) * min_pu_width + ((x) >> MIN_PU_LOG2)]
 
+#define TAB_COL_MVF(x, y) \
+    tab_mvf[((y) >> COL_MVF_LOG2) * col_stride + ((x) >> COL_MVF_LOG2)]
+
 #define TAB_MVF_PU(v)                                                   \
     TAB_MVF(x ## v, y ## v)
 
@@ -208,7 +211,7 @@ static int temporal_luma_motion_vector(const VVCLocalContext *lc,
     const CodingUnit *cu      = lc->cu;
     const int subpic_idx      = lc->sc->sh.r->curr_subpic_idx;
     int x, y, x_end, y_end, colPic, availableFlagLXCol = 0;
-    int min_pu_width = fc->ps.pps->min_pu_width;
+    const int col_stride = AV_CEIL_RSHIFT(fc->ps.pps->width, COL_MVF_LOG2);
     VVCFrame *ref = fc->ref->collocated_ref;
     MvField *tab_mvf;
     MvField temp_col;
@@ -236,7 +239,7 @@ static int temporal_luma_motion_vector(const VVCLocalContext *lc,
         x < x_end && y < y_end) {
         x                 &= ~7;
         y                 &= ~7;
-        temp_col           = TAB_MVF(x, y);
+        temp_col           = TAB_COL_MVF(x, y);
         availableFlagLXCol = DERIVE_TEMPORAL_COLOCATED_MVS(sb_flag);
     }
     if (check_center) {
@@ -246,7 +249,7 @@ static int temporal_luma_motion_vector(const VVCLocalContext *lc,
             y                  = cu->y0 + (cu->cb_height >> 1);
             x                 &= ~7;
             y                 &= ~7;
-            temp_col           = TAB_MVF(x, y);
+            temp_col           = TAB_COL_MVF(x, y);
             availableFlagLXCol = DERIVE_TEMPORAL_COLOCATED_MVS(sb_flag);
         }
     }
@@ -272,7 +275,23 @@ void ff_vvc_set_intra_mvf(const VVCLocalContext *lc, const bool dmvr, const Pred
 {
     const VVCFrameContext *fc   = lc->fc;
     const CodingUnit *cu        = lc->cu;
-    MvField *tab_mvf            = dmvr ? fc->ref->tab_dmvr_mvf : fc->tab.mvf;
+    MvField *tab_mvf            = fc->tab.mvf;
+
+    if (dmvr) {
+        const int stride = AV_CEIL_RSHIFT(fc->ps.pps->width, COL_MVF_LOG2);
+        const int x1 = AV_CEIL_RSHIFT(cu->x0 + cu->cb_width, COL_MVF_LOG2);
+        const int y1 = AV_CEIL_RSHIFT(cu->y0 + cu->cb_height, COL_MVF_LOG2);
+
+        for (int y = AV_CEIL_RSHIFT(cu->y0, COL_MVF_LOG2); y < y1; y++) {
+            for (int x = AV_CEIL_RSHIFT(cu->x0, COL_MVF_LOG2); x < x1; x++) {
+                MvField *mv = fc->ref->tab_dmvr_mvf + y * stride + x;
+                mv->pred_flag = pf;
+                mv->ciip_flag = ciip_flag;
+            }
+        }
+        return;
+    }
+
     const int min_pu_width      = fc->ps.pps->min_pu_width;
     const int min_pu_size       = 1 << MIN_PU_LOG2;
     for (int dy = 0; dy < cu->cb_height; dy += min_pu_size) {
@@ -1039,7 +1058,7 @@ static void sb_temproal_luma_motion(const VVCLocalContext *lc,
     const int refIdxLx          = 0;
     const VVCFrameContext *fc   = lc->fc;
     const VVCSH *sh             = &lc->sc->sh;
-    const int min_pu_width      = fc->ps.pps->min_pu_width;
+    const int col_stride = AV_CEIL_RSHIFT(fc->ps.pps->width, COL_MVF_LOG2);
     VVCFrame *ref               = fc->ref->collocated_ref;
     MvField *tab_mvf            = ref->tab_dmvr_mvf;
     int colPic                  = ref->poc;
@@ -1047,7 +1066,7 @@ static void sb_temproal_luma_motion(const VVCLocalContext *lc,
 
     sb_clip_location(lc, x_ctb, y_ctb, temp_mv, &x, &y);
 
-    temp_col    = TAB_MVF(x, y);
+    temp_col    = TAB_COL_MVF(x, y);
     mvLXCol     = mv + 0;
     *pred_flag = DERIVE_TEMPORAL_COLOCATED_MVS(1);
     if (IS_B(sh->r)) {

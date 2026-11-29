@@ -1784,14 +1784,22 @@ static void fill_dmvr_info(const VVCLocalContext *lc)
         ff_vvc_set_intra_mvf(lc, true, cu->pred_mode == MODE_IBC ? PF_IBC : PF_PLT, false);
     } else {
         const VVCPPS *pps = fc->ps.pps;
-        const int w       = cu->cb_width >> MIN_PU_LOG2;
+        const int stride  = AV_CEIL_RSHIFT(pps->width, COL_MVF_LOG2);
+        const int shift   = COL_MVF_LOG2 - MIN_PU_LOG2;
+        const int x0      = AV_CEIL_RSHIFT(cu->x0, COL_MVF_LOG2);
+        const int y0      = AV_CEIL_RSHIFT(cu->y0, COL_MVF_LOG2);
+        const int x1      = AV_CEIL_RSHIFT(cu->x0 + cu->cb_width, COL_MVF_LOG2);
+        const int y1      = AV_CEIL_RSHIFT(cu->y0 + cu->cb_height, COL_MVF_LOG2);
 
-        for (int y = cu->y0 >> MIN_PU_LOG2; y < (cu->y0 + cu->cb_height) >> MIN_PU_LOG2; y++) {
-            const int idx = pps->min_pu_width * y + (cu->x0 >> MIN_PU_LOG2);
-            const MvField *mvf = fc->tab.mvf + idx;
-            MvField *dmvr_mvf  = fc->ref->tab_dmvr_mvf + idx;
+        if (x0 >= x1)
+            return;
 
-            memcpy(dmvr_mvf, mvf, sizeof(MvField) * w);
+        for (int y = y0; y < y1; y++) {
+            const MvField *src = fc->tab.mvf + (y << shift) * pps->min_pu_width + (x0 << shift);
+            MvField *dst       = fc->ref->tab_dmvr_mvf + y * stride + x0;
+
+            for (int x = 0; x < x1 - x0; x++)
+                dst[x] = src[x << shift];
         }
     }
 }
