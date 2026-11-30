@@ -102,7 +102,7 @@ static int get_output_native(void *model, const char *input_name, int input_widt
     int ret = 0;
     NativeModel *native_model = model;
     NativeContext *ctx = &native_model->ctx;
-    TaskItem task;
+    TaskItem task = { 0 };
     DNNExecBaseParams exec_params = {
         .input_name     = input_name,
         .output_names   = &output_name,
