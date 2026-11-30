@@ -46,6 +46,16 @@ fate-ogg-vorbis-ts-seek: CMD = ffprobe_demux -of default -bitexact -select_strea
 FATE_OGG_VORBIS_PROBE-$(call DEMDEC, OGG, VORBIS) += fate-ogg-vorbis-ts-seek-1.5s
 fate-ogg-vorbis-ts-seek-1.5s: CMD = ffprobe_demux -of default -bitexact -select_streams a -read_intervals 1.5%+\#5 -show_packets -show_entries packet=pts,dts,duration,flags -show_entries stream=codec_name,initial_padding $(TARGET_SAMPLES)/ogg-vorbis/tos.ogg
 
+# Move the first overlap 100 samples before zero. A 10 ms page target
+# closes the first audio page after that overlap, before the third packet.
+FATE_OGG_VORBIS_REWIND-$(call DEMDEC, OGG, VORBIS, OGG_MUXER) += fate-ogg-vorbis-start-trim-rewind
+fate-ogg-vorbis-start-trim-rewind: CMD = run_with_temp \
+    "$(FFMPEG) -nostdin -v error -copyts -i $(TARGET_SAMPLES)/ogg-vorbis/tos.ogg \
+     -map 0:a -c copy -frames:a 3 -fflags +bitexact -output_ts_offset -0.002268 \
+     -page_duration 10000 -f ogg -y" \
+    "ffprobe$(PROGSSUF)$(EXESUF) -v error -bitexact -threads 1 -read_intervals %+\#3,0%+\#3 \
+     -show_entries packet=pts:frame=pts,nb_samples -of compact" ogg
+
 # Regression test for files with granule=0 on audio pages
 # See https://trac.ffmpeg.org/ticket/3710
 FATE_OGG_VORBIS_PROBE-$(call DEMDEC, OGG, VORBIS) += fate-ogg-vorbis-bear
@@ -79,8 +89,11 @@ FATE_SAMPLES_FFMPEG += $(FATE_OGG_COPY_VORBIS-yes)
 
 FATE_SAMPLES_FFPROBE += $(FATE_OGG_VORBIS_PROBE-yes)
 
+FATE_SAMPLES_FFMPEG_FFPROBE += $(FATE_OGG_VORBIS_REWIND-yes)
+
 FATE_FFMPEG_FFPROBE += $(FATE_OGG_VORBIS_ENCODE_PROBE-yes)
 
 FATE_FFMPEG += $(FATE_OGG_VORBIS_CHAIN-yes)
 
-fate-ogg-vorbis: $(FATE_OGG_VORBIS-yes) $(FATE_OGG_COPY_VORBIS-yes) $(FATE_OGG_VORBIS_PROBE-yes) $(FATE_OGG_VORBIS_ENCODE_PROBE-yes) $(FATE_OGG_VORBIS_CHAIN-yes)
+fate-ogg-vorbis: $(FATE_OGG_VORBIS-yes) $(FATE_OGG_COPY_VORBIS-yes) $(FATE_OGG_VORBIS_PROBE-yes) $(FATE_OGG_VORBIS_ENCODE_PROBE-yes) $(FATE_OGG_VORBIS_CHAIN-yes) \
+                 $(FATE_OGG_VORBIS_REWIND-yes)
