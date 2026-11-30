@@ -81,6 +81,7 @@ typedef struct FifoContext {
     volatile uint8_t overflow_flag;
 
     atomic_int_least64_t queue_duration;
+    atomic_int skip_timeshift_delay;
     int64_t last_sent_dts;
     int64_t timeshift;
 } FifoContext;
@@ -492,7 +493,8 @@ static void *fifo_consumer_thread(void *data)
             av_log(avf, AV_LOG_INFO, "FIFO queue flushed\n");
 
         if (fifo->timeshift)
-            while (atomic_load_explicit(&fifo->queue_duration, memory_order_relaxed) < fifo->timeshift)
+            while (!atomic_load_explicit(&fifo->skip_timeshift_delay, memory_order_relaxed) &&
+                   atomic_load_explicit(&fifo->queue_duration, memory_order_relaxed) < fifo->timeshift)
                 av_usleep(10000);
 
         ret = av_thread_message_queue_recv(queue, &msg, 0);
@@ -552,6 +554,7 @@ static int fifo_init(AVFormatContext *avf)
         return AVERROR(EINVAL);
     }
     atomic_init(&fifo->queue_duration, 0);
+    atomic_init(&fifo->skip_timeshift_delay, 0);
     fifo->last_sent_dts = AV_NOPTS_VALUE;
 
 #ifdef FIFO_TEST
@@ -670,7 +673,7 @@ static int fifo_write_trailer(AVFormatContext *avf)
             av_usleep(10000);
             ret = av_thread_message_queue_send(fifo->queue, &msg, AV_THREAD_MESSAGE_NONBLOCK);
         } while (ret >= 0 || ret == AVERROR(EAGAIN));
-        atomic_store(&fifo->queue_duration, INT64_MAX);
+        atomic_store(&fifo->skip_timeshift_delay, 1);
     }
 
     ret = pthread_join(fifo->writer_thread, NULL);
