@@ -174,15 +174,11 @@ idct_fn
     psubd       m0, m9
 %endmacro
 
-%macro COMBINE_PACK_ROW_REG_12 6
-    paddd        m%4, %1, %2
-    psrad        m%4, %3
-    psubd        m%5, %1, %2
-    psrad        m%5, %3
-    vextracti128 xm%6, m%4, 1
-    packssdw     xm%4, xm%6
-    vextracti128 xm%6, m%5, 1
-    packssdw     xm%5, xm%6
+%macro COMBINE_PACK_ROW_REG_12 7
+    %7          %1, %3, %4
+    %7          %2, %5, %6
+    psrad       %1, 16
+    pblendw     %2, %1, 01010101b
 %endmacro
 
 %macro COMBINE_PACK_CLIP_PUT_12 5
@@ -248,39 +244,37 @@ cglobal prores_idct_put_12, 4, 5, 16, 32, pixels, lsize, block, qmat
 
     AB_TERMS_12_AVX2 1
 
-    COMBINE_PACK_ROW_REG_12 m8, m13, 16, 9, 7, 3
-    COMBINE_PACK_ROW_REG_12 m10,m14, 16, 1, 6, 3
-    COMBINE_PACK_ROW_REG_12 m11,m15, 16, 2, 5, 3
-    COMBINE_PACK_ROW_REG_12 m12,m0,  16, 3, 4, 0
-
-    mova        xm8, [rsp+0]
-    mova        xm10,[rsp+16]
-    pand        xm10, xm8
-    pandn       xm9, xm8, xm9
-    por         xm9, xm10
-    pandn       xm1, xm8, xm1
-    por         xm1, xm10
-    pandn       xm2, xm8, xm2
-    por         xm2, xm10
-    pandn       xm3, xm8, xm3
-    por         xm3, xm10
-    pandn       xm4, xm8, xm4
-    por         xm4, xm10
-    pandn       xm5, xm8, xm5
-    por         xm5, xm10
-    pandn       xm6, xm8, xm6
-    por         xm6, xm10
-    pandn       xm7, xm8, xm7
-    por         xm7, xm10
+    COMBINE_PACK_ROW_REG_12 m3, m9, m8, m13, m10, m14, paddd
+    COMBINE_PACK_ROW_REG_12 m3, m1, m11, m15, m12, m0, paddd
+    COMBINE_PACK_ROW_REG_12 m3, m2, m12, m0, m11, m15, psubd
+    COMBINE_PACK_ROW_REG_12 m7, m3, m10, m14, m8, m13, psubd
     SWAP          0, 9
 
-    SAVE_MM_PERMUTATION
-    INIT_XMM avx2
-    LOAD_MM_PERMUTATION
-    TRANSPOSE8x8W 0,1,2,3,4,5,6,7,8
-    SAVE_MM_PERMUTATION
-    INIT_YMM avx2
-    LOAD_MM_PERMUTATION
+    mova        xm4, [rsp+0]
+    pand        xm5, xm4, [rsp+16]
+    punpckhwd   xm6, xm4, xm4
+    punpcklwd   xm4, xm4
+    vinserti128  m4, m4, xm6, 1
+    punpckhwd   xm6, xm5, xm5
+    punpcklwd   xm5, xm5
+    vinserti128  m5, m5, xm6, 1
+    pandn        m0, m4, m0
+    pandn        m1, m4, m1
+    por          m0, m5
+    por          m1, m5
+    pandn        m2, m4, m2
+    pandn        m3, m4, m3
+    por          m2, m5
+    por          m3, m5
+    SBUTTERFLY   dq, 0, 1, 4
+    SBUTTERFLY   dq, 2, 3, 4
+    SBUTTERFLY  qdq, 0, 2, 4
+    SBUTTERFLY  qdq, 1, 3, 4
+    SWAP          2, 1
+    vextracti128 xm4, m0, 1
+    vextracti128 xm5, m1, 1
+    vextracti128 xm6, m2, 1
+    vextracti128 xm7, m3, 1
 
     paddw       xm0,[pw_col_bias_12]
     vpmovsxwd   m0, xm0
