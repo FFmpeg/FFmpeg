@@ -529,6 +529,7 @@ static int fifo_mux_init(AVFormatContext *avf, const AVOutputFormat *oformat,
     avf2->io_close2 = avf->io_close2;
     avf2->io_open = avf->io_open;
     avf2->flags = avf->flags;
+    avf2->strict_std_compliance = avf->strict_std_compliance;
 
     for (i = 0; i < avf->nb_streams; ++i) {
         AVStream *st = ff_stream_clone(avf2, avf->streams[i]);
