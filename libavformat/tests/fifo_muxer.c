@@ -299,6 +299,13 @@ fail:
     return ret;
 }
 
+/* run_test() frees the initialized context after this returns. */
+static int fifo_no_trailer_test(AVFormatContext *oc, AVDictionary **opts,
+                                AVPacket *pkt, const FailingMuxerPacketData *data)
+{
+    return avformat_write_header(oc, opts);
+}
+
 typedef struct TestCase {
     int (*test_func)(AVFormatContext *, AVDictionary **,
                      AVPacket *, const FailingMuxerPacketData *pkt_data);
@@ -313,7 +320,7 @@ typedef struct TestCase {
 } TestCase;
 
 
-#define BUFFER_SIZE 64
+#define BUFFER_SIZE 128
 
 static int run_test(const TestCase *test)
 {
@@ -384,6 +391,10 @@ const TestCase tests[] = {
          */
         {fifo_overflow_drop_test, "overflow with packet dropping", "queue_size=3:drop_pkts_on_overflow=1",
          0, 0, 0, {0, 0, SLEEPTIME_50_MS}},
+
+        {fifo_no_trailer_test, "free without trailer with timeshift", "timeshift=1"},
+        {fifo_no_trailer_test, "free without trailer with failing output",
+         "attempt_recovery=1", 0, AVERROR(ETIMEDOUT)},
 
         {NULL}
 };
