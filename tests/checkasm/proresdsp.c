@@ -37,7 +37,10 @@
 #define CLIP_MIN (1 << 2)
 #define CLIP_MAX_12 ((1 << 12) - CLIP_MIN - 1)
 
-#define BLOCK_SIZE 64
+enum {
+    BLOCK_DIM  = 8,
+    BLOCK_SIZE = BLOCK_DIM * BLOCK_DIM,
+};
 
 static void permute_block(int16_t *dst, const int16_t *src, const uint8_t *perm)
 {
@@ -81,9 +84,12 @@ void checkasm_check_proresdsp(void)
     if (check_func(dsp.idct_put, "prores_idct_put_12")) {
         declare_func(void, uint16_t *dst, ptrdiff_t linesize, int16_t *block, const int16_t *qmat);
 
-        for (int i = 0; i < BLOCK_SIZE; i++) {
-            src_qmat[i]  = 1 + (rnd() % 255);
-            src_block[i] = (int16_t)rnd();
+        for (int i = 0; i < BLOCK_DIM; ++i) {
+            unsigned dc_only_row = !(rnd() % 32);
+            for (int j = 0; j < BLOCK_DIM; ++j) {
+                src_qmat [8 * i + j] = 1 + (rnd() % 255);
+                src_block[8 * i + j] = dc_only_row && j ? 0 : (int16_t)rnd();
+            }
         }
 
         permute_block(block, src_block, dsp.idct_permutation);
