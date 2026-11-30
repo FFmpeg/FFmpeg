@@ -206,7 +206,7 @@ ff_rdt_parse_header(const uint8_t *buf, int len,
             return -1; /* not followed by a data packet */
 
         pkt_len = AV_RB16(buf+3);
-        if (pkt_len > len)
+        if (!pkt_len || pkt_len > len)
             return AVERROR_INVALIDDATA;
         buf += pkt_len;
         len -= pkt_len;
