@@ -3189,6 +3189,14 @@ int avformat_find_stream_info(AVFormatContext *ic, AVDictionary **options)
     }
 
     if (eof_reached) {
+        /* The last read may have changed streams without returning a
+         * packet for them. */
+        err = update_stream_avctx(ic);
+        if (err < 0) {
+            ret = err;
+            goto find_stream_info_err;
+        }
+
         for (unsigned stream_index = 0; stream_index < ic->nb_streams; stream_index++) {
             AVStream *const st = ic->streams[stream_index];
             AVCodecContext *const avctx = ffstream(st)->avctx;
