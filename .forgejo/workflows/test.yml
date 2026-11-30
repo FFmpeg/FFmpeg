@@ -103,6 +103,10 @@ jobs:
             image: 'ghcr.io/ffmpeg-builds/ffmpeg-builds/base-linuxriscv64:latest'
             target_exec: 'qemu-riscv64'
             runner: 'linux-aarch64-big'
+          - name: 'Qemu, Linux, arm'
+            image: 'ghcr.io/ffmpeg-builds/ffmpeg-builds/base-linuxarm32:latest'
+            target_exec: 'qemu-armhf'
+            runner: 'linux-aarch64-big'
     runs-on: ${{ matrix.runner }}
     container: ${{ matrix.image }}
     steps:
