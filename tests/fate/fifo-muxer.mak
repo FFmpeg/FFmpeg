@@ -9,12 +9,12 @@ fate-fifo-muxer-wav: CMD = ffmpeg -i $(TARGET_SAMPLES)/audio-reference/chorusnoi
                            -fflags +bitexact -f fifo -fifo_format wav md5:
 fate-fifo-muxer-wav: CMP = oneline
 fate-fifo-muxer-wav: REF = 4dda5dcc7ecdc2218b0739a152ada802
-FATE_SAMPLES_FIFO_MUXER-$(call ALLYES, FIFO_MUXER, WAV_DEMUXER) += fate-fifo-muxer-wav
+FATE_SAMPLES_FIFO_MUXER-$(call ALLYES, FIFO_MUXER WAV_DEMUXER WAV_MUXER FILE_PROTOCOL MD5_PROTOCOL) += fate-fifo-muxer-wav
 
 fate-fifo-muxer-tst: libavformat/tests/fifo_muxer$(EXESUF)
 fate-fifo-muxer-tst: CMD = run libavformat/tests/fifo_muxer$(EXESUF)
 FATE_FIFO_MUXER-$(call ALLYES, FIFO_MUXER NETWORK) += fate-fifo-muxer-tst
 
 FATE_SAMPLES_FFMPEG += $(FATE_SAMPLES_FIFO_MUXER-yes)
-FATE_FFMPEG += $(FATE_FIFO_MUXER-yes)
-fate-fifo-muxer: $(FATE_FIFO_MUXER-yes) $(FATE_SAMPLES_FIFO_MUXER-yes)
+FATE-yes += $(FATE_FIFO_MUXER-yes)
+fate-fifo-muxer: $(FATE_FIFO_MUXER-yes) $(and $(SAMPLES),$(CONFIG_FFMPEG),$(FATE_SAMPLES_FIFO_MUXER-yes))
