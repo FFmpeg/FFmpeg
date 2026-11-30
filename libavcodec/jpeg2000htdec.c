@@ -1273,6 +1273,11 @@ ff_jpeg2000_decode_htj2k(const Jpeg2000DecoderContext *s, Jpeg2000CodingStyle *c
         return AVERROR_PATCHWELCOME;
     }
 
+    if (M_b >= 31) {
+        avpriv_request_sample(s->avctx, "M_b %d", M_b);
+        return AVERROR_PATCHWELCOME;
+    }
+
     Scup = (Dcup[Lcup - 1] << 4) + (Dcup[Lcup - 2] & 0x0F);
 
     if (Scup < 2 || Scup > Lcup || Scup > 4079) {
