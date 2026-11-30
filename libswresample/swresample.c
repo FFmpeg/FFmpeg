@@ -214,6 +214,8 @@ av_cold int swr_init(struct SwrContext *s){
 
     if (!av_channel_layout_check(&s->used_ch_layout))
         av_channel_layout_default(&s->used_ch_layout, s->in.ch_count);
+    if (swri_check_chlayout(s, &s->used_ch_layout, "used"))
+        return AVERROR(EINVAL);
 
     if (s->used_ch_layout.nb_channels != s->in_ch_layout.nb_channels)
         av_channel_layout_uninit(&s->in_ch_layout);
