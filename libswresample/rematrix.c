@@ -739,11 +739,13 @@ av_cold int swri_rematrix_build(SwrContext *s)
     /* a channel that is one channel of the input, or silent, is not mixed */
     for (i = 0; i < nb_out; i++) {
         int sources = 0;
+        s->copy_map[i] = -1;
         for (j = 0; j < nb_in; j++) {
             if (s->matrix[i][j] == 0.0)
                 continue;
             if (s->matrix[i][j] != 1.0 || sources++)
                 return 1;
+            s->copy_map[i] = s->channel_map ? s->channel_map[j] : j;
         }
     }
 
