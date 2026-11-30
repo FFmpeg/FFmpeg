@@ -68,6 +68,7 @@ pd_round_row12: times 8 dd 1<<(16-1)
 pw_col_bias_12: times 8 dw 8192
 pd_col_round12: times 8 dd 2
 pw_4091:    times 8 dw 4091
+pw_16384:   times 8 dw 16384
 %endif
 
 SECTION .text
@@ -232,8 +233,7 @@ cglobal prores_idct_put_12, 4, 5, 16, 32, pixels, lsize, block, qmat
     por         xm14, xm14, xm7
     pxor        xm9, xm9
     pcmpeqw     xm14, xm9
-    paddw       xm15, xm0, [pw_1]
-    psraw       xm15, 1
+    pmulhrsw    xm15, xm0, [pw_16384]
     mova        [rsp+0], xm14
     mova        [rsp+16], xm15
 
