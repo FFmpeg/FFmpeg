@@ -1209,9 +1209,10 @@ fate-swr: $(FATE_SWR_SELFTEST-yes)
 
 FATE_SWR += $(FATE_SWR_REALLOC-yes)
 
-FATE_SWR_DSD-$(call FILTERDEMDECENCMUX, ARESAMPLE, SACD, DST, DSD_MSBF, FRAMECRC, PIPE_PROTOCOL) += fate-swr-dsd-reorder fate-swr-dsd-select
+FATE_SWR_DSD-$(call FILTERDEMDECENCMUX, ARESAMPLE, SACD, DST, DSD_MSBF, FRAMECRC, PIPE_PROTOCOL) += fate-swr-dsd-reorder
 fate-swr-dsd-reorder: CMD = framecrc -request_sample_fmt dsd -i $(TARGET_SAMPLES)/sacd/2ch-dsd_5ch-dst.iso -map 0:p:1 -af aresample=ochl=FR+FL+FC+SL+SR+UNSD -c:a dsd_msbf
-fate-swr-dsd-select: CMD = framecrc -request_sample_fmt dsd -i $(TARGET_SAMPLES)/sacd/2ch-dsd_5ch-dst.iso -map 0:p:1 -af aresample=uchl=stereo:ochl=stereo -frames:a 2 -c:a dsd_msbf
+FATE_SWR_DSD-$(call FILTERDEMDECENCMUX, PAN, SACD, DST, DSD_MSBF, FRAMECRC, PIPE_PROTOCOL) += fate-swr-dsd-select
+fate-swr-dsd-select: CMD = framecrc -request_sample_fmt dsd -i $(TARGET_SAMPLES)/sacd/2ch-dsd_5ch-dst.iso -map 0:p:1 -af "pan=stereo|c0=c0|c1=c1" -frames:a 2 -c:a dsd_msbf
 
 FATE_SAMPLES_FFMPEG += $(FATE_SWR_DSD-yes)
 fate-swr: $(if $(SAMPLES),$(FATE_SWR_DSD-yes))

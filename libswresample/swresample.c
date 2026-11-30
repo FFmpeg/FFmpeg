@@ -217,6 +217,21 @@ av_cold int swr_init(struct SwrContext *s){
     if (swri_check_chlayout(s, &s->used_ch_layout, "used"))
         return AVERROR(EINVAL);
 
+    if (!s->channel_map && s->used_ch_layout.nb_channels != s->in.ch_count) {
+        av_log(s, AV_LOG_ERROR, "Used channel layout of %d channels needs a "
+                                "channel map for %d input channels\n",
+               s->used_ch_layout.nb_channels, s->in.ch_count);
+        return AVERROR(EINVAL);
+    }
+    for (int i = 0; s->channel_map && i < s->used_ch_layout.nb_channels; i++) {
+        if (s->channel_map[i] >= s->in.ch_count) {
+            av_log(s, AV_LOG_ERROR, "Channel map selects channel %d of %d "
+                                    "input channels\n",
+                   s->channel_map[i], s->in.ch_count);
+            return AVERROR(EINVAL);
+        }
+    }
+
     if (s->used_ch_layout.nb_channels != s->in_ch_layout.nb_channels)
         av_channel_layout_uninit(&s->in_ch_layout);
 
@@ -374,8 +389,7 @@ av_assert0(s->out.ch_count);
             ret = AVERROR(EINVAL);
             goto fail;
         }
-        /* the packed copy takes a prefix when the channel counts differ */
-        if (s->rematrix || s->channel_map || s->in.ch_count != s->out.ch_count)
+        if (s->rematrix || s->channel_map)
             ch_map = s->dsd_ch_map;
         for (int i = 0; ch_map && i < s->out.ch_count; i++) {
             int ich = i;
@@ -387,11 +401,6 @@ av_assert0(s->out.ch_count);
             }
             if (ich >= 0 && s->channel_map)
                 ich = s->channel_map[ich];
-            if (ich >= s->in.ch_count) {
-                av_log(s, AV_LOG_ERROR, "DSD output channel %d selects missing input channel %d\n", i, ich);
-                ret = AVERROR(EINVAL);
-                goto fail;
-            }
             s->dsd_ch_map[i] = ich;
         }
         s->full_convert = swri_audio_convert_alloc(s->out_sample_fmt, s->in_sample_fmt,
