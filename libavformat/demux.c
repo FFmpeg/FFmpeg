@@ -1571,6 +1571,10 @@ static int read_frame_internal(AVFormatContext *s, AVPacket *pkt)
         if (ret < 0) {
             if (ret == AVERROR(EAGAIN))
                 return ret;
+            /* A stream may have changed without a packet following it. */
+            int err = update_stream_avctx(s);
+            if (err < 0)
+                return err;
             /* flush the parsers */
             for (unsigned i = 0; i < s->nb_streams; i++) {
                 AVStream *const st  = s->streams[i];
