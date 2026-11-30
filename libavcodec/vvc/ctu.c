@@ -368,7 +368,6 @@ static int hls_transform_unit(VVCLocalContext *lc, int x0, int y0,int tu_width, 
     const VVCPPS *pps   = fc->ps.pps;
     CodingUnit *cu      = lc->cu;
     TransformUnit *tu   = add_tu(fc, cu, x0, y0, tu_width, tu_height);
-    const int min_cb_width      = pps->min_cb_width;
     const VVCTreeType tree_type = cu->tree_type;
     const int is_128            = cu->cb_width > 64 || cu->cb_height > 64;
     const int is_isp            = cu->isp_split_type != ISP_NO_SPLIT;
@@ -383,12 +382,10 @@ static int hls_transform_unit(VVCLocalContext *lc, int x0, int y0,int tu_width, 
         return AVERROR_INVALIDDATA;
 
     if (tree_type == SINGLE_TREE && is_isp_last_tu) {
-        const int x_cu = x0 >> fc->ps.sps->min_cb_log2_size_y;
-        const int y_cu = y0 >> fc->ps.sps->min_cb_log2_size_y;
-        xc = SAMPLE_CTB(fc->tab.cb_pos_x[ch_type],  x_cu, y_cu);
-        yc = SAMPLE_CTB(fc->tab.cb_pos_y[ch_type],  x_cu, y_cu);
-        wc = SAMPLE_CTB(fc->tab.cb_width[ch_type],  x_cu, y_cu);
-        hc = SAMPLE_CTB(fc->tab.cb_height[ch_type], x_cu, y_cu);
+        xc = cu->x0;
+        yc = cu->y0;
+        wc = cu->cb_width;
+        hc = cu->cb_height;
     } else {
         xc = x0, yc = y0, wc = tu_width, hc = tu_height;
     }
