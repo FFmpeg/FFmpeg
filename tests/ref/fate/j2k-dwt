@@ -1,3 +1,5 @@
+dwt97_decode_ref: 840 cases
+dwt97_alloc_limit: 1 case
 5/3i, decomp:15 border 151 170 140 183 milli-err2:        0
 9/7i, decomp:15 border 151 170 140 183 milli-err2:      112
 9/7f, decomp:15 border 151 170 140 183 err2:               0.000
