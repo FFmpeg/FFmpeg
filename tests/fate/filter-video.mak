@@ -703,6 +703,10 @@ fate-filter-median: CMD = video_filter "median=radius=5"
 FATE_FILTER-$(call FILTERFRAMECRC, MEDIAN TESTSRC2 FORMAT SCALE) += fate-filter-median16
 fate-filter-median16: CMD = framecrc -lavfi "testsrc2=size=64x64:rate=5:duration=1,format=gray16le,scale,format=gray16,median=radius=3,scale" -pix_fmt gray16le -frames:v 5
 
+# chroma width 49 checks that the SSE2 store_slice gets aligned rows
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT FSPP) += fate-filter-fspp-chroma-width
+fate-filter-fspp-chroma-width: CMD = framecrc -lavfi testsrc2=s=98x54:r=5:d=0.4,format=yuv420p,fspp=qp=1
+
 FATE_FILTER_VSYNTH_VIDEO_FILTER-$(call ALLYES, PERMS_FILTER HUE_FILTER) += fate-filter-hue1 fate-filter-hue2 fate-filter-hue3
 fate-filter-hue1: CMD = video_filter "perms=random,hue=s=sin(2*PI*t)+1" -frames:v 20
 fate-filter-hue2: CMD = video_filter "perms=random,hue=h=18*n" -frames:v 20

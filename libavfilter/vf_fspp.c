@@ -111,7 +111,7 @@ static void filter(FSPPContext *p, uint8_t *dst, uint8_t *src,
 {
     int x, x0, y, es, qy, t;
 
-    const int stride = is_luma ? p->temp_stride : (width + 16);
+    const int stride = p->temp_stride;
     const int step = 6 - p->log2_count;
     const int qpsh = 4 - p->hsub * !is_luma;
     const int qpsv = 4 - p->vsub * !is_luma;
