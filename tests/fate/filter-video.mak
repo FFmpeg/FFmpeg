@@ -568,6 +568,10 @@ fate-filter-backgroundkey-blend-%: CMD = framecrc -lavfi "$(SRC),backgroundkey=t
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT BILATERAL) += fate-filter-bilateral-yuv420p
 fate-filter-bilateral-yuv420p: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p),bilateral=sigmaS=3:sigmaR=0.2:planes=15,scale" -pix_fmt yuv420p
 
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT BITPLANENOISE) += $(addprefix fate-filter-bitplanenoise-, gbrp yuv420p10le)
+fate-filter-bitplanenoise-%: FMT = $(call FATE_TARGET_WORD,4)
+fate-filter-bitplanenoise-%: CMD = framecrc -lavfi "$(call FATE_TSRC2,$(call FATE_NE,$(FMT))),bitplanenoise=bitplane=3:filter=1,scale" -pix_fmt $(FMT)
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FPS DECIMATE) += fate-filter-decimate
 fate-filter-decimate: CMD = framecrc -lavfi testsrc2=r=24:d=10,fps=60,decimate=5,decimate=4,decimate=3 -pix_fmt yuv420p
 
@@ -1066,6 +1070,11 @@ FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER T
 fate-filter-metadata-bbox-yuv420p: CMD = run $(FILTER_METADATA_COMMAND) "testsrc2=s=64x48:r=5:d=0.2,bbox=min_val=100"
 FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER FORMAT_FILTER SCALE_FILTER BBOX_FILTER) += fate-filter-metadata-bbox-gray16
 fate-filter-metadata-bbox-gray16: CMD = run $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;testsrc2=s=64x48:r=5:d=0.2,format=yuv420p,scale,format=gray16,bbox=min_val=40000"
+
+FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER BITPLANENOISE_FILTER) += fate-filter-metadata-bitplanenoise-yuv420p
+fate-filter-metadata-bitplanenoise-yuv420p: CMD = run $(FILTER_METADATA_COMMAND) "testsrc2=s=64x48:r=5:d=0.4,bitplanenoise"
+FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER SCALE_FILTER FORMAT_FILTER BITPLANENOISE_FILTER) += fate-filter-metadata-bitplanenoise-gbrp12
+fate-filter-metadata-bitplanenoise-gbrp12: CMD = run $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;testsrc2=s=64x48:r=5:d=0.4,format=yuv420p,scale,format=gbrp12,bitplanenoise=bitplane=4"
 
 READVITC_METADATA_DEPS = LAVFI_INDEV MOVIE_FILTER \
                          AVI_DEMUXER FFVHUFF_DECODER READVITC_FILTER
