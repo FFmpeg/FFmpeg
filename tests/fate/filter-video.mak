@@ -748,6 +748,13 @@ fate-filter-exposure: CMD = framecrc -lavfi "$(call FATE_TSRC2,gbrpf32),exposure
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT EXTRACTPLANES) += fate-filter-extractplanes-gb-rgba64le
 fate-filter-extractplanes-gb-rgba64le: CMD = framecrc -lavfi "$(call FATE_TSRC2,rgba64le),extractplanes=g+b"
 
+ENTROPY_METADATA_DEPS = FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER NULLSRC_FILTER \
+                        FORMAT_FILTER GEQ_FILTER ENTROPY_FILTER
+FATE_FILTER_FFPROBE-$(call ALLYES, $(ENTROPY_METADATA_DEPS)) += fate-filter-metadata-entropy
+# power-of-two probabilities keep the sums exact. V keeps its normal entropy
+# in frame 1 while its diff entropy rises
+fate-filter-metadata-entropy: CMD = run $(FILTER_METADATA_COMMAND) "nullsrc=s=8x8:r=5:d=0.4,format=yuv420p,geq=lum=16+32*mod(X\,2):cb=64+if(lt(X\,2)\,0\,X-1)*2:cr=128+X*(N+1),entropy,entropy=mode=diff"
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT FRAMEPACK) += fate-filter-framepack-columns-yuv420p16le
 fate-filter-framepack-columns-yuv420p16le: LEFT  = $(call FATE_TSRC2,yuv420p16)
 fate-filter-framepack-columns-yuv420p16le: RIGHT = $(call FATE_TSRC2,yuv420p16,32x24),scale=64:48:flags=neighbor+bitexact
