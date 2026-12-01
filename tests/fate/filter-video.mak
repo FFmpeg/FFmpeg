@@ -745,6 +745,10 @@ FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT HUESATURATION) += $(add
 fate-filter-huesaturation-lightness-rgba64le: CMD = framecrc -lavfi "$(call FATE_TSRC2,rgba64),huesaturation=hue=30:colors=r+y+g:lightness=1:saturation=0.25,scale" -pix_fmt rgba64le
 fate-filter-huesaturation-selected-rgb24: CMD = framecrc -lavfi "$(call FATE_TSRC2,rgb24),huesaturation=hue=30:colors=c+b+m:saturation=0.25"
 
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT HYSTERESIS HFLIP) += fate-filter-hysteresis-planes
+fate-filter-hysteresis-planes: SRC = $(call FATE_TSRC2,yuv420p)
+fate-filter-hysteresis-planes: CMD = framecrc -lavfi "$(SRC)[a];$(SRC),hflip[b];[a][b]hysteresis=threshold=96:planes=1"
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FPS DECIMATE) += fate-filter-decimate
 fate-filter-decimate: CMD = framecrc -lavfi testsrc2=r=24:d=10,fps=60,decimate=5,decimate=4,decimate=3 -pix_fmt yuv420p
 
