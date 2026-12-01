@@ -106,6 +106,17 @@ static int var_c(const uint8_t *a, const uint8_t *b, ptrdiff_t s)
     return 4 * var; /* match comb scaling */
 }
 
+av_cold void ff_pullup_init_dsp(PullupContext *s)
+{
+    s->diff = diff_c;
+    s->comb = comb_c;
+    s->var  = var_c;
+
+#if ARCH_X86 && HAVE_X86ASM
+    ff_pullup_init_x86(s);
+#endif
+}
+
 static int alloc_metrics(PullupContext *s, PullupField *f)
 {
     f->diffs = av_calloc(FFALIGN(s->metric_length, 16), sizeof(*f->diffs));
@@ -203,13 +214,8 @@ static int config_input(AVFilterLink *inlink)
     if (!s->head)
         return AVERROR(ENOMEM);
 
-    s->diff = diff_c;
-    s->comb = comb_c;
-    s->var  = var_c;
+    ff_pullup_init_dsp(s);
 
-#if ARCH_X86 && HAVE_X86ASM
-    ff_pullup_init_x86(s);
-#endif
     return 0;
 }
 
