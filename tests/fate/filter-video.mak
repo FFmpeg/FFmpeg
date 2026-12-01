@@ -738,6 +738,9 @@ fate-filter-thistogram-picture-yuv420p10le: CMD = framecrc -lavfi "$(call FATE_T
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT HQDN3D) += fate-filter-hqdn3d-yuv422p12le
 fate-filter-hqdn3d-yuv422p12le: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv422p12),hqdn3d=6:4:8:6,scale" -pix_fmt yuv422p12le
 
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT HUE) += fate-filter-hue-clip-yuva420p10le
+fate-filter-hue-clip-yuva420p10le: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuva420p10),hue=H=PI/2:b=9+2*n:s=9+2*n,scale" -pix_fmt yuva420p10le
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FPS DECIMATE) += fate-filter-decimate
 fate-filter-decimate: CMD = framecrc -lavfi testsrc2=r=24:d=10,fps=60,decimate=5,decimate=4,decimate=3 -pix_fmt yuv420p
 
