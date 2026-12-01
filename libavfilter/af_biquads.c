@@ -350,28 +350,29 @@ static void biquad_tdi_## name (BiquadsContext *s,                            \
     ftype s4 = fcache[3];                                                     \
     ftype wet = s->mix;                                                       \
     ftype dry = 1. - wet;                                                     \
-    ftype in, out;                                                            \
+    ftype in, w, out;                                                         \
                                                                               \
     for (int i = 0; i < len; i++) {                                           \
         ftype t1, t2, t3, t4;                                                 \
-        in = ibuf[i] + s1;                                                    \
-        t1 = in * a1 + s2;                                                    \
-        t2 = in * a2;                                                         \
-        t3 = in * b1 + s4;                                                    \
-        t4 = in * b2;                                                         \
-        out = b0 * in + s3;                                                   \
+        in = *ibuf++;                                                         \
+        w = in + s1;                                                          \
+        t1 = w * a1 + s2;                                                     \
+        t2 = w * a2;                                                          \
+        t3 = w * b1 + s4;                                                     \
+        t4 = w * b2;                                                          \
+        out = b0 * w + s3;                                                    \
         out = out * wet + in * dry;                                           \
         s1 = t1; s2 = t2; s3 = t3; s4 = t4;                                   \
         if (disabled) {                                                       \
-            obuf[i] = in;                                                     \
+            *obuf++ = in;                                                     \
         } else if (need_clipping && out < min) {                              \
             (*clippings)++;                                                   \
-            obuf[i] = min;                                                    \
+            *obuf++ = min;                                                    \
         } else if (need_clipping && out > max) {                              \
             (*clippings)++;                                                   \
-            obuf[i] = max;                                                    \
+            *obuf++ = max;                                                    \
         } else {                                                              \
-            obuf[i] = out;                                                    \
+            *obuf++ = out;                                                    \
         }                                                                     \
     }                                                                         \
                                                                               \
