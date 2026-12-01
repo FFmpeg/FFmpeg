@@ -58,6 +58,7 @@
 #include "libavcodec/exif.h"
 #include "libavcodec/flac.h"
 #include "libavcodec/hevc/hevc.h"
+#include "libavcodec/mpeg4audio.h"
 #include "libavcodec/mpegaudiodata.h"
 #include "libavcodec/mpegaudiodecheader.h"
 #include "libavcodec/mlp_parse.h"
@@ -1824,6 +1825,61 @@ static int mov_read_ftyp(MOVContext *c, AVIOContext *pb, MOVAtom atom)
     return 0;
 }
 
+/**
+ * Check for an mvex child before reading the tracks. If the scan cannot
+ * finish, keep the stored clock. Return an error if the rewind fails.
+ */
+static int mov_moov_has_mvex(AVIOContext *pb, int64_t size)
+{
+    int64_t start = avio_tell(pb), ret;
+    int found = 1;
+
+    if (!(pb->seekable & AVIO_SEEKABLE_NORMAL) || start < 0)
+        return 1;
+    while (size >= 8) {
+        int64_t box_size = avio_rb32(pb);
+        int header_size  = 8;
+
+        if (avio_rl32(pb) == MKTAG('m','v','e','x'))
+            break;
+        if (box_size == 1) {
+            if (size < 16)
+                break;
+            box_size = avio_rb64(pb);
+            header_size = 16;
+        }
+        if (avio_feof(pb) || box_size < header_size || box_size > size)
+            break;
+        size -= box_size;
+        if (!size) {
+            found = 0;
+            break;
+        }
+        if (avio_skip(pb, box_size - header_size) < 0)
+            break;
+    }
+    ret = avio_seek(pb, start, SEEK_SET);
+    return ret < 0 ? ret : found;
+}
+
+static int mov_read_moov_children(MOVContext *c, AVIOContext *pb, MOVAtom atom)
+{
+    // Fragments add their samples in the stored clock, and the tracks are
+    // read before the mvex box that announces them.
+    if (c->best_fit_ts) {
+        int ret = mov_moov_has_mvex(pb, atom.size);
+        if (ret < 0)
+            return ret;
+        if (ret) {
+            av_log(c->fc, AV_LOG_VERBOSE, "Could not rule out fragments, "
+                   "disabling best_fit_ts.\n");
+            c->best_fit_ts = 0;
+        }
+    }
+
+    return mov_read_default(c, pb, atom);
+}
+
 /* this atom should contain all header atoms */
 static int mov_read_moov(MOVContext *c, AVIOContext *pb, MOVAtom atom)
 {
@@ -1835,7 +1891,7 @@ static int mov_read_moov(MOVContext *c, AVIOContext *pb, MOVAtom atom)
         return 0;
     }
 
-    if ((ret = mov_read_default(c, pb, atom)) < 0)
+    if ((ret = mov_read_moov_children(c, pb, atom)) < 0)
         return ret;
     /* we parsed the 'moov' atom, we can terminate the parsing as soon as we find the 'mdat' */
     /* so we don't parse the whole file if over a network */
@@ -4405,13 +4461,15 @@ static int get_edit_list_entry(MOVContext *mov,
     *edit_list_media_time = msc->elst_data[edit_list_index].time;
     *edit_list_duration = msc->elst_data[edit_list_index].duration;
 
-    /* duration is in global timescale units;convert to msc timescale */
     if (global_timescale == 0) {
       avpriv_request_sample(mov->fc, "Support for mvhd.timescale = 0 with editlists");
       return 0;
     }
-    *edit_list_duration = av_rescale(*edit_list_duration, msc->time_scale,
-                                     global_timescale);
+    // Fitted media edits already have their duration in the track clock.
+    // Empty edits are presentation delays and retain the movie clock.
+    if (!msc->stored_time_scale || *edit_list_media_time < 0)
+        *edit_list_duration = av_rescale(*edit_list_duration, msc->time_scale,
+                                         global_timescale);
 
     if (*edit_list_duration < 0 ||
         *edit_list_media_time > INT64_MAX - *edit_list_duration)
@@ -5791,6 +5849,217 @@ static int sanity_checks(void *log_obj, MOVStreamContext *sc, int index)
     return 0;
 }
 
+typedef struct MOVFitPoint {
+    int64_t ticks;   ///< start of a sample table entry in the track clock
+    int64_t samples; ///< start of the same entry in audio samples
+} MOVFitPoint;
+
+typedef struct MOVBestFit {
+    int samples;        ///< samples in a packet
+    int rate;           ///< sample rate, the clock the track is moved to
+    int time_scale;     ///< clock of the sample table
+    int64_t min_ticks;  ///< shortest duration a packet may be stored with
+    int64_t max_ticks;  ///< longest duration a packet may be stored with
+    MOVFitPoint *point; ///< start of each stts entry, then the table's end
+} MOVBestFit;
+
+/**
+ * Number of samples each packet of an audio track decodes to, 0 if unknown.
+ */
+static int mov_fit_packet_samples(MOVContext *c, const AVStream *st)
+{
+    const AVCodecParameters *par = st->codecpar;
+    const MOVStreamContext *sc = st->priv_data;
+    MPEG4AudioConfig cfg = { 0 };
+
+    if (par->codec_type != AVMEDIA_TYPE_AUDIO || par->sample_rate <= 0 ||
+        par->frame_size <= 0)
+        return 0;
+    if (par->codec_id != AV_CODEC_ID_AAC)
+        return par->frame_size;
+    if (avpriv_mpeg4audio_get_config2(&cfg, par->extradata,
+                                      par->extradata_size, 1, c->fc) < 0)
+        return 0;
+    // A clock at twice the core rate hints at implicit SBR, which the
+    // configuration cannot confirm.
+    if (cfg.sbr < 0 && sc->time_scale == 2LL * cfg.sample_rate)
+        return 0;
+    // SBR outputs the frame at the extension rate. The frame length of ELD
+    // already counts it.
+    if (cfg.object_type != AOT_ER_AAC_ELD &&
+        cfg.sample_rate > 0 && cfg.ext_sample_rate > cfg.sample_rate)
+        return av_clip64(av_rescale(par->frame_size, cfg.ext_sample_rate,
+                                    cfg.sample_rate), 0, INT_MAX);
+    return par->frame_size;
+}
+
+/**
+ * Fill fit->point from the sample table. A duration within one tick of the
+ * packet length is that length. Other durations are gaps, rescaled with the
+ * rounding carried from gap to gap so that it does not accumulate.
+ *
+ * @return 0 if the table fits, AVERROR(EINVAL) if it does not
+ */
+static int mov_fit_points(const MOVStreamContext *sc, MOVBestFit *fit)
+{
+    int64_t gap_ticks = 0, gap_samples = 0, previous = -1;
+
+    for (unsigned i = 0; i < sc->stts_count; i++) {
+        int64_t duration = sc->stts_data[i].duration;
+        int64_t count    = sc->stts_data[i].count;
+        int64_t fitted   = fit->samples;
+        int last = i + 1 == sc->stts_count;
+
+        if (count > INT_MAX)
+            return AVERROR(EINVAL);
+        // At the sample rate a short final packet can carry an exact trim.
+        if (fit->time_scale == fit->rate && last && count == 1 &&
+            duration < fit->samples) {
+            fitted = duration;
+        } else if (count && (duration < fit->min_ticks ||
+                             duration > fit->max_ticks)) {
+            // A repeated duration that is not the packet length means the
+            // packets are not what the codec parameters say.
+            if (count > 1 || duration == previous)
+                return AVERROR(EINVAL);
+            gap_ticks += duration;
+            fitted = av_rescale(gap_ticks, fit->rate, fit->time_scale) -
+                     gap_samples;
+            if (fitted > UINT32_MAX)
+                return AVERROR(EINVAL);
+            gap_samples += fitted;
+        }
+        if (count)
+            previous = duration;
+        fit->point[i + 1].ticks   = av_sat_add64(fit->point[i].ticks,
+                                                 duration * count);
+        fit->point[i + 1].samples = av_sat_add64(fit->point[i].samples,
+                                                 fitted * count);
+    }
+    if (!fit->point[sc->stts_count].ticks ||
+        fit->point[sc->stts_count].ticks   == INT64_MAX ||
+        fit->point[sc->stts_count].samples == INT64_MAX)
+        return AVERROR(EINVAL);
+    return 0;
+}
+
+/**
+ * Convert a media time to audio samples: the fitted start of the packet it
+ * falls in, plus the offset into that packet. Past the table, the excess is
+ * rescaled from its end.
+ */
+static int64_t mov_fit_media_time(const MOVStreamContext *sc,
+                                  const MOVBestFit *fit, int64_t time)
+{
+    const MOVFitPoint *end = &fit->point[sc->stts_count];
+    unsigned lo = 0, hi = sc->stts_count;
+    int64_t duration, fitted, packets, offset;
+
+    if (time >= end->ticks) {
+        offset = av_rescale(time - end->ticks, fit->rate, fit->time_scale);
+        return offset < 0 ? INT64_MAX : av_sat_add64(end->samples, offset);
+    }
+    while (hi - lo > 1) {
+        unsigned mid = lo + (hi - lo) / 2;
+        if (fit->point[mid].ticks <= time)
+            lo = mid;
+        else
+            hi = mid;
+    }
+    duration = sc->stts_data[lo].duration;
+    fitted   = (fit->point[lo + 1].samples - fit->point[lo].samples) /
+               sc->stts_data[lo].count;
+    packets  = (time - fit->point[lo].ticks) / duration;
+    offset   = av_rescale(time - fit->point[lo].ticks - packets * duration,
+                          fit->rate, fit->time_scale);
+    return fit->point[lo].samples + packets * fitted + FFMIN(offset, fitted);
+}
+
+/**
+ * Convert an edit to audio samples. Its end is a media time like its start,
+ * so a duration the clock overstates or understates follows the packets.
+ */
+static void mov_fit_edit(const MOVContext *c, const MOVStreamContext *sc,
+                         const MOVBestFit *fit, MOVElst *edit)
+{
+    int64_t start = edit->time, ticks, end;
+
+    if (start < 0)
+        return;
+    edit->time = mov_fit_media_time(sc, fit, start);
+    if (c->time_scale <= 0 || edit->duration <= 0)
+        return;
+    ticks   = av_rescale(edit->duration, fit->time_scale, c->time_scale);
+    end     = ticks < 0 ? INT64_MAX : av_sat_add64(start, ticks);
+    edit->duration = av_sat_sub64(mov_fit_media_time(sc, fit, end),
+                                  edit->time);
+}
+
+/**
+ * best_fit_ts: move the sample table of an audio track to a clock of one
+ * tick per sample, before the index is built from it.
+ *
+ * Called from mov_read_trak() once the track's boxes are read. The index,
+ * the edit list handling and the packet durations all derive from the
+ * sample table and the track time scale, so they follow without knowing
+ * about the option.
+ */
+static int mov_fit_sample_table(MOVContext *c, AVStream *st)
+{
+    MOVStreamContext *sc = st->priv_data;
+    const FFStream *const sti = cffstream(st);
+    MOVBestFit fit = {
+        .samples    = mov_fit_packet_samples(c, st),
+        .rate       = st->codecpar->sample_rate,
+        .time_scale = sc->time_scale,
+    };
+    int64_t end_ticks, end;
+
+    // A full parser re-times the packets it splits or merges. The sample
+    // rate may come from a sample description the packets do not use. A
+    // single duration of 1 selects the chunk demuxing of mov_build_index().
+    if (fit.samples <= 0 || !sc->stts_count || sc->ctts_count || sc->iamf ||
+        sc->stsd_count != 1 ||
+        sti->need_parsing == AVSTREAM_PARSE_FULL ||
+        sti->need_parsing == AVSTREAM_PARSE_FULL_RAW ||
+        (sc->stts_count == 1 && sc->stts_data[0].duration == 1))
+        return 0;
+
+    fit.min_ticks = av_rescale_rnd(fit.samples, fit.time_scale, fit.rate,
+                                   AV_ROUND_UP) - 1;
+    fit.max_ticks = av_rescale_rnd(fit.samples, fit.time_scale, fit.rate,
+                                   AV_ROUND_DOWN) + 1;
+
+    fit.point = av_calloc(sc->stts_count + 1LL, sizeof(*fit.point));
+    if (!fit.point)
+        return AVERROR(ENOMEM);
+    if (mov_fit_points(sc, &fit) < 0)
+        goto end;
+
+    for (unsigned i = 0; i < sc->elst_count; i++)
+        mov_fit_edit(c, sc, &fit, &sc->elst_data[i]);
+    for (unsigned i = 0; i < sc->stts_count; i++)
+        if (sc->stts_data[i].count)
+            sc->stts_data[i].duration = (fit.point[i + 1].samples -
+                                         fit.point[i].samples) /
+                                        sc->stts_data[i].count;
+        else
+            sc->stts_data[i].duration = av_rescale(sc->stts_data[i].duration,
+                                                   fit.rate, fit.time_scale);
+
+    end_ticks = fit.point[sc->stts_count].ticks;
+    end       = fit.point[sc->stts_count].samples;
+    if (sc->duration_for_fps == end_ticks)
+        sc->duration_for_fps = end;
+    st->duration = end;
+    sc->track_end = end;
+    sc->stored_time_scale = sc->time_scale;
+    sc->time_scale = fit.rate;
+end:
+    av_free(fit.point);
+    return 0;
+}
+
 static int mov_read_trak(MOVContext *c, AVIOContext *pb, MOVAtom atom)
 {
     AVStream *st;
@@ -5826,6 +6095,12 @@ static int mov_read_trak(MOVContext *c, AVIOContext *pb, MOVAtom atom)
         return ret > 1 ? AVERROR_INVALIDDATA : 0;
 
     fix_timescale(c, sc);
+
+    if (c->best_fit_ts) {
+        ret = mov_fit_sample_table(c, st);
+        if (ret < 0)
+            return ret;
+    }
 
     avpriv_set_pts_info(st, 64, 1, sc->time_scale);
 
@@ -6065,16 +6340,20 @@ static int mov_read_custom(MOVContext *c, AVIOContext *pb, MOVAtom atom)
     if (mean && key && val) {
         if (strcmp(key, "iTunSMPB") == 0) {
             int64_t priming, remainder, samples;
+            // The counts are in the clock the sample table is stored with.
+            const MOVStreamContext *sc = st->priv_data;
+            AVRational stored_tb = sc->stored_time_scale ?
+                (AVRational){ 1, sc->stored_time_scale } : st->time_base;
             if (ff_itunes_parse_smpb(val, &priming, &remainder, &samples) >= 0) {
                 if(priming>0 && priming<16384)
-                    st->codecpar->initial_padding = priming = av_rescale_q(priming, st->time_base,
+                    st->codecpar->initial_padding = priming = av_rescale_q(priming, stored_tb,
                                                                            (AVRational){ 1, st->codecpar->sample_rate });
                 if (remainder > 0) {
                     int64_t duration = av_rescale_q(st->duration, st->time_base,
                                                     (AVRational){ 1, st->codecpar->sample_rate });
-                    remainder = av_rescale_q(remainder, st->time_base,
+                    remainder = av_rescale_q(remainder, stored_tb,
                                              (AVRational){ 1, st->codecpar->sample_rate });
-                    samples = av_rescale_q(samples, st->time_base,
+                    samples = av_rescale_q(samples, stored_tb,
                                            (AVRational){ 1, st->codecpar->sample_rate });
                     if (duration > remainder && duration > samples) {
                         ffstream(st)->first_discard_sample = duration - remainder;
@@ -6978,7 +7257,7 @@ static int mov_read_cmov(MOVContext *c, AVIOContext *pb, MOVAtom atom)
     ctx.pub.seekable = AVIO_SEEKABLE_NORMAL;
     atom.type = MKTAG('m','o','o','v');
     atom.size = moov_len;
-    ret = mov_read_default(c, &ctx.pub, atom);
+    ret = mov_read_moov_children(c, &ctx.pub, atom);
 free_and_return:
     av_free(moov_data);
     av_free(cmov_data);
@@ -14072,6 +14351,10 @@ static const AVOption mov_options[] = {
         OFFSET(seek_individually), AV_OPT_TYPE_BOOL, { .i64 = 1 },
         0, 1, FLAGS},
     {"ignore_editlist", "Ignore the edit list atom.", OFFSET(ignore_editlist), AV_OPT_TYPE_BOOL, {.i64 = 0},
+        0, 1, FLAGS},
+    {"best_fit_ts",
+        "fit audio timestamps to known packet lengths in samples",
+        OFFSET(best_fit_ts), AV_OPT_TYPE_BOOL, {.i64 = 0},
         0, 1, FLAGS},
     {"advanced_editlist",
         "Modify the AVIndex according to the editlists. Use this option to decode in the order specified by the edits.",

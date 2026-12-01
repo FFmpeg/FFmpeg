@@ -984,6 +984,28 @@ to demuxing linearly from the beginning. Default is true.
 Ignore any edit list atoms. The demuxer, by default, modifies the stream index to reflect the
 timeline described by the edit list. Default is false.
 
+@item best_fit_ts @var{bool}
+Fit audio timestamps to the packet length in samples when that length is
+known from the codec. For example, a muxer using a 48 kHz track clock for
+44.1 kHz AAC may round every 1024-sample packet to 1115 ticks. This
+accumulates about 6 ms of drift in 15 s.
+
+A packet duration within one track tick of the expected length is set to
+that length, even when the track clock equals the sample rate. Other
+durations are rescaled, with the rounding carried from one to the next. A
+short final packet on a clock that equals the sample rate keeps its exact
+duration. Edit list media times follow the packets they point into.
+
+Tracks with a repeated duration that converts to a different packet length
+keep the clock of the file. So do tracks whose packets a parser re-times,
+tracks with composition offsets or multiple sample descriptions, AAC tracks
+that may use implicit SBR, fragmented files, and non-seekable input.
+
+Ruling out fragments walks the movie header box once before its tracks are
+read, which may cost extra requests on network input.
+
+Default is disabled.
+
 @item advanced_editlist
 Modify the stream index to reflect the timeline described by the edit list. @code{ignore_editlist}
 must be set to false for this option to be effective.

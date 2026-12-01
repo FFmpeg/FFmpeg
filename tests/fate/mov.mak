@@ -292,6 +292,17 @@ FATE_MOV_FFMPEG_SAMPLES-$(call REMUX, MP4 MOV, VVC_DEMUXER VVC_PARSER VVC_DECODE
                           += fate-mov-mp4-vvc-gdr-seek
 fate-mov-mp4-vvc-gdr-seek: CMD = transcode vvc $(TARGET_SAMPLES)/vvc-conformance/GDR_B_2.bit mp4 "-c copy -bsf:v setts=ts=N/30/TB -video_track_timescale 30" "-pix_fmt yuv420p10le -vf scale -frames:v 2" "" "" "-seek_flags preroll -ss 3.3"
 
+# A sample table whose durations are the packet length rounded up to the
+# container's clock, 1024 samples stored as 1025 ticks, ending with a short
+# packet. With best_fit_ts the demuxer counts the packets' samples instead.
+FATE_MOV_FFMPEG_SAMPLES-$(call REMUX, MP4 MOV, AAC_DEMUXER AAC_PARSER AAC_DECODER AAC_ADTSTOASC_BSF SETTS_BSF) += fate-mov-mp4-aac-best-fit-ts
+fate-mov-mp4-aac-best-fit-ts: CMD = transcode aac $(TARGET_SAMPLES)/aac/foo.aac mp4 "-c copy -bsf:a setts=time_base=1/44100:prescale=1:ts=N*1025:duration=if(eq(N\,85)\,1023\,1025) -movie_timescale 44100" "-c copy" "" "" "-best_fit_ts 1"
+
+# HE-AAC with a clock at the core rate and an edit list that skips the
+# priming: the packets decode to 2048 samples at the extension rate.
+FATE_MOV_FFMPEG_SAMPLES-$(call DEMMUX, MOV, FRAMECRC, PIPE_PROTOCOL) += fate-mov-mp4-aac-sbr-best-fit-ts
+fate-mov-mp4-aac-sbr-best-fit-ts: CMD = framecrc -best_fit_ts 1 -i $(TARGET_SAMPLES)/aac/sbr_edit_end.mp4 -c copy
+
 FATE_MOV_FFMPEG_FFPROBE_SAMPLES-$(call REMUX, MP4 MOV, OGG_DEMUXER VORBIS_DECODER) \
                           += fate-mov-mp4-chapters
 fate-mov-mp4-chapters: CMD = transcode ogg $(TARGET_SAMPLES)/vorbis/vorbis_chapter_extension_demo.ogg mp4 "-c copy" "-c copy -t 0.1" "-show_chapters"
