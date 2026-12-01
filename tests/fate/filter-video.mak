@@ -611,6 +611,10 @@ fate-filter-colorchannelmixer-%: FMT = $(call FATE_TARGET_WORD,4)
 fate-filter-colorchannelmixer-%: CMD = framecrc -lavfi "$(call FATE_TSRC2,$(call FATE_NE,$(FMT))),colorchannelmixer=rr=.8:rg=.3:rb=-.1:gr=.2:gg=.7:gb=.1:br=-.2:bg=.3:bb=.9$(ALPHA),scale" -pix_fmt $(FMT)
 fate-filter-colorchannelmixer-gbrap: ALPHA = :ar=.1:ag=.1:ab=.1:aa=.9
 
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT COLORCORRECT) += $(addprefix fate-filter-colorcorrect-median-, yuv420p yuv444p10le)
+fate-filter-colorcorrect-median-%: FMT = $(call FATE_TARGET_WORD,5)
+fate-filter-colorcorrect-median-%: CMD = framecrc -lavfi "$(call FATE_TSRC2,$(call FATE_NE,$(FMT))),colorcorrect=analyze=median,scale" -pix_fmt $(FMT)
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FPS DECIMATE) += fate-filter-decimate
 fate-filter-decimate: CMD = framecrc -lavfi testsrc2=r=24:d=10,fps=60,decimate=5,decimate=4,decimate=3 -pix_fmt yuv420p
 
