@@ -522,6 +522,22 @@ fate-filter-pixscope-%: CMD = framecrc -lavfi "$(call FATE_TSRC2,$(call FATE_TAR
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT OSCILLOSCOPE) += fate-filter-oscilloscope-gbrp
 fate-filter-oscilloscope-gbrp: CMD = framecrc -lavfi "$(call FATE_TSRC2,gbrp,1152x240),oscilloscope=x=0.5:y=0.5:s=1:t=0.3:c=15:tw=1:g=1:st=1:sc=1"
 
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT CONVOLUTION) += $(addprefix fate-filter-convolution-, 3x3-yuv420p 3x3-yuv444p16le 5x5-yuv420p 5x5-yuv444p16le 7x7-yuv420p 7x7-yuv444p16le row-yuv420p row-yuv444p16le)
+fate-filter-convolution-%: FMT = $(call FATE_TARGET_WORD,5)
+fate-filter-convolution-%: SRC = $(call FATE_TSRC2,$(call FATE_NE,$(FMT)))
+fate-filter-convolution-3x3-%: CMD = framecrc -lavfi "$(SRC),convolution=0m=1|2|1|2|4|2|1|2|1:0rdiv=1/16:1m=0|-1|0|-1|5|-1|0|-1|0:2m=1|1|1|1|1|1|1|1|1:2rdiv=1/9,scale" -pix_fmt $(FMT)
+fate-filter-convolution-5x5-%: CMD = framecrc -lavfi "$(SRC),convolution=0m=1|4|6|4|1|4|16|24|16|4|6|24|36|24|6|4|16|24|16|4|1|4|6|4|1:0rdiv=1/256:0bias=8,scale" -pix_fmt $(FMT)
+fate-filter-convolution-7x7-%: CMD = framecrc -lavfi "$(SRC),convolution=0m=1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1:0rdiv=1/49,scale" -pix_fmt $(FMT)
+fate-filter-convolution-row-%: CMD = framecrc -lavfi "$(SRC),convolution=0m=1|2|3|2|1:0rdiv=1/9:0mode=row:1m=1|2|1:1mode=column:1rdiv=1/4,scale" -pix_fmt $(FMT)
+
+FATE_EDGE_FILTERS-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT KIRSCH) += $(addprefix fate-filter-kirsch-, yuv420p yuv444p16le)
+FATE_EDGE_FILTERS-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT PREWITT) += fate-filter-prewitt-yuv420p
+FATE_EDGE_FILTERS-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT ROBERTS) += fate-filter-roberts-yuv420p
+FATE_EDGE_FILTERS-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT SCHARR) += fate-filter-scharr-yuv420p
+FATE_FILTER-yes += $(FATE_EDGE_FILTERS-yes)
+$(FATE_EDGE_FILTERS-yes): FMT = $(call FATE_TARGET_WORD,4)
+$(FATE_EDGE_FILTERS-yes): CMD = framecrc -lavfi "$(call FATE_TSRC2,$(call FATE_NE,$(FMT))),$(call FATE_TARGET_WORD,3)=planes=15:scale=2:delta=10,scale" -pix_fmt $(FMT)
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FPS DECIMATE) += fate-filter-decimate
 fate-filter-decimate: CMD = framecrc -lavfi testsrc2=r=24:d=10,fps=60,decimate=5,decimate=4,decimate=3 -pix_fmt yuv420p
 
