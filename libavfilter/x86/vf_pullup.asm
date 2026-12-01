@@ -80,7 +80,7 @@ cglobal pullup_filter_comb, 3, 5, 7, first, second, size
     dec        r3
     jnz .loop
 
-    movq       m0, m5
+    mova       m0, m5
     punpcklwd  m5, m6
     punpckhwd  m0, m6
     paddd      m0, m5
