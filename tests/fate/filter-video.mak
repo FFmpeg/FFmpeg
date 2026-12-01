@@ -773,6 +773,13 @@ FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC FORMAT GEQ FFTFILT) += fate-filter-ff
 fate-filter-fftfilt-gray10le: CMD = framecrc -lavfi "nullsrc=s=3x3:r=5:d=0.4,format=gray10,geq=lum=200+192*X+192*Y+32*N,fftfilt=dc_Y=5:weight_Y=$(FFTFILT_WEIGHT),scale" -pix_fmt gray10le
 fate-filter-fftfilt-yuv420p: CMD = framecrc -lavfi "nullsrc=s=6x6:r=5:d=0.4,format=yuv420p,geq=lum=32+8*N:cb=64+16*X:cr=128+16*X+16*Y,fftfilt=dc_Y=10:dc_U=20:dc_V=30:weight_Y=0.5:weight_U=0.25:weight_V=$(FFTFILT_WEIGHT)"
 
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT TELECINE FIELDMATCH) += fate-filter-fieldmatch-band-bff fate-filter-fieldmatch-pcn-bottom
+fate-filter-fieldmatch-band-bff: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p,,1),telecine,fieldmatch=mchroma=0:y0=10:y1=30:order=bff"
+fate-filter-fieldmatch-pcn-bottom: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p,,0.6),telecine,fieldmatch=field=bottom:mode=pcn"
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT TELECINE SPLIT NEGATE FIELDMATCH) += fate-filter-fieldmatch-ppsrc
+fate-filter-fieldmatch-ppsrc: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p,,1),telecine,split[a][b];[a]negate=enable=lt(n\,2)[m];[m][b]fieldmatch=ppsrc=1:mode=pcn_ub" -frames:v 4
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT FRAMEPACK) += fate-filter-framepack-columns-yuv420p16le
 fate-filter-framepack-columns-yuv420p16le: LEFT  = $(call FATE_TSRC2,yuv420p16)
 fate-filter-framepack-columns-yuv420p16le: RIGHT = $(call FATE_TSRC2,yuv420p16,32x24),scale=64:48:flags=neighbor+bitexact
