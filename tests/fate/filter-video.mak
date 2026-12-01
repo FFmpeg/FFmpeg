@@ -735,6 +735,10 @@ fate-filter-drawgrid-invert-bgr24: CMD = framecrc -lavfi "$(call FATE_TSRC2,bgr2
 fate-filter-drawgrid-replace-rgba: CMD = framecrc -lavfi "$(call FATE_TSRC2,rgba),drawgrid=w=16:h=12:t=2:c=0x2080c040:replace=1"
 fate-filter-drawgrid-expr: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p),drawgrid=w=iw/4:h=ih/4:t=max(1\,ih/24):x=-iw/8:y=-ih/8:c=green"
 
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT ESTDIF) += fate-filter-estdif-parity-bff fate-filter-estdif-frame-yuv444p10le
+fate-filter-estdif-parity-bff: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p),estdif=parity=bff"
+fate-filter-estdif-frame-yuv444p10le: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv444p10),estdif=mode=frame,scale" -pix_fmt yuv444p10le
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT FRAMEPACK) += fate-filter-framepack-columns-yuv420p16le
 fate-filter-framepack-columns-yuv420p16le: LEFT  = $(call FATE_TSRC2,yuv420p16)
 fate-filter-framepack-columns-yuv420p16le: RIGHT = $(call FATE_TSRC2,yuv420p16,32x24),scale=64:48:flags=neighbor+bitexact
