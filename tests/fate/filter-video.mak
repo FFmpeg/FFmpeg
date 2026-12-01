@@ -615,6 +615,10 @@ FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT COLORCORRECT) += $(addp
 fate-filter-colorcorrect-median-%: FMT = $(call FATE_TARGET_WORD,5)
 fate-filter-colorcorrect-median-%: CMD = framecrc -lavfi "$(call FATE_TSRC2,$(call FATE_NE,$(FMT))),colorcorrect=analyze=median,scale" -pix_fmt $(FMT)
 
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT COLORIZE) += $(addprefix fate-filter-colorize-, yuv420p yuv420p9le)
+fate-filter-colorize-%: FMT = $(call FATE_TARGET_WORD,4)
+fate-filter-colorize-%: CMD = framecrc -lavfi "$(call FATE_TSRC2,$(call FATE_NE,$(FMT))),colorize=hue=200:saturation=.7:lightness=.4:mix=.6,scale" -pix_fmt $(FMT)
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FPS DECIMATE) += fate-filter-decimate
 fate-filter-decimate: CMD = framecrc -lavfi testsrc2=r=24:d=10,fps=60,decimate=5,decimate=4,decimate=3 -pix_fmt yuv420p
 
