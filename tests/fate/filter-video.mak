@@ -597,6 +597,12 @@ fate-filter-bitplanenoise-%: CMD = framecrc -lavfi "$(call FATE_TSRC2,$(call FAT
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT BM3D) += fate-filter-bm3d-fast-yuva420p
 fate-filter-bm3d-fast-yuva420p: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuva420p,32x32),bm3d=sigma=10:block=8:bstep=8,scale" -pix_fmt yuva420p
 
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT CIESCOPE) += $(addprefix fate-filter-ciescope-, luv-rgb24 ucs-rgba64 xyy-rgba xyy-rgb48)
+fate-filter-ciescope-%: CMD = framecrc -lavfi "$(call FATE_TSRC2,$(call FATE_TARGET_WORD,5)),ciescope=fill=0:s=256:$(OPTS),scale" -pix_fmt rgba64le
+fate-filter-ciescope-luv-rgb24:  OPTS = cie=luv:system=smpte:gamuts=uhdtv:showwhite=1
+fate-filter-ciescope-ucs-rgba64: OPTS = cie=ucs:system=ebu:gamuts=hdtv
+fate-filter-ciescope-xyy-rgba fate-filter-ciescope-xyy-rgb48: OPTS = system=widergb:gamuts=cie1931+apple
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FPS DECIMATE) += fate-filter-decimate
 fate-filter-decimate: CMD = framecrc -lavfi testsrc2=r=24:d=10,fps=60,decimate=5,decimate=4,decimate=3 -pix_fmt yuv420p
 
