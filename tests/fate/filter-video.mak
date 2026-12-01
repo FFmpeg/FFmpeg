@@ -492,6 +492,15 @@ fate-filter-morpho-%: FMT = $(call FATE_TARGET_WORD,5)
 fate-filter-morpho-%: CMD = framecrc -lavfi "$(call FATE_TSRC2,$(call FATE_NE,$(FMT)))[a];$(call FATE_TSRC2,$(call FATE_NE,$(FMT)),8x8)[b];[a][b]morpho=mode=$(call FATE_TARGET_WORD,4),scale" -pix_fmt $(FMT)
 fate-filter-morpho-open-planes: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv444p)[a];$(call FATE_TSRC2,yuv444p,32x32)[b];[a][b]morpho=mode=open:planes=1"
 
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT FILLBORDERS) += $(addprefix fate-filter-fillborders-, \
+    smear-yuv420p mirror-yuv420p fade-yuv420p reflect-yuv420p wrap-yuv420p \
+    smear-yuv444p16le mirror-yuv444p16le fixed-yuv444p16le reflect-yuv444p16le wrap-yuv444p16le fade-yuv444p16le margins-yuv444p16le)
+fate-filter-fillborders-%: FMT = $(call FATE_TARGET_WORD,5)
+fate-filter-fillborders-%: CMD = framecrc -lavfi "$(call FATE_TSRC2,$(call FATE_NE,$(FMT))),fillborders=left=5:right=3:top=2:bottom=4:mode=$(call FATE_TARGET_WORD,4):color=red,scale" -pix_fmt $(FMT)
+
+FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC FORMAT GEQ FILLBORDERS) += fate-filter-fillborders-margins-gbrap
+fate-filter-fillborders-margins-gbrap: CMD = framecrc -lavfi "nullsrc=s=64x48:r=5:d=0.4,format=gbrap,geq=r=X+N:g=Y:b=X+Y:a=3*X+Y+N,fillborders=left=5:right=3:top=2:bottom=4:mode=margins"
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FPS DECIMATE) += fate-filter-decimate
 fate-filter-decimate: CMD = framecrc -lavfi testsrc2=r=24:d=10,fps=60,decimate=5,decimate=4,decimate=3 -pix_fmt yuv420p
 
