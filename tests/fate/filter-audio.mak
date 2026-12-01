@@ -458,6 +458,9 @@ fate-filter-crazychannels: tests/data/filtergraphs/crazychannels
 fate-filter-crazychannels: CMD = framecrc -auto_conversion_filters -/filter_complex $(TARGET_PATH)/tests/data/filtergraphs/crazychannels
 FATE_AFILTER-$(call FILTERFRAMECRC, ARESAMPLE SINE JOIN ATRIM CHANNELMAP CHANNELSPLIT, FILE_PROTOCOL) += fate-filter-crazychannels
 
+FATE_AFILTER-$(call FILTERFRAMECRC, AVSYNCTEST ARESAMPLE NULL) += fate-filter-avsynctest-cycle
+fate-filter-avsynctest-cycle: CMD = framecrc -lavfi "avsynctest=s=64x48:fr=10:sr=8000:d=2:c=1:dl=4:p=1[a][v];[a]aresample;[v]null"
+
 FATE_AFILTER_API-$(CONFIG_AMIX_FILTER) += fate-filter-amix-pts
 fate-filter-amix-pts: libavfilter/tests/amix$(EXESUF)
 fate-filter-amix-pts: CMD = run libavfilter/tests/amix$(EXESUF)

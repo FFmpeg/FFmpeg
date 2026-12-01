@@ -195,7 +195,7 @@ static int32_t sin32(int32_t x, AVRational scale)
     x2 = x * x;
     t1 = (x2 * c) >> 32;
     t2 = ((b + t1) * x2) >> 32;
-    x = x << 8;
+    x *= 256;
 
     result = a + t2;
     result *= x;
