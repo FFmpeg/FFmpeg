@@ -547,6 +547,18 @@ fate-filter-amplify-lim-%:   CMD = framecrc -lavfi "$(SRC),amplify=radius=2:fact
 fate-filter-amplify-lim16-%: CMD = framecrc -lavfi "$(SRC),amplify=radius=2:factor=3:threshold=5120:tolerance=512:low=2560:high=5120,scale" -pix_fmt $(FMT)
 fate-filter-amplify-r1-%:    CMD = framecrc -lavfi "$(SRC),amplify=radius=1:factor=4:threshold=60:planes=1,scale" -pix_fmt $(FMT)
 
+ATADENOISE_THR = 0a=0.3:0b=1:1a=0.3:1b=1:2a=0.3:2b=1
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT ATADENOISE) += $(addprefix fate-filter-atadenoise-, \
+    p-yuv420p s-yuv420p sigp-yuv420p sigs-yuv420p \
+    p-yuv444p16le s-yuv444p16le sigp-gbrap12le sigsl-gray10le)
+fate-filter-atadenoise-%: FMT = $(call FATE_TARGET_WORD,5)
+fate-filter-atadenoise-%: SRC = $(call FATE_TSRC2_T,$(call FATE_NE,$(FMT)))
+fate-filter-atadenoise-p-%:      CMD = framecrc -lavfi "$(SRC),atadenoise=$(ATADENOISE_THR),scale" -pix_fmt $(FMT)
+fate-filter-atadenoise-s-%:      CMD = framecrc -lavfi "$(SRC),atadenoise=$(ATADENOISE_THR):a=s,scale" -pix_fmt $(FMT)
+fate-filter-atadenoise-sigp-%:   CMD = framecrc -lavfi "$(SRC),atadenoise=$(ATADENOISE_THR):0s=1:1s=1:2s=1,scale" -pix_fmt $(FMT)
+fate-filter-atadenoise-sigs-%:   CMD = framecrc -lavfi "$(SRC),atadenoise=$(ATADENOISE_THR):a=s:0s=1:1s=1:2s=1,scale" -pix_fmt $(FMT)
+fate-filter-atadenoise-sigsl-%:  CMD = framecrc -lavfi "$(SRC),atadenoise=0a=0.05:0b=0.1:0s=1:a=s,scale" -pix_fmt $(FMT)
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FPS DECIMATE) += fate-filter-decimate
 fate-filter-decimate: CMD = framecrc -lavfi testsrc2=r=24:d=10,fps=60,decimate=5,decimate=4,decimate=3 -pix_fmt yuv420p
 
