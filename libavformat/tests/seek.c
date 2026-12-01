@@ -72,12 +72,12 @@ int main(int argc, char **argv)
 
     for(i=2; i<argc; i+=2){
         if       (!strcmp(argv[i], "-seekforw")){
-            seekfirst = atoi(argv[i+1]);
+            seekfirst = strtoll(argv[i+1], NULL, 10);
         } else if(!strcmp(argv[i], "-seekback")){
-            seekfirst = atoi(argv[i+1]);
+            seekfirst = strtoll(argv[i+1], NULL, 10);
             firstback = 1;
         } else if(!strcmp(argv[i], "-seekmin")){
-            seekfirst_min = atoi(argv[i+1]);
+            seekfirst_min = strtoll(argv[i+1], NULL, 10);
         } else if(!strcmp(argv[i], "-stream_id")){
             seekfirst_stream = atoi(argv[i+1]);
         } else if(!strcmp(argv[i], "-frames")){
