@@ -556,8 +556,8 @@ static void channel_weighting(float *su1, float *su2, int *p3)
 
         for (band = 256; band < 4 * 256; band += 256) {
             for (nsample = band; nsample < band + 8; nsample++) {
-                su1[nsample] *= INTERPOLATE(w[0][0], w[0][1], nsample - band);
-                su2[nsample] *= INTERPOLATE(w[1][0], w[1][1], nsample - band);
+                su1[nsample] *= INTERPOLATE(w[0][0], w[1][0], nsample - band);
+                su2[nsample] *= INTERPOLATE(w[0][1], w[1][1], nsample - band);
             }
             for(; nsample < band + 256; nsample++) {
                 su1[nsample] *= w[1][0];
