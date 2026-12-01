@@ -200,7 +200,7 @@ static void store_slice16_c(uint16_t *dst, const int16_t *src,
                             const uint8_t dither[8][8], int depth)
 {
     int y, x;
-    unsigned int mask = -1<<depth;
+    unsigned int mask = ~0U << depth;
 
 #define STORE16(pos) do {                                                   \
     temp = (src[x + y*src_linesize + pos] * (1 << log2_scale) + (d[pos]>>1)) >> 5; \

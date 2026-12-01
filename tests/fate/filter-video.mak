@@ -784,6 +784,9 @@ fate-filter-pp7: CMD = framecrc -flags bitexact -export_side_data venc_params -i
 FATE_FILTER_VSYNTH1_MPEG4_QPRD-$(call FILTERDEMDEC, SPP, AVI, MPEG4) += spp
 fate-filter-spp: CMD = framecrc -flags bitexact -export_side_data venc_params -idct simple -i $(TARGET_PATH)/tests/data/fate/vsynth1-mpeg4-qprd.avi -frames:v 5 -flags +bitexact -vf "spp=idct=simple:dct=int"
 
+FATE_FILTER-$(call FILTERFRAMECRC, SPP TESTSRC2 FORMAT, SCALE_FILTER) += fate-filter-spp-10bit
+fate-filter-spp-10bit: CMD = framecrc -lavfi testsrc2=s=64x48:r=5:d=0.4,scale=flags=accurate_rnd+bitexact,format=yuv420p10,spp=quality=4:qp=5:idct=simple:dct=int,scale=flags=accurate_rnd+bitexact -pix_fmt yuv420p10le
+
 FATE_FILTER_VSYNTH1_MPEG4_QPRD-$(call FILTERDEMDEC, CODECVIEW, AVI, MPEG4) += codecview
 fate-filter-codecview: CMD = framecrc -flags bitexact -idct simple -flags2 +export_mvs -i $(TARGET_PATH)/tests/data/fate/vsynth1-mpeg4-qprd.avi -frames:v 5 -flags +bitexact -vf codecview=mv=pf+bf+bb
 
