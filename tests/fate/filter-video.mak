@@ -762,6 +762,9 @@ fate-filter-fade-in-yuv444p10le: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv444
 fate-filter-fade-alpha-yuva420p: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuva420p,,1),fade=in:1:3:alpha=1"
 fate-filter-fade-alpha-yuva444p10le: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuva444p10,,1),fade=in:1:3:alpha=1,scale" -pix_fmt yuva444p10le
 
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT FFTDNOIZ) += fate-filter-fftdnoiz-temporal
+fate-filter-fftdnoiz-temporal: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p,,0.6),fftdnoiz=sigma=20:prev=1:next=1:overlap=0.7:block=16"
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT FRAMEPACK) += fate-filter-framepack-columns-yuv420p16le
 fate-filter-framepack-columns-yuv420p16le: LEFT  = $(call FATE_TSRC2,yuv420p16)
 fate-filter-framepack-columns-yuv420p16le: RIGHT = $(call FATE_TSRC2,yuv420p16,32x24),scale=64:48:flags=neighbor+bitexact
