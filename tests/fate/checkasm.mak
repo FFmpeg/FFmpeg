@@ -91,6 +91,7 @@ FATE_CHECKASM = fate-checkasm-aacencdsp                                 \
                 fate-checkasm-vf_mpdecimate                             \
                 fate-checkasm-vf_nlmeans                                \
                 fate-checkasm-vf_pp7                                    \
+                fate-checkasm-vf_pullup                                 \
                 fate-checkasm-vf_threshold                              \
                 fate-checkasm-vf_sobel                                  \
                 fate-checkasm-videodsp                                  \

@@ -297,6 +297,9 @@ static const CheckasmTest tests[] = {
     #if CONFIG_PP7_FILTER
         { "vf_pp7", checkasm_check_vf_pp7 },
     #endif
+    #if CONFIG_PULLUP_FILTER
+        { "vf_pullup", checkasm_check_vf_pullup },
+    #endif
     #if CONFIG_THRESHOLD_FILTER
         { "vf_threshold", checkasm_check_vf_threshold },
     #endif
