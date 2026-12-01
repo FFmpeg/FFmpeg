@@ -565,6 +565,9 @@ fate-filter-backgroundkey-%: SRC = $(call FATE_TSRC2_T,$(call FATE_NE,$(FMT)))
 fate-filter-backgroundkey-hard-%:  CMD = framecrc -lavfi "$(SRC),backgroundkey=threshold=0.005:similarity=0.05,scale" -pix_fmt $(FMT)
 fate-filter-backgroundkey-blend-%: CMD = framecrc -lavfi "$(SRC),backgroundkey=threshold=0.005:similarity=0.05:blend=0.1,scale" -pix_fmt $(FMT)
 
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT BILATERAL) += fate-filter-bilateral-yuv420p
+fate-filter-bilateral-yuv420p: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p),bilateral=sigmaS=3:sigmaR=0.2:planes=15,scale" -pix_fmt yuv420p
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FPS DECIMATE) += fate-filter-decimate
 fate-filter-decimate: CMD = framecrc -lavfi testsrc2=r=24:d=10,fps=60,decimate=5,decimate=4,decimate=3 -pix_fmt yuv420p
 
