@@ -1,0 +1,28 @@
+stereo: 2 ch, 64 samples, nb_extended_buf 0, extended_data data, sum 1508ff01
+ten: 10 ch, 64 samples, nb_extended_buf 2, extended_data own, sum e9fafb3d
+twelve: 12 ch, 32 samples, nb_extended_buf 4, extended_data own, sum 9bbf6f10
+packed: 10 ch, 64 samples, nb_extended_buf 0, extended_data data, sum 09c97d9f
+replace twelve: 0
+dst: 12 ch, 32 samples, nb_extended_buf 4, extended_data own, sum 9bbf6f10
+replace ten: 0
+dst: 10 ch, 64 samples, nb_extended_buf 2, extended_data own, sum e9fafb3d
+replace stereo: 0
+dst: 2 ch, 64 samples, nb_extended_buf 0, extended_data data, sum 1508ff01
+replace twelve: 0
+dst: 12 ch, 32 samples, nb_extended_buf 4, extended_data own, sum 9bbf6f10
+replace packed: 0
+dst: 10 ch, 64 samples, nb_extended_buf 0, extended_data data, sum 09c97d9f
+replace ten: 0
+dst: 10 ch, 64 samples, nb_extended_buf 2, extended_data own, sum e9fafb3d
+crop yuv420p 2/4/2/6: 0, 60x40, crop fields cleared, offsets 2+0 1+0 1+0
+crop yuv420p 2/4/2/6 unaligned: 0, 58x40, crop fields cleared, offsets 2+2 1+1 1+1
+crop yuv420p 40/0/0/0: 0, 64x48, crop fields cleared, offsets 0+0 0+0 0+0
+crop rgb24 3/1/1/1 unaligned: 0, 60x46, crop fields cleared, offsets 1+9
+crop pal8 5/0/3/0 unaligned: 0, 59x45, crop fields cleared, offsets 3+5 0
+crop monow 0/8/0/4: 0, 56x44, crop fields cleared, offsets 0+0
+crop yuv420p 32/32/0/0: ERANGE, 64x48, crop fields kept, offsets 0+0 0+0 0+0
+crop yuv420p 0/0/24/24: ERANGE, 64x48, crop fields kept, offsets 0+0 0+0 0+0
+crop yuv420p INT_MAX/1/0/0: ERANGE, 64x48, crop fields kept, offsets 0+0 0+0 0+0
+crop yuv420p 1/SIZE_MAX/0/0 unaligned: ERANGE, 64x48, crop fields kept, offsets 0+0 0+0 0+0
+crop yuv420p 0/0/1/SIZE_MAX unaligned: ERANGE, 64x48, crop fields kept, offsets 0+0 0+0 0+0
+crop empty frame: EINVAL

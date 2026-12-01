@@ -123,6 +123,10 @@ FATE_LIBAVUTIL += fate-film_grain_params
 fate-film_grain_params: libavutil/tests/film_grain_params$(EXESUF)
 fate-film_grain_params: CMD = run libavutil/tests/film_grain_params$(EXESUF)
 
+FATE_LIBAVUTIL += fate-frame
+fate-frame: libavutil/tests/frame$(EXESUF)
+fate-frame: CMD = run libavutil/tests/frame$(EXESUF)
+
 FATE_LIBAVUTIL += fate-hash
 fate-hash: libavutil/tests/hash$(EXESUF)
 fate-hash: CMD = run libavutil/tests/hash$(EXESUF)
