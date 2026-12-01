@@ -771,10 +771,10 @@ int av_frame_apply_cropping(AVFrame *frame, int flags)
     if (!(frame->width > 0 && frame->height > 0))
         return AVERROR(EINVAL);
 
-    if (frame->crop_left >= INT_MAX - frame->crop_right        ||
-        frame->crop_top  >= INT_MAX - frame->crop_bottom       ||
-        (frame->crop_left + frame->crop_right) >= frame->width ||
-        (frame->crop_top + frame->crop_bottom) >= frame->height)
+    if (frame->crop_right  >= frame->width                        ||
+        frame->crop_left   >= frame->width  - frame->crop_right   ||
+        frame->crop_bottom >= frame->height                       ||
+        frame->crop_top    >= frame->height - frame->crop_bottom)
         return AVERROR(ERANGE);
 
     desc = av_pix_fmt_desc_get(frame->format);
