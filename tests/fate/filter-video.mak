@@ -725,6 +725,14 @@ fate-filter-dejudder: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p,,1,12),se
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT DESPILL) += fate-filter-despill-green-rgba
 fate-filter-despill-green-rgba: CMD = framecrc -lavfi "$(call FATE_TSRC2,rgba),despill=mix=0.3:expand=0.2:red=1:green=-0.5:blue=0.5:brightness=0.1,scale"
 
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT DRAWBOX) += fate-filter-drawbox-replace
+fate-filter-drawbox-replace: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuva420p),drawbox=x=8:y=6:w=30:h=20:color=0x2080c040:t=fill:replace=1"
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT DRAWGRID) += $(addprefix fate-filter-drawgrid-, invert-bgr24 replace-rgba expr)
+fate-filter-drawgrid-invert-bgr24: CMD = framecrc -lavfi "$(call FATE_TSRC2,bgr24),drawgrid=w=16:h=12:t=2:c=invert"
+fate-filter-drawgrid-replace-rgba: CMD = framecrc -lavfi "$(call FATE_TSRC2,rgba),drawgrid=w=16:h=12:t=2:c=0x2080c040:replace=1"
+fate-filter-drawgrid-expr: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p),drawgrid=w=iw/4:h=ih/4:t=max(1\,ih/24):x=-iw/8:y=-ih/8:c=green"
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT FRAMEPACK) += fate-filter-framepack-columns-yuv420p16le
 fate-filter-framepack-columns-yuv420p16le: LEFT  = $(call FATE_TSRC2,yuv420p16)
 fate-filter-framepack-columns-yuv420p16le: RIGHT = $(call FATE_TSRC2,yuv420p16,32x24),scale=64:48:flags=neighbor+bitexact
