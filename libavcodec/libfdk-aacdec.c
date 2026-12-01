@@ -445,7 +445,8 @@ static int fdk_aac_decode_frame(AVCodecContext *avctx, AVFrame *frame,
                                     drop_samples, s->delay_samples);
             s->delay_samples  -= drop_samples;
             frame->nb_samples -= drop_samples;
-            input_offset = drop_samples * avctx->ch_layout.nb_channels;
+            input_offset = drop_samples * avctx->ch_layout.nb_channels *
+                           av_get_bytes_per_sample(avctx->sample_fmt);
             if (frame->nb_samples <= 0)
                 return 0;
         }
