@@ -859,8 +859,15 @@ fate-filter-spp: CMD = framecrc -flags bitexact -export_side_data venc_params -i
 FATE_FILTER-$(call FILTERFRAMECRC, SPP TESTSRC2 FORMAT, SCALE_FILTER) += fate-filter-spp-10bit
 fate-filter-spp-10bit: CMD = framecrc -lavfi testsrc2=s=64x48:r=5:d=0.4,scale=flags=accurate_rnd+bitexact,format=yuv420p10,spp=quality=4:qp=5:idct=simple:dct=int,scale=flags=accurate_rnd+bitexact -pix_fmt yuv420p10le
 
-FATE_FILTER_VSYNTH1_MPEG4_QPRD-$(call FILTERDEMDEC, CODECVIEW, AVI, MPEG4) += codecview
+FATE_FILTER_VSYNTH1_MPEG4_QPRD-$(call FILTERDEMDEC, CODECVIEW, AVI, MPEG4, MPEG4VIDEO_PARSER) += codecview codecview-qp codecview-block codecview-mv_type
 fate-filter-codecview: CMD = framecrc -flags bitexact -idct simple -flags2 +export_mvs -i $(TARGET_PATH)/tests/data/fate/vsynth1-mpeg4-qprd.avi -frames:v 5 -flags +bitexact -vf codecview=mv=pf+bf+bb
+fate-filter-codecview-%: CMD = framecrc -flags bitexact -idct simple $(CODECVIEW_OPTS) -i $(TARGET_PATH)/tests/data/fate/vsynth1-mpeg4-qprd.avi -frames:v $(or $(CODECVIEW_FRAMES),5) -flags +bitexact -vf codecview=$(CODECVIEW_ARGS)
+fate-filter-codecview-qp fate-filter-codecview-block: CODECVIEW_OPTS = -export_side_data venc_params
+fate-filter-codecview-qp fate-filter-codecview-block: CODECVIEW_FRAMES = 1
+fate-filter-codecview-mv_type: CODECVIEW_OPTS = -flags2 +export_mvs
+fate-filter-codecview-qp:      CODECVIEW_ARGS = qp=1
+fate-filter-codecview-block:   CODECVIEW_ARGS = block=1
+fate-filter-codecview-mv_type: CODECVIEW_ARGS = mv_type=fp:frame_type=bf
 
 # The above tests use vsynth1-mpeg4-qprd.avi created by fate-vsynth1-mpeg4-qprd
 # as input. So only add them if all the requirements of fate-vsynth1-mpeg4-qprd
