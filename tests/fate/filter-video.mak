@@ -535,9 +535,11 @@ fate-filter-morpho-%: FMT = $(call FATE_TARGET_WORD,5)
 fate-filter-morpho-%: CMD = framecrc -lavfi "$(call FATE_TSRC2,$(call FATE_NE,$(FMT)))[a];$(call FATE_TSRC2,$(call FATE_NE,$(FMT)),8x8)[b];[a][b]morpho=mode=$(call FATE_TARGET_WORD,4),scale" -pix_fmt $(FMT)
 fate-filter-morpho-open-planes: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv444p)[a];$(call FATE_TSRC2,yuv444p,32x32)[b];[a][b]morpho=mode=open:planes=1"
 
-FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT ELBG) += fate-filter-elbg-rgb24 fate-filter-elbg-use-alpha-rgb24
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT ELBG) += fate-filter-elbg-rgb24 fate-filter-elbg-use-alpha-rgb24 fate-filter-elbg-pal8
 fate-filter-elbg-rgb24: CMD = framecrc -lavfi "$(call FATE_TSRC2,rgb24),elbg=l=8:seed=1"
 fate-filter-elbg-use-alpha-rgb24: CMD = framecrc -lavfi "$(call FATE_TSRC2,rgb24),elbg=l=8:seed=1:use_alpha=1"
+# the default l=256 makes ELBG write the whole palette
+fate-filter-elbg-pal8: CMD = framecrc -lavfi "$(call FATE_TSRC2,rgb24),elbg=seed=2:pal8=1"
 
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT FILLBORDERS) += $(addprefix fate-filter-fillborders-, \
     smear-yuv420p mirror-yuv420p fade-yuv420p reflect-yuv420p wrap-yuv420p \
