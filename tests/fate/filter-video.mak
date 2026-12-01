@@ -780,6 +780,25 @@ fate-filter-fieldmatch-pcn-bottom: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv4
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT TELECINE SPLIT NEGATE FIELDMATCH) += fate-filter-fieldmatch-ppsrc
 fate-filter-fieldmatch-ppsrc: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p,,1),telecine,split[a][b];[a]negate=enable=lt(n\,2)[m];[m][b]fieldmatch=ppsrc=1:mode=pcn_ub" -frames:v 4
 
+FATE_FLOODFILL_YUV = $(addprefix fate-filter-floodfill-, yuv444p yuv444p10le yuva444p yuva444p10le)
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT FLOODFILL) += fate-filter-floodfill-gray fate-filter-floodfill-gray10le
+FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC FORMAT GEQ SCALE FLOODFILL) += $(FATE_FLOODFILL_YUV)
+fate-filter-floodfill-%: FMT = $(call FATE_TARGET_WORD,4)
+fate-filter-floodfill-%: FLOODFILL_SRC = $(call FATE_TSRC2,$(call FATE_NE,$(FMT)))
+# each border around the seed differs in one component only, by 256 in
+# 10-bit to catch comparisons of the low 8 bits
+$(FATE_FLOODFILL_YUV): FLOODFILL_SRC = nullsrc=s=64x48:r=5:d=0.4,format=$(call FATE_NE,$(FMT)),geq=lum=64+N+$(FLOODFILL_STEP)*eq(Y\,8):cb=100+$(FLOODFILL_STEP)*eq(Y\,39):cr=180+$(FLOODFILL_STEP)*eq(X\,12)$(FLOODFILL_ALPHA)
+fate-filter-floodfill-yuv444p fate-filter-floodfill-yuva444p: FLOODFILL_STEP = 32
+fate-filter-floodfill-yuv444p10le fate-filter-floodfill-yuva444p10le: FLOODFILL_STEP = 256
+fate-filter-floodfill-yuva444p fate-filter-floodfill-yuva444p10le: FLOODFILL_ALPHA = :a=192+$(FLOODFILL_STEP)*eq(X\,51)
+fate-filter-floodfill-%: CMD = framecrc -lavfi "$(FLOODFILL_SRC),floodfill=$(FLOODFILL_ARGS),scale" -pix_fmt $(FMT)
+fate-filter-floodfill-gray: FLOODFILL_ARGS = x=2:y=2:s0=-1:d0=200
+fate-filter-floodfill-gray10le: FLOODFILL_ARGS = x=2:y=2:s0=-1:d0=700
+fate-filter-floodfill-yuv444p: FLOODFILL_ARGS = x=36:y=32:s0=-1:s1=-1:s2=-1:d0=200:d1=64:d2=128
+fate-filter-floodfill-yuv444p10le: FLOODFILL_ARGS = x=36:y=32:s0=-1:s1=-1:s2=-1:d0=700:d1=64:d2=128
+fate-filter-floodfill-yuva444p: FLOODFILL_ARGS = x=36:y=32:s0=-1:s1=-1:s2=-1:s3=-1:d0=200:d1=64:d2=128:d3=32
+fate-filter-floodfill-yuva444p10le: FLOODFILL_ARGS = x=36:y=32:s0=-1:s1=-1:s2=-1:s3=-1:d0=700:d1=64:d2=128:d3=32
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT FRAMEPACK) += fate-filter-framepack-columns-yuv420p16le
 fate-filter-framepack-columns-yuv420p16le: LEFT  = $(call FATE_TSRC2,yuv420p16)
 fate-filter-framepack-columns-yuv420p16le: RIGHT = $(call FATE_TSRC2,yuv420p16,32x24),scale=64:48:flags=neighbor+bitexact
