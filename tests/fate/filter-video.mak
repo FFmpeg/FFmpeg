@@ -619,6 +619,11 @@ FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT COLORIZE) += $(addprefi
 fate-filter-colorize-%: FMT = $(call FATE_TARGET_WORD,4)
 fate-filter-colorize-%: CMD = framecrc -lavfi "$(call FATE_TSRC2,$(call FATE_NE,$(FMT))),colorize=hue=200:saturation=.7:lightness=.4:mix=.6,scale" -pix_fmt $(FMT)
 
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT COLORMATRIX) += $(addprefix fate-filter-colormatrix-, yuv422p yuv444p uyvy422)
+fate-filter-colormatrix-%: CMD = framecrc -lavfi "$(call FATE_TSRC2,$(call FATE_TARGET_WORD,4)),colormatrix=$(OPTS)"
+fate-filter-colormatrix-yuv422p: OPTS = smpte170m:bt2020
+fate-filter-colormatrix-yuv444p fate-filter-colormatrix-uyvy422: OPTS = bt709:fcc
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FPS DECIMATE) += fate-filter-decimate
 fate-filter-decimate: CMD = framecrc -lavfi testsrc2=r=24:d=10,fps=60,decimate=5,decimate=4,decimate=3 -pix_fmt yuv420p
 
