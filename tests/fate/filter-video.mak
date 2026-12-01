@@ -739,6 +739,9 @@ FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT ESTDIF) += fate-filter-
 fate-filter-estdif-parity-bff: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p),estdif=parity=bff"
 fate-filter-estdif-frame-yuv444p10le: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv444p10),estdif=mode=frame,scale" -pix_fmt yuv444p10le
 
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT EQ) += fate-filter-eq
+fate-filter-eq: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuva420p),eq=contrast=1.3:brightness=0.1:saturation=1.5:gamma=1.4"
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT FRAMEPACK) += fate-filter-framepack-columns-yuv420p16le
 fate-filter-framepack-columns-yuv420p16le: LEFT  = $(call FATE_TSRC2,yuv420p16)
 fate-filter-framepack-columns-yuv420p16le: RIGHT = $(call FATE_TSRC2,yuv420p16,32x24),scale=64:48:flags=neighbor+bitexact
