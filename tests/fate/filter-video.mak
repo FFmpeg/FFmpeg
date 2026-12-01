@@ -581,6 +581,15 @@ fate-filter-chromahold-hard-%:  CMD = framecrc -lavfi "$(SRC),chromahold=color=0
 fate-filter-chromahold-blend-%: CMD = framecrc -lavfi "$(SRC),chromahold=color=0x00ff00:similarity=0.4:blend=0.2,scale" -pix_fmt $(FMT)
 fate-filter-chromahold-yuv-%:   CMD = framecrc -lavfi "$(SRC),chromahold=color=0x80c050:similarity=0.4:yuv=1,scale" -pix_fmt $(FMT)
 
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT CHROMANR) += $(addprefix fate-filter-chromanr-, \
+    thr-yuv444p thre-yuv420p thr-yuv420p16le thre-yuv444p16le std-yuv422p10le stde-yuva420p stde-yuv420p16le)
+fate-filter-chromanr-%: FMT = $(call FATE_TARGET_WORD,5)
+fate-filter-chromanr-%: SRC = $(call FATE_TSRC2,$(call FATE_NE,$(FMT)))
+fate-filter-chromanr-thr-%:  CMD = framecrc -lavfi "$(SRC),chromanr=thres=60:threy=20:threu=20:threv=20:sizew=3:sizeh=3,scale" -pix_fmt $(FMT)
+fate-filter-chromanr-thre-%: CMD = framecrc -lavfi "$(SRC),chromanr=thres=50:threy=20:threu=20:threv=30:sizew=3:sizeh=3:distance=1,scale" -pix_fmt $(FMT)
+fate-filter-chromanr-std-%:  CMD = framecrc -lavfi "$(SRC),chromanr=thres=40:stepw=2:steph=2,scale" -pix_fmt $(FMT)
+fate-filter-chromanr-stde-%: CMD = framecrc -lavfi "$(SRC),chromanr=thres=40:stepw=2:steph=2:distance=1,scale" -pix_fmt $(FMT)
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT BITPLANENOISE) += $(addprefix fate-filter-bitplanenoise-, gbrp yuv420p10le)
 fate-filter-bitplanenoise-%: FMT = $(call FATE_TARGET_WORD,4)
 fate-filter-bitplanenoise-%: CMD = framecrc -lavfi "$(call FATE_TSRC2,$(call FATE_NE,$(FMT))),bitplanenoise=bitplane=3:filter=1,scale" -pix_fmt $(FMT)
