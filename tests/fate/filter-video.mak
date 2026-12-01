@@ -559,6 +559,12 @@ fate-filter-atadenoise-sigp-%:   CMD = framecrc -lavfi "$(SRC),atadenoise=$(ATAD
 fate-filter-atadenoise-sigs-%:   CMD = framecrc -lavfi "$(SRC),atadenoise=$(ATADENOISE_THR):a=s:0s=1:1s=1:2s=1,scale" -pix_fmt $(FMT)
 fate-filter-atadenoise-sigsl-%:  CMD = framecrc -lavfi "$(SRC),atadenoise=0a=0.05:0b=0.1:0s=1:a=s,scale" -pix_fmt $(FMT)
 
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT BACKGROUNDKEY) += $(addprefix fate-filter-backgroundkey-, hard-yuva420p hard-yuva422p10le blend-yuva420p blend-yuva444p16le)
+fate-filter-backgroundkey-%: FMT = $(call FATE_TARGET_WORD,5)
+fate-filter-backgroundkey-%: SRC = $(call FATE_TSRC2_T,$(call FATE_NE,$(FMT)))
+fate-filter-backgroundkey-hard-%:  CMD = framecrc -lavfi "$(SRC),backgroundkey=threshold=0.005:similarity=0.05,scale" -pix_fmt $(FMT)
+fate-filter-backgroundkey-blend-%: CMD = framecrc -lavfi "$(SRC),backgroundkey=threshold=0.005:similarity=0.05:blend=0.1,scale" -pix_fmt $(FMT)
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FPS DECIMATE) += fate-filter-decimate
 fate-filter-decimate: CMD = framecrc -lavfi testsrc2=r=24:d=10,fps=60,decimate=5,decimate=4,decimate=3 -pix_fmt yuv420p
 
