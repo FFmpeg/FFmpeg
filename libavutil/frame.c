@@ -449,6 +449,7 @@ int av_frame_replace(AVFrame *dst, const AVFrame *src)
         for (int i = 0; i < dst->nb_extended_buf; i++)
             av_buffer_unref(&dst->extended_buf[i]);
         av_freep(&dst->extended_buf);
+        dst->nb_extended_buf = 0;
     }
 
     ret = av_buffer_replace(&dst->hw_frames_ctx, src->hw_frames_ctx);
