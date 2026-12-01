@@ -1076,6 +1076,12 @@ fate-filter-metadata-bitplanenoise-yuv420p: CMD = run $(FILTER_METADATA_COMMAND)
 FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER SCALE_FILTER FORMAT_FILTER BITPLANENOISE_FILTER) += fate-filter-metadata-bitplanenoise-gbrp12
 fate-filter-metadata-bitplanenoise-gbrp12: CMD = run $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;testsrc2=s=64x48:r=5:d=0.4,format=yuv420p,scale,format=gbrp12,bitplanenoise=bitplane=4"
 
+BLACKDETECT_DEPS = FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER COLOR_FILTER CONCAT_FILTER SCALE_FILTER FORMAT_FILTER BLACKDETECT_FILTER
+FATE_FILTER_FFPROBE-$(call ALLYES, $(BLACKDETECT_DEPS)) += $(addprefix fate-filter-metadata-blackdetect-, yuv420p yuv420p10 alpha)
+fate-filter-metadata-blackdetect-yuv420p:   CMD = run $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;color=black:s=64x48:r=5:d=0.6[a];testsrc2=s=64x48:r=5:d=0.4[b];[a][b]concat=n=2:v=1:a=0,blackdetect"
+fate-filter-metadata-blackdetect-yuv420p10: CMD = run $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;color=0x282828:s=64x48:r=5:d=0.4,format=yuv420p10[a];testsrc2=s=64x48:r=5:d=0.4,format=yuv420p10[b];[a][b]concat=n=2:v=1:a=0,blackdetect=pix_th=0.2"
+fate-filter-metadata-blackdetect-alpha:     CMD = run $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;color=c=white@0:s=64x48:r=5:d=0.8,format=yuva420p[a];testsrc2=s=64x48:r=5:d=0.4,format=yuva420p[b];[a][b]concat=n=2:v=1:a=0,blackdetect=alpha=1"
+
 READVITC_METADATA_DEPS = LAVFI_INDEV MOVIE_FILTER \
                          AVI_DEMUXER FFVHUFF_DECODER READVITC_FILTER
 FATE_METADATA_FILTER-$(call ALLYES, $(READVITC_METADATA_DEPS)) += fate-filter-metadata-readvitc-def

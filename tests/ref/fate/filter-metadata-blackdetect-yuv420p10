@@ -1,0 +1,4 @@
+pts=0|tag:lavfi.black_start=0
+pts=200000
+pts=400000|tag:lavfi.black_end=0.4
+pts=600000
