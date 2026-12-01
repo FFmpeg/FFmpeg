@@ -572,6 +572,9 @@ FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT BITPLANENOISE) += $(add
 fate-filter-bitplanenoise-%: FMT = $(call FATE_TARGET_WORD,4)
 fate-filter-bitplanenoise-%: CMD = framecrc -lavfi "$(call FATE_TSRC2,$(call FATE_NE,$(FMT))),bitplanenoise=bitplane=3:filter=1,scale" -pix_fmt $(FMT)
 
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT BM3D) += fate-filter-bm3d-fast-yuva420p
+fate-filter-bm3d-fast-yuva420p: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuva420p,32x32),bm3d=sigma=10:block=8:bstep=8,scale" -pix_fmt yuva420p
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FPS DECIMATE) += fate-filter-decimate
 fate-filter-decimate: CMD = framecrc -lavfi testsrc2=r=24:d=10,fps=60,decimate=5,decimate=4,decimate=3 -pix_fmt yuv420p
 
