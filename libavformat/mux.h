@@ -57,6 +57,8 @@ struct AVDeviceInfoList;
  * are disallowed.
  */
 #define FF_OFMT_FLAG_ONLY_DEFAULT_CODECS            (1 << 3)
+/** The trailer needs buffered media and must not be preceded by a flush. */
+#define FF_OFMT_FLAG_NO_PRE_TRAILER_FLUSH            (1 << 4)
 
 typedef struct FFOutputFormat {
     /**

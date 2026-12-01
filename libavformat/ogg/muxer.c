@@ -792,7 +792,7 @@ const FFOutputFormat ff_ogg_muxer = {
     .deinit            = ogg_free,
     .p.flags           = AVFMT_TS_NEGATIVE | AVFMT_TS_NONSTRICT,
     .p.priv_class      = &ogg_muxer_class,
-    .flags_internal    = FF_OFMT_FLAG_ALLOW_FLUSH,
+    .flags_internal    = FF_OFMT_FLAG_ALLOW_FLUSH | FF_OFMT_FLAG_NO_PRE_TRAILER_FLUSH,
 };
 #endif
 
@@ -811,7 +811,7 @@ const FFOutputFormat ff_oga_muxer = {
     .deinit            = ogg_free,
     .p.flags           = AVFMT_TS_NEGATIVE,
     .p.priv_class      = &ogg_muxer_class,
-    .flags_internal    = FF_OFMT_FLAG_ALLOW_FLUSH,
+    .flags_internal    = FF_OFMT_FLAG_ALLOW_FLUSH | FF_OFMT_FLAG_NO_PRE_TRAILER_FLUSH,
 };
 #endif
 
@@ -833,7 +833,7 @@ const FFOutputFormat ff_ogv_muxer = {
     .deinit            = ogg_free,
     .p.flags           = AVFMT_TS_NEGATIVE | AVFMT_TS_NONSTRICT,
     .p.priv_class      = &ogg_muxer_class,
-    .flags_internal    = FF_OFMT_FLAG_ALLOW_FLUSH,
+    .flags_internal    = FF_OFMT_FLAG_ALLOW_FLUSH | FF_OFMT_FLAG_NO_PRE_TRAILER_FLUSH,
 };
 #endif
 
@@ -852,7 +852,7 @@ const FFOutputFormat ff_spx_muxer = {
     .deinit            = ogg_free,
     .p.flags           = AVFMT_TS_NEGATIVE,
     .p.priv_class      = &ogg_muxer_class,
-    .flags_internal    = FF_OFMT_FLAG_ALLOW_FLUSH,
+    .flags_internal    = FF_OFMT_FLAG_ALLOW_FLUSH | FF_OFMT_FLAG_NO_PRE_TRAILER_FLUSH,
 };
 #endif
 
@@ -871,6 +871,6 @@ const FFOutputFormat ff_opus_muxer = {
     .deinit            = ogg_free,
     .p.flags           = AVFMT_TS_NEGATIVE,
     .p.priv_class      = &ogg_muxer_class,
-    .flags_internal    = FF_OFMT_FLAG_ALLOW_FLUSH,
+    .flags_internal    = FF_OFMT_FLAG_ALLOW_FLUSH | FF_OFMT_FLAG_NO_PRE_TRAILER_FLUSH,
 };
 #endif
