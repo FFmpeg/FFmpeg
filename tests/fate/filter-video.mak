@@ -715,6 +715,11 @@ fate-filter-dejudder: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p,,1,12),se
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT DESPILL) += fate-filter-despill-green-rgba
 fate-filter-despill-green-rgba: CMD = framecrc -lavfi "$(call FATE_TSRC2,rgba),despill=mix=0.3:expand=0.2:red=1:green=-0.5:blue=0.5:brightness=0.1,scale"
 
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT FRAMEPACK) += fate-filter-framepack-columns-yuv420p16le
+fate-filter-framepack-columns-yuv420p16le: LEFT  = $(call FATE_TSRC2,yuv420p16)
+fate-filter-framepack-columns-yuv420p16le: RIGHT = $(call FATE_TSRC2,yuv420p16,32x24),scale=64:48:flags=neighbor+bitexact
+fate-filter-framepack-columns-yuv420p16le: CMD = framecrc -lavfi "$(LEFT)[a];$(RIGHT)[b];[a][b]framepack=columns,scale" -pix_fmt yuv420p16le
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FPS DECIMATE) += fate-filter-decimate
 fate-filter-decimate: CMD = framecrc -lavfi testsrc2=r=24:d=10,fps=60,decimate=5,decimate=4,decimate=3 -pix_fmt yuv420p
 
