@@ -205,12 +205,22 @@ func dmvr_\type\vlen\w, zve32x, zbb, zba
 1:
         vsetvlstatic8     \w, \vlen
 .ifc \type,h
+        add               t3, a1, a2
         addi              t0, a1, 1
-        addi              t1, a1, 2
+        addi              t1, t3, 1
+        vle8.v            v0, (a1)
+        vle8.v            v4, (t0)
+        vle8.v            v8, (t3)
+        vle8.v            v16, (t1)
+        addi              a3, a3, -2
+        addi              t2, a0, 128*2
+        vwmulu.vx         v12, v0, t5
+        vwmulu.vx         v24, v8, t5
+        vwmaccu.vx        v12, t6, v4
+        vwmaccu.vx        v24, t6, v16
 .else
         add               t0, a1, a2
         add               t1, t0, a2
-.endif
         vle8.v            v0, (a1)
         vle8.v            v4, (t0)
         vle8.v            v8, (t1)
@@ -220,6 +230,7 @@ func dmvr_\type\vlen\w, zve32x, zbb, zba
         vwmulu.vx         v24, v4, t5
         vwmaccu.vx        v12, t6, v4
         vwmaccu.vx        v24, t6, v8
+.endif
         vsetvlstatic16    \w, \vlen
         vssrl.vi          v12, v12, 2
         vssrl.vi          v24, v24, 2
