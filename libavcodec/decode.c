@@ -771,10 +771,10 @@ int attribute_align_arg avcodec_send_packet(AVCodecContext *avctx, const AVPacke
 static int apply_cropping(AVCodecContext *avctx, AVFrame *frame)
 {
     /* make sure we are noisy about decoders returning invalid cropping data */
-    if (frame->crop_left >= INT_MAX - frame->crop_right        ||
-        frame->crop_top  >= INT_MAX - frame->crop_bottom       ||
-        (frame->crop_left + frame->crop_right) >= frame->width ||
-        (frame->crop_top + frame->crop_bottom) >= frame->height) {
+    if (frame->crop_right  >= frame->width                        ||
+        frame->crop_left   >= frame->width  - frame->crop_right   ||
+        frame->crop_bottom >= frame->height                       ||
+        frame->crop_top    >= frame->height - frame->crop_bottom) {
         av_log(avctx, AV_LOG_WARNING,
                "Invalid cropping information set by a decoder: "
                "%zu/%zu/%zu/%zu (frame size %dx%d). "
