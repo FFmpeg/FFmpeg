@@ -481,6 +481,17 @@ FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 CHROMASHIFT) += fate-filter-chromash
 fate-filter-chromashift-smear: CMD = framecrc -lavfi testsrc2=r=5:d=1,chromashift=cbh=-1:cbv=1:crh=2:crv=-2:edge=smear -pix_fmt yuv420p
 fate-filter-chromashift-wrap:  CMD = framecrc -lavfi testsrc2=r=5:d=1,chromashift=cbh=-1:cbv=1:crh=2:crv=-2:edge=wrap  -pix_fmt yuv420p
 
+# $(call FATE_TSRC2,pix_fmt[,size[,duration]]): testsrc2 converted to pix_fmt, two frames by default
+FATE_TSRC2 = testsrc2=s=$(or $(2),64x48):r=5:d=$(or $(3),0.4),scale=flags=accurate_rnd+bitexact,format=$(1)
+FATE_TARGET_WORD = $(word $(1),$(subst -, ,$(@)))
+# native-endian name of a pix_fmt written with le, for filters that only take native formats
+FATE_NE = $(patsubst %le,%,$(1))
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT MORPHO) += $(addprefix fate-filter-morpho-, gradient-gray16le tophat-gray tophat-gray16le blackhat-gray erode-gbrap open-planes)
+fate-filter-morpho-%: FMT = $(call FATE_TARGET_WORD,5)
+fate-filter-morpho-%: CMD = framecrc -lavfi "$(call FATE_TSRC2,$(call FATE_NE,$(FMT)))[a];$(call FATE_TSRC2,$(call FATE_NE,$(FMT)),8x8)[b];[a][b]morpho=mode=$(call FATE_TARGET_WORD,4),scale" -pix_fmt $(FMT)
+fate-filter-morpho-open-planes: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv444p)[a];$(call FATE_TSRC2,yuv444p,32x32)[b];[a][b]morpho=mode=open:planes=1"
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FPS DECIMATE) += fate-filter-decimate
 fate-filter-decimate: CMD = framecrc -lavfi testsrc2=r=24:d=10,fps=60,decimate=5,decimate=4,decimate=3 -pix_fmt yuv420p
 
