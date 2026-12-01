@@ -1,0 +1,7 @@
+#tb 0: 1/5
+#media_type 0: video
+#codec_id 0: rawvideo
+#dimensions 0: 4096x62
+#sar 0: 1/1
+0,          0,          0,        1,  2031616, 0xd45049f7
+0,          1,          1,        1,  2031616, 0x57ab6311

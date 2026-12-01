@@ -730,6 +730,11 @@ fate-filter-geq-bilinear-gbrap16le: SRC = testsrc2=s=64x48:r=5:d=0.4:alpha=128,f
 fate-filter-geq-bilinear-gbrap16le: CMD = framecrc -lavfi "$(SRC),geq=r=$(FATE_GEQ_MEAN):g=p(X+0.5\,Y):a=p(W-1-X\,Y),scale" -pix_fmt gbrap16le
 fate-filter-geq-nearest-yuv420p: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p),geq=lum=$(FATE_GEQ_MEAN):cb=p(X+0.5\,Y):i=nearest"
 
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT HISTOGRAM) += fate-filter-histogram-coloronwhite-gbrap12le
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT THISTOGRAM) += fate-filter-thistogram-picture-yuv420p10le
+fate-filter-histogram-coloronwhite-gbrap12le: CMD = framecrc -lavfi "$(call FATE_TSRC2,gbrap12),histogram=colors_mode=coloronwhite:level_height=50:components=1,format=gbrap12,scale" -pix_fmt gbrap12le
+fate-filter-thistogram-picture-yuv420p10le: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p10),thistogram=width=2:slide=picture:envelope=1:components=1,format=yuva444p10,scale" -pix_fmt yuva444p10le
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FPS DECIMATE) += fate-filter-decimate
 fate-filter-decimate: CMD = framecrc -lavfi testsrc2=r=24:d=10,fps=60,decimate=5,decimate=4,decimate=3 -pix_fmt yuv420p
 
