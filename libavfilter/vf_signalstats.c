@@ -279,9 +279,9 @@ static int filter16_brng(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs
     return score;
 }
 
-static int filter_tout_outlier(uint8_t x, uint8_t y, uint8_t z)
+static int filter_tout_outlier(int x, int y, int z, int thresh)
 {
-    return ((abs(x - y) + abs (z - y)) / 2) - abs(z - x) > 4; // make 4 configurable?
+    return abs(x + z - 2 * y) >= 2 * (abs(z - x) + thresh);
 }
 
 static int filter8_tout(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
@@ -295,6 +295,7 @@ static int filter8_tout(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
     const int slice_start = ff_slice_pos(h, jobnr, nb_jobs);
     const int slice_end   = ff_slice_pos(h, jobnr + 1, nb_jobs);
     const uint8_t *p = in->data[0];
+    const int thresh = 5; // make 5 configurable?
     int lw = in->linesize[0];
     int x, y, score = 0, filt;
 
@@ -309,7 +310,7 @@ static int filter8_tout(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
 #define FILTER(i, j) \
         filter_tout_outlier(p[(y-j) * lw + x + i], \
                             p[    y * lw + x + i], \
-                            p[(y+j) * lw + x + i])
+                            p[(y+j) * lw + x + i], thresh)
 
 #define FILTER3(j) (FILTER(-1, j) && FILTER(0, j) && FILTER(1, j))
 
@@ -343,6 +344,7 @@ static int filter16_tout(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs
     const int slice_start = ff_slice_pos(h, jobnr, nb_jobs);
     const int slice_end   = ff_slice_pos(h, jobnr + 1, nb_jobs);
     const uint16_t *p = (uint16_t *)in->data[0];
+    const int thresh = 5 << (s->depth - 8);
     int lw = in->linesize[0] / 2;
     int x, y, score = 0, filt;
 
