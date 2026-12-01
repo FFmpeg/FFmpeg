@@ -501,6 +501,11 @@ fate-filter-fillborders-%: CMD = framecrc -lavfi "$(call FATE_TSRC2,$(call FATE_
 FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC FORMAT GEQ FILLBORDERS) += fate-filter-fillborders-margins-gbrap
 fate-filter-fillborders-margins-gbrap: CMD = framecrc -lavfi "nullsrc=s=64x48:r=5:d=0.4,format=gbrap,geq=r=X+N:g=Y:b=X+Y:a=3*X+Y+N,fillborders=left=5:right=3:top=2:bottom=4:mode=margins"
 
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT DISPLACE HFLIP NEGATE) += $(addprefix fate-filter-displace-, blank smear wrap mirror wrap-rgb24)
+fate-filter-displace-%: FMT = yuv420p
+fate-filter-displace-wrap-rgb24: FMT = rgb24
+fate-filter-displace-%: CMD = framecrc -lavfi "$(call FATE_TSRC2,$(FMT))[a];$(call FATE_TSRC2,$(FMT)),hflip[b];$(call FATE_TSRC2,$(FMT)),negate[c];[a][b][c]displace=edge=$(call FATE_TARGET_WORD,4)"
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FPS DECIMATE) += fate-filter-decimate
 fate-filter-decimate: CMD = framecrc -lavfi testsrc2=r=24:d=10,fps=60,decimate=5,decimate=4,decimate=3 -pix_fmt yuv420p
 
