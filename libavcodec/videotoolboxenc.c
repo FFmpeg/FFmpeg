@@ -2424,9 +2424,14 @@ static int copy_avframe_to_pixel_buffer(AVCodecContext   *avctx,
 
     int dst_stride[4] = {0};
     uint8_t *dst_addr[4] = {0};
-    for (int i = 0; i < num_planes; i++) {
-        dst_addr[i] = (uint8_t*)CVPixelBufferGetBaseAddressOfPlane(cv_img, i);
-        dst_stride[i] = CVPixelBufferGetBytesPerRowOfPlane(cv_img, i);
+    if (CVPixelBufferIsPlanar(cv_img)) {
+        for (int i = 0; i < num_planes; i++) {
+            dst_addr[i] = (uint8_t*)CVPixelBufferGetBaseAddressOfPlane(cv_img, i);
+            dst_stride[i] = CVPixelBufferGetBytesPerRowOfPlane(cv_img, i);
+        }
+    } else {
+        dst_addr[0] = (uint8_t*)CVPixelBufferGetBaseAddress(cv_img);
+        dst_stride[0] = CVPixelBufferGetBytesPerRow(cv_img);
     }
     av_image_copy2(dst_addr, dst_stride, frame->data, frame->linesize,
                    frame->format, frame->width, frame->height);
