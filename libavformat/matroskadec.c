@@ -330,13 +330,16 @@ typedef struct MatroskaChapter {
     uint64_t start;
     uint64_t end;
     uint64_t uid;
+    uint64_t flag_hidden;
     char    *title;
 
     AVChapter *chapter;
 } MatroskaChapter;
 
 typedef struct MatroskaEdition {
+    uint64_t flag_hidden;
     uint64_t flag_default;
+    uint64_t flag_ordered;
     EbmlList chapters;
 } MatroskaEdition;
 
@@ -700,7 +703,7 @@ static EbmlSyntax matroska_chapter[] = {
     { MATROSKA_ID_CHAPTERTIMEEND,     EBML_UINT, 0, 0, offsetof(MatroskaChapter, end),   { .u = AV_NOPTS_VALUE } },
     { MATROSKA_ID_CHAPTERUID,         EBML_UINT, 0, 0, offsetof(MatroskaChapter, uid) },
     { MATROSKA_ID_CHAPTERDISPLAY,     EBML_NEST, 0, 0,                        0,         { .n = matroska_chapter_display } },
-    { MATROSKA_ID_CHAPTERFLAGHIDDEN,  EBML_NONE },
+    { MATROSKA_ID_CHAPTERFLAGHIDDEN,  EBML_UINT, 0, 0, offsetof(MatroskaChapter, flag_hidden), { .u = 0 } },
     { MATROSKA_ID_CHAPTERFLAGENABLED, EBML_NONE },
     { MATROSKA_ID_CHAPTERPHYSEQUIV,   EBML_NONE },
     { MATROSKA_ID_CHAPTERATOM,        EBML_NONE },
@@ -710,9 +713,9 @@ static EbmlSyntax matroska_chapter[] = {
 static EbmlSyntax matroska_edition[] = {
     { MATROSKA_ID_CHAPTERATOM,        EBML_NEST, 0, sizeof(MatroskaChapter), offsetof(MatroskaEdition, chapters), { .n = matroska_chapter } },
     { MATROSKA_ID_EDITIONUID,         EBML_NONE },
-    { MATROSKA_ID_EDITIONFLAGHIDDEN,  EBML_NONE },
+    { MATROSKA_ID_EDITIONFLAGHIDDEN,  EBML_UINT, 0, 0, offsetof(MatroskaEdition, flag_hidden),  { .u = 0 } },
     { MATROSKA_ID_EDITIONFLAGDEFAULT, EBML_UINT, 0, 0, offsetof(MatroskaEdition, flag_default), { .u = 0 } },
-    { MATROSKA_ID_EDITIONFLAGORDERED, EBML_NONE },
+    { MATROSKA_ID_EDITIONFLAGORDERED, EBML_UINT, 0, 0, offsetof(MatroskaEdition, flag_ordered), { .u = 0 } },
     CHILD_OF(matroska_chapters)
 };
 
@@ -3729,16 +3732,27 @@ static int matroska_read_header(AVFormatContext *s)
     }
 
     editions = editions_list->elem;
+    // Pick the first non-ordered, non-hidden Edition flagged as default.
     for (i = 0; i < editions_list->nb_elem; i++) {
-        if (!editions[i].flag_default)
+        if (editions[i].flag_hidden || !editions[i].flag_default || editions[i].flag_ordered)
             continue;
         default_edition = i;
         break;
     }
+    // default_edition < 0 might mean no edition was flagged as default,
+    // so pick the first non-ordered, non-hidden one.
+    if (default_edition < 0)
+        for (i = 0; i < editions_list->nb_elem; i++) {
+            if (editions[i].flag_hidden || editions[i].flag_ordered)
+                continue;
+            default_edition = i;
+            break;
+        }
     if (default_edition >= 0) {
         chapters = editions[default_edition].chapters.elem;
         for (i = 0; i < editions[default_edition].chapters.nb_elem; i++)
             if (chapters[i].start != AV_NOPTS_VALUE && chapters[i].uid &&
+                !chapters[i].flag_hidden &&
                 (max_start == 0 || chapters[i].start > max_start)) {
                 chapters[i].chapter =
                     avpriv_new_chapter(s, chapters[i].uid,
