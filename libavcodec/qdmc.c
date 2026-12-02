@@ -410,6 +410,9 @@ static void add_tone(QDMCContext *s, int group, int offset, int freq, int stereo
 {
     const int index = s->nb_tones[group];
 
+    if (amplitude <= 0)
+        return;
+
     if (index >= FF_ARRAY_ELEMS(s->tones[group])) {
         av_log(s->avctx, AV_LOG_WARNING, "Too many tones already in buffer, ignoring tone!\n");
         return;

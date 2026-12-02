@@ -7,6 +7,12 @@ fate-qdm2: CMP = oneoff
 fate-qdm2: REF = $(SAMPLES)/qt-surge-suite/surge-2-16-B-QDM2-trimmed.pcm
 fate-qdm2: FUZZ = 2
 
+FATE_QT-$(call ENCDEC, PCM_S16LE QDMC, PCM_S16LE MOV, PIPE_PROTOCOL) += fate-qdmc
+fate-qdmc: CMD = pcm -i $(TARGET_SAMPLES)/qdmc/rumcoke.mov -t 2
+fate-qdmc: CMP = oneoff
+fate-qdmc: REF = $(SAMPLES)/qdmc/rumcoke-qt7-2s.pcm
+fate-qdmc: FUZZ = 2
+
 FATE_QT-$(call ENCDEC, PCM_S16LE PCM_ALAW, MOV PCM_S16LE) += fate-qt-alaw-mono
 fate-qt-alaw-mono: CMD = md5 -i $(TARGET_SAMPLES)/qt-surge-suite/surge-1-16-B-alaw.mov -f s16le
 
