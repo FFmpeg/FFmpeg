@@ -62,6 +62,7 @@
 #include "libavutil/intreadwrite.h"
 #include "libavutil/mathematics.h"
 #include "libavutil/mem.h"
+#include "libavutil/opt.h"
 
 #include "avformat.h"
 #include "avio_internal.h"
@@ -99,6 +100,12 @@ static const struct {
 };
 
 enum {
+    AREA_ALL = -1,
+    AREA_MULTI_CHANNEL,
+    AREA_STEREO,
+};
+
+enum {
     FRAME_FORMAT_DST         = 0,
     FRAME_FORMAT_DSD_3_IN_14 = 2,
     FRAME_FORMAT_DSD_3_IN_16 = 3,
@@ -127,6 +134,9 @@ typedef struct SACDArea {
 } SACDArea;
 
 typedef struct SACDContext {
+    const AVClass *class;
+    int area;                   /* the area to read, or AREA_ALL */
+
     int sector_size;            /* bytes per sector in the image */
     int sector_offset;          /* offset of the data in a sector */
 
@@ -674,16 +684,26 @@ end:
 
 static int sacd_read_header(AVFormatContext *s)
 {
+    SACDContext *c = s->priv_data;
     uint32_t toc_lsn[FF_ARRAY_ELEMS(areas)];
     int ret;
 
     if ((ret = read_master_toc(s, toc_lsn)) < 0)
         return ret;
 
+    if (c->area != AREA_ALL && !toc_lsn[c->area]) {
+        av_log(s, AV_LOG_ERROR, "The disc has no %s area\n",
+               areas[c->area].name);
+        return AVERROR_STREAM_NOT_FOUND;
+    }
+
+    /* the chapters are the tracks of the first area read, and the other
+     * area only matters for the ISRCs, when both are read */
     for (int i = 0; i < FF_ARRAY_ELEMS(areas); i++) {
-        if (!toc_lsn[i])
+        if (!toc_lsn[i] || (c->area != AREA_ALL && i != c->area))
             continue;
-        ret = read_area_toc(s, i, toc_lsn[i], toc_lsn[!i]);
+        ret = read_area_toc(s, i, toc_lsn[i],
+                            c->area == AREA_ALL ? toc_lsn[!i] : 0);
         if (ret < 0)
             return ret;
     }
@@ -877,10 +897,29 @@ static int sacd_read_close(AVFormatContext *s)
     return 0;
 }
 
+#define OFFSET(x) offsetof(SACDContext, x)
+#define DEC AV_OPT_FLAG_DECODING_PARAM
+static const AVOption sacd_options[] = {
+    { "area", "audio area to read", OFFSET(area), AV_OPT_TYPE_INT, { .i64 = AREA_ALL }, AREA_ALL, AREA_STEREO, DEC, .unit = "area" },
+        { "all",          "all areas",                  0, AV_OPT_TYPE_CONST, { .i64 = AREA_ALL },           0, 0, DEC, .unit = "area" },
+        { "multichannel", "only the multichannel area", 0, AV_OPT_TYPE_CONST, { .i64 = AREA_MULTI_CHANNEL }, 0, 0, DEC, .unit = "area" },
+        { "stereo",       "only the stereo area",       0, AV_OPT_TYPE_CONST, { .i64 = AREA_STEREO },        0, 0, DEC, .unit = "area" },
+    { NULL },
+};
+
+static const AVClass sacd_demuxer_class = {
+    .class_name = "SACD demuxer",
+    .item_name  = av_default_item_name,
+    .option     = sacd_options,
+    .version    = LIBAVUTIL_VERSION_INT,
+    .category   = AV_CLASS_CATEGORY_DEMUXER,
+};
+
 const FFInputFormat ff_sacd_demuxer = {
     .p.name         = "sacd",
     .p.long_name    = NULL_IF_CONFIG_SMALL("Super Audio CD (SACD)"),
     .p.flags        = AVFMT_NOGENSEARCH | AVFMT_NO_BYTE_SEEK,
+    .p.priv_class   = &sacd_demuxer_class,
     .priv_data_size = sizeof(SACDContext),
     .flags_internal = FF_INFMT_FLAG_INIT_CLEANUP,
     .read_probe     = sacd_probe,

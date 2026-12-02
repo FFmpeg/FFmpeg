@@ -137,6 +137,9 @@ SACD_TOC_ENTRIES = format_tags:program=program_id,nb_streams:program_tags:chapte
 FATE_FFPROBE_DEMUX-$(CONFIG_SACD_DEMUXER) += fate-sacd-toc
 fate-sacd-toc: CMD = probe -show_entries $(SACD_TOC_ENTRIES) $(TARGET_SAMPLES)/sacd/2ch-dsd_5ch-dst.iso
 
+FATE_FFPROBE_DEMUX-$(CONFIG_SACD_DEMUXER) += fate-sacd-toc-stereo
+fate-sacd-toc-stereo: CMD = probe -area stereo -show_entries $(SACD_TOC_ENTRIES) $(TARGET_SAMPLES)/sacd/2ch-dsd_5ch-dst.iso
+
 FATE_SAMPLES_DEMUX-$(call FRAMECRC, STR) += fate-psx-str-demux
 fate-psx-str-demux: CMD = framecrc -i $(TARGET_SAMPLES)/psx-str/descent-partial.str -c copy
 
