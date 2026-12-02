@@ -276,7 +276,7 @@ static void msvideo1_decode_16bit(Msvideo1Context *s)
                 }
             } else {
                 /* otherwise, it's a 1-color block */
-                colors[0] = (byte_b << 8) | byte_a;
+                colors[0] = ((byte_b << 8) | byte_a) & 0x7FFF;
 
                 for (pixel_y = 0; pixel_y < 4; pixel_y++) {
                     for (pixel_x = 0; pixel_x < 4; pixel_x++)
