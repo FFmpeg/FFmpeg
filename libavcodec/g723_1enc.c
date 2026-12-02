@@ -125,6 +125,35 @@ static const int16_t tame_gain170[170] = {
     12337, 12431, 12800, 12962, 13065, 13496, 13815, 14100, 14198, 18409
 };
 
+static int32_t abs_sat(int32_t a)
+{
+    return a == INT32_MIN ? INT32_MAX : FFABS(a);
+}
+
+/**
+ * Number of left shifts normalizing a nonzero value to [2^30, 2^31)
+ * or [-2^31, -2^30), 0 for 0.
+ */
+static int norm_32(int32_t a)
+{
+    if (a == -1)
+        return 31;
+    if (a < 0)
+        a = ~a;
+    return a ? 30 - av_log2(a) : 0;
+}
+
+/**
+ * Sum of the products of a and b, saturated after each addition.
+ */
+static int dot_product_sat(const int16_t *a, const int16_t *b, int length)
+{
+    int sum = 0;
+    for (int i = 0; i < length; i++)
+        sum = av_sat_add32(sum, FFMIN(a[i] * b[i], INT32_MAX >> 1));
+    return sum;
+}
+
 static av_cold int g723_1_encode_init(AVCodecContext *avctx)
 {
     G723_1_Context *s = avctx->priv_data;
@@ -164,7 +193,7 @@ static void highpass_filter(int16_t *buf, int16_t *fir, int *iir)
 {
     int i;
     for (i = 0; i < FRAME_LEN; i++) {
-        *iir   = (buf[i] - *fir) * (1 << 15) + MULL2(*iir, 0x7f00);
+        *iir   = av_sat_add32((buf[i] - *fir) * (1 << 15), MULL2(*iir, 0x7f00));
         *fir   = buf[i];
         buf[i] = av_clipl_int32((int64_t)*iir + (1 << 15)) >> 16;
     }
@@ -188,10 +217,10 @@ static void comp_autocorr(int16_t *buf, int16_t *autocorr)
         vector[i] = (vector[i] * hamming_window[i] + (1 << 14)) >> 15;
 
     /* Compute the first autocorrelation coefficient */
-    temp = ff_dot_product(vector, vector, LPC_FRAME);
+    temp = dot_product_sat(vector, vector, LPC_FRAME);
 
     /* Apply a white noise correlation factor of (1025/1024) */
-    temp += temp >> 10;
+    temp = av_sat_add32(temp, temp >> 10);
 
     /* Normalize */
     scale       = ff_g723_1_normalize_bits(temp, 31);
@@ -203,7 +232,7 @@ static void comp_autocorr(int16_t *buf, int16_t *autocorr)
         memset(autocorr + 1, 0, LPC_ORDER * sizeof(int16_t));
     } else {
         for (i = 1; i <= LPC_ORDER; i++) {
-            temp        = ff_dot_product(vector, vector + i, LPC_FRAME - i);
+            temp        = dot_product_sat(vector, vector + i, LPC_FRAME - i);
             temp        = MULL2(temp * (1 << scale), binomial_window[i - 1]);
             autocorr[i] = av_clipl_int32((int64_t) temp + (1 << 15)) >> 16;
         }
@@ -229,12 +258,12 @@ static int levinson_durbin(int16_t *lpc, int16_t *autocorr, int16_t error)
 
     for (i = 0; i < LPC_ORDER; i++) {
         /* Compute the partial correlation coefficient */
-        temp = 0;
+        temp = autocorr[i] * (1 << 14);
         for (j = 0; j < i; j++)
-            temp -= lpc[j] * autocorr[i - j - 1];
-        temp = (autocorr[i] * (1 << 13) + temp) * (1 << 3);
+            temp = av_sat_dsub32(temp, lpc[j] * autocorr[i - j - 1]);
+        temp = av_clipl_int32(temp * 4LL);
 
-        if (FFABS(temp) >= (error << 16))
+        if (abs_sat(temp) >= error * (1 << 16))
             return INT16_MAX;
 
         partial_corr = temp / (error << 1);
@@ -244,8 +273,8 @@ static int levinson_durbin(int16_t *lpc, int16_t *autocorr, int16_t error)
         lpc[i] = (partial_corr + (1 << 1)) >> 2;
 
         /* Update the prediction error */
-        temp  = MULL2(temp, partial_corr);
-        error = av_clipl_int32((int64_t) (error << 16) - temp +
+        temp  = MULL2(temp, -partial_corr);
+        error = av_clipl_int32((int64_t) (error << 16) + temp +
                                (1 << 15)) >> 16;
 
         memcpy(vector, lpc, i * sizeof(int16_t));
@@ -288,6 +317,18 @@ static void comp_lpc_coeff(G723_1_ChannelContext *p, int16_t *buf, int16_t *lpc)
         p->sine_det |= 0x8000;
 }
 
+/**
+ * Evaluate F1 (p = 0) or F2 (p = 1) at i * pi / 256.
+ */
+static int eval_poly(const int *f, int p, int i)
+{
+    int val = 0;
+    for (int j = 0; j <= LPC_ORDER / 2; j++)
+        val = av_sat_dadd32(val, f[LPC_ORDER - 2 * j + p] *
+                                 ff_g723_1_cos_tab[i * j % COS_TBL_SIZE]);
+    return val;
+}
+
 static void lpc2lsp(int16_t *lpc, int16_t *prev_lsp, int16_t *lsp)
 {
     int f[LPC_ORDER + 2]; ///< coefficients of the sum and difference
@@ -295,8 +336,7 @@ static void lpc2lsp(int16_t *lpc, int16_t *prev_lsp, int16_t *lsp)
                           ///< f1[0], f2[0], ...., f1[5], f2[5]
 
     int max, shift, cur_val, prev_val, count, p;
-    int i, j;
-    int64_t temp;
+    int i;
 
     /* Initialize f1[0] and f2[0] to 1 in Q25 */
     for (i = 0; i < LPC_ORDER; i++)
@@ -331,24 +371,20 @@ static void lpc2lsp(int16_t *lpc, int16_t *prev_lsp, int16_t *lsp)
      * Evaluate F1 and F2 at uniform intervals of pi/256 along the
      * unit circle and check for zero crossings.
      */
-    p    = 0;
-    temp = 0;
+    p        = 0;
+    prev_val = 0;
     for (i = 0; i <= LPC_ORDER / 2; i++)
-        temp += f[2 * i] * G723_1_COS_TAB_FIRST_ELEMENT;
-    prev_val = av_clipl_int32(temp << 1);
+        prev_val = av_sat_dadd32(prev_val, f[2 * i] * G723_1_COS_TAB_FIRST_ELEMENT);
     count    = 0;
     for (i = 1; i < COS_TBL_SIZE / 2; i++) {
         /* Evaluate */
-        temp = 0;
-        for (j = 0; j <= LPC_ORDER / 2; j++)
-            temp += f[LPC_ORDER - 2 * j + p] * ff_g723_1_cos_tab[i * j % COS_TBL_SIZE];
-        cur_val = av_clipl_int32(temp * 2);
+        cur_val = eval_poly(f, p, i);
 
         /* Check for sign change, indicating a zero crossing */
         if ((cur_val ^ prev_val) < 0) {
-            int abs_cur  = FFABS(cur_val);
-            int abs_prev = FFABS(prev_val);
-            int sum      = abs_cur + abs_prev;
+            int abs_cur  = abs_sat(cur_val);
+            int abs_prev = abs_sat(prev_val);
+            int sum      = av_sat_add32(abs_cur, abs_prev);
 
             shift        = ff_g723_1_normalize_bits(sum, 31);
             sum        <<= shift;
@@ -362,11 +398,7 @@ static void lpc2lsp(int16_t *lpc, int16_t *prev_lsp, int16_t *lsp)
             p ^= 1;
 
             /* Evaluate */
-            temp = 0;
-            for (j = 0; j <= LPC_ORDER / 2; j++)
-                temp += f[LPC_ORDER - 2 * j + p] *
-                        ff_g723_1_cos_tab[i * j % COS_TBL_SIZE];
-            cur_val = av_clipl_int32(temp * 2);
+            cur_val = eval_poly(f, p, i);
         }
         prev_val = cur_val;
     }
@@ -393,8 +425,11 @@ static void lpc2lsp(int16_t *lpc, int16_t *prev_lsp, int16_t *lsp)
             temp[j] = (weight[j + (offset)] * ff_g723_1_lsp_band##num[i][j] + \
                       (1 << 14)) >> 15;                                       \
         }                                                                     \
-        error  = ff_g723_1_dot_product(lsp + (offset), temp, size) * 2;       \
-        error -= ff_g723_1_dot_product(ff_g723_1_lsp_band##num[i], temp, size); \
+        error = ff_g723_1_dot_product(lsp + (offset), temp, size);            \
+        error = av_sat_add32(error, error);                                   \
+        for (j = 0; j < size; j++)                                            \
+            error = av_sat_dsub32(error, ff_g723_1_lsp_band##num[i][j] *      \
+                                         temp[j]);                            \
         if (error > max) {                                                    \
             max = error;                                                      \
             lsp_index[num] = i;                                               \
@@ -411,21 +446,18 @@ static void lpc2lsp(int16_t *lpc, int16_t *prev_lsp, int16_t *lsp)
 static void lsp_quantize(uint8_t *lsp_index, int16_t *lsp, int16_t *prev_lsp)
 {
     int16_t weight[LPC_ORDER];
-    int16_t min, max;
+    int16_t max;
     int shift, i;
 
     /* Calculate the VQ weighting vector */
-    weight[0]             = (1 << 20) / (lsp[1] - lsp[0]);
-    weight[LPC_ORDER - 1] = (1 << 20) /
-                            (lsp[LPC_ORDER - 1] - lsp[LPC_ORDER - 2]);
+    weight[0]             = lsp[1] - lsp[0];
+    weight[LPC_ORDER - 1] = lsp[LPC_ORDER - 1] - lsp[LPC_ORDER - 2];
 
-    for (i = 1; i < LPC_ORDER - 1; i++) {
-        min = FFMIN(lsp[i] - lsp[i - 1], lsp[i + 1] - lsp[i]);
-        if (min > 0x20)
-            weight[i] = (1 << 20) / min;
-        else
-            weight[i] = INT16_MAX;
-    }
+    for (i = 1; i < LPC_ORDER - 1; i++)
+        weight[i] = FFMIN(lsp[i] - lsp[i - 1], lsp[i + 1] - lsp[i]);
+
+    for (i = 0; i < LPC_ORDER; i++)
+        weight[i] = weight[i] > 0x20 ? (1 << 20) / weight[i] : INT16_MAX;
 
     /* Normalize */
     max = 0;
@@ -462,14 +494,13 @@ static void iir_filter(int16_t *fir_coef, int16_t *iir_coef,
     int m, n;
 
     for (m = 0; m < SUBFRAME_LEN; m++) {
-        int64_t filter = 0;
-        for (n = 1; n <= LPC_ORDER; n++) {
-            filter -= fir_coef[n - 1] * src[m - n] -
-                      iir_coef[n - 1] * dest[m - n];
-        }
+        int32_t filter = src[m] * (1 << 14);
+        for (n = 1; n <= LPC_ORDER; n++)
+            filter = av_sat_dsub32(filter, fir_coef[n - 1] * src[m - n]);
+        for (n = 1; n <= LPC_ORDER; n++)
+            filter = av_sat_dadd32(filter, iir_coef[n - 1] * dest[m - n]);
 
-        dest[m] = av_clipl_int32(src[m] * (1 << 16) + filter * (1 << 3) +
-                                 (1 << 15)) >> 16;
+        dest[m] = av_clipl_int32(filter * 4LL + (1 << 15)) >> 16;
     }
 }
 
@@ -513,7 +544,7 @@ static void perceptual_filter(G723_1_ChannelContext *p, int16_t *flt_coef,
  */
 static int estimate_pitch(int16_t *buf, int start)
 {
-    int max_exp = 32;
+    int max_exp = 30;
     int max_ccr = 0x4000;
     int max_eng = 0x7fff;
     int index   = PITCH_MIN;
@@ -521,18 +552,30 @@ static int estimate_pitch(int16_t *buf, int start)
 
     int ccr, eng, orig_eng, ccr_eng, exp;
     int diff, temp;
-
+    int32_t exact_eng, target_eng;
     int i;
 
-    orig_eng = ff_dot_product(buf + offset, buf + offset, HALF_FRAME_LEN);
+    /* Scaled samples have magnitude at most 4096, so the undoubled
+     * energy of 120 samples fits in 32 bits. */
+    exact_eng  = ff_dot_product(buf + offset, buf + offset, HALF_FRAME_LEN);
+    target_eng = ff_dot_product(buf + start, buf + start, HALF_FRAME_LEN);
+    orig_eng   = av_clipl_int32(2LL * exact_eng);
 
     for (i = PITCH_MIN; i <= PITCH_MAX - 3; i++) {
         offset--;
 
         /* Update energy and compute correlation */
-        orig_eng += buf[offset] * buf[offset] -
-                    buf[offset + HALF_FRAME_LEN] * buf[offset + HALF_FRAME_LEN];
-        ccr = ff_dot_product(buf + start, buf + offset, HALF_FRAME_LEN);
+        orig_eng = av_sat_dsub32(orig_eng, buf[offset + HALF_FRAME_LEN] *
+                                           buf[offset + HALF_FRAME_LEN]);
+        orig_eng = av_sat_dadd32(orig_eng, buf[offset] * buf[offset]);
+        exact_eng += buf[offset] * buf[offset] -
+                     buf[offset + HALF_FRAME_LEN] * buf[offset + HALF_FRAME_LEN];
+        /* Cauchy-Schwarz bounds the magnitude of every partial sum by
+         * the square root of the product of the full-window energies. */
+        if ((int64_t)target_eng * exact_eng <= (INT32_MAX / 2LL) * (INT32_MAX / 2LL))
+            ccr = 2 * ff_dot_product(buf + start, buf + offset, HALF_FRAME_LEN);
+        else
+            ccr = ff_g723_1_dot_product(buf + start, buf + offset, HALF_FRAME_LEN);
         if (ccr <= 0)
             continue;
 
@@ -540,13 +583,13 @@ static int estimate_pitch(int16_t *buf, int start)
         exp   = ff_g723_1_normalize_bits(ccr, 31);
         ccr   = av_clipl_int32((int64_t) (ccr << exp) + (1 << 15)) >> 16;
         exp <<= 1;
-        ccr  *= ccr;
+        ccr  *= 2 * ccr;
         temp  = ff_g723_1_normalize_bits(ccr, 31);
         ccr   = ccr << temp >> 16;
         exp  += temp;
 
-        temp = ff_g723_1_normalize_bits(orig_eng, 31);
-        eng  = av_clipl_int32((int64_t) (orig_eng << temp) + (1 << 15)) >> 16;
+        temp = norm_32(orig_eng);
+        eng  = av_clipl_int32(orig_eng * (1LL << temp) + (1 << 15)) >> 16;
         exp -= temp;
 
         if (ccr >= eng) {
@@ -564,8 +607,8 @@ static int estimate_pitch(int16_t *buf, int start)
             temp = max_ccr >> 1;
         else
             temp = max_ccr;
-        ccr_eng = ccr * max_eng;
-        diff    = ccr_eng - eng * temp;
+        ccr_eng = 2 * ccr * max_eng;
+        diff    = av_sat_dsub32(ccr_eng, eng * temp);
         if (diff > 0 && (i - index < PITCH_MIN || diff > ccr_eng >> 2)) {
 update:
             index   = i;
@@ -591,20 +634,22 @@ static void comp_harmonic_coeff(int16_t *buf, int16_t pitch_lag, HFParam *hf)
     int energy[15];
     int i, j;
 
+    /* At most 60 products of scaled samples (magnitude <= 4096): the
+     * doubled dot products cannot saturate. */
     for (i = 0, j = pitch_lag - 3; j <= pitch_lag + 3; i++, j++) {
         /* Compute residual energy */
-        energy[i << 1] = ff_dot_product(buf - j, buf - j, SUBFRAME_LEN);
+        energy[i << 1] = 2 * ff_dot_product(buf - j, buf - j, SUBFRAME_LEN);
         /* Compute correlation */
-        energy[(i << 1) + 1] = ff_dot_product(buf, buf - j, SUBFRAME_LEN);
+        energy[(i << 1) + 1] = 2 * ff_dot_product(buf, buf - j, SUBFRAME_LEN);
     }
 
     /* Compute target energy */
-    energy[14] = ff_dot_product(buf, buf, SUBFRAME_LEN);
+    energy[14] = 2 * ff_dot_product(buf, buf, SUBFRAME_LEN);
 
     /* Normalize */
     max = 0;
     for (i = 0; i < 15; i++)
-        max = FFMAX(max, FFABS(energy[i]));
+        max = FFMAX(max, abs_sat(energy[i]));
 
     exp = ff_g723_1_normalize_bits(max, 31);
     for (i = 0; i < 15; i++) {
@@ -638,9 +683,9 @@ static void comp_harmonic_coeff(int16_t *buf, int16_t pitch_lag, HFParam *hf)
         return;
     }
 
-    eng = energy[14] * max_eng;
+    eng = 2 * energy[14] * max_eng;
     eng = (eng >> 2) + (eng >> 3);
-    ccr = energy[(hf->index << 1) + 1] * energy[(hf->index << 1) + 1];
+    ccr = 2 * energy[(hf->index << 1) + 1] * energy[(hf->index << 1) + 1];
     if (eng < ccr) {
         eng = energy[(hf->index << 1) + 1];
 
@@ -672,8 +717,8 @@ static void harmonic_noise_sub(HFParam *hf, const int16_t *src, int16_t *dest)
     int i;
     for (i = 0; i < SUBFRAME_LEN; i++) {
         int64_t temp = hf->gain * src[i - hf->index] * 2;
-        dest[i] = av_clipl_int32((dest[i] - src[i]) * (1 << 16) + temp +
-                                 (1 << 15)) >> 16;
+        dest[i] = av_clipl_int32(av_clip_int16(dest[i] - src[i]) * (1 << 16) +
+                                 temp + (1 << 15)) >> 16;
     }
 }
 
@@ -692,7 +737,7 @@ static void synth_percept_filter(int16_t *qnt_lpc, int16_t *perf_lpc,
 {
     int i, j;
     int16_t buf_16[SUBFRAME_LEN + LPC_ORDER];
-    int64_t buf[SUBFRAME_LEN];
+    int32_t buf[SUBFRAME_LEN];
 
     int16_t *bptr_16 = buf_16 + LPC_ORDER;
 
@@ -700,22 +745,22 @@ static void synth_percept_filter(int16_t *qnt_lpc, int16_t *perf_lpc,
     memcpy(dest - LPC_ORDER, perf_iir, sizeof(int16_t) * LPC_ORDER);
 
     for (i = 0; i < SUBFRAME_LEN; i++) {
-        int64_t temp = 0;
+        int32_t temp = src[i] * (1 << 13);
         for (j = 1; j <= LPC_ORDER; j++)
-            temp -= qnt_lpc[j - 1] * bptr_16[i - j];
+            temp = av_sat_dsub32(temp, qnt_lpc[j - 1] * bptr_16[i - j]);
 
-        buf[i]     = src[i] * (1 << 15) + temp * (1 << 3);
-        bptr_16[i] = av_clipl_int32(buf[i] + (1 << 15)) >> 16;
+        buf[i]     = temp;
+        bptr_16[i] = av_clipl_int32(temp * 4LL + (1 << 15)) >> 16;
     }
 
     for (i = 0; i < SUBFRAME_LEN; i++) {
-        int64_t fir = 0, iir = 0;
-        for (j = 1; j <= LPC_ORDER; j++) {
-            fir -= perf_lpc[j - 1] * bptr_16[i - j];
-            iir += perf_lpc[j + LPC_ORDER - 1] * dest[i - j];
-        }
-        dest[i] = av_clipl_int32((buf[i] + fir * (1 << 3)) * (1 << scale) + iir * (1 << 3) +
-                                 (1 << 15)) >> 16;
+        int32_t temp = buf[i];
+        for (j = 1; j <= LPC_ORDER; j++)
+            temp = av_sat_dsub32(temp, perf_lpc[j - 1] * bptr_16[i - j]);
+        temp = av_clipl_int32(temp * (1LL << scale));
+        for (j = 1; j <= LPC_ORDER; j++)
+            temp = av_sat_dadd32(temp, perf_lpc[j + LPC_ORDER - 1] * dest[i - j]);
+        dest[i] = av_clipl_int32(temp * 4LL + (1 << 15)) >> 16;
     }
     memcpy(perf_fir, buf_16 + SUBFRAME_LEN, sizeof(int16_t) * LPC_ORDER);
     memcpy(perf_iir, dest + SUBFRAME_LEN - LPC_ORDER,
@@ -818,10 +863,11 @@ static void acb_search(G723_1_ChannelContext *p, int16_t *residual,
         ff_g723_1_get_residual(residual, p->prev_excitation, pitch_lag + i - 1);
 
         for (j = 0; j < SUBFRAME_LEN; j++) {
-            temp = 0;
+            int32_t sum = 0;
             for (k = 0; k <= j; k++)
-                temp += residual[PITCH_ORDER - 1 + k] * impulse_resp[j - k];
-            flt_buf[PITCH_ORDER - 1][j] = av_clipl_int32(temp * 2 + (1 << 15)) >> 16;
+                sum = av_sat_dadd32(sum, residual[PITCH_ORDER - 1 + k] *
+                                         impulse_resp[j - k]);
+            flt_buf[PITCH_ORDER - 1][j] = av_clipl_int32(sum + (1LL << 15)) >> 16;
         }
 
         for (j = PITCH_ORDER - 2; j >= 0; j--) {
@@ -835,7 +881,7 @@ static void acb_search(G723_1_ChannelContext *p, int16_t *residual,
 
         /* Compute crosscorrelation with the signal */
         for (j = 0; j < PITCH_ORDER; j++) {
-            temp             = ff_dot_product(buf, flt_buf[j], SUBFRAME_LEN);
+            temp             = dot_product_sat(buf, flt_buf[j], SUBFRAME_LEN);
             ccr_buf[count++] = av_clipl_int32(temp * 2);
         }
 
@@ -847,7 +893,7 @@ static void acb_search(G723_1_ChannelContext *p, int16_t *residual,
 
         for (j = 1; j < PITCH_ORDER; j++) {
             for (k = 0; k < j; k++) {
-                temp             = ff_dot_product(flt_buf[j], flt_buf[k], SUBFRAME_LEN);
+                temp             = dot_product_sat(flt_buf[j], flt_buf[k], SUBFRAME_LEN);
                 ccr_buf[count++] = av_clipl_int32(temp * (1 << 2));
             }
         }
@@ -856,7 +902,7 @@ static void acb_search(G723_1_ChannelContext *p, int16_t *residual,
     /* Normalize and shorten */
     max = 0;
     for (i = 0; i < 20 * iter; i++)
-        max = FFMAX(max, FFABS(ccr_buf[i]));
+        max = FFMAX(max, abs_sat(ccr_buf[i]));
 
     temp = ff_g723_1_normalize_bits(max, 31);
 
@@ -881,8 +927,7 @@ static void acb_search(G723_1_ChannelContext *p, int16_t *residual,
         for (j = 0, k = 0; j < tbl_size; j++, k += 20) {
             temp = 0;
             for (l = 0; l < 20; l++)
-                temp += ccr_buf[20 * i + l] * cb_tbl[k + l];
-            temp = av_clipl_int32(temp);
+                temp = av_sat_add32(temp, ccr_buf[20 * i + l] * cb_tbl[k + l]);
 
             if (temp > max) {
                 max      = temp;
@@ -914,11 +959,11 @@ static void sub_acb_contrib(const int16_t *residual, const int16_t *impulse_resp
     int i, j;
     /* Subtract adaptive CB contribution to obtain the residual */
     for (i = 0; i < SUBFRAME_LEN; i++) {
-        int64_t temp = buf[i] * (1 << 14);
+        int32_t temp = buf[i] * (1 << 15);
         for (j = 0; j <= i; j++)
-            temp -= residual[j] * impulse_resp[i - j];
+            temp = av_sat_dsub32(temp, residual[j] * impulse_resp[i - j]);
 
-        buf[i] = av_clipl_int32(temp * (1 << 2) + (1 << 15)) >> 16;
+        buf[i] = av_clipl_int32(temp * 2LL + (1 << 15)) >> 16;
     }
 }
 
@@ -980,7 +1025,7 @@ static void get_fcb_param(FCBParam *optim, int16_t *impulse_resp,
         /* Maximize the crosscorrelation */
         max = 0;
         for (j = i; j < SUBFRAME_LEN; j += GRID_SIZE) {
-            temp = FFABS(ccr1[j]);
+            temp = abs_sat(ccr1[j]);
             if (temp >= max) {
                 max                = temp;
                 param.pulse_pos[0] = j;
@@ -1004,6 +1049,8 @@ static void get_fcb_param(FCBParam *optim, int16_t *impulse_resp,
         max_amp_index--;
         /* Select additional gain values */
         for (j = 1; j < 5; j++) {
+            int32_t filtered[SUBFRAME_LEN] = { 0 };
+
             for (k = i; k < SUBFRAME_LEN; k += GRID_SIZE) {
                 temp_corr[k] = 0;
                 ccr2[k]      = ccr1[k];
@@ -1020,10 +1067,8 @@ static void get_fcb_param(FCBParam *optim, int16_t *impulse_resp,
                     if (temp_corr[l])
                         continue;
                     temp = impulse_corr[FFABS(l - param.pulse_pos[k - 1])];
-                    temp = av_clipl_int32((int64_t) temp *
-                                          param.pulse_sign[k - 1] * 2);
-                    ccr2[l] -= temp;
-                    temp     = FFABS(ccr2[l]);
+                    ccr2[l] = av_sat_dsub32(ccr2[l], temp * param.pulse_sign[k - 1]);
+                    temp    = abs_sat(ccr2[l]);
                     if (temp > max) {
                         max                = temp;
                         param.pulse_pos[k] = l;
@@ -1041,29 +1086,28 @@ static void get_fcb_param(FCBParam *optim, int16_t *impulse_resp,
             for (k = 0; k < pulse_cnt; k++)
                 temp_corr[param.pulse_pos[k]] = param.pulse_sign[k];
 
-            for (k = SUBFRAME_LEN - 1; k >= 0; k--) {
-                temp = 0;
-                for (l = 0; l <= k; l++) {
-                    int prod = av_clipl_int32((int64_t) temp_corr[l] *
-                                              impulse_r[k - l] * 2);
-                    temp = av_clipl_int32(temp + prod);
-                }
-                temp_corr[k] = temp >> 14;
+            /* Visit nonzero pulses in order to preserve intermediate saturation. */
+            for (l = i; l < SUBFRAME_LEN; l += GRID_SIZE) {
+                if (!temp_corr[l])
+                    continue;
+                for (k = l; k < SUBFRAME_LEN; k++)
+                    filtered[k] = av_sat_dadd32(filtered[k], temp_corr[l] *
+                                                             impulse_r[k - l]);
             }
+            for (k = 0; k < SUBFRAME_LEN; k++)
+                temp_corr[k] = av_clipl_int32(filtered[k] * 4LL) >> 16;
 
-            /* Compute square of error */
+            /* Compute the weighted error with the target, to maximize */
             err = 0;
             for (k = 0; k < SUBFRAME_LEN; k++) {
-                int64_t prod;
-                prod = av_clipl_int32((int64_t) buf[k] * temp_corr[k] * 2);
-                err  = av_clipl_int32(err - prod);
-                prod = av_clipl_int32((int64_t) temp_corr[k] * temp_corr[k]);
-                err  = av_clipl_int32(err + prod);
+                err = av_sat_dadd32(err, buf[k] * temp_corr[k]);
+                err = av_sat_sub32(err, FFMIN(temp_corr[k] * temp_corr[k],
+                                              INT32_MAX >> 1));
             }
 
-            /* Minimize */
-            if (err < optim->min_err) {
-                optim->min_err     = err;
+            /* Maximize */
+            if (err > optim->max_err) {
+                optim->max_err     = err;
                 optim->grid_index  = i;
                 optim->amp_index   = param.amp_index;
                 optim->dirac_train = param.dirac_train;
@@ -1125,7 +1169,7 @@ static void fcb_search(G723_1_ChannelContext *p, int16_t *impulse_resp,
     int pulse_cnt = pulses[index];
     int i;
 
-    optim.min_err = 1LL << 31;
+    optim.max_err = -(1 << 30);
     get_fcb_param(&optim, impulse_resp, buf, pulse_cnt, SUBFRAME_LEN);
 
     if (p->pitch_lag[index >> 1] < SUBFRAME_LEN - 2) {
@@ -1317,7 +1361,7 @@ static int g723_1_encode_frame(AVCodecContext *avctx, AVPacket *avpkt,
         memmove(p->prev_excitation, p->prev_excitation + SUBFRAME_LEN,
                 sizeof(int16_t) * (PITCH_MAX - SUBFRAME_LEN));
         for (j = 0; j < SUBFRAME_LEN; j++)
-            in[j] = av_clip_int16(in[j] * 2 + impulse_resp[j]);
+            in[j] = av_clip_int16(av_clip_int16(in[j] * 2) + impulse_resp[j]);
         memcpy(p->prev_excitation + PITCH_MAX - SUBFRAME_LEN, in,
                sizeof(int16_t) * SUBFRAME_LEN);
 

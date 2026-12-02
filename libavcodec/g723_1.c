@@ -1125,8 +1125,19 @@ int ff_g723_1_normalize_bits(int num, int width)
 
 int ff_g723_1_dot_product(const int16_t *a, const int16_t *b, int length)
 {
-    int sum = ff_dot_product(a, b, length);
-    return av_sat_add32(sum, sum);
+    int sum = 0;
+    for (int i = 0; i < length; i++)
+        sum = av_sat_dadd32(sum, a[i] * b[i]);
+    return sum;
+}
+
+int ff_g723_1_dot_product_scaled(const int16_t *a, const int16_t *b, int length)
+{
+    /* With scaled samples, 60 doubled products fit in 32 bits.
+     * An energy sum is monotonic, so clipping at the end is equivalent. */
+    if (length <= SUBFRAME_LEN || a == b)
+        return av_clipl_int32(2 * ff_dot_product(a, b, length));
+    return ff_g723_1_dot_product(a, b, length);
 }
 
 void ff_g723_1_get_residual(int16_t *residual, int16_t *prev_excitation,
@@ -1151,7 +1162,7 @@ void ff_g723_1_gen_dirac_train(int16_t *buf, int pitch_lag)
     memcpy(vector, buf, SUBFRAME_LEN * sizeof(*vector));
     for (i = pitch_lag; i < SUBFRAME_LEN; i += pitch_lag) {
         for (j = 0; j < SUBFRAME_LEN - i; j++)
-            buf[i + j] += vector[j];
+            buf[i + j] = av_clip_int16(buf[i + j] + vector[j]);
     }
 }
 
@@ -1174,7 +1185,8 @@ void ff_g723_1_gen_acb_excitation(int16_t *vector, int16_t *prev_excitation,
     } else
         cb_ptr = ff_g723_1_adaptive_cb_gain170;
 
-    /* Calculate adaptive vector */
+    /* The sum of the first four absolute tap weights is at most 30237
+     * for either codebook, so only the last addition can saturate. */
     cb_ptr += subfrm->ad_cb_gain * 20;
     for (i = 0; i < SUBFRAME_LEN; i++) {
         sum = ff_dot_product(residual + i, cb_ptr, PITCH_ORDER);

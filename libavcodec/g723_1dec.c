@@ -364,7 +364,7 @@ static int autocorr_max(const int16_t *buf, int offset, int *ccr_max,
         limit = pitch_lag + 3;
 
     for (i = pitch_lag - 3; i <= limit; i++) {
-        ccr = ff_g723_1_dot_product(buf, buf + dir * i, length);
+        ccr = ff_g723_1_dot_product_scaled(buf, buf + dir * i, length);
 
         if (ccr > *ccr_max) {
             *ccr_max = ccr;
@@ -463,17 +463,17 @@ static void comp_ppf_coeff(G723_1_ChannelContext *p, int offset, int pitch_lag,
         return;
 
     /* Compute target energy */
-    energy[0] = ff_g723_1_dot_product(buf, buf, SUBFRAME_LEN);
+    energy[0] = ff_g723_1_dot_product_scaled(buf, buf, SUBFRAME_LEN);
 
     /* Compute forward residual energy */
     if (fwd_lag)
-        energy[2] = ff_g723_1_dot_product(buf + fwd_lag, buf + fwd_lag,
-                                          SUBFRAME_LEN);
+        energy[2] = ff_g723_1_dot_product_scaled(buf + fwd_lag, buf + fwd_lag,
+                                                 SUBFRAME_LEN);
 
     /* Compute backward residual energy */
     if (back_lag)
-        energy[4] = ff_g723_1_dot_product(buf - back_lag, buf - back_lag,
-                                          SUBFRAME_LEN);
+        energy[4] = ff_g723_1_dot_product_scaled(buf - back_lag, buf - back_lag,
+                                                 SUBFRAME_LEN);
 
     /* Normalize and shorten */
     temp1 = 0;
@@ -535,15 +535,14 @@ static int comp_interp_index(G723_1_ChannelContext *p, int pitch_lag,
     ccr   = av_sat_add32(ccr, 1 << 15) >> 16;
 
     /* Compute target energy */
-    tgt_eng  = ff_g723_1_dot_product(buf, buf, SUBFRAME_LEN * 2);
+    tgt_eng  = ff_g723_1_dot_product_scaled(buf, buf, SUBFRAME_LEN * 2);
     *exc_eng = av_sat_add32(tgt_eng, 1 << 15) >> 16;
 
     if (ccr <= 0)
         return 0;
 
     /* Compute best energy */
-    best_eng = ff_g723_1_dot_product(buf - index, buf - index,
-                                     SUBFRAME_LEN * 2);
+    best_eng = ff_g723_1_dot_product_scaled(buf - index, buf - index, SUBFRAME_LEN * 2);
     best_eng = av_sat_add32(best_eng, 1 << 15) >> 16;
 
     temp = best_eng * *exc_eng >> 3;
@@ -708,8 +707,8 @@ static void formant_postfilter(G723_1_ChannelContext *p, int16_t *lpc,
         scale = ff_g723_1_scale_vector(dst, buf, SUBFRAME_LEN);
 
         /* Compute auto correlation coefficients */
-        auto_corr[0] = ff_g723_1_dot_product(dst, dst + 1, SUBFRAME_LEN - 1);
-        auto_corr[1] = ff_g723_1_dot_product(dst, dst,     SUBFRAME_LEN);
+        auto_corr[0] = ff_g723_1_dot_product_scaled(dst, dst + 1, SUBFRAME_LEN - 1);
+        auto_corr[1] = ff_g723_1_dot_product_scaled(dst, dst,     SUBFRAME_LEN);
 
         /* Compute reflection coefficient */
         temp = auto_corr[1] >> 16;

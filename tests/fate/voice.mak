@@ -66,7 +66,14 @@ FATE_G723_1 += fate-g723_1-dec-14
 fate-g723_1-dec-14: CMD = framecrc -postfilter 0 -i $(TARGET_SAMPLES)/g723_1/lost-start.tco -af aresample
 
 FATE_VOICE-$(call FRAMECRC, G723_1, G723_1, ARESAMPLE_FILTER) += $(FATE_G723_1)
-fate-g723_1: $(FATE_G723_1)
+
+# Ten frames of alternating full-scale S16 samples, checked against the
+# ITU-T fixed-point encoder at 6.3 kbit/s.
+FATE_G723_1_ENC-$(call ENCMUX, G723_1, G723_1, AEVALSRC_FILTER ARESAMPLE_FILTER FILE_PROTOCOL) += fate-g723_1-enc-loud
+fate-g723_1-enc-loud: CMD = md5 -filter_complex "aevalsrc=(-1)^n:s=8000:n=240:d=0.3,aresample=osf=s16" -c:a g723_1 -f g723_1
+
+FATE_FFMPEG += $(FATE_G723_1_ENC-yes)
+fate-g723_1: $(FATE_G723_1) $(FATE_G723_1_ENC-yes)
 
 FATE_G726 += fate-g726-encode-2bit
 fate-g726-encode-2bit: CMD = enc_dec_pcm wav framemd5 s16le $(SRC) -c:a g726 -b:a 16k
