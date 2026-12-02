@@ -32,8 +32,28 @@
 #endif
 
 #include "libavutil/error.h"
+#include "libavutil/thread.h"
 
 #include "jit.h"
+
+static int jit_supported;
+
+static void jit_probe(void)
+{
+    const size_t size = 4096;
+    void *ptr = ff_sws_jit_alloc(size);
+    if (ptr) {
+        jit_supported = (ff_sws_jit_protect(ptr, size) >= 0);
+        ff_sws_jit_free(ptr, size);
+    }
+}
+
+int ff_sws_jit_supported(void)
+{
+    static AVOnce init_static_once = AV_ONCE_INIT;
+    ff_thread_once(&init_static_once, jit_probe);
+    return jit_supported;
+}
 
 #if HAVE_MMAP && HAVE_MPROTECT && defined(MAP_ANONYMOUS)
 
