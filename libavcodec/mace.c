@@ -214,12 +214,12 @@ static void chomp6(ChannelData *chd, int16_t *output, uint8_t val, int tab_idx)
     current = mace_broken_clip_int16(current + chd->level);
 
     chd->level = (current*chd->factor) >> 15;
-    current >>= 1;
 
-    output[0] = QT_8S_2_16S(chd->previous + chd->prev2 -
-                            ((chd->prev2-current) >> 2));
-    output[1] = QT_8S_2_16S(chd->previous + current +
-                            ((chd->prev2-current) >> 2));
+    /* Keep the full predictor precision and round each interpolation term. */
+    output[0] = QT_8S_2_16S((chd->previous >> 1) +
+                            ((3 * chd->prev2) >> 3) + (current >> 3));
+    output[1] = QT_8S_2_16S((chd->previous >> 1) +
+                            (chd->prev2 >> 3) + ((3 * current) >> 3));
     chd->prev2 = chd->previous;
     chd->previous = current;
 }
