@@ -69,8 +69,10 @@ FATE_VOICE-$(call FRAMECRC, G723_1, G723_1, ARESAMPLE_FILTER) += $(FATE_G723_1)
 
 # Ten frames of alternating full-scale S16 samples, checked against the
 # ITU-T fixed-point encoder at 6.3 kbit/s.
-FATE_G723_1_ENC-$(call ENCMUX, G723_1, G723_1, AEVALSRC_FILTER ARESAMPLE_FILTER FILE_PROTOCOL) += fate-g723_1-enc-loud
-fate-g723_1-enc-loud: CMD = md5 -filter_complex "aevalsrc=(-1)^n:s=8000:n=240:d=0.3,aresample=osf=s16" -c:a g723_1 -f g723_1
+FATE_G723_1_ENC-$(call ENCMUX, G723_1, G723_1, AEVALSRC_FILTER ARESAMPLE_FILTER FILE_PROTOCOL) += \
+    fate-g723_1-enc-loud fate-g723_1-enc-nohighpass
+fate-g723_1-enc-nohighpass: ENCOPTS = -highpass 0
+fate-g723_1-enc-loud fate-g723_1-enc-nohighpass: CMD = md5 -filter_complex "aevalsrc=(-1)^n:s=8000:n=240:d=0.3,aresample=osf=s16" -c:a g723_1 $(ENCOPTS) -f g723_1
 
 FATE_FFMPEG += $(FATE_G723_1_ENC-yes)
 fate-g723_1: $(FATE_G723_1) $(FATE_G723_1_ENC-yes)

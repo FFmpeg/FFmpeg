@@ -1269,7 +1269,13 @@ static int g723_1_encode_frame(AVCodecContext *avctx, AVPacket *avpkt,
     if (!in)
         return AVERROR(ENOMEM);
 
-    highpass_filter(in, &p->hpf_fir_mem, &p->hpf_iir_mem);
+    if (s->highpass) {
+        highpass_filter(in, &p->hpf_fir_mem, &p->hpf_iir_mem);
+    } else {
+        /* The reference keeps the input at half scale when bypassing the filter. */
+        for (i = 0; i < FRAME_LEN; i++)
+            in[i] >>= 1;
+    }
 
     memcpy(vector, p->prev_data, HALF_FRAME_LEN * sizeof(int16_t));
     memcpy(vector + HALF_FRAME_LEN, in, FRAME_LEN * sizeof(int16_t));
@@ -1389,6 +1395,22 @@ static int g723_1_encode_frame(AVCodecContext *avctx, AVPacket *avpkt,
     return 0;
 }
 
+#define OFFSET(x) offsetof(G723_1_Context, x)
+#define AE     AV_OPT_FLAG_AUDIO_PARAM | AV_OPT_FLAG_ENCODING_PARAM
+
+static const AVOption options[] = {
+    { "highpass", "enable the input high-pass filter", OFFSET(highpass),
+      AV_OPT_TYPE_BOOL, { .i64 = 1 }, 0, 1, AE },
+    { NULL }
+};
+
+static const AVClass g723_1enc_class = {
+    .class_name = "G.723.1 encoder",
+    .item_name  = av_default_item_name,
+    .option     = options,
+    .version    = LIBAVUTIL_VERSION_INT,
+};
+
 static const FFCodecDefault defaults[] = {
     { "b", "6300" },
     { NULL },
@@ -1404,6 +1426,7 @@ const FFCodec ff_g723_1_encoder = {
     .init           = g723_1_encode_init,
     FF_CODEC_ENCODE_CB(g723_1_encode_frame),
     .defaults       = defaults,
+    .p.priv_class   = &g723_1enc_class,
     CODEC_SAMPLEFMTS(AV_SAMPLE_FMT_S16),
     CODEC_CH_LAYOUTS(AV_CHANNEL_LAYOUT_MONO),
 };

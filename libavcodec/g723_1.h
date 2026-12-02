@@ -162,6 +162,7 @@ typedef struct G723_1_ChannelContext {
 typedef struct G723_1_Context {
     AVClass *class;
     int postfilter;
+    int highpass;
 
     G723_1_ChannelContext ch[2];
 } G723_1_Context;

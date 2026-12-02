@@ -621,6 +621,18 @@ and slightly improves compression.
 
 @end table
 
+@section g723_1
+
+ITU-T G.723.1 encoder, 6.3 kbit/s only.
+
+@subsection Options
+
+@table @option
+@item highpass @var{boolean}
+Remove the DC component of the input with a high-pass filter. Enabled by
+default; disable it for input that is already filtered.
+@end table
+
 @anchor{opusenc}
 @section opus
 
