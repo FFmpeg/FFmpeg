@@ -1523,6 +1523,11 @@ av_cold int ff_sws_init_single_context(SwsContext *sws, SwsFilter *srcFilter,
         }
         if (usesHFilter || isNBPS(sws->src_format) || is16BPS(sws->src_format) || isAnyRGB(sws->src_format))
             c->canMMXEXTBeUsed = 0;
+        if (c->canMMXEXTBeUsed && (flags & SWS_FAST_BILINEAR) && !ff_sws_jit_supported()) {
+            c->canMMXEXTBeUsed = 0;
+            if (flags & SWS_PRINT_INFO)
+                av_log(c, AV_LOG_INFO, "JIT unavailable -> no MMXEXT scaler\n");
+        }
     } else
         c->canMMXEXTBeUsed = 0;
 
