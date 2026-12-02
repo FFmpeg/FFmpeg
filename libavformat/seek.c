@@ -714,7 +714,11 @@ static int64_t preroll_target(const AVFormatContext *s, int stream_index,
 int av_seek_frame(AVFormatContext *s, int stream_index,
                   int64_t timestamp, int flags)
 {
+    FFFormatContext *const si = ffformatcontext(s);
     int preroll_flag = flags & AVSEEK_FLAG_PREROLL;
+    int seek_has_preroll_flag = si->seek_has_preroll_flag;
+    int64_t seek_ts = si->seek_ts, seek_min_ts = si->seek_min_ts;
+    AVRational seek_time_base = si->seek_time_base;
     int64_t target = timestamp;
     int ret;
 
@@ -732,9 +736,17 @@ int av_seek_frame(AVFormatContext *s, int stream_index,
     }
 
     flags &= ~AVSEEK_FLAG_PREROLL;
-    if (preroll_flag && !(flags & (AVSEEK_FLAG_BYTE | AVSEEK_FLAG_FRAME)))
+    if (preroll_flag && !(flags & (AVSEEK_FLAG_BYTE | AVSEEK_FLAG_FRAME))) {
         target = preroll_target(s, stream_index, INT64_MIN, timestamp);
-
+        // Keep what avformat_seek_file() set when the seek comes from it.
+        if (!si->seek_has_preroll_flag) {
+            si->seek_has_preroll_flag = 1;
+            si->seek_ts        = timestamp;
+            si->seek_min_ts    = INT64_MIN;
+            si->seek_time_base = stream_index < 0 ? AV_TIME_BASE_Q :
+                                 s->streams[stream_index]->time_base;
+        }
+    }
     ret = seek_frame_internal(s, stream_index, target, flags);
     // Without a known start, the earlier target may come before the first
     // packet.
@@ -742,6 +754,10 @@ int av_seek_frame(AVFormatContext *s, int stream_index,
         target = timestamp;
         ret = seek_frame_internal(s, stream_index, timestamp, flags);
     }
+    si->seek_has_preroll_flag = seek_has_preroll_flag;
+    si->seek_ts        = seek_ts;
+    si->seek_min_ts    = seek_min_ts;
+    si->seek_time_base = seek_time_base;
     if (ret >= 0 && preroll_flag)
         request_seek_discard(s, stream_index, target, flags | preroll_flag);
 
@@ -789,6 +805,7 @@ static int seek_file(AVFormatContext *s, int stream_index, int64_t min_ts,
 int avformat_seek_file(AVFormatContext *s, int stream_index, int64_t min_ts,
                        int64_t ts, int64_t max_ts, int flags)
 {
+    FFFormatContext *const si = ffformatcontext(s);
     int64_t target = ts, target_max = max_ts;
     int preroll_flag;
     int ret;
@@ -817,8 +834,13 @@ FF_ENABLE_DEPRECATION_WARNINGS
         // An open upper bound stays open.
         if (max_ts != INT64_MAX)
             target_max = av_sat_sub64(max_ts, av_sat_sub64(ts, target));
-    }
 
+        si->seek_has_preroll_flag = 1;
+        si->seek_ts        = ts;
+        si->seek_min_ts    = min_ts;
+        si->seek_time_base = stream_index < 0 ? AV_TIME_BASE_Q :
+                             s->streams[stream_index]->time_base;
+    }
     ret = seek_file(s, stream_index, min_ts, target, target_max, flags);
     // Without a known start, the earlier target may come before the first
     // packet.
@@ -826,6 +848,7 @@ FF_ENABLE_DEPRECATION_WARNINGS
         target = ts;
         ret = seek_file(s, stream_index, min_ts, ts, max_ts, flags);
     }
+    si->seek_has_preroll_flag = 0;
     if (ret >= 0)
         request_seek_discard(s, stream_index, target, flags | preroll_flag);
     return ret;
