@@ -67,6 +67,7 @@ typedef struct ALACContext {
     AVCodecContext *avctx;
     GetBitContext gb;
     int channels;
+    uint8_t channel_offsets[ALAC_MAX_CHANNELS];
 
     int32_t *predict_error_buffer[2];
     int32_t *output_samples_buffer[2];
@@ -285,7 +286,7 @@ static int decode_element(AVCodecContext *avctx, AVFrame *frame, int ch_index,
     alac->nb_samples = output_samples;
     if (alac->direct_output) {
         for (ch = 0; ch < channels; ch++)
-            alac->output_samples_buffer[ch] = (int32_t *)frame->extended_data[ch_index + ch];
+            alac->output_samples_buffer[ch] = (int32_t *)frame->extended_data[alac->channel_offsets[ch_index + ch]];
     }
 
     if (is_compressed) {
@@ -396,7 +397,7 @@ static int decode_element(AVCodecContext *avctx, AVFrame *frame, int ch_index,
     switch(alac->sample_size) {
     case 16: {
         for (ch = 0; ch < channels; ch++) {
-            int16_t *outbuffer = (int16_t *)frame->extended_data[ch_index + ch];
+            int16_t *outbuffer = (int16_t *)frame->extended_data[alac->channel_offsets[ch_index + ch]];
             for (i = 0; i < alac->nb_samples; i++)
                 *outbuffer++ = alac->output_samples_buffer[ch][i];
         }}
@@ -444,15 +445,12 @@ static int alac_decode_frame(AVCodecContext *avctx, AVFrame *frame,
         }
 
         channels = (element == TYPE_CPE) ? 2 : 1;
-        if (ch + channels > alac->channels ||
-            ff_alac_channel_layout_offsets[alac->channels - 1][ch] + channels > alac->channels) {
+        if (ch + channels > alac->channels) {
             av_log(avctx, AV_LOG_ERROR, "invalid element channel count\n");
             return AVERROR_INVALIDDATA;
         }
 
-        ret = decode_element(avctx, frame,
-                             ff_alac_channel_layout_offsets[alac->channels - 1][ch],
-                             channels);
+        ret = decode_element(avctx, frame, ch, channels);
         if (ret < 0 && get_bits_left(&alac->gb))
             return ret;
 
@@ -552,7 +550,8 @@ static int alac_set_info(ALACContext *alac)
 
 static av_cold int alac_decode_init(AVCodecContext * avctx)
 {
-    int ret;
+    int ch = 0, ret;
+    uint64_t mask;
     ALACContext *alac = avctx->priv_data;
     alac->avctx = avctx;
 
@@ -594,8 +593,34 @@ static av_cold int alac_decode_init(AVCodecContext * avctx)
                                       alac->channels);
         return AVERROR_PATCHWELCOME;
     }
-    av_channel_layout_uninit(&avctx->ch_layout);
-    avctx->ch_layout = ff_alac_ch_layouts[alac->channels - 1];
+    /* Map ALAC's fixed coded order to native output, independently of the
+     * supplied layout's storage order. Keep its surround speaker assignments. */
+    mask = av_channel_layout_subset(&avctx->ch_layout, UINT64_MAX);
+    if (avctx->ch_layout.nb_channels == alac->channels &&
+        av_popcount64(mask) == alac->channels) {
+        av_channel_layout_uninit(&avctx->ch_layout);
+        av_channel_layout_from_mask(&avctx->ch_layout, mask);
+        for (; ch < alac->channels; ch++) {
+            enum AVChannel channel = av_channel_layout_channel_from_index(
+                &ff_alac_ch_layouts[alac->channels - 1],
+                ff_alac_channel_layout_offsets[alac->channels - 1][ch]);
+            int dst = av_channel_layout_index_from_channel(&avctx->ch_layout, channel);
+
+            if (dst < 0 && channel == AV_CHAN_BACK_LEFT)
+                dst = av_channel_layout_index_from_channel(&avctx->ch_layout, AV_CHAN_SIDE_LEFT);
+            if (dst < 0 && channel == AV_CHAN_BACK_RIGHT)
+                dst = av_channel_layout_index_from_channel(&avctx->ch_layout, AV_CHAN_SIDE_RIGHT);
+            if (dst < 0)
+                break;
+            alac->channel_offsets[ch] = dst;
+        }
+    }
+    if (ch < alac->channels) {
+        av_channel_layout_uninit(&avctx->ch_layout);
+        avctx->ch_layout = ff_alac_ch_layouts[alac->channels - 1];
+        memcpy(alac->channel_offsets, ff_alac_channel_layout_offsets[alac->channels - 1],
+               alac->channels);
+    }
 
     if ((ret = allocate_buffers(alac)) < 0) {
         av_log(avctx, AV_LOG_ERROR, "Error allocating buffers\n");
