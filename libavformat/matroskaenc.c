@@ -1929,6 +1929,7 @@ static int mkv_write_track(AVFormatContext *s, MatroskaMuxContext *mkv,
     int output_sample_rate = 0;
     int j, ret;
     const AVDictionaryEntry *tag;
+    const char *language;
 
     if (par->codec_type == AVMEDIA_TYPE_ATTACHMENT)
         return 0;
@@ -1941,8 +1942,13 @@ static int mkv_write_track(AVFormatContext *s, MatroskaMuxContext *mkv,
     if ((tag = av_dict_get(st->metadata, "title", NULL, 0)))
         put_ebml_string(pb, MATROSKA_ID_TRACKNAME, tag->value);
     tag = av_dict_get(st->metadata, "language", NULL, 0);
-    put_ebml_string(pb, MATROSKA_ID_TRACKLANGUAGE,
-                    tag && tag->value[0] ? tag->value : "und");
+    language = tag && tag->value[0] ? tag->value : "und";
+    if (strlen(language) == 3) {
+        const char *bibl = ff_convert_lang_to(language, AV_LANG_ISO639_2_BIBL);
+        if (bibl)
+            language = bibl;
+    }
+    put_ebml_string(pb, MATROSKA_ID_TRACKLANGUAGE, language);
 
     // The default value for TRACKFLAGDEFAULT is 1, so add element
     // if we need to clear it.
