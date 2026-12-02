@@ -149,13 +149,14 @@ static int ogg_buffer_page(AVFormatContext *s, OGGStreamContext *oggstream)
 {
     OGGContext *ogg = s->priv_data;
     OGGPageList **p = &ogg->page_list;
-    OGGPageList *l = av_mallocz(sizeof(*l));
+    OGGPageList *l = av_malloc(sizeof(*l));
 
     if (!l) {
         ogg_reset_cur_page(oggstream);
         return AVERROR(ENOMEM);
     }
-    l->page = oggstream->page;
+    memcpy(&l->page, &oggstream->page, offsetof(OGGPage, data) + oggstream->page.size);
+    l->page.size = oggstream->page.size;
 
     oggstream->page.start_granule = ogg_granule_to_timestamp(oggstream, oggstream->page.granule);
     oggstream->page_count++;
