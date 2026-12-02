@@ -89,6 +89,42 @@ static const int16_t percept_flt_tbl[2][LPC_ORDER] = {
     {16384,  8192,  4096,  2048,  1024,   512,   256,   128,    64,    32}
 };
 
+/**
+ * Worst case gains of the adaptive codebook filters, used for taming,
+ * scaled by 2^13
+ */
+static const int16_t tame_gain85[85] = {
+     1024,  1308,  1906,  2291,  2511,  2736,  3298,  3489,  3531,  3844,
+     4360,  4541,  4684,  4813,  5069,  5528,  5577,  5713,  5923,  5958,
+     5958,  6064,  6132,  6331,  6370,  6527,  6533,  6575,  6633,  6671,
+     6832,  6832,  6972,  6996,  7199,  7205,  7414,  7529,  7543,  7543,
+     7692,  7758,  7839,  7839,  7869,  7992,  8000,  8016,  8055,  8079,
+     8119,  8208,  8250,  8266,  8291,  8300,  8325,  8402,  8445,  8605,
+     8623,  8687,  8752,  8837,  8847,  8973,  9002,  9012,  9184,  9593,
+     9672,  9752,  9846,  9978, 10139, 10202, 10317, 10476, 10598, 10598,
+    10695, 11425, 11670, 14629, 15255
+};
+
+static const int16_t tame_gain170[170] = {
+     1024,  1591,  1678,  1891,  2120,  2399,  2966,  3049,  3185,  3317,
+     3433,  3523,  3729,  3779,  3789,  4262,  4450,  4469,  4713,  4944,
+     4950,  4980,  5010,  5032,  5299,  5389,  5389,  5389,  5646,  5701,
+     5733,  5765,  5997,  5997,  6150,  6211,  6336,  6360,  6415,  6415,
+     6430,  6440,  6461,  6461,  6512,  6601,  6787,  6872,  6931,  6972,
+     6984,  7056,  7056,  7105,  7117,  7123,  7136,  7161,  7167,  7180,
+     7180,  7262,  7308,  7334,  7334,  7387,  7407,  7434,  7441,  7441,
+     7481,  7536,  7564,  7592,  7685,  7714,  7758,  7772,  7794,  7802,
+     7817,  7839,  7869,  7885,  7907,  7946,  7992,  8039,  8063,  8087,
+     8087,  8167,  8184,  8200,  8200,  8241,  8266,  8283,  8308,  8308,
+     8334,  8376,  8402,  8463,  8516,  8524,  8533,  8641,  8669,  8696,
+     8752,  8761,  8799,  8828,  8943,  9112,  9122,  9133,  9153,  9288,
+     9299,  9373,  9384,  9384,  9405,  9416,  9471,  9503,  9559,  9581,
+     9660,  9660,  9718,  9799,  9823,  9846,  9846,  9930, 10039, 10164,
+    10227, 10291, 10436, 10503, 10516, 10530, 10598, 10611, 10625, 11040,
+    11070, 11100, 11115, 11315, 11331, 11804, 12100, 12263, 12263, 12300,
+    12337, 12431, 12800, 12962, 13065, 13496, 13815, 14100, 14198, 18409
+};
+
 static av_cold int g723_1_encode_init(AVCodecContext *avctx)
 {
     G723_1_Context *s = avctx->priv_data;
@@ -111,6 +147,8 @@ static av_cold int g723_1_encode_init(AVCodecContext *avctx)
     }
     avctx->frame_size = 240;
     memcpy(p->prev_lsp, dc_lsp, LPC_ORDER * sizeof(int16_t));
+    for (int i = 0; i < FF_ARRAY_ELEMS(p->tame_err); i++)
+        p->tame_err[i] = 4;
 
     return 0;
 }
@@ -179,12 +217,13 @@ static void comp_autocorr(int16_t *buf, int16_t *autocorr)
  * @param lpc      LPC coefficients vector
  * @param autocorr autocorrelation coefficients vector
  * @param error    prediction error
+ * @return second partial correlation coefficient, for the sine detector
  */
-static void levinson_durbin(int16_t *lpc, int16_t *autocorr, int16_t error)
+static int levinson_durbin(int16_t *lpc, int16_t *autocorr, int16_t error)
 {
     int16_t vector[LPC_ORDER];
     int16_t partial_corr;
-    int i, j, temp;
+    int i, j, temp, pk2 = INT16_MAX;
 
     memset(lpc, 0, LPC_ORDER * sizeof(int16_t));
 
@@ -196,9 +235,11 @@ static void levinson_durbin(int16_t *lpc, int16_t *autocorr, int16_t error)
         temp = (autocorr[i] * (1 << 13) + temp) * (1 << 3);
 
         if (FFABS(temp) >= (error << 16))
-            break;
+            return INT16_MAX;
 
         partial_corr = temp / (error << 1);
+        if (i == 1)
+            pk2 = -partial_corr;
 
         lpc[i] = (partial_corr + (1 << 1)) >> 2;
 
@@ -214,6 +255,7 @@ static void levinson_durbin(int16_t *lpc, int16_t *autocorr, int16_t error)
                                     (1 << 15)) >> 16;
         }
     }
+    return pk2;
 }
 
 /**
@@ -223,7 +265,7 @@ static void levinson_durbin(int16_t *lpc, int16_t *autocorr, int16_t error)
  * @param prev_data 2 trailing subframes of the previous frame
  * @param lpc       LPC coefficients vector
  */
-static void comp_lpc_coeff(int16_t *buf, int16_t *lpc)
+static void comp_lpc_coeff(G723_1_ChannelContext *p, int16_t *buf, int16_t *lpc)
 {
     int16_t autocorr[(LPC_ORDER + 1) * SUBFRAMES];
     int16_t *autocorr_ptr = autocorr;
@@ -232,11 +274,18 @@ static void comp_lpc_coeff(int16_t *buf, int16_t *lpc)
 
     for (i = 0, j = 0; j < SUBFRAMES; i += SUBFRAME_LEN, j++) {
         comp_autocorr(buf + i, autocorr_ptr);
-        levinson_durbin(lpc_ptr, autocorr_ptr + 1, autocorr_ptr[0]);
+        p->sine_det <<= 1;
+        if (levinson_durbin(lpc_ptr, autocorr_ptr + 1, autocorr_ptr[0]) > 0x799a)
+            p->sine_det++;
 
         lpc_ptr      += LPC_ORDER;
         autocorr_ptr += LPC_ORDER + 1;
     }
+
+    /* Flag a sine wave if 14 of the last 15 subframes look like one */
+    p->sine_det &= 0x7fff;
+    if (av_popcount(p->sine_det) >= 14)
+        p->sine_det |= 0x8000;
 }
 
 static void lpc2lsp(int16_t *lpc, int16_t *prev_lsp, int16_t *lsp)
@@ -674,6 +723,64 @@ static void synth_percept_filter(int16_t *qnt_lpc, int16_t *perf_lpc,
 }
 
 /**
+ * Limit the adaptive codebook gains when the excitation error,
+ * propagated through the pitch lags lag1 to lag2, may grow too large.
+ *
+ * @return offset added to the minimum number of gain vectors searched
+ */
+static int test_err(G723_1_ChannelContext *p, int lag1, int lag2)
+{
+    int32_t err_max = -1;
+    int i, zone1, zone2;
+
+    zone2 = ((lag2 + PITCH_ORDER / 2) * 1092) >> 15;
+    i     = lag1 - SUBFRAME_LEN + 1 - PITCH_ORDER / 2;
+    zone1 = (FFMAX(i, 1) * 1092) >> 15;
+
+    for (i = zone2; i >= zone1; i--)
+        err_max = FFMAX(err_max, p->tame_err[i]);
+
+    if (err_max > 0x40000000 || p->sine_det & 0x8000)
+        return 0;
+    return (0x40000000 - err_max) >> 23;
+}
+
+static int32_t tame_err_gain(int32_t err, int gain)
+{
+    return av_sat_add32(4, av_clipl_int32((int64_t)MULL2(err, gain) * 4));
+}
+
+/**
+ * Update the excitation error estimates after an adaptive codebook search.
+ */
+static void update_err(G723_1_ChannelContext *p, int pitch_lag,
+                       int acb_lag, int acb_gain)
+{
+    int32_t *err = p->tame_err;
+    int32_t worst0, worst1;
+    int lag  = pitch_lag - 1 + acb_lag;
+    int gain = pitch_lag >= SUBFRAME_LEN - 2 ? tame_gain170[acb_gain] :
+                                               tame_gain85[acb_gain];
+    int iz   = (lag * 1092) >> 15;
+
+    if (lag <= SUBFRAME_LEN / 2) {
+        worst0 = worst1 = err[0];
+    } else if (30 * (iz + 1) == lag) {
+        worst0 = err[iz - 1];
+        worst1 = err[iz];
+    } else if (iz == 1) {
+        worst0 = worst1 = FFMAX(err[0], err[1]);
+    } else {
+        worst0 = FFMAX(err[iz - 2], err[iz - 1]);
+        worst1 = FFMAX(err[iz - 1], err[iz]);
+    }
+
+    memmove(err + 2, err, 3 * sizeof(*err));
+    err[0] = tame_err_gain(worst0, gain);
+    err[1] = tame_err_gain(worst1, gain);
+}
+
+/**
  * Compute the adaptive codebook contribution.
  *
  * @param buf   input signal
@@ -695,7 +802,7 @@ static void acb_search(G723_1_ChannelContext *p, int16_t *residual,
     int odd_frame = index & 1;
     int iter      = 3 + odd_frame;
     int count     = 0;
-    int tbl_size  = 85;
+    int tbl_size, tame;
 
     int i, j, k, l, max;
     int64_t temp;
@@ -757,13 +864,18 @@ static void acb_search(G723_1_ChannelContext *p, int16_t *residual,
         ccr_buf[i] = av_clipl_int32((int64_t) (ccr_buf[i] * (1 << temp)) +
                                     (1 << 15)) >> 16;
 
+    /* Limit the gains to tame the excitation error */
+    tame = test_err(p, pitch_lag - 1, pitch_lag + iter - 2);
+
     max = 0;
     for (i = 0; i < iter; i++) {
         /* Select quantization table */
         if (!odd_frame && pitch_lag + i - 1 >= SUBFRAME_LEN - 2 ||
             odd_frame && pitch_lag >= SUBFRAME_LEN - 2) {
             cb_tbl   = ff_g723_1_adaptive_cb_gain170;
-            tbl_size = 170;
+            tbl_size = FFMIN(93 + 8 * tame, 170);
+        } else {
+            tbl_size = FFMIN(51 + 4 * tame, 85);
         }
 
         for (j = 0, k = 0; j < tbl_size; j++, k += 20) {
@@ -1118,7 +1230,7 @@ static int g723_1_encode_frame(AVCodecContext *avctx, AVPacket *avpkt,
     memcpy(vector, p->prev_data, HALF_FRAME_LEN * sizeof(int16_t));
     memcpy(vector + HALF_FRAME_LEN, in, FRAME_LEN * sizeof(int16_t));
 
-    comp_lpc_coeff(vector, unq_lpc);
+    comp_lpc_coeff(p, vector, unq_lpc);
     lpc2lsp(&unq_lpc[LPC_ORDER * 3], p->prev_lsp, cur_lsp);
     lsp_quantize(p->lsp_index, cur_lsp, p->prev_lsp);
 
@@ -1188,6 +1300,8 @@ static int g723_1_encode_frame(AVCodecContext *avctx, AVPacket *avpkt,
         harmonic_noise_sub(hf + i, vector + PITCH_MAX, in);
 
         acb_search(p, residual, impulse_resp, in, i);
+        update_err(p, p->pitch_lag[i >> 1], p->subframe[i].ad_cb_lag,
+                   p->subframe[i].ad_cb_gain);
         ff_g723_1_gen_acb_excitation(residual, p->prev_excitation,
                                      p->pitch_lag[i >> 1], &p->subframe[i],
                                      p->cur_rate);

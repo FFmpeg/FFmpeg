@@ -154,6 +154,9 @@ typedef struct G723_1_ChannelContext {
     int16_t perf_iir_mem[LPC_ORDER];       ///< and iir memories
 
     int16_t harmonic_mem[PITCH_MAX];
+
+    int32_t tame_err[5];                   ///< taming excitation error estimates
+    unsigned sine_det;                     ///< sine wave detector history
 } G723_1_ChannelContext;
 
 typedef struct G723_1_Context {
