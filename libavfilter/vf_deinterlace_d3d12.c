@@ -609,8 +609,6 @@ static int deint_d3d12_filter_frame(AVFilterLink *inlink, AVFrame *in)
         enum AVColorPrimaries in_primaries;
         enum AVColorTransferCharacteristic in_trc;
 
-        s->width = frames_ctx->width;
-        s->height = frames_ctx->height;
         s->input_format = input_hwctx->format;
 
         if (s->input_format == DXGI_FORMAT_UNKNOWN) {
