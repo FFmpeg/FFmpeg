@@ -1397,10 +1397,6 @@ static int decode_subframe(WMAProDecodeCtx *s)
             const int* sf = s->channel[c].scale_factors;
             int b;
 
-            if (c == s->lfe_channel)
-                memset(&s->tmp[cur_subwoofer_cutoff], 0, sizeof(*s->tmp) *
-                       (subframe_len - cur_subwoofer_cutoff));
-
             /** inverse quantization and rescaling */
             for (b = 0; b < s->num_bands; b++) {
                 const int end = FFMIN(s->cur_sfb_offsets[b+1], s->subframe_len);
@@ -1413,6 +1409,10 @@ static int decode_subframe(WMAProDecodeCtx *s)
                                            s->channel[c].coeffs + start,
                                            quant, end - start);
             }
+
+            if (c == s->lfe_channel)
+                memset(&s->tmp[cur_subwoofer_cutoff], 0, sizeof(*s->tmp) *
+                       (subframe_len - cur_subwoofer_cutoff));
 
             /** apply imdct (imdct_half == DCTIV with reverse) */
             tx_fn(tx, s->channel[c].coeffs, s->tmp, sizeof(float));
