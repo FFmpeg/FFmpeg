@@ -831,16 +831,27 @@ fate-mov-pcm-delay-moov: CMD = transcode wav $(TARGET_PATH)/tests/data/asynth-44
   "-t 0.05 -c:a pcm_s16le -movflags +delay_moov -frag_duration 25000" "-c:a copy" "-show_entries stream=duration_ts,nb_frames"
 
 # avif muxing - still image with 1 item.
-FATE_MOV_FFMPEG_SAMPLES-$(call REMUX, AVIF OBU, AV1_DECODER AV1_PARSER) \
+FATE_MOV_FFMPEG_SAMPLES-$(call REMUX, AVIF OBU, AV1_DECODER AV1_PARSER MOV_DEMUXER) \
                            += fate-mov-avif-mux-still-image-1-item
 fate-mov-avif-mux-still-image-1-item: CMD = stream_remux obu $(TARGET_SAMPLES)/av1/still_picture_rgb.obu "" avif \
-  "" "-c:v av1" "-c:v copy"
+  "-color_primaries bt2020 -colorspace bt2020nc -color_range tv" "-c:v av1" "-c:v copy"
 
 # Loop a color tile and its alpha tile to exercise animated AVIF track headers.
+# Colour tags on the alpha track must not produce a colr box.
 FATE_MOV_FFMPEG_SAMPLES-$(call REMUX, AVIF MOV, AV1_DECODER AV1_PARSER) \
                            += fate-mov-avif-mux-animated-alpha
 fate-mov-avif-mux-animated-alpha: CMD = stream_remux mov $(TARGET_SAMPLES)/avif/gain_map_alpha_grid.avif \
-  "-c:v av1 -stream_loop 1" avif "-map 0:0 -map 0:12" "-c:v av1" "-map 0 -c:v copy"
+  "-c:v av1 -stream_loop 1" avif "-map 0:0 -map 0:12 -color_primaries:v:1 bt709 -color_trc:v:1 bt709 -colorspace:v:1 bt709" \
+  "-c:v av1" "-map 0 -c:v copy"
+
+# av1_metadata drops extradata. Use the first packet for av1C and the coded
+# transfer and range for both the primary item and track.
+FATE_MOV_FFMPEG_FFPROBE_SAMPLES-$(call REMUX, AVIF MOV, AV1_DECODER AV1_PARSER AV1_METADATA_BSF) \
+                           += fate-mov-avif-colr-fallback
+fate-mov-avif-colr-fallback: CMD = stream_remux mov $(TARGET_SAMPLES)/avif/still_image.avif \
+  "-c:v av1 -stream_loop 1" avif "-map 0:v:0 -color_primaries bt2020 -color_trc smpte2084 -colorspace bt2020nc \
+  -color_range pc -bsf:v av1_metadata=transfer_characteristics=1" "-c:v av1" "-map 0 -c:v copy" \
+  "-of compact -show_entries stream=color_range,color_space,color_transfer,color_primaries"
 
 # avif demuxing - still image with 1 item.
 FATE_MOV_FFMPEG_SAMPLES-$(call FRAMECRC, MOV, AV1, AV1_PARSER) \

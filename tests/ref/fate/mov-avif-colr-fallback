@@ -1,0 +1,19 @@
+b31e3a892df9b711f69eec66004f7123 *tests/data/fate/mov-avif-colr-fallback.avif
+73501 tests/data/fate/mov-avif-colr-fallback.avif
+#extradata 0:        4, 0x021c008d
+#extradata 1:        4, 0x021c008d
+#tb 0: 1/1
+#media_type 0: video
+#codec_id 0: av1
+#dimensions 0: 352x288
+#sar 0: 0/1
+#tb 1: 1/16384
+#media_type 1: video
+#codec_id 1: av1
+#dimensions 1: 352x288
+#sar 1: 1/1
+0,          0,          0,        1,    36268, 0xb0909974
+1,          0,          0,    16384,    36268, 0xb0909974
+1,      16384,      16384,    16384,    36268, 0xb0909974
+stream|color_range=tv|color_space=bt2020nc|color_transfer=bt709|color_primaries=bt2020
+stream|color_range=tv|color_space=bt2020nc|color_transfer=bt709|color_primaries=bt2020

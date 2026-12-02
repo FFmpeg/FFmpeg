@@ -2724,13 +2724,17 @@ static int mov_write_colr_tag(AVFormatContext *s, AVIOContext *pb,
 {
     MOVMuxContext *mov = s->priv_data;
     int64_t pos = avio_tell(pb);
-    int gama = track->mode == MODE_MOV &&
+    int nclc = track->mode == MODE_MOV;
+    int avif = track->mode == MODE_AVIF;
+    const char *type = nclc ? "nclc" : "nclx";
+    int gama = nclc &&
                (track->par->color_trc == AVCOL_TRC_GAMMA22 ||
                 track->par->color_trc == AVCOL_TRC_GAMMA28);
     int size;
     enum AVColorPrimaries primaries = track->par->color_primaries;
     enum AVColorTransferCharacteristic trc = track->par->color_trc;
     enum AVColorSpace matrix = track->par->color_space;
+    int full_range = track->par->color_range == AVCOL_RANGE_JPEG;
 
     // Ref (MOV): https://developer.apple.com/library/mac/technotes/tn2162/_index.html#//apple_ref/doc/uid/DTS40013070-CH1-TNTAG9
     // Ref (MP4): ISO/IEC 14496-12:2012
@@ -2745,68 +2749,78 @@ static int mov_write_colr_tag(AVFormatContext *s, AVIOContext *pb,
             ffio_wfourcc(pb, "colr");
             ffio_wfourcc(pb, "prof");
             avio_write(pb, sd->data, sd->size);
-            return 12 + sd->size;
         }
-        else {
+        /* AVIF also needs nclx. */
+        if (!avif) {
+            if (sd)
+                return 12 + sd->size;
             av_log(NULL, AV_LOG_INFO, "no ICC profile found, will write nclx/nclc colour info instead\n");
         }
     }
 
     /* We should only ever be called for MOV, MP4 and AVIF. */
-    av_assert0(track->mode == MODE_MOV || track->mode == MODE_MP4 ||
-               track->mode == MODE_AVIF);
+    av_assert0(nclc || track->mode == MODE_MP4 || avif);
 
-    avio_wb32(pb, 0); /* size */
+    avio_wb32(pb, nclc ? 18 : 19);
     ffio_wfourcc(pb, "colr");
-    if (track->mode == MODE_MP4 || track->mode == MODE_AVIF)
-        ffio_wfourcc(pb, "nclx");
-    else
-        ffio_wfourcc(pb, "nclc");
+    ffio_wfourcc(pb, type);
     // Do not try to guess the color info if it is AVCOL_PRI_UNSPECIFIED.
     // e.g., Dolby Vision for Apple devices should be set to AVCOL_PRI_UNSPECIFIED. See
     // https://developer.apple.com/av-foundation/High-Dynamic-Range-Metadata-for-Apple-Devices.pdf
-    if (track->mode == MODE_MOV || track->mode == MODE_MP4) {
-        int nclc = track->mode == MODE_MOV;
+    if (nclc) {
+        ff_mov_csp_translate(&primaries, &trc, &matrix, 0);
+    } else {
+        primaries = ff_csp_color_code(primaries, 0);
+        trc       = ff_csp_color_code(trc, 0);
+        /* Matrix 0 signals RGB in nclx; nclc reserves it. */
+        matrix    = ff_csp_color_code(matrix, 1);
+    }
 
-        if (nclc) {
-            ff_mov_csp_translate(&primaries, &trc, &matrix, 0);
-        } else {
-            primaries = ff_csp_color_code(primaries, 0);
-            trc       = ff_csp_color_code(trc, 0);
-            /* Matrix 0 signals RGB in nclx; nclc reserves it. */
-            matrix    = ff_csp_color_code(matrix, 1);
-        }
+    if (avif) {
+        const AV1RawColorConfig *color = track->av1_depth ? &track->av1_color : NULL;
 
-        if (!track->colr_warned) {
-            const char *type = nclc ? "nclc" : "nclx";
+        // Coded values win, reserved ones included.
+        if (color && color->color_primaries != AVCOL_PRI_UNSPECIFIED)
+            primaries = color->color_primaries;
+        else if (primaries == AVCOL_PRI_RESERVED || !av_color_primaries_name(primaries))
+            primaries = AVCOL_PRI_UNSPECIFIED;
+        if (color && color->transfer_characteristics != AVCOL_TRC_UNSPECIFIED)
+            trc = color->transfer_characteristics;
+        else if (trc == AVCOL_TRC_RESERVED || !av_color_transfer_name(trc))
+            trc = AVCOL_TRC_UNSPECIFIED;
+        if (color && color->matrix_coefficients != AVCOL_SPC_UNSPECIFIED)
+            matrix = color->matrix_coefficients;
+        else if (matrix == AVCOL_SPC_RESERVED || !av_color_space_name(matrix))
+            matrix = AVCOL_SPC_UNSPECIFIED;
+        if (color)
+            full_range = color->color_range;
+    }
 
-            if (primaries == AVCOL_PRI_UNSPECIFIED &&
-                track->par->color_primaries != AVCOL_PRI_UNSPECIFIED)
-                av_log(s, AV_LOG_WARNING, "Color primaries %s not supported "
-                       "in %s, writing unspecified\n",
-                       color_name(av_color_primaries_name(track->par->color_primaries)), type);
-            if (trc == AVCOL_TRC_UNSPECIFIED && !gama &&
-                track->par->color_trc != AVCOL_TRC_UNSPECIFIED)
-                av_log(s, AV_LOG_WARNING, "Color transfer %s not supported "
-                       "in %s, writing unspecified\n",
-                       color_name(av_color_transfer_name(track->par->color_trc)), type);
-            if (matrix == AVCOL_SPC_UNSPECIFIED &&
-                track->par->color_space != AVCOL_SPC_UNSPECIFIED)
-                av_log(s, AV_LOG_WARNING, "Color matrix %s not supported "
-                       "in %s, writing unspecified\n",
-                       color_name(av_color_space_name(track->par->color_space)), type);
-            track->colr_warned = 1;
-        }
+    if (!track->colr_warned) {
+        if (primaries == AVCOL_PRI_UNSPECIFIED &&
+            track->par->color_primaries != AVCOL_PRI_UNSPECIFIED)
+            av_log(s, AV_LOG_WARNING, "Color primaries %s not supported "
+                   "in %s, writing unspecified\n",
+                   color_name(av_color_primaries_name(track->par->color_primaries)), type);
+        if (trc == AVCOL_TRC_UNSPECIFIED && !gama &&
+            track->par->color_trc != AVCOL_TRC_UNSPECIFIED)
+            av_log(s, AV_LOG_WARNING, "Color transfer %s not supported "
+                   "in %s, writing unspecified\n",
+                   color_name(av_color_transfer_name(track->par->color_trc)), type);
+        if (matrix == AVCOL_SPC_UNSPECIFIED &&
+            track->par->color_space != AVCOL_SPC_UNSPECIFIED)
+            av_log(s, AV_LOG_WARNING, "Color matrix %s not supported "
+                   "in %s, writing unspecified\n",
+                   color_name(av_color_space_name(track->par->color_space)), type);
+        track->colr_warned = 1;
     }
     avio_wb16(pb, primaries);
     avio_wb16(pb, trc);
     avio_wb16(pb, matrix);
-    if (track->mode == MODE_MP4 || track->mode == MODE_AVIF) {
-        int full_range = track->par->color_range == AVCOL_RANGE_JPEG;
+    if (!nclc)
         avio_w8(pb, full_range << 7);
-    }
 
-    size = update_size(pb, pos);
+    size = avio_tell(pb) - pos;
     // A gama atom written for -movflags write_gama already carries it
     if (gama && !(mov->flags & FF_MOV_FLAG_WRITE_GAMA))
         size += mov_write_gama_tag(s, pb, track, 0.0);
@@ -3101,7 +3115,11 @@ static int mov_write_video_tag(AVFormatContext *s, AVIOContext *pb, MOVMuxContex
         else
             av_log(mov->fc, AV_LOG_WARNING, "Not writing 'gama' atom. Format is not MOV.\n");
     }
-    if (track->mode == MODE_MOV || track->mode == MODE_MP4 || track->mode == MODE_AVIF) {
+    if (track->mode == MODE_AVIF) {
+        /* AVIF 4.1: colr should be omitted for alpha. */
+        if (track == mov->tracks)
+            mov_write_colr_tag(s, pb, track, 1);
+    } else if (track->mode == MODE_MOV || track->mode == MODE_MP4) {
         int has_color_info = track->par->color_primaries != AVCOL_PRI_UNSPECIFIED &&
                              track->par->color_trc != AVCOL_TRC_UNSPECIFIED &&
                              track->par->color_space != AVCOL_SPC_UNSPECIFIED;
@@ -8157,6 +8175,7 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
          par->codec_id == AV_CODEC_ID_HEVC ||
          par->codec_id == AV_CODEC_ID_VVC ||
          par->codec_id == AV_CODEC_ID_VP9 ||
+         par->codec_id == AV_CODEC_ID_AV1 ||
          par->codec_id == AV_CODEC_ID_EVC ||
          par->codec_id == AV_CODEC_ID_LCEVC ||
          par->codec_id == AV_CODEC_ID_AC3 ||

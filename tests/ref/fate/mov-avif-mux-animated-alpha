@@ -1,5 +1,5 @@
-b83c37a8f9c386a9593552341ac09953 *tests/data/fate/mov-avif-mux-animated-alpha.avif
-3070 tests/data/fate/mov-avif-mux-animated-alpha.avif
+de9d40dfa295a9ef2bb22320326b8f8b *tests/data/fate/mov-avif-mux-animated-alpha.avif
+3089 tests/data/fate/mov-avif-mux-animated-alpha.avif
 #extradata 0:        4, 0x02e400e1
 #extradata 1:        4, 0x02bc00dd
 #extradata 2:        4, 0x02e400e1
