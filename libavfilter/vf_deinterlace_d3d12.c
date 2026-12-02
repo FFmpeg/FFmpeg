@@ -34,6 +34,21 @@
 
 #define MAX_REFERENCES 8
 
+#if !CONFIG_D3D12_VIDEO_PROCESS_REFERENCE_INFO
+/* Missing from the mingw-w64 headers. */
+typedef struct D3D12_FEATURE_DATA_VIDEO_PROCESS_REFERENCE_INFO {
+    UINT NodeIndex;
+    D3D12_VIDEO_PROCESS_DEINTERLACE_FLAGS DeinterlaceMode;
+    D3D12_VIDEO_PROCESS_FILTER_FLAGS Filters;
+    D3D12_VIDEO_PROCESS_FEATURE_FLAGS FeatureSupport;
+    DXGI_RATIONAL InputFrameRate;
+    DXGI_RATIONAL OutputFrameRate;
+    BOOL EnableAutoProcessing;
+    UINT PastFrames;
+    UINT FutureFrames;
+} D3D12_FEATURE_DATA_VIDEO_PROCESS_REFERENCE_INFO;
+#endif
+
 /**
  * Deinterlace method enumeration
  * Maps to D3D12_VIDEO_PROCESS_DEINTERLACE_FLAG values
@@ -223,7 +238,6 @@ static int deint_d3d12_configure_processor(DeinterlaceD3D12Context *s,
     deint_method = get_deint_method(s, ctx);
 
     /* Query reference frame requirements from hardware */
-#if CONFIG_D3D12_VIDEO_PROCESS_REFERENCE_INFO
     D3D12_FEATURE_DATA_VIDEO_PROCESS_REFERENCE_INFO ref_info = {
         .NodeIndex          = 0,
         .DeinterlaceMode    = deint_method,
@@ -253,12 +267,6 @@ static int deint_d3d12_configure_processor(DeinterlaceD3D12Context *s,
         s->num_past_frames   = (deint_method == D3D12_VIDEO_PROCESS_DEINTERLACE_FLAG_CUSTOM) ? 1 : 0;
         s->num_future_frames = 0;
     }
-#else
-    av_log(ctx, AV_LOG_VERBOSE,
-           "Reference info query not available in SDK, using defaults\n");
-    s->num_past_frames   = (deint_method == D3D12_VIDEO_PROCESS_DEINTERLACE_FLAG_CUSTOM) ? 1 : 0;
-    s->num_future_frames = 0;
-#endif
 
     /* May need 1 extra slot for PTS calculation.*/
     s->extra_delay_for_timestamps = (s->mode && s->num_future_frames == 0) ? 1 : 0;
