@@ -62,6 +62,10 @@ fate-svq3-watermark: CMD = framecrc -flags +bitexact -i $(TARGET_SAMPLES)/svq3/s
 FATE_QT-$(call FRAMECRC, MOV, SVQ3, ZLIB) += $(FATE_SVQ3)
 fate-svq3: $(FATE_SVQ3)
 
+FATE_QT-$(call PCM, MOV, QDMC, MOV_MUXER) += fate-qdmc-flush
+fate-qdmc-flush: CMD = qdmc_flush $(TARGET_SAMPLES)/qdmc/rumcoke.mov
+fate-qdmc-flush: CMP = null
+
 FATE_QT += $(FATE_QT-yes)
 
 FATE_SAMPLES_FFMPEG += $(FATE_QT)

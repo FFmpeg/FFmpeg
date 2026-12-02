@@ -236,6 +236,24 @@ pcm(){
     ffmpeg -auto_conversion_filters "$@" -vn -f s16le -
 }
 
+qdmc_flush(){
+    clip="$outdir/$test.mov"
+    fresh="$outdir/$test.pcm"
+    expected="$outdir/$test-expected.pcm"
+    looped="$outdir/$test-looped.pcm"
+    test "$keep" -ge 1 || cleanfiles="$cleanfiles $clip $fresh $expected $looped"
+
+    # Loop a four-packet excerpt to exercise two decoder flushes.
+    ffmpeg -i "$1" -map 0:a:0 -c:a copy -frames:a 4 -movie_timescale 44100 \
+        -y "$(target_path "$clip")" || return
+    pcm -i "$(target_path "$clip")" > "$fresh" || return
+    # Four packets of 8192 stereo S16 samples.
+    test "$(wc -c < "$fresh")" -eq 131072 || return 1
+    cat "$fresh" "$fresh" "$fresh" > "$expected" || return
+    pcm -stream_loop 2 -i "$(target_path "$clip")" > "$looped" || return
+    cmp "$expected" "$looped"
+}
+
 fmtstdout(){
     fmt=$1
     shift 1
