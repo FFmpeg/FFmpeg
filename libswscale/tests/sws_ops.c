@@ -41,7 +41,6 @@ static int print_ops(SwsContext *ctx, const SwsOpList *ops, SwsCompiledOp *out)
 
     const SwsUOpFlags flags = SWS_UOP_FLAG_EXPAND_BIT
                             | SWS_UOP_FLAG_READ_PALETTE
-                            | SWS_UOP_FLAG_VEC4
                             | SWS_UOP_FLAG_PUN_FLOAT
                             | SWS_UOP_FLAG_NO_DATA;
     int ret = ff_sws_ops_translate(ctx, ops, flags, uops);

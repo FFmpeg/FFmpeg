@@ -245,16 +245,10 @@ static SwsPixelType pixel_type_to_int(SwsUOpFlags flags, const SwsPixelType type
     return SWS_PIXEL_NONE;
 }
 
-static int set_vec4_val(SwsUOp *uop, SwsUOpFlags flags, AVRational64 v,
-                        int i, int *packed_i)
+static int set_vec4_val(SwsUOp *uop, AVRational64 v, int *packed_i)
 {
     const SwsPixelType type = uop->type;
     const SwsPixel px = ff_sws_pixel_from_q64(type, v);
-    if (!(flags & SWS_UOP_FLAG_VEC4)) {
-        uop->data.vec4[i] = px;
-        return i;
-    }
-
     if (v.num == 0)
         return -1;
 
@@ -448,8 +442,7 @@ static int translate_dither_op(SwsUOpList *ops, SwsUOpFlags flags, const SwsOp *
             if (!SWS_OP_NEEDED(op, i) || op->dither.y_offset[i] < 0)
                 continue;
             uop.mask |= SWS_COMP(i);
-            uop.par.vec4.indices[i] = set_vec4_val(&uop, flags, op->dither.matrix[0],
-                                                   i, &packed_i);
+            uop.par.vec4.indices[i] = set_vec4_val(&uop, op->dither.matrix[0], &packed_i);
         }
 
         return ff_sws_uop_list_append(ops, &uop);
@@ -595,8 +588,7 @@ static int translate_op(SwsContext *ctx, SwsUOpList *uops, SwsUOpFlags flags,
         int packed_i = 0;
         for (int i = 0; i < 4; i++) {
             if (SWS_COMP_TEST(uop.mask, i))
-                uop.par.vec4.indices[i] = set_vec4_val(&uop, flags, op->clamp.limit[i],
-                                                       i, &packed_i);
+                uop.par.vec4.indices[i] = set_vec4_val(&uop, op->clamp.limit[i], &packed_i);
         }
         break;
     }
