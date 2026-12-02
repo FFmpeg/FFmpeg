@@ -39,4 +39,7 @@ int ff_vvc_predict_inter(VVCLocalContext *lc, int rs);
  */
 void ff_vvc_predict_ciip(VVCLocalContext *lc);
 
+int64_t ff_vvc_scaled_ref_y_end(const VVCLocalContext *lc, const VVCRefPic *refp,
+                                const Mv *mv, int y0, int height, int c_idx);
+
 #endif // AVCODEC_VVC_INTER_H

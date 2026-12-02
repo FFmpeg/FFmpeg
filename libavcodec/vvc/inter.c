@@ -385,6 +385,21 @@ static const int8_t* inter_filter_scaled(const int scale, const int is_chroma, c
 #define SCALED_REF(ref_sb, offset, shift) (FFSIGN(ref_sb) * ((FFABS(ref_sb) + (128 << shift)) >> (8 + shift)) + (offset * (1 << (10 - shift))) + (32 >> is_chroma))
 #define SCALED_STEP(scale) ((scale + 8) >> 4)
 
+static void scaled_ref_y_and_step(const VVCLocalContext *lc, const VVCRefPic *refp, const Mv *mv, const int y_off, const int c_idx,
+    int64_t *y, int *dy)
+{
+    const VVCFrameContext *fc = lc->fc;
+    const VVCSPS *sps         = fc->ps.sps;
+    const int is_chroma       = !!c_idx;
+    const int vs              = sps->vshift[c_idx];
+    const int top_offset      = fc->ref->scaling_win.top_offset;
+    const int addy            = SCALED_CHROMA_ADDIN(refp->scale[1], sps->r->sps_chroma_vertical_collocated_flag);
+    const int64_t refy_sb     = SCALED_REF_SB(y_off, top_offset, mv->y, refp->scale[1], addy, vs);
+
+    *y  = SCALED_REF(refy_sb, refp->ref->scaling_win.top_offset, vs);
+    *dy = SCALED_STEP(refp->scale[1]);
+}
+
 static void scaled_ref_pos_and_step(const VVCLocalContext *lc, const VVCRefPic *refp, const Mv *mv, const int x_off, const int y_off, const int c_idx,
     int *x, int *y, int *dx, int *dy)
 {
@@ -392,18 +407,34 @@ static void scaled_ref_pos_and_step(const VVCLocalContext *lc, const VVCRefPic *
     const VVCSPS *sps         = fc->ps.sps;
     const int is_chroma       = !!c_idx;
     const int hs              = sps->hshift[c_idx];
-    const int vs              = sps->vshift[c_idx];
     const int left_offset     = fc->ref->scaling_win.left_offset;
-    const int top_offset      = fc->ref->scaling_win.top_offset;
     const int addx            = SCALED_CHROMA_ADDIN(refp->scale[0], sps->r->sps_chroma_horizontal_collocated_flag);
-    const int addy            = SCALED_CHROMA_ADDIN(refp->scale[1], sps->r->sps_chroma_vertical_collocated_flag);
     const int64_t refx_sb     = SCALED_REF_SB(x_off, left_offset, mv->x, refp->scale[0], addx, hs);
-    const int64_t refy_sb     = SCALED_REF_SB(y_off, top_offset,  mv->y, refp->scale[1], addy, vs);
+    int64_t ref_y;
 
     *x  = SCALED_REF(refx_sb, refp->ref->scaling_win.left_offset, hs);
-    *y  = SCALED_REF(refy_sb, refp->ref->scaling_win.top_offset, vs);
     *dx = SCALED_STEP(refp->scale[0]);
-    *dy = SCALED_STEP(refp->scale[1]);
+    scaled_ref_y_and_step(lc, refp, mv, y_off, c_idx, &ref_y, dy);
+    *y  = ref_y;
+}
+
+static int64_t scaled_ref_end(const int64_t pos, const int size, const int step)
+{
+    const int64_t end  = SCALED_INT(pos + (int64_t)size * step);
+    const int64_t last = SCALED_INT(pos + (int64_t)(size - 1) * step);
+    return end + (end == last);
+}
+
+int64_t ff_vvc_scaled_ref_y_end(const VVCLocalContext *lc, const VVCRefPic *refp,
+                                const Mv *mv, const int y0, const int height, const int c_idx)
+{
+    const VVCSPS *sps = lc->fc->ps.sps;
+    const int vs      = sps->vshift[c_idx];
+    int64_t y;
+    int dy;
+
+    scaled_ref_y_and_step(lc, refp, mv, y0 >> vs, c_idx, &y, &dy);
+    return scaled_ref_end(y, height >> vs, dy) * (1 << vs);
 }
 
 static void emulated_edge_scaled(VVCLocalContext *lc, const uint8_t **src, ptrdiff_t *src_stride, int *src_height,
@@ -411,12 +442,8 @@ static void emulated_edge_scaled(VVCLocalContext *lc, const uint8_t **src, ptrdi
 {
     const int x_off         = SCALED_INT(x);
     const int y_off         = SCALED_INT(y);
-    const int x_end         = SCALED_INT(x + w * dx);
-    const int y_end         = SCALED_INT(y + h * dy);
-    const int x_last        = SCALED_INT(x + (w - 1) * dx);
-    const int y_last        = SCALED_INT(y + (h - 1) * dy);
-    const int block_w       = x_end - x_off + (x_end == x_last);
-    const int block_h       = *src_height = y_end - y_off + (y_end == y_last);
+    const int block_w       = scaled_ref_end(x, w, dx) - x_off;
+    const int block_h       = *src_height = scaled_ref_end(y, h, dy) - y_off;
     const int wrap_enabled  = 0;
 
     MC_EMULATED_EDGE(lc->pred.edge_emu_buffer, src, src_stride, x_off, y_off);

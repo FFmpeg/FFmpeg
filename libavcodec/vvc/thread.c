@@ -324,11 +324,8 @@ static void schedule_inter(VVCContext *s, VVCFrameContext *fc, const SliceContex
                 int y = ctu->max_y[lx][i];
                 VVCRefPic *refp = sc->rpl[lx].refs + i;
                 VVCFrame *ref   = refp->ref;
-                if (ref && y >= 0) {
-                    if (refp->is_scaled)
-                        y = y * refp->scale[1] >> 14;
+                if (ref && y >= 0)
                     add_progress_listener(ref, &t->listener[lx][i], t, s, VVC_PROGRESS_PIXEL, y + LUMA_EXTRA_AFTER);
-                }
             }
         }
     }
