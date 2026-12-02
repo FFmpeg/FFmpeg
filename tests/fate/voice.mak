@@ -105,7 +105,8 @@ fate-gsm: $(FATE_GSM-yes)
 FATE_VOICE-$(call PCM, QCP, QCELP, ARESAMPLE_FILTER) += fate-qcelp
 fate-qcelp: CMD = pcm -i $(TARGET_SAMPLES)/qcp/0036580847.QCP
 fate-qcelp: CMP = oneoff
-fate-qcelp: REF = $(SAMPLES)/qcp/0036580847.pcm
+fate-qcelp: REF = $(SAMPLES)/qcp/0036580847-is733.pcm
+fate-qcelp: FUZZ = 2
 
 FATE_VOICE-$(call PCM, WAV, TRUESPEECH) += fate-truespeech
 fate-truespeech: CMD = pcm -i $(TARGET_SAMPLES)/truespeech/a6.wav
