@@ -40,15 +40,13 @@ v_shuf_avx512icl:
     times 48 db 0
 input_mask_avx512icl: dq 0x000000ffffffffff
 tail_mask_avx512icl:  dq 0x00000000000fffff
+unpack_mult_avx512icl: dw 1,4,16,64, 1,4,16,64
 
+unpack_mult: dw 4,64,4,64, 1,1, 16,16
 ALIGN 32
-unpack_shuf_avx2:
-    db 1,0, 2,1, 3,2, 4,3, 6,5, 7,6, 8,7, 9,8
-    db 5,4, 6,5, 7,6, 8,7, 10,9, 11,10, 12,11, 13,12
-
-unpack_shuf: db 1,0, 2,1, 3,2, 4,3, 6,5, 7,6, 8,7, 9,8
-unpack_mult: dw 1,4,16,64, 1,4,16,64
-shuf:        db 2,3, 6,7, 10,11, 14,15, 0,1, 8,9, 4,5, 12,13,
+unpack_shuf:
+    db 2,1, 4,3,  7, 6,  9, 8, 1,0,  6,5, 3,2,  8,7
+    db 6,5, 8,7, 11,10, 13,12, 5,4, 10,9, 7,6, 12,11
 
 SECTION .text
 
@@ -67,7 +65,6 @@ cglobal bitpacked_unpack_yuv422p10, 5, 5, 6, src, y, u, v, w
 
     mova           m4, [unpack_shuf]
     mova           m5, [unpack_mult]
-    mova           m3, [shuf]
 
 .loop:
     movq           m0, [srcq]
@@ -82,8 +79,6 @@ cglobal bitpacked_unpack_yuv422p10, 5, 5, 6, src, y, u, v, w
     psrlw          m0, 6
     psrlw          m1, 6
 
-    pshufb         m0, m3
-    pshufb         m1, m3
     punpcklqdq     m2, m0, m1
     movu           [yq+2*wq], m2
 
@@ -114,8 +109,6 @@ cglobal bitpacked_unpack_yuv422p10, 5, 5, 6, src, y, u, v, w
     psrlw          m0, 6
     psrlw          m1, 6
 
-    pshufb         m0, m3
-    pshufb         m1, m3
     punpcklqdq     m2, m0, m1
     movu           [yq], m2
 
@@ -132,10 +125,9 @@ cglobal bitpacked_unpack_yuv422p10, 5, 5, 6, src, y, u, v, w
 
 INIT_YMM avx2
 cglobal bitpacked_unpack_yuv422p10, 5, 5, 7, src, y, u, v, w
-    mova           m4, [unpack_shuf_avx2]
+    mova           m4, [unpack_shuf]
     VBROADCASTI128 m5, [unpack_shuf]
     VBROADCASTI128 m6, [unpack_mult]
-    VBROADCASTI128 m3, [shuf]
 
     sub            wd, 16
     jl             .tail
@@ -157,7 +149,6 @@ cglobal bitpacked_unpack_yuv422p10, 5, 5, 7, src, y, u, v, w
     pmullw         m0, m6
     psrlw          m0, 6
 
-    pshufb         m0, m3
     vextracti128  xm1, m0, 1
     punpcklqdq    xm2, xm0, xm1
     movu         [yq], xm2
@@ -173,7 +164,7 @@ cglobal bitpacked_unpack_yuv422p10, 5, 5, 7, src, y, u, v, w
 INIT_ZMM avx512icl
 cglobal bitpacked_unpack_yuv422p10, 5, 5, 7, src, y, u, v, w
     mova           m2, [unpack_shuf_avx512icl]
-    VBROADCASTI128 m3, [unpack_mult]
+    VBROADCASTI128 m3, [unpack_mult_avx512icl]
     mova           m4, [y_shuf_avx512icl]
     mova           m5, [u_shuf_avx512icl]
     mova           m6, [v_shuf_avx512icl]
