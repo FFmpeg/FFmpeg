@@ -45,7 +45,7 @@ enum {
 static void permute_block(int16_t *dst, const int16_t *src, const uint8_t *perm)
 {
     for (int i = 0; i < BLOCK_SIZE; i++)
-        dst[i] = src[perm[i]];
+        dst[perm[i]] = src[i];
 }
 
 static void ref_idct_put_12(uint16_t *dst, ptrdiff_t linesize,
