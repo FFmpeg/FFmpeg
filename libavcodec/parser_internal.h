@@ -33,6 +33,10 @@ typedef struct FFCodecParser {
                  const uint8_t **poutbuf, int *poutbuf_size,
                  const uint8_t *buf, int buf_size);
     void (*close)(AVCodecParserContext *s);
+    /**
+     * @see avpriv_parser_full_picture()
+     */
+    int (*full_picture)(const AVCodecParserContext *s);
 } FFCodecParser;
 
 static inline const FFCodecParser *ffcodecparser(const AVCodecParser *parser)

@@ -303,3 +303,10 @@ av_cold void ff_parse_close(AVCodecParserContext *s)
 
     av_freep(&pc->buffer);
 }
+
+int avpriv_parser_full_picture(const AVCodecParserContext *s)
+{
+    const FFCodecParser *parser = ffcodecparser(s->parser);
+
+    return parser->full_picture ? parser->full_picture(s) : -1;
+}
