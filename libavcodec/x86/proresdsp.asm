@@ -154,29 +154,25 @@ idct_fn
     pblendw     %2, %1, 01010101b
 %endmacro
 
-%macro COMBINE_PACK_CLIP_PUT_12 5
-    paddd        m1, %1, %2
-    psubd        m10, %1, %2
-    psrad        m1, %3
-    psrad        m10, %3
-    vextracti128 xm3, m1, 0
-    vextracti128 xm11, m1, 1
-    packssdw     xm3, xm11
-    pmaxsw       xm3, [pw_4]
-    pminsw       xm3, [pw_4091]
-    imul         r4, lsizeq, %4
-    mova         [pixelsq+r4], xm3
-    vextracti128 xm3, m10, 0
-    vextracti128 xm11, m10, 1
-    packssdw     xm3, xm11
-    pmaxsw       xm3, [pw_4]
-    pminsw       xm3, [pw_4091]
-    imul         r4, lsizeq, %5
-    mova         [pixelsq+r4], xm3
+%macro COMBINE_PACK_CLIP_PUT_12 9
+    %7          m%1, %3, %4
+    %7          m%2, %5, %6
+    psrad       m%1, %8
+    psrad       m%2, %8
+    packssdw    m%1, m%2
+    vpermq      m%1, m%1, q3120
+    pmaxsw      m%1, m11
+    pminsw      m%1, m10
+    mova  [pixelsq], xm%1
+    add     pixelsq, lsizeq
+    vextracti128 [pixelsq], m%1, 1
+%ifn %9
+    add     pixelsq, lsizeq
+%endif
 %endmacro
 
 INIT_YMM avx2
-cglobal prores_idct_put_12, 4, 5, 14, pixels, lsize, block, qmat
+cglobal prores_idct_put_12, 4, 4, 14, pixels, lsize, block, qmat
     mova         m0, [blockq + 0*32]
     pmullw       m0, [qmatq  + 0*32]
     mova         m1, [blockq + 1*32]
@@ -229,10 +225,13 @@ cglobal prores_idct_put_12, 4, 5, 14, pixels, lsize, block, qmat
 
     AB_TERMS_12_AVX2 pd_col_round_12, 0
 
-    COMBINE_PACK_CLIP_PUT_12 m4, m9, 17, 0, 7
-    COMBINE_PACK_CLIP_PUT_12 m5, m0, 17, 1, 6
-    COMBINE_PACK_CLIP_PUT_12 m6, m8, 17, 2, 5
-    COMBINE_PACK_CLIP_PUT_12 m7, m2, 17, 3, 4
+    vbroadcasti128 m10, [pw_4091]
+    vbroadcasti128 m11, [pw_4]
+
+    COMBINE_PACK_CLIP_PUT_12 1, 3, m4, m9, m5, m0, paddd, 17, 0
+    COMBINE_PACK_CLIP_PUT_12 1, 3, m6, m8, m7, m2, paddd, 17, 0
+    COMBINE_PACK_CLIP_PUT_12 1, 3, m7, m2, m6, m8, psubd, 17, 0
+    COMBINE_PACK_CLIP_PUT_12 1, 3, m5, m0, m4, m9, psubd, 17, 1
     RET
 %endif
 
