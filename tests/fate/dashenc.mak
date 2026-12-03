@@ -97,5 +97,38 @@ fate-dash-single-file: tests/data/dash_single.mpd
 fate-dash-single-file: CMD = framecrc -i $(TARGET_PATH)/tests/data/dash_single.mpd -c copy
 fate-dash-single-file: REF = $(SRC_PATH)/tests/ref/fate/dash-seek-zero
 
+tests/data/dash_complete.mpd: TAG = GEN
+tests/data/dash_complete.mpd: ffmpeg$(PROGSSUF)$(EXESUF) tests/data/dash_mixed_0.mp4 | tests/data
+	$(M)$(TARGET_EXEC) $(TARGET_PATH)/$< -nostdin -loglevel error -y \
+	-i $(TARGET_PATH)/tests/data/dash_mixed_0.mp4 -t 1.2 -c copy \
+	-f segment -segment_time 0.72 $(TARGET_PATH)/tests/data/dash_complete_%d.mp4
+	$(Q)printf '%s\n' \
+	'<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" profiles="urn:mpeg:dash:profile:full:2011" type="static" mediaPresentationDuration="PT1.7S" minBufferTime="PT0.5S">' \
+	'<Period><AdaptationSet mimeType="video/mp4"><Representation id="0" bandwidth="400000"><BaseURL>dash_complete_1.mp4</BaseURL></Representation></AdaptationSet></Period>' \
+	'<Period start="PT0.5S"><AdaptationSet mimeType="video/mp4"><Representation id="0" bandwidth="400000">' \
+	'<SegmentTemplate timescale="25" duration="18" startNumber="0" media="dash_complete_$$Number$$.mp4"/>' \
+	'</Representation></AdaptationSet>' \
+	'<AdaptationSet mimeType="video/mp4"><Representation id="1" bandwidth="400000">' \
+	'<SegmentTemplate timescale="25" startNumber="0" media="dash_complete_$$Number$$.mp4"><SegmentTimeline><S t="0" d="18" r="-1"/></SegmentTimeline></SegmentTemplate>' \
+	'</Representation></AdaptationSet></Period></MPD>' > $@
+
+FATE_DASHENC_LAVFI-$(call ALLYES, $(DASH_VIDEO_COMPONENTS) SEGMENT_MUXER CRC_MUXER PIPE_PROTOCOL) += fate-dash-complete-segments
+fate-dash-complete-segments: tests/data/dash_complete.mpd
+fate-dash-complete-segments: CMD = crc -xerror -i $(TARGET_PATH)/tests/data/dash_complete.mpd -map 0 -c copy
+fate-dash-complete-segments: CMP = oneline
+fate-dash-complete-segments: REF = CRC=0x3869f5e7
+
+tests/data/dash_one_range.mpd: TAG = GEN
+tests/data/dash_one_range.mpd: ffmpeg$(PROGSSUF)$(EXESUF) tests/data/dash_mixed_0.mp4 | tests/data
+	$(M)$(TARGET_EXEC) $(TARGET_PATH)/$< -nostdin -loglevel error -y \
+	-i $(TARGET_PATH)/tests/data/dash_mixed_0.mp4 -c copy \
+	-f dash -single_file 1 -seg_duration 4 $(TARGET_PATH)/$@
+
+FATE_DASHENC_FFPROBE-$(call ALLYES, $(DASH_VIDEO_COMPONENTS) DASH_MUXER FFPROBE) += fate-dash-one-range-seek
+fate-dash-one-range-seek: tests/data/dash_one_range.mpd
+fate-dash-one-range-seek: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -bitexact -read_intervals 2.5%+\#2,0.3%+\#2 \
+    -show_entries packet=pts,data_hash -show_data_hash CRC32 -of compact $(TARGET_PATH)/tests/data/dash_one_range.mpd
+
 FATE_FFMPEG += $(FATE_DASHENC_LAVFI-yes)
-fate-dashenc: $(FATE_DASHENC_LAVFI-yes)
+FATE_FFMPEG_FFPROBE += $(FATE_DASHENC_FFPROBE-yes)
+fate-dashenc: $(FATE_DASHENC_LAVFI-yes) $(FATE_DASHENC_FFPROBE-yes)
