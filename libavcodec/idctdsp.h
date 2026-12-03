@@ -31,6 +31,7 @@ enum idct_permutation_type {
     FF_IDCT_PERM_TRANSPOSE,
     FF_IDCT_PERM_PARTTRANS,
     FF_IDCT_PERM_SSE2,
+    FF_IDCT_PERM_TRANSPOSE_SHUFFLE,
 };
 
 void ff_permute_scantable(uint8_t dst[64], const uint8_t src[64],

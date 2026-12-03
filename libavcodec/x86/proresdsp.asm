@@ -186,19 +186,6 @@ cglobal prores_idct_put_12, 4, 5, 14, pixels, lsize, block, qmat
     mova         m3, [blockq + 3*32]
     pmullw       m3, [qmatq  + 3*32]
 
-    vpermq       m0, m0, q3120
-    vpermq       m1, m1, q3120
-    vpermq       m2, m2, q3120
-    vpermq       m3, m3, q3120
-
-    punpcklwd    m4, m0, m1    ; rows (0,2) interleaved
-    punpcklwd    m5, m2, m3    ; rows 4,6 interleaved
-    punpckhwd    m0, m2        ; rows 1,5 interleaved
-    punpckhwd    m3, m1        ; rows 7,3 interleaved
-    SWAP          0, 1
-    SWAP          4, 0
-    SWAP          5, 2
-
     pxor       xm13, xm13
     pblendw      m7, m13, m0, 10101010b ; even-numbered words contain DC coeffs
     por          m5, m2, m3

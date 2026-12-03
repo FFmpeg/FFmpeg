@@ -49,7 +49,7 @@ av_cold void ff_proresdsp_init_x86(ProresDSPContext *dsp, int bits_per_raw_sampl
         }
     } else if (bits_per_raw_sample == 12) {
         if (EXTERNAL_AVX2(cpu_flags)) {
-            dsp->idct_permutation_type = FF_IDCT_PERM_TRANSPOSE;
+            dsp->idct_permutation_type = FF_IDCT_PERM_TRANSPOSE_SHUFFLE;
             dsp->idct_put = ff_prores_idct_put_12_avx2;
         }
     }
