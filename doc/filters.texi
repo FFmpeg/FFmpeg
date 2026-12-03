@@ -8566,6 +8566,69 @@ addroi=0:0:100:ih:+1/5
 @end example
 @end itemize
 
+@section alphableed
+
+Propagate RGB color information from visible pixels into transparent regions of
+an RGBA image. This is useful for preventing edge artifacts when images with
+straight alpha transparency are scaled or resampled, and the color of a pixel
+with zero alpha is sampled.
+
+The filter uses iterative color propagation. In each iteration, pixels without
+color information are assigned the alpha-weighted average RGB color of their
+already-filled neighbors. The alpha values of the original pixels are used as
+initial weights.
+
+Only RGB color information is propagated. The original alpha channel
+is preserved by default.
+
+The filter accepts the following options:
+
+@table @option
+
+@item radius
+Set the maximum number of bleeding iterations. Each iteration propagates color
+information by one pixel from the already-filled region. A value of zero
+disables propagation. Default is @code{4}. Allowed range is from @code{0} to
+@code{256}.
+
+@item threshold
+Set the normalized alpha threshold for selecting color seeds. Pixels with alpha
+at or below this value are treated as uncolored and can receive propagated
+color. Default is @code{0.01}. Allowed range is from @code{0.0} to @code{1.0}.
+
+@item reset_alpha
+If enabled, set the alpha component to zero for pixels whose original alpha is
+at or below @option{threshold}. This applies whether or not the pixel receives
+propagated color. Disabled by default.
+
+@item fill_color
+Set the RGBA color used to fill pixels that remain unfilled after all bleeding
+iterations have completed. Useful for unifying all different transparent colors
+to a single color in order to improve the compressability of the color planes.
+
+The color is specified using the standard FFmpeg color syntax. If not
+specified, remaining pixels are left unchanged.
+
+The alpha component of this color is always applied as specified and is not
+affected by @option{reset_alpha}.
+
+@end table
+
+@subsection Examples
+
+@itemize
+
+@item
+Clear alpha of pixels below the default threshold and also fill regions that
+remain unfilled after propagation with fully transparent black:
+
+@example
+ffmpeg -i input.png -vf alphableed=reset_alpha=1:fill_color=black@@0 output.png
+@end example
+
+@end itemize
+
+
 @section alphaextract
 
 Extract the alpha component from the input as a grayscale video. This
