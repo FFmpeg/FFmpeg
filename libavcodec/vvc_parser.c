@@ -230,7 +230,9 @@ static void get_slice_poc(VVCParserContext *s, int *poc,
     AuDetector *d = &s->au_detector;
     max_poc_lsb = 1 << (sps->sps_log2_max_pic_order_cnt_lsb_minus4 + 4);
     poc_lsb = ph->ph_pic_order_cnt_lsb;
-    if (IS_IDR(slice->nal_unit_header.nal_unit_type)) {
+    // The first picture starts a CLVS with NoOutputBeforeRecoveryFlag.
+    if (IS_IDR(slice->nal_unit_header.nal_unit_type) ||
+        d->prev_tid0_poc == INT_MAX) {
         if (ph->ph_poc_msb_cycle_present_flag)
             poc_msb = ph->ph_poc_msb_cycle_val * max_poc_lsb;
         else
