@@ -12,5 +12,5 @@
 0,       4488,       4488,      960,      153, 0x3d0b4f93
 streams.stream.0.initial_padding=312
 streams.stream.0.start_time="0.006500"
-decoded copy: 199056 bytes, decoded source: 195608 bytes
-timestamp gaps: 1
+decoded copy: 197644 bytes, decoded source: 195608 bytes
+timestamp gaps: 0

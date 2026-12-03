@@ -67,6 +67,9 @@ typedef struct OGGStreamContext {
     /** End of the first packet of a later link, which the second one anchors to. */
     int64_t link_anchor;
     int64_t next_link_pts; ///< end of the previous audio packet in its link
+    /** End trim of the last packet, taken off the granule of the last page of the link. */
+    int64_t end_trim;
+    int end_trim_signalled; ///< end_trim comes from side data, not from a short duration
 } OGGStreamContext;
 
 /**
@@ -96,6 +99,19 @@ struct OGGMuxerMapping {
      *         packet's end timestamp plus OGGStreamContext.packet_granule_offset.
      */
     int64_t (*packet_granule)(AVStream *st, const AVPacket *pkt, int64_t pts);
+    /**
+     * Set when the codec lets the duration of a packet be read from its data.
+     * The granules of a link then count these durations from its first
+     * packet, whatever the timestamps. Without it, they follow the packet
+     * durations while the timestamps agree with them within their rounding,
+     * see ogg_timestamp_rounding().
+     *
+     * Called on every packet, in order.
+     *
+     * @return the duration of a packet in the stream time base, or a negative
+     *         value when it cannot be read
+     */
+    int (*packet_samples)(AVStream *st, const AVPacket *pkt);
 };
 
 /**

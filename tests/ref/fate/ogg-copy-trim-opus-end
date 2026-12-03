@@ -12,4 +12,4 @@
 0,       4488,       4488,      960,      153, 0x3d0b4f93
 streams.stream.0.initial_padding=312
 streams.stream.0.start_time="-0.000500"
-decoded copy: 99216 bytes, decoded source: 97804 bytes
+decoded copy: 97804 bytes, decoded source: 97804 bytes

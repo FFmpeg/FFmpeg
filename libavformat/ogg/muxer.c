@@ -618,6 +618,17 @@ static int64_t ogg_packet_start_trim(const AVPacket *pkt)
 }
 
 /**
+ * Number of samples to discard from the end of pkt, from its side data.
+ */
+static int64_t ogg_packet_end_trim(const AVPacket *pkt)
+{
+    size_t size;
+    const uint8_t *skip = av_packet_get_side_data(pkt, AV_PKT_DATA_SKIP_SAMPLES, &size);
+
+    return skip && size >= 10 ? AV_RL32(skip + 4) : 0;
+}
+
+/**
  * Input timestamp at which a link starting with pkt starts presenting.
  */
 static int64_t ogg_link_start(const AVPacket *pkt)
@@ -668,8 +679,8 @@ static int ogg_write_packet_internal(AVFormatContext *s, AVPacket *pkt)
     AVStream *st = s->streams[pkt->stream_index];
     OGGContext *oggcontext = s->priv_data;
     OGGStreamContext *oggstream = st->priv_data;
-    int64_t link_pts;
-    int ret, new_link = 0;
+    int64_t link_pts, end_trim = ogg_packet_end_trim(pkt);
+    int ret, new_link = 0, end_trim_signalled = 1;
 
     if (oggcontext->failed)
         return AVERROR_INVALIDDATA;
@@ -680,6 +691,21 @@ static int ogg_write_packet_internal(AVFormatContext *s, AVPacket *pkt)
     if (ret < 0 || oggcontext->ended)
         return ret;
     oggstream->packet_seen = 1;
+
+    if (oggstream->mapping->packet_samples) {
+        int samples = oggstream->mapping->packet_samples(st, pkt);
+        /* Without explicit end padding, a duration shorter than the coded
+         * samples by more than its rounding ends the presentation early,
+         * as MP4 does. Start skip on the same packet is independent. */
+        if (samples >= 0 && pkt->duration > 0 &&
+            samples - pkt->duration > ogg_timestamp_rounding(st) &&
+            !end_trim) {
+            end_trim = samples - pkt->duration;
+            end_trim_signalled = 0;
+        }
+        if (samples >= 0)
+            pkt->duration = samples;
+    }
 
     if (oggstream->link_start_pending) {
         oggstream->link_pts_offset    = ogg_link_start(pkt);
@@ -699,14 +725,24 @@ static int ogg_write_packet_internal(AVFormatContext *s, AVPacket *pkt)
     }
 
     /* Audio granules count samples: the packet durations are followed while
-     * the timestamps agree with them within their rounding. */
+     * the timestamps agree with them within their rounding, and always when
+     * the durations are read from the packets. */
     if (oggstream->next_link_pts != AV_NOPTS_VALUE &&
-        FFABS(link_pts - oggstream->next_link_pts) <= ogg_timestamp_rounding(st))
+        (oggstream->mapping->packet_samples ||
+         FFABS(link_pts - oggstream->next_link_pts) <= ogg_timestamp_rounding(st)))
         link_pts = oggstream->next_link_pts;
 
     ret = ogg_buffer_packet(s, st, pkt, link_pts);
     if (ret < 0)
         return ret;
+    if (oggstream->mapping->packet_samples) {
+        if (oggstream->end_trim && oggstream->end_trim_signalled)
+            av_log(s, AV_LOG_WARNING, "Stream %d: %"PRId64" samples discarded "
+                   "inside the link cannot be signalled and are played\n",
+                   st->index, oggstream->end_trim);
+        oggstream->end_trim = av_clip64(end_trim, 0, pkt->duration);
+        oggstream->end_trim_signalled = end_trim_signalled;
+    }
     if (new_link && pkt->duration > 0)
         oggstream->link_anchor = link_pts + pkt->duration;
     if (st->codecpar->codec_type == AVMEDIA_TYPE_AUDIO)
@@ -716,6 +752,31 @@ static int ogg_write_packet_internal(AVFormatContext *s, AVPacket *pkt)
     ogg_write_pages(s, 0);
 
     return 0;
+}
+
+/**
+ * Take the end trim of the last packet of the link off the granule of the
+ * page it completes on, which ends the link. Called before that page is
+ * written by the trailer.
+ */
+static void ogg_apply_end_trim(AVFormatContext *s, AVStream *st)
+{
+    OGGContext *ogg = s->priv_data;
+    OGGStreamContext *oggstream = st->priv_data;
+    OGGPage *last = oggstream->page.granule == oggstream->last_granule ? &oggstream->page : NULL;
+
+    if (!oggstream->end_trim)
+        return;
+    for (OGGPageList *p = ogg->page_list; p && !last; p = p->next)
+        if (p->page.stream_index == st->index && p->page.granule == oggstream->last_granule)
+            last = &p->page;
+    if (last)
+        last->granule -= oggstream->end_trim;
+    else
+        av_log(s, AV_LOG_WARNING, "Stream %d: the last page was flushed before "
+               "the end of the link, its end trim of %"PRId64" samples is played\n",
+               st->index, oggstream->end_trim);
+    oggstream->end_trim = 0;
 }
 
 static int ogg_write_packet(AVFormatContext *s, AVPacket *pkt)
@@ -744,6 +805,7 @@ static int ogg_write_trailer(AVFormatContext *s)
     for (i = 0; i < s->nb_streams; i++) {
         OGGStreamContext *oggstream = s->streams[i]->priv_data;
 
+        ogg_apply_end_trim(s, s->streams[i]);
         if (oggstream->page.segments_count &&
             (ret = ogg_buffer_page(s, oggstream)) < 0)
             return ret;

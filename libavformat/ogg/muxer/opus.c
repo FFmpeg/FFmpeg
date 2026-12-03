@@ -20,6 +20,7 @@
  */
 
 #include "libavcodec/bytestream.h"
+#include "libavcodec/opus/parse.h"
 #include "libavcodec/opus/tab.h"
 #include "libavutil/intreadwrite.h"
 #include "libavutil/mem.h"
@@ -75,8 +76,14 @@ static int opus_init(AVFormatContext *s, AVStream *st)
     return 0;
 }
 
+static int opus_packet_samples(AVStream *st, const AVPacket *pkt)
+{
+    return ff_opus_packet_samples(pkt->data, pkt->size);
+}
+
 const OGGMuxerMapping ff_ogg_opus_muxer_mapping = {
-    .codec_id  = AV_CODEC_ID_OPUS,
-    .new_links = 1,
-    .init      = opus_init,
+    .codec_id       = AV_CODEC_ID_OPUS,
+    .new_links      = 1,
+    .init           = opus_init,
+    .packet_samples = opus_packet_samples,
 };
