@@ -22,13 +22,13 @@
 
 #define COBJMACROS
 
-#include "libavutil/fifo.h"
 #include "libavutil/opt.h"
 #include "libavutil/pixdesc.h"
 
 #include "libavutil/hwcontext.h"
 #include "libavutil/hwcontext_d3d12va.h"
 
+#include "d3d12_vpp.h"
 #include "filters.h"
 #include "video.h"
 
@@ -44,11 +44,6 @@ enum DeinterlaceD3D12Method {
     DEINT_D3D12_METHOD_CUSTOM       = 2,  // Driver-defined advanced deinterlacing
 };
 
-typedef struct CommandAllocator {
-    ID3D12CommandAllocator *command_allocator;
-    UINT64 fence_value;
-} CommandAllocator;
-
 typedef struct DeinterlaceD3D12Context {
     const AVClass *classCtx;
 
@@ -57,19 +52,11 @@ typedef struct DeinterlaceD3D12Context {
     int mode;           // Output mode (0 = frame rate, 1 = field rate)
     int deint;          // Which frames to deinterlace (0 = all, 1 = interlaced only)
 
-    /* D3D12 objects */
+    /* Shared D3D12 video processor */
+    D3D12VPPContext vpp;
+
+    /* D3D12 device (owned by hw_device_ctx) */
     ID3D12Device *device;
-    ID3D12VideoDevice *video_device;
-    ID3D12VideoProcessor *video_processor;
-    ID3D12CommandQueue *command_queue;
-    ID3D12VideoProcessCommandList *command_list;
-
-    AVFifo *allocator_queue;
-
-    /* Synchronization */
-    ID3D12Fence *fence;
-    UINT64 fence_value;
-    HANDLE fence_event;
 
     /* Buffer references */
     AVBufferRef *hw_device_ctx;
@@ -92,6 +79,11 @@ typedef struct DeinterlaceD3D12Context {
     int queue_count;
     AVFrame *frame_queue[MAX_REFERENCES];
 
+    /* A failed submission may still use the queued frames and these
+     * standalone frames. Hold them until the command queue is drained. */
+    AVFrame *failed_in;
+    AVFrame *failed_out;
+
     /* State tracking */
     int eof;
     int64_t prev_pts;
@@ -100,170 +92,21 @@ typedef struct DeinterlaceD3D12Context {
     int current_frame_index;
     int extra_delay_for_timestamps;
     int initial_fill_done;
-
-    /* Processor configured flag */
-    int processor_configured;
 } DeinterlaceD3D12Context;
 
 static av_cold int deint_d3d12_init(AVFilterContext *ctx)
 {
-    DeinterlaceD3D12Context *s = ctx->priv;
-    s->processor_configured = 0;
     return 0;
 }
 
-static int deint_d3d12_get_valid_command_allocator(DeinterlaceD3D12Context *s, AVFilterContext *ctx,
-                                                    ID3D12CommandAllocator **ppAllocator)
+static void deint_d3d12_release_frames(DeinterlaceD3D12Context *s)
 {
-    HRESULT hr;
-    CommandAllocator allocator;
-
-    if (av_fifo_peek(s->allocator_queue, &allocator, 1, 0) >= 0) {
-        UINT64 completed = ID3D12Fence_GetCompletedValue(s->fence);
-        if (completed >= allocator.fence_value) {
-            *ppAllocator = allocator.command_allocator;
-            av_fifo_read(s->allocator_queue, &allocator, 1);
-            return 0;
-        }
-    }
-
-    hr = ID3D12Device_CreateCommandAllocator(s->device, D3D12_COMMAND_LIST_TYPE_VIDEO_PROCESS,
-                                             &IID_ID3D12CommandAllocator, (void **)ppAllocator);
-    if (FAILED(hr)) {
-        av_log(ctx, AV_LOG_ERROR, "Failed to create command allocator: HRESULT 0x%lX\n", hr);
-        return AVERROR_EXTERNAL;
-    }
-
-    return 0;
-}
-
-static int deint_d3d12_discard_command_allocator(DeinterlaceD3D12Context *s, ID3D12CommandAllocator *pAllocator,
-                                                  UINT64 fence_value)
-{
-    CommandAllocator allocator = {
-        .command_allocator = pAllocator,
-        .fence_value       = fence_value,
-    };
-
-    av_fifo_write(s->allocator_queue, &allocator, 1);
-
-    return 0;
-}
-
-static void release_d3d12_resources(DeinterlaceD3D12Context *s)
-{
-    UINT64 fence_value;
-    HRESULT hr;
-    CommandAllocator allocator;
-
-    /* Wait for all GPU operations to complete before releasing resources */
-    if (s->command_queue && s->fence && s->fence_event) {
-        fence_value = s->fence_value;
-        hr = ID3D12CommandQueue_Signal(s->command_queue, s->fence, fence_value);
-        if (SUCCEEDED(hr)) {
-            UINT64 completed = ID3D12Fence_GetCompletedValue(s->fence);
-            if (completed < fence_value) {
-                hr = ID3D12Fence_SetEventOnCompletion(s->fence, fence_value, s->fence_event);
-                if (SUCCEEDED(hr)) {
-                    WaitForSingleObject(s->fence_event, INFINITE);
-                }
-            }
-        }
-    }
-
-    if (s->fence_event) {
-        CloseHandle(s->fence_event);
-        s->fence_event = NULL;
-    }
-
-    if (s->fence) {
-        ID3D12Fence_Release(s->fence);
-        s->fence = NULL;
-    }
-
-    if (s->command_list) {
-        ID3D12VideoProcessCommandList_Release(s->command_list);
-        s->command_list = NULL;
-    }
-
-    if (s->allocator_queue) {
-        while (av_fifo_read(s->allocator_queue, &allocator, 1) >= 0)
-            ID3D12CommandAllocator_Release(allocator.command_allocator);
-        av_fifo_freep2(&s->allocator_queue);
-    }
-
-    if (s->video_processor) {
-        ID3D12VideoProcessor_Release(s->video_processor);
-        s->video_processor = NULL;
-    }
-
-    if (s->video_device) {
-        ID3D12VideoDevice_Release(s->video_device);
-        s->video_device = NULL;
-    }
-
-    if (s->command_queue) {
-        ID3D12CommandQueue_Release(s->command_queue);
-        s->command_queue = NULL;
-    }
-}
-
-static void deint_d3d12_clear_queue(DeinterlaceD3D12Context *s)
-{
+    av_frame_free(&s->failed_in);
+    av_frame_free(&s->failed_out);
     for (int i = 0; i < s->queue_count; i++) {
         av_frame_free(&s->frame_queue[i]);
     }
     s->queue_count = 0;
-}
-
-static DXGI_COLOR_SPACE_TYPE get_dxgi_colorspace(enum AVColorSpace colorspace,
-                                                  enum AVColorTransferCharacteristic trc,
-                                                  int is_10bit)
-{
-    /* Map FFmpeg color space to DXGI color space */
-    if (is_10bit) {
-        /* 10-bit formats (P010) */
-        if (colorspace == AVCOL_SPC_BT2020_NCL || colorspace == AVCOL_SPC_BT2020_CL) {
-            if (trc == AVCOL_TRC_SMPTE2084) {
-                return DXGI_COLOR_SPACE_YCBCR_STUDIO_G2084_LEFT_P2020;      // HDR10
-            } else if (trc == AVCOL_TRC_ARIB_STD_B67) {
-                return DXGI_COLOR_SPACE_YCBCR_STUDIO_GHLG_TOPLEFT_P2020;    // HLG
-            } else {
-                return DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P2020;
-            }
-        } else {
-            return DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709;             // Rec.709 10-bit
-        }
-    } else {
-        /* 8-bit formats (NV12) */
-        if (colorspace == AVCOL_SPC_BT2020_NCL || colorspace == AVCOL_SPC_BT2020_CL) {
-            return DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P2020;
-        } else if (colorspace == AVCOL_SPC_BT470BG || colorspace == AVCOL_SPC_SMPTE170M) {
-            return DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P601;
-        } else {
-            return DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709;             // Default to Rec.709
-        }
-    }
-}
-
-static AVRational get_input_framerate(AVFilterContext *ctx, AVFilterLink *inlink, AVFrame *in)
-{
-    AVRational framerate = {0, 0};
-
-    if (in->duration > 0 && inlink->time_base.num > 0 && inlink->time_base.den > 0) {
-        av_reduce(&framerate.num, &framerate.den,
-                  inlink->time_base.den, in->duration * inlink->time_base.num,
-                  INT_MAX);
-    } else if (inlink->time_base.num > 0 && inlink->time_base.den > 0) {
-        framerate.num = inlink->time_base.den;
-        framerate.den = inlink->time_base.num;
-    } else {
-        framerate.num = 30;
-        framerate.den = 1;
-        av_log(ctx, AV_LOG_WARNING, "Input framerate not determinable, defaulting to 30fps\n");
-    }
-
-    return framerate;
 }
 
 static D3D12_VIDEO_PROCESS_DEINTERLACE_FLAGS get_deint_method(DeinterlaceD3D12Context *s,
@@ -310,35 +153,15 @@ static int deint_d3d12_configure_processor(DeinterlaceD3D12Context *s,
 {
     HRESULT hr;
     int ret;
-    AVHWDeviceContext *hwctx = (AVHWDeviceContext *)s->hw_device_ctx->data;
-    AVD3D12VADeviceContext *d3d12_hwctx = (AVD3D12VADeviceContext *)hwctx->hwctx;
     D3D12_VIDEO_PROCESS_DEINTERLACE_FLAGS deint_method;
     D3D12_VIDEO_FIELD_TYPE field_type;
-    ID3D12CommandAllocator *command_allocator = NULL;
-
-    s->device = d3d12_hwctx->device;
 
     av_log(ctx, AV_LOG_VERBOSE, "Configuring D3D12 deinterlace processor: %dx%d\n",
            s->width, s->height);
 
-    hr = ID3D12Device_QueryInterface(s->device, &IID_ID3D12VideoDevice, (void **)&s->video_device);
-    if (FAILED(hr)) {
-        av_log(ctx, AV_LOG_ERROR, "Failed to get D3D12 video device interface: HRESULT 0x%lX\n", hr);
-        return AVERROR_EXTERNAL;
-    }
-
-    D3D12_COMMAND_QUEUE_DESC queue_desc = {
-        .Type = D3D12_COMMAND_LIST_TYPE_VIDEO_PROCESS,
-        .Priority = D3D12_COMMAND_QUEUE_PRIORITY_NORMAL,
-        .Flags = D3D12_COMMAND_QUEUE_FLAG_NONE,
-        .NodeMask = 0
-    };
-
-    hr = ID3D12Device_CreateCommandQueue(s->device, &queue_desc, &IID_ID3D12CommandQueue, (void **)&s->command_queue);
-    if (FAILED(hr)) {
-        av_log(ctx, AV_LOG_ERROR, "Failed to create command queue: HRESULT 0x%lX\n", hr);
-        return AVERROR_EXTERNAL;
-    }
+    ret = ff_d3d12_vpp_init(ctx, &s->vpp, s->device);
+    if (ret < 0)
+        return ret;
 
     /* Determine field type from input frame */
     if (in->flags & AV_FRAME_FLAG_TOP_FIELD_FIRST) {
@@ -362,12 +185,12 @@ static int deint_d3d12_configure_processor(DeinterlaceD3D12Context *s,
 
     s->process_support.OutputFormat.Format           = s->input_format;
     s->process_support.OutputFormat.ColorSpace       = s->input_colorspace;
-    s->process_support.OutputFrameRate.Numerator     = s->input_framerate.num * (s->mode + 1);
+    s->process_support.OutputFrameRate.Numerator     = (UINT)s->input_framerate.num * (s->mode + 1U);
     s->process_support.OutputFrameRate.Denominator   = s->input_framerate.den;
     s->process_support.OutputStereoFormat            = D3D12_VIDEO_FRAME_STEREO_FORMAT_NONE;
 
     hr = ID3D12VideoDevice_CheckFeatureSupport(
-        s->video_device,
+        s->vpp.video_device,
         D3D12_FEATURE_VIDEO_PROCESS_SUPPORT,
         &s->process_support,
         sizeof(s->process_support)
@@ -375,11 +198,13 @@ static int deint_d3d12_configure_processor(DeinterlaceD3D12Context *s,
 
     if (FAILED(hr)) {
         av_log(ctx, AV_LOG_ERROR, "Video process feature check failed: HRESULT 0x%lX\n", hr);
+        ff_d3d12_vpp_uninit(ctx, &s->vpp);
         return AVERROR_EXTERNAL;
     }
 
     if (!(s->process_support.SupportFlags & D3D12_VIDEO_PROCESS_SUPPORT_FLAG_SUPPORTED)) {
         av_log(ctx, AV_LOG_ERROR, "Video process configuration not supported by hardware\n");
+        ff_d3d12_vpp_uninit(ctx, &s->vpp);
         return AVERROR(ENOSYS);
     }
 
@@ -391,6 +216,7 @@ static int deint_d3d12_configure_processor(DeinterlaceD3D12Context *s,
     if (!(s->supported_deint_flags & (D3D12_VIDEO_PROCESS_DEINTERLACE_FLAG_BOB |
                                        D3D12_VIDEO_PROCESS_DEINTERLACE_FLAG_CUSTOM))) {
         av_log(ctx, AV_LOG_ERROR, "No deinterlacing methods supported by hardware\n");
+        ff_d3d12_vpp_uninit(ctx, &s->vpp);
         return AVERROR(ENOSYS);
     }
 
@@ -404,12 +230,12 @@ static int deint_d3d12_configure_processor(DeinterlaceD3D12Context *s,
         .Filters            = D3D12_VIDEO_PROCESS_FILTER_FLAG_NONE,
         .FeatureSupport     = D3D12_VIDEO_PROCESS_FEATURE_FLAG_NONE,
         .InputFrameRate     = { s->input_framerate.num, s->input_framerate.den },
-        .OutputFrameRate    = { s->input_framerate.num * (s->mode + 1), s->input_framerate.den },
+        .OutputFrameRate    = { (UINT)s->input_framerate.num * (s->mode + 1U), s->input_framerate.den },
         .EnableAutoProcessing = FALSE,
     };
 
     hr = ID3D12VideoDevice_CheckFeatureSupport(
-        s->video_device,
+        s->vpp.video_device,
         D3D12_FEATURE_VIDEO_PROCESS_REFERENCE_INFO,
         &ref_info,
         sizeof(ref_info)
@@ -442,6 +268,7 @@ static int deint_d3d12_configure_processor(DeinterlaceD3D12Context *s,
     if (s->queue_depth > MAX_REFERENCES) {
         av_log(ctx, AV_LOG_ERROR, "Required queue depth (%d) exceeds maximum (%d)\n",
                s->queue_depth, MAX_REFERENCES);
+        ff_d3d12_vpp_uninit(ctx, &s->vpp);
         return AVERROR(ENOSYS);
     }
 
@@ -457,7 +284,7 @@ static int deint_d3d12_configure_processor(DeinterlaceD3D12Context *s,
         .AlphaFillMode                  = D3D12_VIDEO_PROCESS_ALPHA_FILL_MODE_OPAQUE,
         .AlphaFillModeSourceStreamIndex = 0,
         .BackgroundColor                = { 0.0f, 0.0f, 0.0f, 1.0f },
-        .FrameRate                      = { s->input_framerate.num * (s->mode + 1), s->input_framerate.den },
+        .FrameRate                      = { (UINT)s->input_framerate.num * (s->mode + 1U), s->input_framerate.den },
         .EnableStereo                   = FALSE,
     };
 
@@ -491,85 +318,12 @@ static int deint_d3d12_configure_processor(DeinterlaceD3D12Context *s,
         .EnableAutoProcessing  = FALSE,
     };
 
-    hr = ID3D12VideoDevice_CreateVideoProcessor(
-        s->video_device,
-        0,
-        &processor_output_desc,
-        1,
-        &processor_input_desc,
-        &IID_ID3D12VideoProcessor,
-        (void **)&s->video_processor
-    );
-
-    if (FAILED(hr)) {
-        av_log(ctx, AV_LOG_ERROR, "Failed to create video processor: HRESULT 0x%lX\n", hr);
-        return AVERROR_EXTERNAL;
-    }
-
-    hr = ID3D12Device_CreateFence(s->device, 0, D3D12_FENCE_FLAG_NONE, &IID_ID3D12Fence, (void **)&s->fence);
-    if (FAILED(hr)) {
-        av_log(ctx, AV_LOG_ERROR, "Failed to create fence: HRESULT 0x%lX\n", hr);
-        return AVERROR_EXTERNAL;
-    }
-
-    s->fence_value = 1;
-
-    s->fence_event = CreateEvent(NULL, FALSE, FALSE, NULL);
-    if (!s->fence_event) {
-        av_log(ctx, AV_LOG_ERROR, "Failed to create fence event\n");
-        return AVERROR_EXTERNAL;
-    }
-
-    s->allocator_queue = av_fifo_alloc2(2, sizeof(CommandAllocator), AV_FIFO_FLAG_AUTO_GROW);
-    if (!s->allocator_queue)
-        return AVERROR(ENOMEM);
-
-    ret = deint_d3d12_get_valid_command_allocator(s, ctx, &command_allocator);
+    ret = ff_d3d12_vpp_create_processor(ctx, &s->vpp, &processor_output_desc, &processor_input_desc);
     if (ret < 0)
         return ret;
 
-    hr = ID3D12Device_CreateCommandList(
-        s->device,
-        0,
-        D3D12_COMMAND_LIST_TYPE_VIDEO_PROCESS,
-        command_allocator,
-        NULL,
-        &IID_ID3D12VideoProcessCommandList,
-        (void **)&s->command_list
-    );
-
-    if (FAILED(hr)) {
-        av_log(ctx, AV_LOG_ERROR, "Failed to create command list: HRESULT 0x%lX\n", hr);
-        ID3D12CommandAllocator_Release(command_allocator);
-        return AVERROR_EXTERNAL;
-    }
-
-    ID3D12VideoProcessCommandList_Close(s->command_list);
-
-    ret = deint_d3d12_discard_command_allocator(s, command_allocator, 0);
-    if (ret < 0)
-        return ret;
-
-    s->processor_configured = 1;
     av_log(ctx, AV_LOG_VERBOSE, "D3D12 deinterlace processor successfully configured\n");
     return 0;
-}
-
-static void add_resource_barrier(D3D12_RESOURCE_BARRIER *barriers, int *count,
-                                         ID3D12Resource *resource,
-                                         D3D12_RESOURCE_STATES before,
-                                         D3D12_RESOURCE_STATES after)
-{
-    barriers[(*count)++] = (D3D12_RESOURCE_BARRIER) {
-        .Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION,
-        .Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE,
-        .Transition = {
-            .pResource   = resource,
-            .Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
-            .StateBefore = before,
-            .StateAfter  = after
-        }
-    };
 }
 
 static int deint_d3d12_process_frame(AVFilterContext *ctx,
@@ -582,8 +336,7 @@ static int deint_d3d12_process_frame(AVFilterContext *ctx,
     AVFrame *out = NULL;
     int ret = 0;
     int i;
-    HRESULT hr;
-    ID3D12CommandAllocator *command_allocator = NULL;
+    int frames_in_use;
 
     AVD3D12VAFrame *in_d3d12_frame = (AVD3D12VAFrame *)input_frame->data[0];
 
@@ -605,7 +358,13 @@ static int deint_d3d12_process_frame(AVFilterContext *ctx,
     ID3D12Resource *input_resource  = in_d3d12_frame->texture;
     ID3D12Resource *output_resource = out_d3d12_frame->texture;
 
-    /* Build past/future reference frame arrays from queue */
+    /* submit_inputs[] holds all AVFrame pointers passed to ff_d3d12_vpp_submit
+     * for lifetime management: [0] = current, [1..] = past then future refs.
+     * Maximum total entries is D3D12_FILTER_MAX_INPUTS (enforced at configure). */
+    AVFrame *submit_inputs[D3D12_FILTER_MAX_INPUTS];
+    int nb_submit_inputs = 0;
+    submit_inputs[nb_submit_inputs++] = input_frame;
+
     ID3D12Resource *past_textures[MAX_REFERENCES];
     UINT past_subresources[MAX_REFERENCES];
     int actual_past = 0;
@@ -622,7 +381,8 @@ static int deint_d3d12_process_frame(AVFilterContext *ctx,
             if (past_frame) {
                 AVD3D12VAFrame *past_d3d12 = (AVD3D12VAFrame *)past_frame->data[0];
                 past_textures[actual_past] = past_d3d12->texture;
-                past_subresources[actual_past] = 0;
+                past_subresources[actual_past] = past_d3d12->subresource_index;
+                submit_inputs[nb_submit_inputs++] = past_frame;
                 actual_past++;
             }
         }
@@ -634,7 +394,8 @@ static int deint_d3d12_process_frame(AVFilterContext *ctx,
             if (future_frame) {
                 AVD3D12VAFrame *future_d3d12 = (AVD3D12VAFrame *)future_frame->data[0];
                 future_textures[actual_future] = future_d3d12->texture;
-                future_subresources[actual_future] = 0;
+                future_subresources[actual_future] = future_d3d12->subresource_index;
+                submit_inputs[nb_submit_inputs++] = future_frame;
                 actual_future++;
             }
         }
@@ -645,90 +406,43 @@ static int deint_d3d12_process_frame(AVFilterContext *ctx,
                queue_idx);
     }
 
-    /* Wait for input frame's fence before accessing it */
-    if (in_d3d12_frame->sync_ctx.fence && in_d3d12_frame->sync_ctx.fence_value > 0) {
-        UINT64 completed = ID3D12Fence_GetCompletedValue(in_d3d12_frame->sync_ctx.fence);
-        if (completed < in_d3d12_frame->sync_ctx.fence_value) {
-            hr = ID3D12CommandQueue_Wait(s->command_queue, in_d3d12_frame->sync_ctx.fence,
-                                          in_d3d12_frame->sync_ctx.fence_value);
-            if (FAILED(hr)) {
-                av_log(ctx, AV_LOG_ERROR, "Failed to wait for input fence: HRESULT 0x%lX\n", hr);
-                ret = AVERROR_EXTERNAL;
-                goto fail;
-            }
-        }
-    }
-
-    /* Wait for past and future reference frame fences before accessing them*/
-    for (i = 0; i < actual_past; i++) {
-        AVFrame *past_frame = s->frame_queue[queue_idx - 1 - i];
-        AVD3D12VAFrame *past_d3d12 = (AVD3D12VAFrame *)past_frame->data[0];
-        if (past_d3d12->sync_ctx.fence && past_d3d12->sync_ctx.fence_value > 0) {
-            hr = ID3D12CommandQueue_Wait(s->command_queue, past_d3d12->sync_ctx.fence,
-                                          past_d3d12->sync_ctx.fence_value);
-            if (FAILED(hr)) {
-                av_log(ctx, AV_LOG_ERROR, "Failed to wait for past frame fence: HRESULT 0x%lX\n", hr);
-                ret = AVERROR_EXTERNAL;
-                goto fail;
-            }
-        }
-    }
-
-    for (i = 0; i < actual_future; i++) {
-        AVFrame *future_frame = s->frame_queue[queue_idx + 1 + i];
-        AVD3D12VAFrame *future_d3d12 = (AVD3D12VAFrame *)future_frame->data[0];
-        if (future_d3d12->sync_ctx.fence && future_d3d12->sync_ctx.fence_value > 0) {
-            hr = ID3D12CommandQueue_Wait(s->command_queue, future_d3d12->sync_ctx.fence,
-                                          future_d3d12->sync_ctx.fence_value);
-            if (FAILED(hr)) {
-                av_log(ctx, AV_LOG_ERROR, "Failed to wait for future frame fence: HRESULT 0x%lX\n", hr);
-                ret = AVERROR_EXTERNAL;
-                goto fail;
-            }
-        }
-    }
-
-    ret = deint_d3d12_get_valid_command_allocator(s, ctx, &command_allocator);
+    ret = ff_d3d12_vpp_begin(ctx, &s->vpp);
     if (ret < 0)
         goto fail;
 
-    hr = ID3D12CommandAllocator_Reset(command_allocator);
-    if (FAILED(hr)) {
-        av_log(ctx, AV_LOG_ERROR, "Failed to reset command allocator: HRESULT 0x%lX\n", hr);
-        ret = AVERROR_EXTERNAL;
-        goto fail;
+    /* 2 planes per YUV frame (NV12/P010); 1 current + past + future + 1 output.
+     * Worst case: (D3D12_FILTER_MAX_INPUTS + 1) frames x 2 planes = 18. */
+    D3D12_RESOURCE_BARRIER barriers[(D3D12_FILTER_MAX_INPUTS + 1) * 2];
+    int nb_barriers = 0;
+
+    ff_d3d12_filter_add_frame_barriers(barriers, &nb_barriers, in_d3d12_frame, 2,
+                                       D3D12_RESOURCE_STATE_COMMON,
+                                       D3D12_RESOURCE_STATE_VIDEO_PROCESS_READ);
+    ff_d3d12_filter_add_frame_barriers(barriers, &nb_barriers, out_d3d12_frame, 2,
+                                       D3D12_RESOURCE_STATE_COMMON,
+                                       D3D12_RESOURCE_STATE_VIDEO_PROCESS_WRITE);
+
+    for (i = 0; i < actual_past; i++) {
+        AVD3D12VAFrame *past_d3d12 = (AVD3D12VAFrame *)submit_inputs[1 + i]->data[0];
+        ff_d3d12_filter_add_frame_barriers(barriers, &nb_barriers, past_d3d12, 2,
+                                           D3D12_RESOURCE_STATE_COMMON,
+                                           D3D12_RESOURCE_STATE_VIDEO_PROCESS_READ);
     }
 
-    hr = ID3D12VideoProcessCommandList_Reset(s->command_list, command_allocator);
-    if (FAILED(hr)) {
-        av_log(ctx, AV_LOG_ERROR, "Failed to reset command list: HRESULT 0x%lX\n", hr);
-        ret = AVERROR_EXTERNAL;
-        goto fail;
+    for (i = 0; i < actual_future; i++) {
+        AVD3D12VAFrame *future_d3d12 = (AVD3D12VAFrame *)submit_inputs[1 + actual_past + i]->data[0];
+        ff_d3d12_filter_add_frame_barriers(barriers, &nb_barriers, future_d3d12, 2,
+                                           D3D12_RESOURCE_STATE_COMMON,
+                                           D3D12_RESOURCE_STATE_VIDEO_PROCESS_READ);
     }
 
-    /* Resource barriers: input + output + past refs + future refs */
-    D3D12_RESOURCE_BARRIER barriers[2 + MAX_REFERENCES * 2];
-    int num_barriers = 0;
-
-    add_resource_barrier(barriers, &num_barriers, input_resource,
-                         D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_VIDEO_PROCESS_READ);
-    add_resource_barrier(barriers, &num_barriers, output_resource,
-                         D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_VIDEO_PROCESS_WRITE);
-
-    for (i = 0; i < actual_past; i++)
-        add_resource_barrier(barriers, &num_barriers, past_textures[i],
-                             D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_VIDEO_PROCESS_READ);
-
-    for (i = 0; i < actual_future; i++)
-        add_resource_barrier(barriers, &num_barriers, future_textures[i],
-                             D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_VIDEO_PROCESS_READ);
-
-    ID3D12VideoProcessCommandList_ResourceBarrier(s->command_list, num_barriers, barriers);
+    ID3D12VideoProcessCommandList_ResourceBarrier(s->vpp.cmd.list.video_process, nb_barriers, barriers);
 
     /* Setup input stream arguments */
     D3D12_VIDEO_PROCESS_INPUT_STREAM_ARGUMENTS input_args = {0};
 
-    input_args.InputStream[0].pTexture2D = input_resource;
+    input_args.InputStream[0].pTexture2D  = input_resource;
+    input_args.InputStream[0].Subresource = in_d3d12_frame->subresource_index;
 
     /* Populate reference set with past/future frames */
     input_args.InputStream[0].ReferenceSet.NumPastFrames       = actual_past;
@@ -757,51 +471,33 @@ static int deint_d3d12_process_frame(AVFilterContext *ctx,
     /* Setup output stream arguments */
     D3D12_VIDEO_PROCESS_OUTPUT_STREAM_ARGUMENTS output_args = {0};
 
-    output_args.OutputStream[0].pTexture2D = output_resource;
+    output_args.OutputStream[0].pTexture2D  = output_resource;
+    output_args.OutputStream[0].Subresource = out_d3d12_frame->subresource_index;
     output_args.TargetRectangle.right  = s->width;
     output_args.TargetRectangle.bottom = s->height;
 
     ID3D12VideoProcessCommandList_ProcessFrames(
-        s->command_list,
-        s->video_processor,
+        s->vpp.cmd.list.video_process,
+        s->vpp.video_processor,
         &output_args,
         1,
         &input_args
     );
 
     /* Reverse barriers */
-    for (i = 0; i < num_barriers; i++) {
+    for (i = 0; i < nb_barriers; i++) {
         FFSWAP(D3D12_RESOURCE_STATES, barriers[i].Transition.StateBefore, barriers[i].Transition.StateAfter);
     }
-    ID3D12VideoProcessCommandList_ResourceBarrier(s->command_list, num_barriers, barriers);
+    ID3D12VideoProcessCommandList_ResourceBarrier(s->vpp.cmd.list.video_process, nb_barriers, barriers);
 
-    hr = ID3D12VideoProcessCommandList_Close(s->command_list);
-    if (FAILED(hr)) {
-        av_log(ctx, AV_LOG_ERROR, "Failed to close command list: HRESULT 0x%lX\n", hr);
-        ret = AVERROR_EXTERNAL;
+    ret = ff_d3d12_vpp_submit(ctx, &s->vpp, submit_inputs, nb_submit_inputs, out, &frames_in_use);
+    if (ret < 0) {
+        if (frames_in_use) {
+            s->failed_out = out;
+            return ret;
+        }
         goto fail;
     }
-
-    ID3D12CommandList *cmd_lists[] = { (ID3D12CommandList *)s->command_list };
-    ID3D12CommandQueue_ExecuteCommandLists(s->command_queue, 1, cmd_lists);
-
-    hr = ID3D12CommandQueue_Signal(s->command_queue, s->fence, s->fence_value);
-    if (FAILED(hr)) {
-        av_log(ctx, AV_LOG_ERROR, "Failed to signal fence: HRESULT 0x%lX\n", hr);
-        ret = AVERROR_EXTERNAL;
-        goto fail;
-    }
-
-    out_d3d12_frame->sync_ctx.fence = s->fence;
-    out_d3d12_frame->sync_ctx.fence_value = s->fence_value;
-    ID3D12Fence_AddRef(s->fence);
-
-    ret = deint_d3d12_discard_command_allocator(s, command_allocator, s->fence_value);
-    command_allocator = NULL;
-    if (ret < 0)
-        goto fail;
-
-    s->fence_value++;
 
     ret = av_frame_copy_props(out, input_frame);
     if (ret < 0) {
@@ -834,8 +530,6 @@ static int deint_d3d12_process_frame(AVFilterContext *ctx,
     return ff_filter_frame(outlink, out);
 
 fail:
-    if (command_allocator)
-        deint_d3d12_discard_command_allocator(s, command_allocator, s->fence_value);
     av_frame_free(&out);
     return ret;
 }
@@ -848,6 +542,11 @@ static int deint_d3d12_filter_frame(AVFilterLink *inlink, AVFrame *in)
     int ret = 0;
     int field;
     AVFrame *input_frame;
+
+    if (s->failed_out) {
+        av_frame_free(&in);
+        return AVERROR_EXTERNAL;
+    }
 
     /* Phase 4: EOF flush - process remaining frames in queue.
      * Two sub-cases:
@@ -902,33 +601,43 @@ static int deint_d3d12_filter_frame(AVFilterLink *inlink, AVFrame *in)
            !!(in->flags & AV_FRAME_FLAG_INTERLACED));
 
     /* Initialize processor on first frame */
-    if (!s->processor_configured) {
+    if (!s->vpp.configured) {
         AVHWFramesContext *frames_ctx = (AVHWFramesContext *)in->hw_frames_ctx->data;
         AVD3D12VAFramesContext *input_hwctx = (AVD3D12VAFramesContext *)frames_ctx->hwctx;
+        enum AVColorSpace in_spc;
+        enum AVColorRange in_range;
+        enum AVColorPrimaries in_primaries;
+        enum AVColorTransferCharacteristic in_trc;
 
         s->width = frames_ctx->width;
         s->height = frames_ctx->height;
         s->input_format = input_hwctx->format;
 
         if (s->input_format == DXGI_FORMAT_UNKNOWN) {
-            switch (frames_ctx->sw_format) {
-                case AV_PIX_FMT_NV12:
-                    s->input_format = DXGI_FORMAT_NV12;
-                    break;
-                case AV_PIX_FMT_P010:
-                    s->input_format = DXGI_FORMAT_P010;
-                    break;
-                default:
-                    av_log(ctx, AV_LOG_ERROR, "Unsupported input format: %s\n",
-                           av_get_pix_fmt_name(frames_ctx->sw_format));
-                    av_frame_free(&in);
-                    return AVERROR(EINVAL);
+            const D3D12FilterFormat *fmt_map = ff_d3d12_filter_format_from_pix_fmt(frames_ctx->sw_format);
+            if (!fmt_map) {
+                av_log(ctx, AV_LOG_ERROR, "Unsupported input format: %s\n",
+                       av_get_pix_fmt_name(frames_ctx->sw_format));
+                av_frame_free(&in);
+                return AVERROR(EINVAL);
             }
+            s->input_format = fmt_map->dxgi_format;
         }
 
-        int is_10bit = (s->input_format == DXGI_FORMAT_P010);
-        s->input_colorspace = get_dxgi_colorspace(in->colorspace, in->color_trc, is_10bit);
-        s->input_framerate = get_input_framerate(ctx, inlink, in);
+        in_spc       = in->colorspace;
+        in_range     = in->color_range != AVCOL_RANGE_UNSPECIFIED ? in->color_range : AVCOL_RANGE_MPEG;
+        in_primaries = in->color_primaries;
+        in_trc       = in->color_trc;
+
+        ret = ff_d3d12_filter_get_colorspace(ctx, 0, 0, &in_spc, &in_range,
+                                             &in_primaries, &in_trc, in->chroma_location,
+                                             AVCOL_PRI_UNSPECIFIED, &s->input_colorspace);
+        if (ret < 0) {
+            av_frame_free(&in);
+            return ret;
+        }
+
+        s->input_framerate = ff_d3d12_filter_get_input_framerate(ctx, inlink, in);
 
         ret = deint_d3d12_configure_processor(s, ctx, in);
         if (ret < 0) {
@@ -942,7 +651,10 @@ static int deint_d3d12_filter_frame(AVFilterLink *inlink, AVFrame *in)
     if (s->deint && !(in->flags & AV_FRAME_FLAG_INTERLACED)) {
         av_log(ctx, AV_LOG_DEBUG, "Progressive frame, processing as pass-through\n");
         ret = deint_d3d12_process_frame(ctx, outlink, in, 0, -1);
-        av_frame_free(&in);
+        if (s->failed_out)
+            s->failed_in = in;
+        else
+            av_frame_free(&in);
         return ret;
     }
 
@@ -1047,13 +759,16 @@ static int deint_d3d12_config_output(AVFilterLink *outlink)
     FilterLink           *outl = ff_filter_link(outlink);
     int ret;
 
-    release_d3d12_resources(s);
-    deint_d3d12_clear_queue(s);
+    if (ff_d3d12_vpp_uninit(ctx, &s->vpp) < 0) {
+        av_log(ctx, AV_LOG_ERROR,
+               "Cannot (re)configure deinterlace_d3d12: a prior configuration's "
+               "D3D12 resources could not be confirmed released\n");
+        return AVERROR_EXTERNAL;
+    }
+    deint_d3d12_release_frames(s);
 
     av_buffer_unref(&s->hw_frames_ctx_out);
     av_buffer_unref(&s->hw_device_ctx);
-
-    s->processor_configured = 0;
 
     outlink->w = inlink->w;
     outlink->h = inlink->h;
@@ -1070,39 +785,35 @@ static int deint_d3d12_config_output(AVFilterLink *outlink)
     }
 
     AVHWFramesContext *in_frames_ctx = (AVHWFramesContext *)inl->hw_frames_ctx->data;
+    const D3D12FilterFormat *in_map = ff_d3d12_filter_format_from_pix_fmt(in_frames_ctx->sw_format);
+
+    if (!in_map || in_map->is_rgb) {
+        av_log(ctx, AV_LOG_ERROR, "Unsupported input format: %s\n",
+               av_get_pix_fmt_name(in_frames_ctx->sw_format));
+        return AVERROR(EINVAL);
+    }
+
     s->hw_device_ctx = av_buffer_ref(in_frames_ctx->device_ref);
     if (!s->hw_device_ctx) {
         av_log(ctx, AV_LOG_ERROR, "Failed to reference device context\n");
         return AVERROR(ENOMEM);
     }
 
-    s->hw_frames_ctx_out = av_hwframe_ctx_alloc(s->hw_device_ctx);
-    if (!s->hw_frames_ctx_out)
-        return AVERROR(ENOMEM);
+    AVHWDeviceContext *hwctx = (AVHWDeviceContext *)s->hw_device_ctx->data;
+    AVD3D12VADeviceContext *d3d12_hwctx = (AVD3D12VADeviceContext *)hwctx->hwctx;
+    s->device = d3d12_hwctx->device;
 
-    AVHWFramesContext *frames_ctx = (AVHWFramesContext *)s->hw_frames_ctx_out->data;
-
-    frames_ctx->format    = AV_PIX_FMT_D3D12;
-    frames_ctx->sw_format = in_frames_ctx->sw_format;
-    frames_ctx->width     = s->width;
-    frames_ctx->height    = s->height;
-    frames_ctx->initial_pool_size = 10;
-
-    if (ctx->extra_hw_frames > 0)
-        frames_ctx->initial_pool_size += ctx->extra_hw_frames;
-
-    AVD3D12VAFramesContext    *frames_hwctx = frames_ctx->hwctx;
-    AVD3D12VAFramesContext *in_frames_hwctx = in_frames_ctx->hwctx;
-
-    frames_hwctx->format = in_frames_hwctx->format;
-    frames_hwctx->resource_flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
-    frames_hwctx->heap_flags = D3D12_HEAP_FLAG_NONE;
-
-    ret = av_hwframe_ctx_init(s->hw_frames_ctx_out);
-    if (ret < 0) {
-        av_buffer_unref(&s->hw_frames_ctx_out);
-        return ret;
+    if (!s->device) {
+        av_log(ctx, AV_LOG_ERROR, "Failed to get valid D3D12 device\n");
+        return AVERROR(EINVAL);
     }
+
+    ret = ff_d3d12_filter_init_output_frames(ctx, s->hw_device_ctx,
+                                             in_frames_ctx->sw_format,
+                                             s->width, s->height,
+                                             10, &s->hw_frames_ctx_out);
+    if (ret < 0)
+        return ret;
 
     outl->hw_frames_ctx = av_buffer_ref(s->hw_frames_ctx_out);
     if (!outl->hw_frames_ctx)
@@ -1117,12 +828,16 @@ static int deint_d3d12_config_output(AVFilterLink *outlink)
 static av_cold void deint_d3d12_uninit(AVFilterContext *ctx)
 {
     DeinterlaceD3D12Context *s = ctx->priv;
+    int ret = ff_d3d12_vpp_uninit(ctx, &s->vpp);
 
-    release_d3d12_resources(s);
-    deint_d3d12_clear_queue(s);
+    /* A failed submit may still depend on the filter's input references. */
+    if (ret >= 0 || !s->failed_out)
+        deint_d3d12_release_frames(s);
 
-    av_buffer_unref(&s->hw_frames_ctx_out);
-    av_buffer_unref(&s->hw_device_ctx);
+    if (ret >= 0) {
+        av_buffer_unref(&s->hw_frames_ctx_out);
+        av_buffer_unref(&s->hw_device_ctx);
+    }
 }
 
 static const AVFilterPad deint_d3d12_inputs[] = {
