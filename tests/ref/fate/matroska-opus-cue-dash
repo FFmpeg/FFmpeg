@@ -110,5 +110,5 @@
 [STREAM]
 TAG:webm_dash_manifest_bandwidth=60812
 TAG:webm_dash_manifest_cluster_keyframe=1
-TAG:webm_dash_manifest_cue_timestamps=-7,0,233,240,474,481,713,720,953,960,1193,1200,1433,1440,1673,1680,1913,1920
+TAG:webm_dash_manifest_cue_timestamps=0,240,481,720,960,1200,1440,1680,1920
 [/STREAM]
