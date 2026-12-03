@@ -943,6 +943,14 @@ static int asf_get_packet(AVFormatContext *s, AVIOContext *pb)
                 e = avio_r8(pb);
                 avio_seek(pb, (c & 0xF) - 2, SEEK_CUR);
                 rsize += c & 0xF;
+                /* parity packet: XOR of the span, no payload to demux */
+                if (c == 0x92 && (d & 0xF) == 2 && s->packet_size > 3 &&
+                    s->packet_size == asf->hdr.min_pktsize) {
+                    asf->packet_segments  = 0;
+                    asf->packet_size_left = 0;
+                    asf->packet_padsize   = s->packet_size - 3;
+                    return 0;
+                }
             }
 
             if (c != 0x82)
