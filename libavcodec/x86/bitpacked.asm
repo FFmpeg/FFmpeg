@@ -47,6 +47,9 @@ ALIGN 32
 unpack_shuf:
     db 2,1, 4,3,  7, 6,  9, 8, 1,0,  6,5, 3,2,  8,7
     db 6,5, 8,7, 11,10, 13,12, 5,4, 10,9, 7,6, 12,11
+unpack_shuf_avx2:
+    db 4,3, 6,5,  9, 8, 11,10, 3,2,  8,7, 5,4, 10,9
+    db 8,7,10,9, 13,12, 15,14, 7,6, 12,11, 9,8, 14,13
 
 SECTION .text
 
@@ -67,8 +70,7 @@ cglobal bitpacked_unpack_yuv422p10, 5, 5, 6, src, y, u, v, w
     mova           m5, [unpack_mult]
 
 .loop:
-    movq           m0, [srcq]
-    pinsrw         m0, [srcq+8], 4
+    movu           m0, [srcq]
     movq           m1, [srcq+10]
     pinsrw         m1, [srcq+18], 4
 
@@ -96,11 +98,7 @@ cglobal bitpacked_unpack_yuv422p10, 5, 5, 6, src, y, u, v, w
 %macro unpack_16 0
     ; m0 contains the first and third 10-byte groups; m1 the second and fourth.
     movu           m0, [srcq]
-    movq           xm1, [srcq+10]
-    pinsrw         xm1, [srcq+18], 4
-    movq           xm2, [srcq+30]
-    pinsrw         xm2, [srcq+38], 4
-    vinserti128    m1, m1, xm2, 1
+    movu           m1, [srcq+8]
 
     pshufb         m0, m4
     pshufb         m1, m5
@@ -126,7 +124,7 @@ cglobal bitpacked_unpack_yuv422p10, 5, 5, 6, src, y, u, v, w
 INIT_YMM avx2
 cglobal bitpacked_unpack_yuv422p10, 5, 5, 7, src, y, u, v, w
     mova           m4, [unpack_shuf]
-    VBROADCASTI128 m5, [unpack_shuf]
+    mova           m5, [unpack_shuf_avx2]
     VBROADCASTI128 m6, [unpack_mult]
 
     sub            wd, 16
@@ -139,17 +137,17 @@ cglobal bitpacked_unpack_yuv422p10, 5, 5, 7, src, y, u, v, w
 .tail:
     add            wd, 16
     jz             .ret
-    movq           xm0, [srcq]
-    pinsrw         xm0, [srcq+8], 4
-    movq           xm1, [srcq+10]
-    pinsrw         xm1, [srcq+18], 4
-    vinserti128    m0, m0, xm1, 1
+    movu          xm0, [srcq]
+    movd          xm1, [srcq+16]
+    palignr       xm1, xm0, 10
 
-    pshufb         m0, m5
-    pmullw         m0, m6
-    psrlw          m0, 6
+    pshufb        xm0, xm4
+    pshufb        xm1, xm4
+    pmullw        xm0, xm6
+    pmullw        xm1, xm6
+    psrlw         xm0, 6
+    psrlw         xm1, 6
 
-    vextracti128  xm1, m0, 1
     punpcklqdq    xm2, xm0, xm1
     movu         [yq], xm2
 
