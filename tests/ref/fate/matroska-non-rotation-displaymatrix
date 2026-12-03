@@ -1,4 +1,4 @@
-d7fdaa33d0ae71997ff4e60953741631 *tests/data/fate/matroska-non-rotation-displaymatrix.matroska
+f3c30670bb485db5aba3388977c983a3 *tests/data/fate/matroska-non-rotation-displaymatrix.matroska
 7775 tests/data/fate/matroska-non-rotation-displaymatrix.matroska
 #extradata 0:       34, 0xc1d10b51
 #tb 0: 1/1000
@@ -8,8 +8,8 @@ d7fdaa33d0ae71997ff4e60953741631 *tests/data/fate/matroska-non-rotation-displaym
 #sar 0: 1/2
 0,        -33,          0,       27,     4133, 0xc48cf152
 0,          0,         60,       33,     1077, 0x15a71a8a, F=0x0
-0,         27,         27,       33,      355, 0x1ee8b91a, F=0x0
+0,         27,         27,       33,      355, 0x1ee8b91a, F=0x10
 0,         60,        127,       33,     1110, 0x4e1a2b12, F=0x0
-0,         94,         94,       33,      430, 0x8724d62c, F=0x0
+0,         94,         94,       33,      430, 0x8724d62c, F=0x10
 [STREAM]
 [/STREAM]

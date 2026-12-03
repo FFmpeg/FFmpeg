@@ -1397,6 +1397,8 @@ static int parse_packet(AVFormatContext *s, AVPacket *pkt,
         out_pkt->dts          = sti->parser->dts;
         out_pkt->pos          = sti->parser->pos;
         out_pkt->flags       |= pkt->flags & (AV_PKT_FLAG_DISCARD | AV_PKT_FLAG_CORRUPT);
+        if (sti->parser->flags & PARSER_FLAG_COMPLETE_FRAMES)
+            out_pkt->flags   |= pkt->flags & (AV_PKT_FLAG_DISPOSABLE);
 
         if (sti->need_parsing == AVSTREAM_PARSE_FULL_RAW)
             out_pkt->pos = sti->parser->frame_offset;
