@@ -355,12 +355,12 @@ dv_720p_sparse_audio(){
     sparse="${outdir}/${test}-sparse.dv"
     joined="${outdir}/${test}-joined.dv"
     remuxed="${outdir}/${test}-remuxed.dv"
-    graph='testsrc2=s=960x720:r=24,format=yuv422p[out0]'
+    graph='testsrc2=s=960x720:r=24,format=yuv422p'
     test "$keep" -ge 1 || cleanfiles="$cleanfiles $full $sparse $joined $remuxed"
     for i in 1 2 3 4; do
-        graph="$graph;sine=r=48000:f=$((997*i)),aformat=sample_fmts=s16:channel_layouts=stereo[out$i]"
+        graph="$graph;sine=r=48000:f=$((997*i)),aresample=ochl=stereo"
     done
-    ffmpeg -f lavfi -i "$graph" -map 0 -frames:v 2 -c:v dvvideo -threads:v 1 \
+    ffmpeg -filter_complex "$graph" -frames:v 2 -c:v dvvideo -threads:v 1 \
            -dct int -enc_time_base:v 1/50 -c:a pcm_s16le $FLAGS -f dv -y "$(target_path "$full")" || return
     ffmpeg -i "$(target_path "$full")" -map 0:v -map 0:a:0 -map 0:a:1 -c copy \
            $FLAGS -f dv -y "$(target_path "$sparse")" || return

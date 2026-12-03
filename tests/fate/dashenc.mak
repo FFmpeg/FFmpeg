@@ -47,11 +47,11 @@ fate-dash-big-init: CMD = framecrc -codec_whitelist mp3 -i $(TARGET_PATH)/tests/
 tests/data/dash_seek.mpd: TAG = GEN
 tests/data/dash_seek.mpd: ffmpeg$(PROGSSUF)$(EXESUF) | tests/data
 	$(M)$(TARGET_EXEC) $(TARGET_PATH)/$< -nostdin -loglevel error \
-	-f lavfi -i "sine=sample_rate=16000:duration=3" \
+	-filter_complex "sine=sample_rate=16000:duration=3" \
 	-c:a mp2fixed -b:a 8k -bitexact -f dash -seg_duration 1 \
 	-init_seg_name dash_seek_init.mp4 -media_seg_name 'dash_seek_$$Number$$.m4s' $(TARGET_PATH)/$@
 
-FATE_DASHENC_LAVFI-$(call ALLYES, SINE_FILTER ARESAMPLE_FILTER LAVFI_INDEV PCM_S16$(if $(filter yes,$(HAVE_BIGENDIAN)),BE,LE)_DECODER MP2FIXED_ENCODER DASH_MUXER MP4_MUXER DASH_DEMUXER MOV_DEMUXER FILE_PROTOCOL FRAMECRC_MUXER PIPE_PROTOCOL) += fate-dash-seek-zero fate-dash-seek-reference
+FATE_DASHENC_LAVFI-$(call ALLYES, SINE_FILTER MP2FIXED_ENCODER DASH_MUXER MP4_MUXER DASH_DEMUXER MOV_DEMUXER FILE_PROTOCOL FRAMECRC_MUXER PIPE_PROTOCOL) += fate-dash-seek-zero fate-dash-seek-reference
 fate-dash-seek-zero fate-dash-seek-reference: tests/data/dash_seek.mpd
 fate-dash-seek-zero: CMD = framecrc -codec_whitelist mp3 -ss 0 -i $(TARGET_PATH)/tests/data/dash_seek.mpd -c copy
 fate-dash-seek-reference: CMD = framecrc -codec_whitelist mp3 -i $(TARGET_PATH)/tests/data/dash_seek.mpd -c copy

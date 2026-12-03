@@ -812,9 +812,7 @@ FATE_MOV_FFMPEG_SAMPLES-$(call REMUX, MP4 MXF, MOV_DEMUXER H264_DECODER H264_PAR
 fate-mov-mp4-frag-open-gop-wait: CMD = transcode mxf $(TARGET_SAMPLES)/h264/SonyXAVC_LongGOP_green_pixelation_early_Frames.MXF mp4 \
     "-map 0:v -map 0:a:0 -c copy -movflags +negative_cts_offsets+delay_moov -use_editlist 0 -frag_size 1 -write_btrt 0" "-c copy"
 
-FATE_MOV_FFMPEG_FFPROBE-$(call ALLYES, LAVFI_INDEV ANULLSRC_FILTER AFORMAT_FILTER \
-                                      PCM_S16$(if $(filter yes,$(HAVE_BIGENDIAN)),BE,LE)_DECODER \
-                                      PCM_S16BE_ENCODER                          \
+FATE_MOV_FFMPEG_FFPROBE-$(call ALLYES, ANULLSRC_FILTER PCM_S16BE_ENCODER \
                                       MOV_MUXER MOV_DEMUXER FILE_PROTOCOL)       \
                                       += fate-mov-stsd-v2-sample-rate-nan \
                                          fate-mov-stsd-v2-sample-rate-overflow \
@@ -830,11 +828,8 @@ FATE_MOV_FFMPEG_FFPROBE-$(call ALLYES, LAVFI_INDEV ANULLSRC_FILTER AFORMAT_FILTE
 # The diagnostic also identifies which check rejected the file: it prints the
 # double, while the later sample_rate check runs after the conversion and can
 # only report its result.
-#
-# The decoder dependency follows the host endianness, because the lavfi input
-# device describes its s16 output with the native-endian PCM codec id.
 MOV_STSD_V2_GEN = $(FFMPEG) -nostdin -v error \
-    -f lavfi -i anullsrc=cl=stereo:r=96000,aformat=sample_fmts=s16 \
+    -filter_complex anullsrc=cl=stereo:r=96000 \
     -t 0.01 -c:a pcm_s16be -threads 1 \
     -flags +bitexact -fflags +bitexact -movflags empty_moov+frag_keyframe \
     -f mov -y

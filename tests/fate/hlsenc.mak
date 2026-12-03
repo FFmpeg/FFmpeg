@@ -317,14 +317,14 @@ fate-hls-fmp4-big-init: CMD = framecrc -i $(TARGET_PATH)/tests/data/hls_fmp4_big
 tests/data/hls_sched_v.mkv: TAG = GEN
 tests/data/hls_sched_v.mkv: ffmpeg$(PROGSSUF)$(EXESUF) | tests/data
 	$(M)$(TARGET_EXEC) $(TARGET_PATH)/$< -nostdin \
-	-f lavfi -i "testsrc2=size=128x72:rate=24:d=180" \
+	-filter_complex "testsrc2=size=128x72:rate=24:d=180" \
 	-c:v mpeg4 -g 500 -flags +bitexact \
 	-an -y $(TARGET_PATH)/tests/data/hls_sched_v.mkv 2>/dev/null
 
 tests/data/hls_sched_a.mka: TAG = GEN
 tests/data/hls_sched_a.mka: ffmpeg$(PROGSSUF)$(EXESUF) | tests/data
 	$(M)$(TARGET_EXEC) $(TARGET_PATH)/$< -nostdin \
-	-f lavfi -i "aevalsrc=sin(2*PI*440*t):d=180:sample_rate=44100" \
+	-filter_complex "aevalsrc=sin(2*PI*440*t):d=180:sample_rate=44100" \
 	-c:a mp2fixed -b:a 128k \
 	-vn -y $(TARGET_PATH)/tests/data/hls_sched_a.mka 2>/dev/null
 
@@ -339,10 +339,9 @@ tests/data/hls_sched_extaudio.m3u8: ffmpeg$(PROGSSUF)$(EXESUF) tests/data/hls_sc
 	-hls_segment_filename $(TARGET_PATH)/tests/data/hls_sched_extaudio_%d.ts \
 	$(TARGET_PATH)/tests/data/hls_sched_extaudio.m3u8 2>/dev/null
 
-FATE_HLSENC_FFMPEG_FFPROBE-$(call ALLYES, TESTSRC2_FILTER AEVALSRC_FILTER ARESAMPLE_FILTER LAVFI_INDEV \
+FATE_HLSENC_FFMPEG_FFPROBE-$(call ALLYES, TESTSRC2_FILTER AEVALSRC_FILTER ARESAMPLE_FILTER \
     MPEG4_ENCODER MPEG2VIDEO_ENCODER MP2FIXED_ENCODER \
-    WRAPPED_AVFRAME_DECODER MPEG4_DECODER MPEG2VIDEO_DECODER MP2_DECODER \
-    $(if $(HAVE_BIGENDIAN),PCM_F64BE_DECODER,PCM_F64LE_DECODER) \
+    MPEG4_DECODER MPEG2VIDEO_DECODER MP2_DECODER \
     MPEG4VIDEO_PARSER MPEGVIDEO_PARSER MPEGAUDIO_PARSER \
     MATROSKA_MUXER MATROSKA_AUDIO_MUXER MATROSKA_DEMUXER MPEGTS_DEMUXER \
     HLS_MUXER MPEGTS_MUXER FILE_PROTOCOL) += fate-hls-sched-extaudio

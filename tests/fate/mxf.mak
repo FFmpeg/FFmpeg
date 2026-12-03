@@ -116,15 +116,17 @@ FATE_FFMPEG += $(FATE_MXF_INDEX-yes)
 
 # DV CBE with PCM alternating 1602 and 1601 samples at 30000/1001 and
 # 136, 492 and 2 byte ANC packets keeps a constant edit unit byte count.
-FATE_MXF_INDEX_FFPROBE-$(call REMUX, MXF, LAVFI_INDEV TESTSRC2_FILTER FORMAT_FILTER ANULLSRC_FILTER AFORMAT_FILTER DVVIDEO_ENCODER PCM_S24LE_ENCODER \
-                                          PCM_S32$(if $(filter yes,$(HAVE_BIGENDIAN)),BE,LE)_DECODER PCM_RECHUNK_BSF WRAPPED_AVFRAME_DECODER \
-                                          MCC_DEMUXER) += fate-mxf-pcm-anc-cbe
+FATE_MXF_INDEX_FFPROBE-$(call REMUX, MXF, TESTSRC2_FILTER FORMAT_FILTER ANULLSRC_FILTER DVVIDEO_ENCODER PCM_S24LE_ENCODER \
+                                          PCM_RECHUNK_BSF MCC_DEMUXER) += fate-mxf-pcm-anc-cbe
 tests/data/mxf-anc.mcc: TAG = COPY
 tests/data/mxf-anc.mcc: $(SRC_PATH)/tests/mxf-anc.mcc | tests/data
 	$(M)cp $< $@
 
 fate-mxf-pcm-anc-cbe: tests/data/mxf-anc.mcc
-fate-mxf-pcm-anc-cbe: CMD = transcode lavfi "testsrc2=s=720x480:r=30000/1001:d=0.1001,format=yuv411p[out0];anullsrc=r=48000:cl=5.0:d=0.1001,aformat=s32[out1]" mxf "-map 0:v -map 0:a -map 1:d -c:v dvvideo -c:a pcm_s24le -c:d copy" "-map 0 -c copy" "-show_entries packet=stream_index,pos,size -of compact" "-eia608_extract 0 -f mcc -i $(TARGET_PATH)/tests/data/mxf-anc.mcc"
+fate-mxf-pcm-anc-cbe: CMD = transcode "mcc -eia608_extract 0" tests/data/mxf-anc.mcc mxf \
+    "-filter_complex testsrc2=s=720x480:r=30000/1001:d=0.1001,format=yuv411p[v];anullsrc=r=48000:cl=5.0:d=0.1001[a] \
+     -map [v] -map [a] -map 0:d -c:v dvvideo -c:a pcm_s24le -c:d copy" \
+    "-map 0 -c copy" "-show_entries packet=stream_index,pos,size -of compact"
 
 # VBE with 27 channel s16 PCM at 30000/1001: the 1601 sample elements are padded
 # so the delta of the next track is constant, and the 1602 sample KLV, which ends
