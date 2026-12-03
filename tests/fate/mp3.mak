@@ -38,6 +38,9 @@ fate-mp3-float-extra_overread: FUZZ = 23
 
 FATE_MP3-$(call DEMDEC, MP3, MP3FLOAT, ARESAMPLE_FILTER PIPE_PROTOCOL) += $(FATE_MP3)
 
+FATE_MP3-$(call FILTERDEMDECENCMUX, ARESAMPLE, ASF, MP3, PCM_S16LE, PCM_S16LE) += fate-mp3-lsf-intensity-stereo
+fate-mp3-lsf-intensity-stereo: CMD = md5 -c:a mp3 -i $(TARGET_SAMPLES)/mpegaudio/mp3-22k-stereo-32k.asf -af aresample -f s16le
+
 FATE_SAMPLES_AVCONV += $(FATE_MP3-yes)
 fate-mp3: $(FATE_MP3-yes)
 

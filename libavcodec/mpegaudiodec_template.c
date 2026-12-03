@@ -72,6 +72,7 @@ typedef struct GranuleDef {
     int preflag;
     int short_start, long_end; /* long/short band indexes */
     uint8_t scale_factors[40];
+    uint64_t is_illegal; /* LSF illegal intensity positions, one bit per scale factor */
     DECLARE_ALIGNED(16, INTFLOAT, sb_hybrid)[SBLIMIT * 18]; /* 576 samples */
 } GranuleDef;
 
@@ -105,7 +106,7 @@ typedef struct MPADecodeContext {
 
 #include "mpegaudio_tablegen.h"
 /* intensity stereo coef table */
-static INTFLOAT is_table_lsf[2][2][16];
+static INTFLOAT is_table_lsf[2][2][32];
 
 /* [i][j]:  2^(-j/3) * FRAC_ONE * 2^(i+2) / (2^(i+2) - 1) */
 static int32_t scale_factor_mult[15][3];
@@ -262,7 +263,7 @@ static av_cold void decode_init_static(void)
 
     mpegaudio_tableinit();
 
-    for (i = 0; i < 16; i++) {
+    for (i = 0; i < 32; i++) {
         double f;
         int e, k;
 
@@ -946,18 +947,22 @@ static void compute_stereo(MPADecodeContext *s, GranuleDef *g0, GranuleDef *g1)
     int i, j, k, l;
     int sf_max, sf, len, non_zero_found;
     INTFLOAT *tab0, *tab1, v1, v2;
-    const INTFLOAT (*is_tab)[16];
+    const INTFLOAT *is_tab0, *is_tab1;
+    uint64_t is_illegal = 0;
     SUINTFLOAT tmp0, tmp1;
     int non_zero_found_short[3];
 
     /* intensity stereo */
     if (s->hdr.mode_ext & MODE_EXT_I_STEREO) {
         if (!s->hdr.lsf) {
-            is_tab = is_table;
-            sf_max = 7;
+            is_tab0 = is_table[0];
+            is_tab1 = is_table[1];
+            sf_max  = 7;
         } else {
-            is_tab = is_table_lsf[g1->scalefac_compress & 1];
-            sf_max = 16;
+            is_tab0    = is_table_lsf[g1->scalefac_compress & 1][0];
+            is_tab1    = is_table_lsf[g1->scalefac_compress & 1][1];
+            is_illegal = g1->is_illegal;
+            sf_max     = 32;
         }
 
         tab0 = g0->sb_hybrid + 576;
@@ -984,11 +989,11 @@ static void compute_stereo(MPADecodeContext *s, GranuleDef *g0, GranuleDef *g1)
                         }
                     }
                     sf = g1->scale_factors[k + l];
-                    if (sf >= sf_max)
+                    if (sf >= sf_max || (is_illegal >> (k + l) & 1))
                         goto found1;
 
-                    v1 = is_tab[0][sf];
-                    v2 = is_tab[1][sf];
+                    v1 = is_tab0[sf];
+                    v2 = is_tab1[sf];
                     for (j = 0; j < len; j++) {
                         tmp0    = tab0[j];
                         tab0[j] = MULLx(tmp0, v1, FRAC_BITS);
@@ -1029,10 +1034,10 @@ found1:
                 /* for last band, use previous scale factor */
                 k  = (i == 21) ? 20 : i;
                 sf = g1->scale_factors[k];
-                if (sf >= sf_max)
+                if (sf >= sf_max || (is_illegal >> k & 1))
                     goto found2;
-                v1 = is_tab[0][sf];
-                v2 = is_tab[1][sf];
+                v1 = is_tab0[sf];
+                v2 = is_tab1[sf];
                 for (j = 0; j < len; j++) {
                     tmp0    = tab0[j];
                     tab0[j] = MULLx(tmp0, v1, FRAC_BITS);
@@ -1430,13 +1435,19 @@ static int mp_decode_layer3(MPADecodeContext *s)
                     }
                 }
 
+                g->is_illegal = 0;
                 j = 0;
                 for (k = 0; k < 4; k++) {
                     n  = ff_lsf_nsf_table[tindex2][tindex][k];
                     sl = slen[k];
                     if (sl) {
-                        for (i = 0; i < n; i++)
-                            g->scale_factors[j++] = get_bits(&s->gb, sl);
+                        for (i = 0; i < n; i++) {
+                            g->scale_factors[j] = get_bits(&s->gb, sl);
+                            /* the maximum value is an illegal intensity position */
+                            if (g->scale_factors[j] == (1 << sl) - 1)
+                                g->is_illegal |= 1ULL << j;
+                            j++;
+                        }
                     } else {
                         for (i = 0; i < n; i++)
                             g->scale_factors[j++] = 0;
