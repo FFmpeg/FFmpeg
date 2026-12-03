@@ -1,9 +1,9 @@
-frame|pts=0|nb_samples=648
-frame|pts=648|nb_samples=960
-frame|pts=1608|nb_samples=960
-frame|pts=2568|nb_samples=960
-frame|pts=3528|nb_samples=960
+frame|pts=3840|nb_samples=648
 frame|pts=4488|nb_samples=960
 frame|pts=5448|nb_samples=960
 frame|pts=6408|nb_samples=960
-stream|initial_padding=3192|start_time=0.000000
+frame|pts=7368|nb_samples=960
+frame|pts=8328|nb_samples=960
+frame|pts=9288|nb_samples=960
+frame|pts=10248|nb_samples=960
+stream|initial_padding=3192|start_time=0.080000

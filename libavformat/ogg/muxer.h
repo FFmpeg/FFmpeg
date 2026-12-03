@@ -91,6 +91,7 @@ typedef struct OGGStreamContext {
     int64_t coded_start;
     int64_t last_dropped_pts; ///< input link timestamp of the last dropped packet
     int64_t start_skip; ///< samples the input decoder still skips before the start
+    int64_t opus_start_offset; ///< positive start offset until a second packet arrives
     int dropped_packets; ///< pre-roll packets dropped at the start of the link
     int64_t dropped_samples; ///< duration of dropped_packets
 } OGGStreamContext;

@@ -204,9 +204,13 @@ static int ogg_buffer_page(AVFormatContext *s, OGGStreamContext *oggstream)
     return 0;
 }
 
+/**
+ * @param keep_open leave the page completing the packet open until the
+ *                  caller ends it
+ */
 static int ogg_buffer_data(AVFormatContext *s, AVStream *st,
                            const uint8_t *data, unsigned size, int64_t granule,
-                           int header)
+                           int header, int keep_open)
 {
     OGGStreamContext *oggstream = st->priv_data;
     OGGContext *ogg = s->priv_data;
@@ -269,9 +273,10 @@ static int ogg_buffer_data(AVFormatContext *s, AVStream *st,
                                          time_base, AV_TIME_BASE_Q);
 
             if (page->segments_count == 255) {
-                if ((ret = ogg_buffer_page(s, oggstream)) < 0)
+                if ((!keep_open || i < total_segments) &&
+                    (ret = ogg_buffer_page(s, oggstream)) < 0)
                     return ret;
-            } else if (!header) {
+            } else if (!header && !keep_open) {
                 if (ogg->pref_duration > 0 && next - start >= ogg->pref_duration) {
                     if ((ret = ogg_buffer_page(s, oggstream)) < 0)
                         return ret;
@@ -513,7 +518,7 @@ static int ogg_write_header(AVFormatContext *s)
         oggstream = s->streams[j]->priv_data;
         oggstream->page.flags |= 2; // bos
         ret = ogg_buffer_data(s, s->streams[j], oggstream->header[0],
-                              oggstream->header_len[0], 0, 1);
+                              oggstream->header_len[0], 0, 1, 0);
         if (ret < 0)
             return ret;
         /* 255 lacing values end the page within ogg_buffer_data(). */
@@ -527,7 +532,7 @@ static int ogg_write_header(AVFormatContext *s)
         for (i = 1; i < 3; i++) {
             if (oggstream->header_len[i]) {
                 ret = ogg_buffer_data(s, st, oggstream->header[i],
-                                      oggstream->header_len[i], 0, 1);
+                                      oggstream->header_len[i], 0, 1, 0);
                 if (ret < 0)
                     return ret;
             }
@@ -668,9 +673,11 @@ static int64_t ogg_packet_end_trim(const AVPacket *pkt)
 
 /**
  * Buffer a data packet at its link timestamp link_pts.
+ *
+ * @param keep_open see ogg_buffer_data()
  */
 static int ogg_buffer_packet(AVFormatContext *s, AVStream *st,
-                             const AVPacket *pkt, int64_t link_pts)
+                             const AVPacket *pkt, int64_t link_pts, int keep_open)
 {
     OGGStreamContext *oggstream = st->priv_data;
     int64_t granule;
@@ -686,7 +693,7 @@ static int ogg_buffer_packet(AVFormatContext *s, AVStream *st,
         oggstream->page.start_granule = oggstream->mapping->packet_granule ? link_pts :
                                         link_pts + oggstream->packet_granule_offset;
 
-    ret = ogg_buffer_data(s, st, pkt->data, pkt->size, granule, 0);
+    ret = ogg_buffer_data(s, st, pkt->data, pkt->size, granule, 0, keep_open);
     if (ret < 0)
         return ret;
 
@@ -871,6 +878,10 @@ static int ogg_start_link(AVFormatContext *s, AVStream *st,
     /* What the start trim cannot skip is presented from the start. */
     coded = FFMAX(coded, coded + trim - written);
     oggstream->link_pts_offset = pkt->pts - coded;
+    /* A start in the granules must not share its page with the end trim,
+     * see RFC 7845 4.5. */
+    if (mapping->set_start_trim)
+        oggstream->opus_start_offset = FFMAX(coded + oggstream->packet_granule_offset, 0);
 
     return 1;
 }
@@ -892,6 +903,15 @@ static int ogg_write_packet_internal(AVFormatContext *s, AVPacket *pkt)
     if (ret < 0 || oggcontext->ended)
         return ret;
     oggstream->packet_seen = 1;
+
+    /* Keep a positive-start page open until the next packet needs its own
+     * page. A queued last page can block other streams. */
+    if (oggstream->opus_start_offset) {
+        if (oggstream->page.segments_count &&
+            (ret = ogg_buffer_page(s, oggstream)) < 0)
+            return ret;
+        oggstream->opus_start_offset = 0;
+    }
 
     if (oggstream->mapping->packet_samples) {
         int samples = oggstream->mapping->packet_samples(st, pkt);
@@ -940,7 +960,7 @@ static int ogg_write_packet_internal(AVFormatContext *s, AVPacket *pkt)
          FFABS(link_pts - oggstream->next_link_pts) <= ogg_timestamp_rounding(st)))
         link_pts = oggstream->next_link_pts;
 
-    ret = ogg_buffer_packet(s, st, pkt, link_pts);
+    ret = ogg_buffer_packet(s, st, pkt, link_pts, !!oggstream->opus_start_offset);
     if (ret < 0)
         return ret;
     if (oggstream->mapping->packet_samples) {
@@ -990,6 +1010,15 @@ static void ogg_apply_end_trim(AVFormatContext *s, AVStream *st)
             last = &p->page;
     if (last) {
         last->granule -= end_trim;
+        /* A single Opus page cannot carry both a start offset and an end
+         * trim, see RFC 7845 4.5. The pre-skip must not exceed the granule. */
+        if (oggstream->opus_start_offset) {
+            last->granule = FFMAX(last->granule - oggstream->opus_start_offset,
+                                  oggstream->packet_granule_offset);
+            av_log(s, AV_LOG_WARNING, "Stream %d: keeping the Opus end trim, "
+                   "the positive start offset of %"PRId64" samples is lost\n",
+                   st->index, oggstream->opus_start_offset);
+        }
     } else {
         av_log(s, AV_LOG_WARNING, "Stream %d: the last page was flushed before "
                "the end of the link, its end trim of %"PRId64" samples is played\n",

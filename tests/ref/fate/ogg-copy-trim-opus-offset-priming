@@ -11,5 +11,5 @@
 0,       3528,       3528,      960,      377, 0x7a62c054
 0,       4488,       4488,      960,      369, 0x08c1c043
 streams.stream.0.initial_padding=312
-streams.stream.0.start_time="0.000000"
-decoded copy: 384768 bytes, decoded source: 384000 bytes
+streams.stream.0.start_time="0.004000"
+decoded copy: 384000 bytes, decoded source: 384000 bytes
