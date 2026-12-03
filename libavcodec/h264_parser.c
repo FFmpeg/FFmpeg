@@ -67,7 +67,43 @@ typedef struct H264ParseContext {
     int parse_last_mb;
     int64_t reference_dts;
     int last_frame_num, last_picture_structure;
+    int recovered;
+    /* The frame_num of the pending recovery point, -1 when none is
+     * pending. */
+    int recovery_frame;
 } H264ParseContext;
+
+/**
+ * Track recovery as the decoder does: a picture is whole from an IDR picture
+ * on, or from the reference picture whose frame_num is recovery_frame_cnt
+ * after that of the recovery point.
+ */
+static void update_recovery(H264ParseContext *p, const H2645NAL *nal,
+                            const SPS *sps)
+{
+    int frame_num = p->poc.frame_num;
+    int cnt       = p->sei.recovery_point.recovery_frame_cnt;
+    int bits      = sps->log2_max_frame_num;
+
+    if (nal->type == H264_NAL_IDR_SLICE) {
+        p->recovered      = 1;
+        p->recovery_frame = -1;
+        return;
+    }
+    if (p->recovered == 1)
+        return;
+    // A nearer recovery point shortens a pending one.
+    if (cnt >= 0 &&
+        (p->recovery_frame < 0 ||
+         av_zero_extend(p->recovery_frame - frame_num, bits) > cnt)) {
+        p->recovery_frame = av_zero_extend(frame_num + cnt, bits);
+        p->recovered      = 0;
+    }
+    if (p->recovery_frame == frame_num && nal->ref_idc) {
+        p->recovered      = 1;
+        p->recovery_frame = -1;
+    }
+}
 
 static int find_start_code(const uint8_t *buf, int buf_size,
                                   int buf_index, int next_avc)
@@ -477,6 +513,7 @@ static inline int parse_nal_units(AVCodecParserContext *s,
                 s->key_frame = 1;
 
             p->poc.frame_num = get_bits(&nal.gb, sps->log2_max_frame_num);
+            update_recovery(p, &nal, sps);
 
             s->coded_width  = 16 * sps->mb_width;
             s->coded_height = 16 * sps->mb_height;
@@ -786,12 +823,21 @@ static av_cold void h264_close(AVCodecParserContext *s)
     ff_h264_ps_uninit(&p->ps);
 }
 
+static int h264_full_picture(const AVCodecParserContext *s)
+{
+    const H264ParseContext *p = s->priv_data;
+
+    return p->recovered;
+}
+
 static av_cold int init(AVCodecParserContext *s)
 {
     H264ParseContext *p = s->priv_data;
 
     p->reference_dts = AV_NOPTS_VALUE;
     p->last_frame_num = INT_MAX;
+    p->recovered = -1;
+    p->recovery_frame = -1;
     ff_h264dsp_init(&p->h264dsp, 8, 1);
     return 0;
 }
@@ -802,4 +848,5 @@ const FFCodecParser ff_h264_parser = {
     .init           = init,
     .parse          = h264_parse,
     .close          = h264_close,
+    .full_picture   = h264_full_picture,
 };
