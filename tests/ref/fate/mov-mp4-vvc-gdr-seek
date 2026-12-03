@@ -5,5 +5,5 @@ b97f12ce6912e0d7bf29af3e02468451 *tests/data/fate/mov-mp4-vvc-gdr-seek.mp4
 #codec_id 0: rawvideo
 #dimensions 0: 416x240
 #sar 0: 0/1
-0,         12,         12,        1,   299520, 0xce45944c
-0,         13,         13,        1,   299520, 0xdb1f85fc
+0,          0,          0,        1,   299520, 0x287b0ea0
+0,          1,          1,        1,   299520, 0x75ac9088
