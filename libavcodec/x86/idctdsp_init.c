@@ -55,17 +55,15 @@ static const uint8_t transpose_shuffle_perm[64] = {
 av_cold int ff_init_scantable_permutation_x86(uint8_t *idct_permutation,
                                               enum idct_permutation_type perm_type)
 {
-    int i;
-
     switch (perm_type) {
 #if ARCH_X86_32
     case FF_IDCT_PERM_SIMPLE:
-        for (i = 0; i < 64; i++)
+        for (int i = 0; i < 64; i++)
             idct_permutation[i] = simple_mmx_permutation[i];
         return 1;
 #endif
     case FF_IDCT_PERM_SSE2:
-        for (i = 0; i < 64; i++)
+        for (int i = 0; i < 64; i++)
             idct_permutation[i] = (i & 0x38) | idct_sse2_row_perm[i & 7];
         return 1;
 #if ARCH_X86_64
