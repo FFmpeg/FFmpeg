@@ -595,27 +595,31 @@ static enum AVMediaType get_content_type(xmlNodePtr node)
     return type;
 }
 
-static struct fragment *get_fragment(AVFormatContext *s, char *range)
+static int get_fragment(AVFormatContext *s, const char *range, struct fragment **fragment)
 {
-    struct fragment *seg = av_mallocz(sizeof(struct fragment));
-
-    if (!seg)
-        return NULL;
-
-    seg->size = -1;
+    int64_t offset = 0, size = -1;
     if (range) {
-        char *str_end_offset;
-        char *str_offset = av_strtok(range, "-", &str_end_offset);
-        if (!str_offset || !str_end_offset) {
-            av_log(s, AV_LOG_WARNING, "%s will get invalid range\n", range);
-            av_freep(&seg);
-            return NULL;
-        }
-        seg->url_offset = strtoll(str_offset, NULL, 10);
-        seg->size = strtoll(str_end_offset, NULL, 10) - seg->url_offset + 1;
+        char *dash, *tail;
+        offset = strtoll(range, &dash, 10);
+        if (dash == range || *dash != '-')
+            goto invalid;
+        int64_t end = strtoll(dash + 1, &tail, 10);
+        if (tail == dash + 1 || *tail || offset < 0 || end < offset || end == INT64_MAX)
+            goto invalid;
+        size = end - offset + 1;
     }
 
-    return seg;
+    struct fragment *seg = av_mallocz(sizeof(*seg));
+    if (!seg)
+        return AVERROR(ENOMEM);
+    seg->url_offset = offset;
+    seg->size = size;
+    *fragment = seg;
+    return 0;
+
+invalid:
+    av_log(s, AV_LOG_ERROR, "Invalid DASH byte range '%s'\n", range);
+    return AVERROR_INVALIDDATA;
 }
 
 static int parse_manifest_segmenturlnode(AVFormatContext *s, struct representation *rep,
@@ -636,11 +640,11 @@ static int parse_manifest_segmenturlnode(AVFormatContext *s, struct representati
         range_val = xmlGetProp(fragmenturl_node, "range");
         if (initialization_val || range_val) {
             free_fragment(&rep->init_section);
-            rep->init_section = get_fragment(s, range_val);
+            err = get_fragment(s, range_val, &rep->init_section);
             xmlFree(range_val);
-            if (!rep->init_section) {
+            if (err < 0) {
                 xmlFree(initialization_val);
-                return AVERROR(ENOMEM);
+                return err;
             }
             rep->init_section->url = get_content_url(baseurl_nodes, 4,
                                                      max_url_size,
@@ -657,11 +661,12 @@ static int parse_manifest_segmenturlnode(AVFormatContext *s, struct representati
         media_val = xmlGetProp(fragmenturl_node, "media");
         range_val = xmlGetProp(fragmenturl_node, "mediaRange");
         if (media_val || range_val) {
-            struct fragment *seg = get_fragment(s, range_val);
+            struct fragment *seg;
+            err = get_fragment(s, range_val, &seg);
             xmlFree(range_val);
-            if (!seg) {
+            if (err < 0) {
                 xmlFree(media_val);
-                return AVERROR(ENOMEM);
+                return err;
             }
             seg->url = get_content_url(baseurl_nodes, 4,
                                        max_url_size,
@@ -1195,6 +1200,9 @@ enomem:
     ret = AVERROR(ENOMEM);
 free:
     free_representation(rep);
+    /* Skip an invalid Representation, the others can still be played. */
+    if (ret == AVERROR_INVALIDDATA)
+        ret = 0;
     goto end;
 }
 
