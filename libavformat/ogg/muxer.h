@@ -34,6 +34,7 @@ typedef struct OGGPage {
     int64_t granule;
     int stream_index;
     uint8_t flags;
+    uint8_t header; ///< holds header packets, which precede all data pages
     uint8_t segments_count;
     uint8_t segments[255];
     uint8_t data[MAX_PAGE_SIZE];
@@ -41,6 +42,17 @@ typedef struct OGGPage {
 } OGGPage;
 
 typedef struct OGGMuxerMapping OGGMuxerMapping;
+
+/**
+ * Pre-roll kept before the start of a link cut mid-stream.
+ */
+enum OGGStartPreroll {
+    OGG_START_PREROLL_NONE,
+    /** OGGMuxerMapping.start_preroll_us, for the decoder to converge. */
+    OGG_START_PREROLL_DURATION,
+    /** All of it: the codec has no start trim and needs the packets before. */
+    OGG_START_PREROLL_ALL,
+};
 
 typedef struct OGGStreamContext {
     unsigned page_counter;
@@ -56,12 +68,14 @@ typedef struct OGGStreamContext {
     int64_t granule_delta_mask;
     int64_t granule_key_mask;  ///< bits all clear on keyframes, 0 when no granule marks one
     int packet_granule_offset; ///< added to the end timestamp of a packet without packet_granule
+    int codec_start_trim; ///< start trim of the input headers, the encoder priming
     int eos;
     unsigned page_count; ///< number of page buffered
     OGGPage page; ///< current page
     unsigned serial_num; ///< serial number
     int64_t last_granule; ///< last packet granule
     int packet_seen; ///< true when packets have been submitted
+    int rebased; ///< the link follows another one, its timestamps restart
     int link_start_pending; ///< the next packet sets link_pts_offset
     int64_t link_pts_offset; ///< input timestamp at which the current link starts presenting
     /** End of the first packet of a later link, which the second one anchors to. */
@@ -70,6 +84,15 @@ typedef struct OGGStreamContext {
     /** End trim of the last packet, taken off the granule of the last page of the link. */
     int64_t end_trim;
     int end_trim_signalled; ///< end_trim comes from side data, not from a short duration
+    int start_pending; ///< no packet of the link is written yet
+    /** The header pages are held until the start trim of the link is written in them. */
+    int headers_held;
+    /** Expected link timestamp of the next packet before the start of the link. */
+    int64_t coded_start;
+    int64_t last_dropped_pts; ///< input link timestamp of the last dropped packet
+    int64_t start_skip; ///< samples the input decoder still skips before the start
+    int dropped_packets; ///< pre-roll packets dropped at the start of the link
+    int64_t dropped_samples; ///< duration of dropped_packets
 } OGGStreamContext;
 
 /**
@@ -81,11 +104,19 @@ struct OGGMuxerMapping {
     size_t priv_data_size;  ///< size of OGGStreamContext.priv_data
     int optional_extradata; ///< the headers can be built without extradata
     int new_links;          ///< a new link can replace the current one
+    enum OGGStartPreroll start_preroll;
+    int start_preroll_us;   ///< for OGG_START_PREROLL_DURATION
+    int max_start_trim;     ///< largest start trim set_start_trim can write
     /**
      * Build the header packets in OGGStreamContext.header, adjusting the
      * stream time base when the codec sets its own.
      */
     int (*init)(AVFormatContext *s, AVStream *st);
+    /**
+     * Write the start trim of the link into OGGStreamContext.header, and into
+     * the granules when they count it.
+     */
+    void (*set_start_trim)(AVStream *st, int64_t trim);
     /**
      * @return why a new link cannot start with this packet, NULL if it can.
      *         When the callback is NULL, the codec imposes no additional

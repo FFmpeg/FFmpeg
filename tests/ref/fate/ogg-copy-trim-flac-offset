@@ -1,0 +1,5 @@
+pos=0 serial=698810505 sequence=0 granule=0 flags=-b- segments=1 size=51
+pos=79 serial=698810505 sequence=1 granule=0 flags=--- segments=1 size=18
+pos=125 serial=698810505 sequence=2 granule=4118 flags=--- segments=47 size=11736
+pos=11935 serial=698810505 sequence=3 granule=8214 flags=--- segments=49 size=12370
+pos=24381 serial=698810505 sequence=4 granule=12310 flags=--e segments=47 size=11903

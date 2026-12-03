@@ -4,12 +4,12 @@
 #codec_id 0: flac
 #sample_rate 0: 44100
 #channel_layout_name 0: stereo
-0,          0,          0,     4096,    11736, 0xdb0073ee
-0,       4096,       4096,     4096,    12370, 0xca19a21f
-0,       8192,       8192,     4096,    11903, 0xb493bd69
-0,      12288,      12288,     4096,    11242, 0x3240cab4
-0,      16384,      16384,     4096,    11372, 0x96b59721
-0,      16384,      16384,     4096,    10645, 0x05b74a79
+0,          0,          0,     4096,     8113, 0x9acd9413
+0,       4096,       4096,     4096,     8521, 0x2070136c
+0,       8192,       8192,     4096,     8687, 0xe48f4c68
+0,      12288,      12288,     4096,    10582, 0xe2d10986
+0,      16384,      16384,     4096,    11175, 0xda5442f1
+0,      20480,      20480,     4096,     8563, 0x31a3565e
 streams.stream.0.initial_padding=0
 streams.stream.0.start_time="0.000000"
-decoded copy: 360448 bytes, decoded source: 131128 bytes
+decoded copy: 147456 bytes, decoded source: 131128 bytes

@@ -29,5 +29,7 @@ static int vorbis_init(AVFormatContext *s, AVStream *st)
 const OGGMuxerMapping ff_ogg_vorbis_muxer_mapping = {
     .codec_id  = AV_CODEC_ID_VORBIS,
     .new_links = 1,
+    /* A Vorbis start trim needs its own page layout, see Vorbis I A.2. */
+    .start_preroll = OGG_START_PREROLL_ALL,
     .init      = vorbis_init,
 };

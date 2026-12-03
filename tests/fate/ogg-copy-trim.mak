@@ -34,17 +34,24 @@ OGG_COPY_TRIM_DEPS = OGG_MUXER OGG_DEMUXER FRAMECRC_MUXER ARESAMPLE_FILTER \
                      PCM_S16LE_ENCODER PCM_S16LE_MUXER FILE_PROTOCOL PIPE_PROTOCOL
 OGG_COPY_TRIM_AV_DEPS = MOV_DEMUXER MATROSKA_MUXER MATROSKA_DEMUXER H264_PARSER $(OGG_COPY_TRIM_DEPS)
 
-# Opus cut 1.5 s after the start of the copy, more than the pre-skip can hold.
+# Opus cut 1.5 s after the start of the copy, more than the pre-skip field can hold.
 OGG_COPY_TRIM_OPUS_CUT = tests/data/fate/ogg-copy-trim-opus-cut
 FATE_OGG_COPY_TRIM-$(call ALLYES, OPUS_DECODER $(OGG_COPY_TRIM_AV_DEPS)) += fate-ogg-copy-trim-opus-cut
 fate-ogg-copy-trim-opus-cut: CMD = $(call OGG_COPY_TRIM_CUT,audiomatch/tones_opus_48000_stereo.opus,1.5,$(OGG_COPY_TRIM_OPUS_CUT))
 fate-ogg-copy-trim-opus-cut: CLEANFILES = $(addprefix $(OGG_COPY_TRIM_OPUS_CUT),.mkv $(OGG_COPY_TRIM_FILES))
 
-# Opus cut 1 s after the start of the copy, which the pre-skip can hold.
+# Opus cut 1 s after the start of the copy, which the pre-skip field can hold:
+# only the pre-roll the decoder needs is kept either way.
 OGG_COPY_TRIM_OPUS_PRESKIP = tests/data/fate/ogg-copy-trim-opus-cut-preskip
 FATE_OGG_COPY_TRIM-$(call ALLYES, OPUS_DECODER $(OGG_COPY_TRIM_AV_DEPS)) += fate-ogg-copy-trim-opus-cut-preskip
 fate-ogg-copy-trim-opus-cut-preskip: CMD = $(call OGG_COPY_TRIM_CUT,audiomatch/tones_opus_48000_stereo.opus,1.0,$(OGG_COPY_TRIM_OPUS_PRESKIP))
 fate-ogg-copy-trim-opus-cut-preskip: CLEANFILES = $(addprefix $(OGG_COPY_TRIM_OPUS_PRESKIP),.mkv $(OGG_COPY_TRIM_FILES))
+
+# The same cut keeping the 80 ms pre-roll of RFC 7845.
+OGG_COPY_TRIM_OPUS_PREROLL = tests/data/fate/ogg-copy-trim-opus-cut-preroll
+FATE_OGG_COPY_TRIM-$(call ALLYES, OPUS_DECODER $(OGG_COPY_TRIM_AV_DEPS)) += fate-ogg-copy-trim-opus-cut-preroll
+fate-ogg-copy-trim-opus-cut-preroll: CMD = $(call OGG_COPY_TRIM_CUT,audiomatch/tones_opus_48000_stereo.opus,1.0,$(OGG_COPY_TRIM_OPUS_PREROLL),-start_preroll 0.08)
+fate-ogg-copy-trim-opus-cut-preroll: CLEANFILES = $(addprefix $(OGG_COPY_TRIM_OPUS_PREROLL),.mkv $(OGG_COPY_TRIM_FILES))
 
 # Opus copied whole: only the encoder priming is trimmed.
 OGG_COPY_TRIM_OPUS_UNCUT = tests/data/fate/ogg-copy-trim-opus-uncut
@@ -193,6 +200,88 @@ fate-ogg-copy-trim-opus-duration-only: CMD = \
     $(call OGG_CHAIN_COPY_DECODE,$(TARGET_PATH)/$(OGG_COPY_TRIM_OPUS_DURATION_ONLY).ogg,$(TARGET_PATH)/$(OGG_COPY_TRIM_OPUS_DURATION_ONLY).copy.pcm) && \
     $(call OGG_CHAIN_COPY_COMPARE,$(OGG_COPY_TRIM_OPUS_DURATION_ONLY).pcm,$(OGG_COPY_TRIM_OPUS_DURATION_ONLY).copy.pcm,decoded copy)
 fate-ogg-copy-trim-opus-duration-only: CLEANFILES = $(addprefix $(OGG_COPY_TRIM_OPUS_DURATION_ONLY),$(OGG_COPY_TRIM_FILES))
+
+# The first retained Opus packet starts after a timestamp gap, with the
+# packet containing the original priming dropped.
+OGG_COPY_TRIM_OPUS_GAP = tests/data/fate/ogg-copy-trim-opus-gap
+FATE_OGG_COPY_TRIM-$(call ALLYES, SETTS_BSF OPUS_DECODER OGG_MUXER OGG_DEMUXER FILE_PROTOCOL) += fate-ogg-copy-trim-opus-gap
+fate-ogg-copy-trim-opus-gap: CMD = \
+    ffmpeg -i $(TARGET_SAMPLES)/audiomatch/tones_opus_48000_stereo.opus -map 0:a -c copy -frames:a 3 \
+           -bsf:a "setts=ts=if(eq(N\,0)\,-1440\,PTS)" \
+           -avoid_negative_ts disabled -start_preroll 0 -f ogg -y $(TARGET_PATH)/$(OGG_COPY_TRIM_OPUS_GAP).ogg && \
+    probe -show_frames -show_entries frame=pts,nb_samples:frame_tags=:stream=initial_padding,start_time \
+          -of compact $(TARGET_PATH)/$(OGG_COPY_TRIM_OPUS_GAP).ogg
+fate-ogg-copy-trim-opus-gap: CLEANFILES = $(OGG_COPY_TRIM_OPUS_GAP).ogg
+
+# Drop the packet carrying the start skip while retaining some of the
+# samples that skip covers. The second packet starts after a timestamp gap.
+OGG_COPY_TRIM_OPUS_GAP_PARTIAL = tests/data/fate/ogg-copy-trim-opus-gap-partial
+FATE_OGG_COPY_TRIM-$(call ALLYES, SETTS_BSF OPUS_DECODER $(OGG_COPY_TRIM_AV_DEPS)) += fate-ogg-copy-trim-opus-gap-partial
+fate-ogg-copy-trim-opus-gap-partial: CMD = \
+    $(call OGG_COPY_TRIM_AV,audiomatch/tones_opus_48000_stereo.opus,$(OGG_COPY_TRIM_OPUS_GAP_PARTIAL)) && \
+    ffmpeg -ss 1 -i $(TARGET_PATH)/$(OGG_COPY_TRIM_OPUS_GAP_PARTIAL).mkv -map 0:a -c copy \
+           -start_preroll 0.08 -fflags +bitexact -f ogg -y $(TARGET_PATH)/$(OGG_COPY_TRIM_OPUS_GAP_PARTIAL).cut.ogg && \
+    ffmpeg -i $(TARGET_PATH)/$(OGG_COPY_TRIM_OPUS_GAP_PARTIAL).cut.ogg -map 0:a -c copy -frames:a 12 \
+           -bsf:a "setts=ts=if(eq(N\,0)\,-6600\,648+(N-1)*960)" \
+           -avoid_negative_ts disabled -start_preroll 0 -f ogg -y $(TARGET_PATH)/$(OGG_COPY_TRIM_OPUS_GAP_PARTIAL).ogg && \
+    probe -show_frames -show_entries frame=pts,nb_samples:frame_tags=:stream=initial_padding,start_time \
+          -of compact $(TARGET_PATH)/$(OGG_COPY_TRIM_OPUS_GAP_PARTIAL).ogg
+fate-ogg-copy-trim-opus-gap-partial: CLEANFILES = $(addprefix $(OGG_COPY_TRIM_OPUS_GAP_PARTIAL),.mkv .cut.ogg .ogg)
+
+# A concat cut between two inputs: the first packet kept carries its own
+# start skip, which replaces the skip left from the dropped packets.
+OGG_COPY_TRIM_OPUS_CONCAT_SKIP = tests/data/fate/ogg-copy-trim-opus-concat-skip
+FATE_OGG_COPY_TRIM-$(call ALLYES, CONCAT_DEMUXER OPUS_DECODER $(OGG_COPY_TRIM_DEPS)) += fate-ogg-copy-trim-opus-concat-skip
+fate-ogg-copy-trim-opus-concat-skip: CMD = \
+    echo file file:$(TARGET_SAMPLES)/audiomatch/tones_opus_48000_stereo.opus > $(OGG_COPY_TRIM_OPUS_CONCAT_SKIP).txt && \
+    echo duration 3 >> $(OGG_COPY_TRIM_OPUS_CONCAT_SKIP).txt && \
+    echo file file:$(TARGET_SAMPLES)/audiomatch/tones_opus_48000_stereo.opus >> $(OGG_COPY_TRIM_OPUS_CONCAT_SKIP).txt && \
+    ffmpeg -f concat -safe 0 -copyts -itsoffset -2.1 -i $(TARGET_PATH)/$(OGG_COPY_TRIM_OPUS_CONCAT_SKIP).txt -map 0:a -c copy \
+           -avoid_negative_ts disabled -start_preroll 0 -fflags +bitexact -f ogg -y $(TARGET_PATH)/$(OGG_COPY_TRIM_OPUS_CONCAT_SKIP).ogg && \
+    probe -read_intervals "%+\#2" -show_frames -show_entries frame=pts,nb_samples:frame_tags=:stream=initial_padding,start_time \
+          -of compact $(TARGET_PATH)/$(OGG_COPY_TRIM_OPUS_CONCAT_SKIP).ogg
+fate-ogg-copy-trim-opus-concat-skip: CLEANFILES = $(addprefix $(OGG_COPY_TRIM_OPUS_CONCAT_SKIP),.txt .ogg)
+
+# Pre-roll timestamps repeated before advancing: the copy matches the one
+# of the same packets with advancing timestamps.
+OGG_COPY_TRIM_OPUS_REPEATED = tests/data/fate/ogg-copy-trim-opus-repeated
+FATE_OGG_COPY_TRIM-$(call ALLYES, SETTS_BSF OPUS_DECODER $(OGG_COPY_TRIM_DEPS)) += fate-ogg-copy-trim-opus-repeated
+fate-ogg-copy-trim-opus-repeated: CMD = \
+    ffmpeg -i $(TARGET_SAMPLES)/audiomatch/tones_opus_48000_stereo.opus -map 0:a -c copy \
+           -bsf:a "setts=ts=if(lt(N\,75)\,-72000\,PTS-71688)" \
+           -avoid_negative_ts disabled -fflags +bitexact -f ogg -y $(TARGET_PATH)/$(OGG_COPY_TRIM_OPUS_REPEATED).ogg && \
+    ffmpeg -i $(TARGET_SAMPLES)/audiomatch/tones_opus_48000_stereo.opus -map 0:a -c copy \
+           -bsf:a "setts=ts=PTS-71688" \
+           -avoid_negative_ts disabled -fflags +bitexact -f ogg -y $(TARGET_PATH)/$(OGG_COPY_TRIM_OPUS_REPEATED).control.ogg && \
+    probe -show_entries stream=initial_padding -of flat $(TARGET_PATH)/$(OGG_COPY_TRIM_OPUS_REPEATED).ogg && \
+    $(call OGG_CHAIN_COPY_COMPARE,$(OGG_COPY_TRIM_OPUS_REPEATED).control.ogg,$(OGG_COPY_TRIM_OPUS_REPEATED).ogg,copy)
+fate-ogg-copy-trim-opus-repeated: CLEANFILES = $(addprefix $(OGG_COPY_TRIM_OPUS_REPEATED),.control.ogg .ogg)
+
+# A cut 49 samples past a packet boundary, next to FLAC: the headers written
+# with the input pre-skip play those 49 samples rather than skip later ones.
+OGG_COPY_TRIM_OPUS_WRITTEN = tests/data/fate/ogg-copy-trim-opus-written-headers
+FATE_OGG_COPY_TRIM-$(call ALLYES, FLAC_DEMUXER OPUS_DECODER $(OGG_COPY_TRIM_AV_DEPS)) += fate-ogg-copy-trim-opus-written-headers
+fate-ogg-copy-trim-opus-written-headers: CMD = \
+    $(call OGG_COPY_TRIM_AV,audiomatch/tones_opus_48000_stereo.opus,$(OGG_COPY_TRIM_OPUS_WRITTEN)) && \
+    ffmpeg -ss 1 -i $(TARGET_PATH)/$(OGG_COPY_TRIM_OPUS_WRITTEN).mkv -map 0:a -c copy \
+           -start_preroll 0.08 -fflags +bitexact -f ogg -y $(TARGET_PATH)/$(OGG_COPY_TRIM_OPUS_WRITTEN).cut.ogg && \
+    ffmpeg -copyts -itsoffset -0.001021 -i $(TARGET_PATH)/$(OGG_COPY_TRIM_OPUS_WRITTEN).cut.ogg \
+           -i $(TARGET_SAMPLES)/filter/hdcd.flac -map 0:a -map 1:a -c copy -t 1 \
+           -avoid_negative_ts disabled -fflags +bitexact -f ogg -y $(TARGET_PATH)/$(OGG_COPY_TRIM_OPUS_WRITTEN).ogg && \
+    probe -select_streams a:0 -read_intervals "%+\#1" -show_frames \
+          -show_entries frame=pts,nb_samples:frame_tags=:stream=initial_padding,start_time \
+          -of compact $(TARGET_PATH)/$(OGG_COPY_TRIM_OPUS_WRITTEN).ogg
+fate-ogg-copy-trim-opus-written-headers: CLEANFILES = $(addprefix $(OGG_COPY_TRIM_OPUS_WRITTEN),.mkv .cut.ogg .ogg)
+
+# FLAC shifted by less than 1 ms keeps its exact first granule.
+OGG_COPY_TRIM_FLAC_OFFSET = tests/data/fate/ogg-copy-trim-flac-offset.ogg
+FATE_OGG_COPY_TRIM-$(call ALLYES, FLAC_DEMUXER OGG_MUXER FILE_PROTOCOL) += fate-ogg-copy-trim-flac-offset
+fate-ogg-copy-trim-flac-offset: libavformat/tests/ogg_pages$(EXESUF)
+fate-ogg-copy-trim-flac-offset: CMD = \
+    ffmpeg -i $(TARGET_SAMPLES)/filter/hdcd.flac -map 0:a -c copy -output_ts_offset 0.0005 -page_duration 1 \
+           -frames:a 3 -fflags +bitexact -f ogg -y $(TARGET_PATH)/$(OGG_COPY_TRIM_FLAC_OFFSET) && \
+    run libavformat/tests/ogg_pages$(EXESUF) $(TARGET_PATH)/$(OGG_COPY_TRIM_FLAC_OFFSET)
+fate-ogg-copy-trim-flac-offset: CLEANFILES = $(OGG_COPY_TRIM_FLAC_OFFSET)
 
 FATE_SAMPLES_FFMPEG_FFPROBE += $(FATE_OGG_COPY_TRIM-yes)
 

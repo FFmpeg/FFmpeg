@@ -49,6 +49,7 @@ typedef struct OGGContext {
     OGGPageList *page_list;
     int64_t pref_duration;      ///< preferred page duration (0 => fill all segments)
     int serial_offset;
+    int64_t start_preroll;      ///< pre-roll kept before a cut, -1 for the mapping's
     int failed; // if true all packet submission will fail.
     int ended;  ///< a new link could not be started, the packets that follow are dropped
 } OGGContext;
@@ -76,6 +77,8 @@ static const AVOption options[] = {
         OFFSET(serial_offset), AV_OPT_TYPE_INT, { .i64 = -1 }, -1, INT_MAX, PARAM },
     { "page_duration", "preferred page duration, in microseconds",
         OFFSET(pref_duration), AV_OPT_TYPE_INT64, { .i64 = 1000000 }, 0, INT64_MAX, PARAM },
+    { "start_preroll", "pre-roll kept before the start of a link cut mid-stream, -1us for what the codec needs",
+        OFFSET(start_preroll), AV_OPT_TYPE_DURATION, { .i64 = -1 }, -1, INT_MAX, PARAM },
     { NULL },
 };
 
@@ -100,6 +103,9 @@ static void ogg_write_page(AVFormatContext *s, OGGPage *page, int extra_flags)
     OGGStreamContext *oggstream = s->streams[page->stream_index]->priv_data;
     uint8_t buf[4 + 1 + 1 + 8 + 4 + 4 + 4 + 1 + 255], *ptr = buf, *crc_pos;
     const AVCRC *crc_table = av_crc_get_table(AV_CRC_32_IEEE);
+    /* Header pages held past ogg_write_header() are still marked as such. */
+    enum AVIODataMarkerType marker = ffiocontext(s->pb)->current_type;
+    int mark_header = page->header && marker != AVIO_DATA_MARKER_HEADER;
     uint32_t crc;
 
     bytestream_put_le32(&ptr, MKTAG('O', 'g', 'g', 'S'));
@@ -117,8 +123,13 @@ static void ogg_write_page(AVFormatContext *s, OGGPage *page, int extra_flags)
     crc = av_crc(crc_table, crc, page->data, page->size);
     bytestream_put_be32(&crc_pos, crc);
 
+    if (mark_header)
+        avio_write_marker(s->pb, AV_NOPTS_VALUE, AVIO_DATA_MARKER_HEADER);
     avio_write(s->pb, buf, ptr - buf);
     avio_write(s->pb, page->data, page->size);
+    if (mark_header)
+        avio_write_marker(s->pb, AV_NOPTS_VALUE,
+                          marker == AVIO_DATA_MARKER_TRAILER ? marker : AVIO_DATA_MARKER_UNKNOWN);
     avio_write_marker(s->pb, AV_NOPTS_VALUE, AVIO_DATA_MARKER_FLUSH_POINT);
     oggstream->page_count--;
 }
@@ -153,6 +164,7 @@ static int ogg_reset_cur_page(OGGStreamContext *oggstream)
 {
     oggstream->page.granule = -1;
     oggstream->page.flags = 0;
+    oggstream->page.header = 0;
     oggstream->page.segments_count = 0;
     oggstream->page.size = 0;
     return 0;
@@ -181,7 +193,8 @@ static int ogg_buffer_page(AVFormatContext *s, OGGStreamContext *oggstream)
     while (*p) {
         if ((*p)->page.stream_index == l->page.stream_index)
             earlier_pages--;
-        else if (!earlier_pages && ogg_compare_granule(s, &(*p)->page, &l->page))
+        else if (!earlier_pages && !(*p)->page.header &&
+                 ogg_compare_granule(s, &(*p)->page, &l->page))
             break;
         p = &(*p)->next;
     }
@@ -230,6 +243,7 @@ static int ogg_buffer_data(AVFormatContext *s, AVStream *st,
 
         if (i && !page->segments_count)
             page->flags |= 1; // continued packet
+        page->header |= header;
 
         memset(page->segments+page->segments_count, 255, segments - 1);
         page->segments_count += segments - 1;
@@ -364,7 +378,13 @@ static void ogg_write_pages(AVFormatContext *s, int flush)
     for (p = ogg->page_list; p; ) {
         OGGStreamContext *oggstream =
             s->streams[p->page.stream_index]->priv_data;
-        if (oggstream->page_count < 2 && !flush)
+        /* Data pages are queued behind header pages, see ogg_buffer_page(). */
+        if (oggstream->headers_held && flush != 1)
+            break;
+        /* The last data page of a stream waits for EOS. A page still
+         * being filled is later than any page already in the queue. */
+        if (oggstream->page_count < 2 && !oggstream->page.segments_count &&
+            !flush && !p->page.header)
             break;
         ogg_write_page(s, &p->page,
                        flush == 1 && oggstream->page_count == 1 ? 4 : 0); // eos
@@ -460,6 +480,12 @@ static int ogg_init(AVFormatContext *s)
         oggstream->mapping = mapping;
         oggstream->link_anchor = AV_NOPTS_VALUE;
         oggstream->next_link_pts = AV_NOPTS_VALUE;
+        oggstream->coded_start   = AV_NOPTS_VALUE;
+        oggstream->start_pending = st->codecpar->codec_type == AVMEDIA_TYPE_AUDIO;
+        /* Held headers stop the pages of all streams, the start trim is
+         * only written into those of a single stream. */
+        oggstream->headers_held  = oggstream->start_pending && mapping->set_start_trim &&
+                                   s->nb_streams == 1;
         if (mapping->priv_data_size) {
             oggstream->priv_data = av_mallocz(mapping->priv_data_size);
             if (!oggstream->priv_data)
@@ -506,6 +532,7 @@ static int ogg_write_header(AVFormatContext *s)
                     return ret;
             }
         }
+        oggstream->page.header = 1;
         ret = ogg_buffer_page(s, oggstream);
         if (ret < 0)
             return ret;
@@ -540,7 +567,7 @@ static int ogg_skip_new_link(AVFormatContext *s, const uint8_t *new_extradata,
 
 static int ogg_check_new_link(AVFormatContext *s, AVPacket *pkt)
 {
-    int ret = 0;
+    int ret = 0, replaced, rebased;
     const char *refused;
     size_t metadata_size, extradata_size;
     OGGContext *oggcontext = s->priv_data;
@@ -576,8 +603,12 @@ static int ogg_check_new_link(AVFormatContext *s, AVPacket *pkt)
         (refused = oggstream->mapping->new_link_refused(st, pkt, new_extradata, extradata_size)))
         return ogg_skip_new_link(s, new_extradata, refused);
 
-    ret = ogg_write_trailer(s);
-    if (ret < 0)
+    /* A link of which nothing is written yet is replaced, keeping its timing. */
+    replaced  = oggstream->headers_held && oggstream->start_pending;
+    rebased   = replaced ? oggstream->rebased : 1;
+    if (replaced)
+        ogg_free_pages(s);
+    else if ((ret = ogg_write_trailer(s)) < 0)
         goto end;
 
     if (side_metadata) {
@@ -603,7 +634,8 @@ static int ogg_check_new_link(AVFormatContext *s, AVPacket *pkt)
         goto end;
 
     /* Each link restarts its timestamps, the input packets do not. */
-    oggstream->link_start_pending = par->codec_type == AVMEDIA_TYPE_AUDIO;
+    oggstream->rebased            = rebased;
+    oggstream->link_start_pending = rebased && par->codec_type == AVMEDIA_TYPE_AUDIO;
 
     ret = ogg_write_header(s);
 
@@ -632,14 +664,6 @@ static int64_t ogg_packet_end_trim(const AVPacket *pkt)
     const uint8_t *skip = av_packet_get_side_data(pkt, AV_PKT_DATA_SKIP_SAMPLES, &size);
 
     return skip && size >= 10 ? AV_RL32(skip + 4) : 0;
-}
-
-/**
- * Input timestamp at which a link starting with pkt starts presenting.
- */
-static int64_t ogg_link_start(const AVPacket *pkt)
-{
-    return pkt->pts + ogg_packet_start_trim(pkt);
 }
 
 /**
@@ -672,6 +696,27 @@ static int ogg_buffer_packet(AVFormatContext *s, AVStream *st,
 }
 
 /**
+ * Write the start trim of a link into its held header packets and
+ * identification header page.
+ */
+static void ogg_set_start_trim(AVFormatContext *s, AVStream *st, int64_t trim)
+{
+    OGGContext *ogg = s->priv_data;
+    OGGStreamContext *oggstream = st->priv_data;
+
+    oggstream->mapping->set_start_trim(st, trim);
+    /* The identification header starts the first page of the link. */
+    for (OGGPageList *p = ogg->page_list; p; p = p->next)
+        if (p->page.stream_index == st->index && (p->page.flags & 2)) {
+            memcpy(p->page.data, oggstream->header[0],
+                   FFMIN(oggstream->header_len[0], p->page.size));
+            break;
+        }
+    if (s->flags & AVFMT_FLAG_BITEXACT && ogg->serial_offset < 0)
+        ogg_set_serial(s, st);
+}
+
+/**
  * Largest error of timestamps rounded by the input: Matroska rounds them to
  * the millisecond.
  */
@@ -680,13 +725,163 @@ static int64_t ogg_timestamp_rounding(const AVStream *st)
     return av_rescale_q(1, (AVRational){ 1, 1000 }, st->time_base);
 }
 
+/**
+ * Samples the input decoder skips at the start of pkt, the first packet of a
+ * link: its start skip, or else the pre-skip of the input headers.
+ */
+static int64_t ogg_decoder_start_skip(const OGGStreamContext *oggstream,
+                                      const AVPacket *pkt)
+{
+    int64_t skip = ogg_packet_start_trim(pkt);
+
+    return skip ? skip : oggstream->codec_start_trim;
+}
+
+/**
+ * Samples of pre-roll the decoder needs to converge, in the stream time base.
+ */
+static int64_t ogg_start_preroll(const AVFormatContext *s, const AVStream *st)
+{
+    const OGGContext *ogg = s->priv_data;
+    const OGGStreamContext *oggstream = st->priv_data;
+    const OGGMuxerMapping *mapping = oggstream->mapping;
+
+    if (mapping->start_preroll != OGG_START_PREROLL_DURATION)
+        return 0;
+    return av_rescale_q(ogg->start_preroll >= 0 ? ogg->start_preroll : mapping->start_preroll_us,
+                        AV_TIME_BASE_Q, st->time_base);
+}
+
+/**
+ * Link timestamp of the first coded sample of pkt, a packet before the start
+ * of the link, and the samples the input decoder skips from there on.
+ */
+static int64_t ogg_preroll_packet_start(const AVStream *st, const AVPacket *pkt,
+                                        int64_t link_pts)
+{
+    OGGStreamContext *oggstream = st->priv_data;
+    int64_t skip = ogg_packet_start_trim(pkt);
+
+    if (oggstream->coded_start == AV_NOPTS_VALUE) {
+        oggstream->start_skip = ogg_decoder_start_skip(oggstream, pkt);
+        /* Matroska rounds the timestamp, the pre-skip is exact. */
+        if (oggstream->mapping->set_start_trim &&
+            FFABS(link_pts + oggstream->start_skip) < ogg_timestamp_rounding(st))
+            return -oggstream->start_skip;
+        return link_pts;
+    }
+    /* The decoder replaces the skip left with a new one. */
+    if (skip)
+        oggstream->start_skip = skip;
+    /* Duplicate Opus timestamps do not undo the progress made by the
+     * dropped packet. A distinct timestamp can still mark a real gap. */
+    if ((oggstream->mapping->packet_samples && link_pts == oggstream->last_dropped_pts) ||
+        FFABS(link_pts - oggstream->coded_start) <= ogg_timestamp_rounding(st))
+        return oggstream->coded_start;
+    return link_pts;
+}
+
+/**
+ * Write the start trim of a link, and report what its headers cannot
+ * signal.
+ *
+ * @param trim samples to skip before the start of the presentation
+ * @return the start trim written
+ */
+static int64_t ogg_write_start_trim(AVFormatContext *s, AVStream *st, int64_t trim)
+{
+    OGGStreamContext *oggstream = st->priv_data;
+    const OGGMuxerMapping *mapping = oggstream->mapping;
+    const char *codec = avcodec_get_name(st->codecpar->codec_id);
+    int64_t converge = ogg_start_preroll(s, st);
+    int64_t written;
+
+    if (!mapping->set_start_trim)
+        written = 0;
+    else if (!oggstream->headers_held)
+        written = oggstream->codec_start_trim;
+    else
+        written = FFMIN(trim, mapping->max_start_trim);
+
+    if (oggstream->dropped_packets)
+        av_log(s, AV_LOG_VERBOSE, "Stream %d: dropped %d %s pre-roll packets "
+               "(%"PRId64" samples) before the start\n", st->index,
+               oggstream->dropped_packets, codec, oggstream->dropped_samples);
+    if (trim > written)
+        av_log(s, AV_LOG_WARNING, "Stream %d: %"PRId64" samples before the start "
+               "cannot be trimmed in %s and are played\n", st->index,
+               trim - written, codec);
+    else if (trim < written)
+        av_log(s, AV_LOG_WARNING, "Stream %d: the headers were written before "
+               "the first packet, they skip %"PRId64" presented samples\n",
+               st->index, written - trim);
+    else if (trim < converge &&
+             (trim != oggstream->codec_start_trim || oggstream->dropped_packets))
+        av_log(s, AV_LOG_WARNING, "Stream %d: the link starts mid-stream with "
+               "%"PRId64" samples of pre-roll, less than the %"PRId64" %s needs to "
+               "converge\n", st->index, trim, converge, codec);
+
+    if (mapping->set_start_trim && oggstream->headers_held)
+        ogg_set_start_trim(s, st, written);
+    return written;
+}
+
+/**
+ * Handle a packet of a link of which no packet is written yet. Packets
+ * presenting no sample are dropped once the pre-roll kept covers what the
+ * decoder needs; the first packet kept sets the start trim.
+ *
+ * @return 1 when pkt is to be written, 0 when it was dropped
+ */
+static int ogg_start_link(AVFormatContext *s, AVStream *st,
+                          const AVPacket *pkt, int64_t link_pts)
+{
+    OGGStreamContext *oggstream = st->priv_data;
+    const OGGMuxerMapping *mapping = oggstream->mapping;
+    /* Encoder priming is kept whole. */
+    int64_t preroll = FFMAX(ogg_start_preroll(s, st), oggstream->codec_start_trim);
+    int64_t max_trim = oggstream->headers_held ? mapping->max_start_trim
+                                               : oggstream->codec_start_trim;
+    int64_t coded, trim, next_trim, written;
+
+    if (mapping->start_preroll == OGG_START_PREROLL_ALL) {
+        oggstream->start_pending = 0;
+        return 1;
+    }
+    coded     = ogg_preroll_packet_start(st, pkt, link_pts);
+    trim      = FFMAX(oggstream->start_skip, -coded);
+    next_trim = FFMAX(oggstream->start_skip - pkt->duration, -(coded + pkt->duration));
+
+    /* A packet of unknown duration may hold presented samples. Written
+     * headers keep their trim, which must not skip presented samples. */
+    if (pkt->duration > 0 && trim >= pkt->duration &&
+        (next_trim >= preroll ||
+         (mapping->set_start_trim && trim > max_trim &&
+          (oggstream->headers_held || next_trim >= max_trim)))) {
+        oggstream->dropped_packets++;
+        oggstream->dropped_samples += pkt->duration;
+        oggstream->start_skip       = FFMAX(oggstream->start_skip - pkt->duration, 0);
+        oggstream->coded_start      = coded + pkt->duration;
+        oggstream->last_dropped_pts = link_pts;
+        return 0;
+    }
+
+    oggstream->start_pending = 0;
+    written = ogg_write_start_trim(s, st, trim);
+    /* What the start trim cannot skip is presented from the start. */
+    coded = FFMAX(coded, coded + trim - written);
+    oggstream->link_pts_offset = pkt->pts - coded;
+
+    return 1;
+}
+
 static int ogg_write_packet_internal(AVFormatContext *s, AVPacket *pkt)
 {
     AVStream *st = s->streams[pkt->stream_index];
     OGGContext *oggcontext = s->priv_data;
     OGGStreamContext *oggstream = st->priv_data;
     int64_t link_pts, end_trim = ogg_packet_end_trim(pkt);
-    int ret, new_link = 0, end_trim_signalled = 1;
+    int ret, new_link = 0, starting, end_trim_signalled = 1;
 
     if (oggcontext->failed)
         return AVERROR_INVALIDDATA;
@@ -712,14 +907,21 @@ static int ogg_write_packet_internal(AVFormatContext *s, AVPacket *pkt)
         if (samples >= 0)
             pkt->duration = samples;
     }
+    starting = oggstream->start_pending || oggstream->link_start_pending;
 
     if (oggstream->link_start_pending) {
-        oggstream->link_pts_offset    = ogg_link_start(pkt);
+        oggstream->link_pts_offset    = pkt->pts + ogg_decoder_start_skip(oggstream, pkt);
         oggstream->link_start_pending = 0;
         new_link = 1;
     }
-
     link_pts = pkt->pts - oggstream->link_pts_offset;
+
+    if (oggstream->start_pending) {
+        ret = ogg_start_link(s, st, pkt, link_pts);
+        if (ret <= 0)
+            return ret;
+        link_pts = pkt->pts - oggstream->link_pts_offset;
+    }
     /* The first packet of a later link may carry the timestamps of the
      * previous link. */
     if (oggstream->link_anchor != AV_NOPTS_VALUE) {
@@ -748,6 +950,14 @@ static int ogg_write_packet_internal(AVFormatContext *s, AVPacket *pkt)
                    st->index, oggstream->end_trim);
         oggstream->end_trim = av_clip64(end_trim, 0, pkt->duration);
         oggstream->end_trim_signalled = end_trim_signalled;
+        /* An end trim can put this packet wholly before the presentation. */
+        if (oggstream->last_granule - oggstream->end_trim > oggstream->packet_granule_offset ||
+            pkt->duration <= 0)
+            oggstream->headers_held = 0;
+        if (!starting && ogg_packet_start_trim(pkt))
+            av_log(s, AV_LOG_WARNING, "Stream %d: %"PRId64" samples skipped "
+                   "inside the link cannot be signalled and are played\n",
+                   st->index, ogg_packet_start_trim(pkt));
     }
     if (new_link && pkt->duration > 0)
         oggstream->link_anchor = link_pts + pkt->duration;
@@ -770,19 +980,21 @@ static void ogg_apply_end_trim(AVFormatContext *s, AVStream *st)
     OGGContext *ogg = s->priv_data;
     OGGStreamContext *oggstream = st->priv_data;
     OGGPage *last = oggstream->page.granule == oggstream->last_granule ? &oggstream->page : NULL;
+    int64_t end_trim = oggstream->end_trim;
 
-    if (!oggstream->end_trim)
+    oggstream->end_trim = 0;
+    if (!end_trim)
         return;
     for (OGGPageList *p = ogg->page_list; p && !last; p = p->next)
         if (p->page.stream_index == st->index && p->page.granule == oggstream->last_granule)
             last = &p->page;
-    if (last)
-        last->granule -= oggstream->end_trim;
-    else
+    if (last) {
+        last->granule -= end_trim;
+    } else {
         av_log(s, AV_LOG_WARNING, "Stream %d: the last page was flushed before "
                "the end of the link, its end trim of %"PRId64" samples is played\n",
-               st->index, oggstream->end_trim);
-    oggstream->end_trim = 0;
+               st->index, end_trim);
+    }
 }
 
 static int ogg_write_packet(AVFormatContext *s, AVPacket *pkt)
@@ -794,6 +1006,8 @@ static int ogg_write_packet(AVFormatContext *s, AVPacket *pkt)
 
     for (i = 0; i < s->nb_streams; i++) {
         OGGStreamContext *oggstream = s->streams[i]->priv_data;
+        /* A flush writes the headers, whatever the start trim. */
+        oggstream->headers_held = 0;
         if (oggstream->page.segments_count &&
             (ret = ogg_buffer_page(s, oggstream)) < 0)
             return ret;
@@ -803,15 +1017,34 @@ static int ogg_write_packet(AVFormatContext *s, AVPacket *pkt)
     return 1;
 }
 
+/**
+ * A link ending inside its pre-roll presents nothing: its headers, still
+ * held, skip all samples up to its trimmed EOS granule.
+ */
+static void ogg_end_preroll_link(AVFormatContext *s, AVStream *st)
+{
+    OGGStreamContext *oggstream = st->priv_data;
+
+    int64_t end_granule = oggstream->last_granule - oggstream->end_trim;
+
+    if (!oggstream->headers_held || oggstream->start_pending ||
+        end_granule >= oggstream->packet_granule_offset)
+        return;
+    ogg_set_start_trim(s, st, end_granule);
+}
+
 static int ogg_write_trailer(AVFormatContext *s)
 {
     int i, ret;
 
     /* flush current page if needed */
     for (i = 0; i < s->nb_streams; i++) {
-        OGGStreamContext *oggstream = s->streams[i]->priv_data;
+        AVStream *st = s->streams[i];
+        OGGStreamContext *oggstream = st->priv_data;
 
-        ogg_apply_end_trim(s, s->streams[i]);
+        ogg_end_preroll_link(s, st);
+        ogg_apply_end_trim(s, st);
+
         if (oggstream->page.segments_count &&
             (ret = ogg_buffer_page(s, oggstream)) < 0)
             return ret;
