@@ -486,6 +486,8 @@ FATE_TSRC2 = testsrc2=s=$(or $(2),64x48):r=5:d=$(or $(3),0.4),scale=flags=accura
 FATE_TARGET_WORD = $(word $(1),$(subst -, ,$(@)))
 # native-endian name of a pix_fmt written with le, for filters that only take native formats
 FATE_NE = $(patsubst %le,%,$(1))
+# $(call FATE_TSRC2_T,pix_fmt): ten 48x32 frames, for temporal filters
+FATE_TSRC2_T = testsrc2=s=48x32:r=10:d=1,scale=flags=accurate_rnd+bitexact,format=$(1)
 
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT MORPHO) += $(addprefix fate-filter-morpho-, gradient-gray16le tophat-gray tophat-gray16le blackhat-gray erode-gbrap open-planes)
 fate-filter-morpho-%: FMT = $(call FATE_TARGET_WORD,5)
@@ -537,6 +539,13 @@ FATE_EDGE_FILTERS-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT SCHARR) += fate-f
 FATE_FILTER-yes += $(FATE_EDGE_FILTERS-yes)
 $(FATE_EDGE_FILTERS-yes): FMT = $(call FATE_TARGET_WORD,4)
 $(FATE_EDGE_FILTERS-yes): CMD = framecrc -lavfi "$(call FATE_TSRC2,$(call FATE_NE,$(FMT))),$(call FATE_TARGET_WORD,3)=planes=15:scale=2:delta=10,scale" -pix_fmt $(FMT)
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT AMPLIFY) += $(addprefix fate-filter-amplify-, lim-yuv420p lim16-yuv420p16le lim-gbrap r1-yuv444p10le)
+fate-filter-amplify-%: FMT = $(call FATE_TARGET_WORD,5)
+fate-filter-amplify-%: SRC = $(call FATE_TSRC2_T,$(call FATE_NE,$(FMT)))
+fate-filter-amplify-lim-%:   CMD = framecrc -lavfi "$(SRC),amplify=radius=2:factor=3:threshold=20:tolerance=2:low=10:high=20,scale" -pix_fmt $(FMT)
+fate-filter-amplify-lim16-%: CMD = framecrc -lavfi "$(SRC),amplify=radius=2:factor=3:threshold=5120:tolerance=512:low=2560:high=5120,scale" -pix_fmt $(FMT)
+fate-filter-amplify-r1-%:    CMD = framecrc -lavfi "$(SRC),amplify=radius=1:factor=4:threshold=60:planes=1,scale" -pix_fmt $(FMT)
 
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FPS DECIMATE) += fate-filter-decimate
 fate-filter-decimate: CMD = framecrc -lavfi testsrc2=r=24:d=10,fps=60,decimate=5,decimate=4,decimate=3 -pix_fmt yuv420p
