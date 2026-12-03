@@ -3876,6 +3876,16 @@ ffmpeg -i INPUT -af atrim=end_sample=1000
 
 @end itemize
 
+The read-only AVOption @option{duration_end_pts} reports the exclusive
+cutoff established by @option{duration}, in samples. It returns
+@code{AV_NOPTS_VALUE} until a representable duration cutoff is established.
+
+@subsection Commands
+
+The @option{end_pts} command replaces the timestamp end boundary, including
+one initialized with @option{end}. Other end constraints, such as
+@option{duration}, continue to apply.
+
 @section axcorrelate
 Calculate normalized windowed cross-correlation between two input audio streams.
 
@@ -25284,6 +25294,16 @@ ffmpeg -i INPUT -vf trim=duration=1
 @end example
 
 @end itemize
+
+The read-only AVOption @option{duration_end_pts} reports the exclusive
+cutoff established by @option{duration}, in input-link ticks. It returns
+@code{AV_NOPTS_VALUE} until a representable duration cutoff is established.
+
+@subsection Commands
+
+The @option{end_pts} command replaces the timestamp end boundary, including
+one initialized with @option{end}. Other end constraints, such as
+@option{duration}, continue to apply.
 
 @section unpremultiply
 Apply alpha unpremultiply effect to input video stream using first plane
