@@ -195,15 +195,15 @@ static int vk_prores_end_frame(AVCodecContext *avctx)
     };
 
     /* The decoder permutes the quantization matrices to match the layout
-     * expected by its IDCT (transposed on x86), undo it here. */
+     * expected by its IDCT (pre-permuted on x86), undo it here. */
     {
         uint8_t *qmat_luma   = metadata->mapped_mem + pp->qmat_off;
         uint8_t *qmat_chroma = qmat_luma + sizeof(pr->qmat_luma);
         const uint8_t *perm  = pr->prodsp.idct_permutation;
 
         for (i = 0; i < 64; i++) {
-            qmat_luma  [perm[i]] = pr->qmat_luma  [i];
-            qmat_chroma[perm[i]] = pr->qmat_chroma[i];
+            qmat_luma  [i] = pr->qmat_luma  [perm[i]];
+            qmat_chroma[i] = pr->qmat_chroma[perm[i]];
         }
     }
 
