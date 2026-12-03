@@ -12,5 +12,5 @@
 0,       4096,       4096,     1024,      399, 0xa8668fda
 streams.stream.0.initial_padding=0
 streams.stream.0.start_time="0.000000"
-decoded copy: 3091968 bytes, decoded source: 2052 bytes
-end of the decoded copy: different
+decoded copy: 3082020 bytes, decoded source: 2052 bytes
+end of the decoded copy: same

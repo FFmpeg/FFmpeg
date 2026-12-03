@@ -3461,13 +3461,17 @@ The packet carrying it and the ones that follow are dropped, and their writes
 still return success.
 New extradata on the first packet is ignored.
 
-Opus granules count the coded samples of the packets.
+Opus and Vorbis granules count the coded samples of the packets.
 A gap between the timestamps of two packets of a link is therefore closed.
 A packet timestamp within 1 ms of that count can be taken as rounding.
 Such a timestamp follows the count, which can absorb a small
 @option{-output_ts_offset}.
 Samples trimmed in the middle of a link cannot be signalled, they are played.
 The muxer warns about those that side data trims.
+A last packet whose duration is more than 1 ms shorter than its coded samples
+trims the end of the link.
+A smaller difference is taken as rounding: an exact end trim needs discard
+padding side data.
 
 @table @option
 @item -page_duration @var{duration}

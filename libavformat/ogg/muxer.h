@@ -144,6 +144,10 @@ struct OGGMuxerMapping {
      *         value when it cannot be read
      */
     int (*packet_samples)(AVStream *st, const AVPacket *pkt);
+    /**
+     * Free what init allocated in OGGStreamContext.priv_data.
+     */
+    void (*deinit)(AVStream *st);
 };
 
 /**

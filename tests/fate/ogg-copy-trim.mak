@@ -139,7 +139,7 @@ fate-ogg-copy-trim-vorbis-cut-last: CLEANFILES = $(addprefix $(OGG_COPY_TRIM_VOR
 # The first Vorbis link through Matroska: the primer has PTS zero, and
 # the first presented packet starts later.
 OGG_COPY_TRIM_VORBIS_OFFSET = tests/data/fate/ogg-copy-trim-vorbis-offset
-FATE_OGG_COPY_TRIM-$(call ALLYES, MATROSKA_MUXER MATROSKA_DEMUXER VORBIS_PARSER VORBIS_DECODER $(OGG_COPY_TRIM_DEPS)) += fate-ogg-copy-trim-vorbis-offset
+FATE_OGG_COPY_TRIM-$(call ALLYES, MATROSKA_MUXER MATROSKA_DEMUXER VORBIS_DECODER $(OGG_COPY_TRIM_DEPS)) += fate-ogg-copy-trim-vorbis-offset
 fate-ogg-copy-trim-vorbis-offset: CMD = \
     ffmpeg -i $(TARGET_SAMPLES)/ogg-vorbis/chained-meta.ogg -c copy -frames:a 3 -fflags +bitexact -f matroska -y $(TARGET_PATH)/$(OGG_COPY_TRIM_VORBIS_OFFSET).mkv && \
     $(call OGG_COPY_TRIM,$(TARGET_PATH)/$(OGG_COPY_TRIM_VORBIS_OFFSET).mkv,,$(OGG_COPY_TRIM_VORBIS_OFFSET)) && \

@@ -95,6 +95,8 @@ static void ogg_cleanup_stream(AVStream *st)
 
     for (int i = 0; i < 3; i++)
         av_freep(&oggstream->header[i]);
+    if (oggstream->priv_data && oggstream->mapping->deinit)
+        oggstream->mapping->deinit(st);
     av_freep(&oggstream->priv_data);
 }
 
@@ -892,7 +894,7 @@ static int ogg_write_packet_internal(AVFormatContext *s, AVPacket *pkt)
     OGGContext *oggcontext = s->priv_data;
     OGGStreamContext *oggstream = st->priv_data;
     int64_t link_pts, end_trim = ogg_packet_end_trim(pkt);
-    int ret, new_link = 0, starting, end_trim_signalled = 1;
+    int ret, new_link = 0, starting, end_trim_signalled = 1, samples = -1;
 
     if (oggcontext->failed)
         return AVERROR_INVALIDDATA;
@@ -914,7 +916,7 @@ static int ogg_write_packet_internal(AVFormatContext *s, AVPacket *pkt)
     }
 
     if (oggstream->mapping->packet_samples) {
-        int samples = oggstream->mapping->packet_samples(st, pkt);
+        samples = oggstream->mapping->packet_samples(st, pkt);
         /* Without explicit end padding, a duration shorter than the coded
          * samples by more than its rounding ends the presentation early,
          * as MP4 does. Start skip on the same packet is independent. */
@@ -956,7 +958,7 @@ static int ogg_write_packet_internal(AVFormatContext *s, AVPacket *pkt)
      * the timestamps agree with them within their rounding, and always when
      * the durations are read from the packets. */
     if (oggstream->next_link_pts != AV_NOPTS_VALUE &&
-        (oggstream->mapping->packet_samples ||
+        (samples >= 0 ||
          FFABS(link_pts - oggstream->next_link_pts) <= ogg_timestamp_rounding(st)))
         link_pts = oggstream->next_link_pts;
 
