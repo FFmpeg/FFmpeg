@@ -86,6 +86,9 @@ Allow seeking to non-keyframes on demuxer level when supported.
 @item preroll
 Move the target of a seek back by the audio pre-roll, for a caller that
 decodes. The seek can then land on an earlier video keyframe.
+In MP4 and MOV, it also lands on an earlier video key sample when the
+recovery point of the one before the target comes after it, as with intra
+refresh, for the codecs whose parser tracks recovery points.
 @end table
 
 @item seek2any @var{integer} (@emph{input})

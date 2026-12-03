@@ -2,6 +2,12 @@ The last version increases of all libraries were on 2026-06-23.
 
 API changes, most recent first:
 
+2026-12-xx - xxxxxxxxxx - lavf 63.21.102 - avformat.h
+  With AVSEEK_FLAG_PREROLL set, a seek in MP4/MOV may land on an earlier
+  video key sample when the one before the target is a recovery point whose
+  codec parser reports a full picture only after the target, so that the
+  first full picture is presented by the target.
+
 2026-11-xx - xxxxxxxxxx - lavu 61.21.102 - hwcontext_amf.h
   AMF frames can be mapped to D3D11 frames with av_hwframe_map().
 
