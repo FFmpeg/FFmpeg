@@ -4,13 +4,9 @@
 #codec_id 0: vorbis
 #sample_rate 0: 44100
 #channel_layout_name 0: 5.1
-0,       -576,       -576,      576,      294, 0xd5816a89, S=1, Strings Metadata,       28, 0x60960600
-0,          0,          0,     1024,      314, 0x05f271fd
-0,       1024,       1024,     1024,      368, 0xbc588efa
-0,       2048,       2048,     1024,      400, 0x3dc39616
-0,       3072,       3072,     1024,      395, 0xc72d9723
-0,       4096,       4096,     1024,      399, 0xa8668fda
+0,      -1024,      -1024,     1024,       11, 0x1ae104b1, S=1, Strings Metadata,       28, 0x60960600
+0,          0,          0,     1024,       10, 0x150003d9, S=1, Skip Samples,       10, 0x017d0040
 streams.stream.0.initial_padding=0
 streams.stream.0.start_time="0.000000"
-decoded copy: 3082020 bytes, decoded source: 2052 bytes
+decoded copy: 2340 bytes, decoded source: 2052 bytes
 end of the decoded copy: same

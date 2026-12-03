@@ -8,4 +8,4 @@ flags=-b-
 flags=--e
 copy headers: same
 cut headers: different
-decoded copy: different
+decoded copy: same

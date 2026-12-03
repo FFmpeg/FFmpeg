@@ -50,8 +50,11 @@ enum OGGStartPreroll {
     OGG_START_PREROLL_NONE,
     /** OGGMuxerMapping.start_preroll_us, for the decoder to converge. */
     OGG_START_PREROLL_DURATION,
-    /** All of it: the codec has no start trim and needs the packets before. */
-    OGG_START_PREROLL_ALL,
+    /**
+     * The last packet before the start: the decoder outputs nothing for its
+     * first packet, and the granule of the first page trims the next one.
+     */
+    OGG_START_PREROLL_PRIMER,
 };
 
 typedef struct OGGStreamContext {
@@ -91,7 +94,11 @@ typedef struct OGGStreamContext {
     int64_t coded_start;
     int64_t last_dropped_pts; ///< input link timestamp of the last dropped packet
     int64_t start_skip; ///< samples the input decoder still skips before the start
-    int64_t opus_start_offset; ///< positive start offset until a second packet arrives
+    int64_t start_offset; ///< positive start offset until a second packet arrives
+    AVPacket *primer; ///< packet before the start of an OGG_START_PREROLL_PRIMER link
+    /** Start trim in the granule of the open first page, ended by the next packet. */
+    int64_t start_page_trim;
+    int start_primer_segments; ///< primer laces at the start of the open page
     int dropped_packets; ///< pre-roll packets dropped at the start of the link
     int64_t dropped_samples; ///< duration of dropped_packets
 } OGGStreamContext;

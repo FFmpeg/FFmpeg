@@ -3521,7 +3521,13 @@ They then play the samples their pre-skip cannot skip, never skipping
 samples after the start.
 Only Opus keeps a pre-roll of a set duration, of at most the 65535 samples its
 pre-skip can hold.
-Vorbis keeps all of it, which is played.
+Vorbis keeps the last packet before the start, on which its decoder primes,
+and trims the start in the granule of the first audio page.
+A link ending on that page, a primer and first packet too large for one page,
+or a flush before the first presented packet play the samples before the start
+instead, with a warning.
+The granule only trims samples before timestamp zero: a start skip reaching
+past it is played from there, with a warning.
 Other codecs drop it and play the part of the first packet before the start.
 
 @end table

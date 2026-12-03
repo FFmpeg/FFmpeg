@@ -200,6 +200,20 @@ fate-ogg-copy-trim-vorbis-primer-flush: CMD = \
     run libavformat/tests/ogg_pages$(EXESUF) $(TARGET_PATH)/$(OGG_COPY_TRIM_PRIMER_FLUSH)-0.ogg
 fate-ogg-copy-trim-vorbis-primer-flush: CLEANFILES = $(OGG_COPY_TRIM_PRIMER_FLUSH)-0.ogg
 
+# Timestamps repeated across the start: the copy matches the one of the same
+# packets with advancing timestamps.
+OGG_COPY_TRIM_VORBIS_REPEATED = tests/data/fate/ogg-copy-trim-vorbis-repeated
+FATE_OGG_COPY_TRIM-$(call ALLYES, SETTS_BSF $(OGG_COPY_TRIM_DEPS)) += fate-ogg-copy-trim-vorbis-repeated
+fate-ogg-copy-trim-vorbis-repeated: CMD = \
+    ffmpeg -i $(TARGET_SAMPLES)/vorbis/6.ogg -map 0:a -c copy \
+           -bsf:a "setts=ts=if(lt(N\,20)\,-3128\,PTS-3000)" \
+           -avoid_negative_ts disabled -fflags +bitexact -f ogg -y $(TARGET_PATH)/$(OGG_COPY_TRIM_VORBIS_REPEATED).ogg && \
+    ffmpeg -i $(TARGET_SAMPLES)/vorbis/6.ogg -map 0:a -c copy \
+           -bsf:a "setts=ts=PTS-3000" \
+           -avoid_negative_ts disabled -fflags +bitexact -f ogg -y $(TARGET_PATH)/$(OGG_COPY_TRIM_VORBIS_REPEATED).control.ogg && \
+    $(call OGG_CHAIN_COPY_COMPARE,$(OGG_COPY_TRIM_VORBIS_REPEATED).control.ogg,$(OGG_COPY_TRIM_VORBIS_REPEATED).ogg,copy)
+fate-ogg-copy-trim-vorbis-repeated: CLEANFILES = $(addprefix $(OGG_COPY_TRIM_VORBIS_REPEATED),.control.ogg .ogg)
+
 # Vorbis whose MP4 edit list starts after the first second of samples.
 OGG_COPY_TRIM_VORBIS_EDIT = tests/data/fate/ogg-copy-trim-vorbis-edit-list
 FATE_OGG_COPY_TRIM-$(call ALLYES, MOV_DEMUXER VORBIS_DECODER $(OGG_COPY_TRIM_DEPS)) += fate-ogg-copy-trim-vorbis-edit-list
