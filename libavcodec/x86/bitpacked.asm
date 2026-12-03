@@ -59,7 +59,7 @@ SECTION .text
 ; Form four big-endian 16-bit windows per five input bytes. Multiplication by
 ; 1, 4, 16 and 64 aligns all four samples for a common six-bit right shift.
 INIT_XMM ssse3
-cglobal bitpacked_unpack_yuv422p10, 5, 5, 6, src, y, u, v, w
+cglobal bitpacked_unpack_yuv422p10, 5, 5, 5, src, y, u, v, w
     movsxdifnidn wq, wd
     lea            yq, [yq+2*wq]
     add            uq, wq
@@ -67,7 +67,7 @@ cglobal bitpacked_unpack_yuv422p10, 5, 5, 6, src, y, u, v, w
     neg            wq
 
     mova           m4, [unpack_shuf]
-    mova           m5, [unpack_mult]
+    mova           m3, [unpack_mult]
 
 .loop:
     movu           m0, [srcq]
@@ -76,8 +76,8 @@ cglobal bitpacked_unpack_yuv422p10, 5, 5, 6, src, y, u, v, w
 
     pshufb         m0, m4
     pshufb         m1, m4
-    pmullw         m0, m5
-    pmullw         m1, m5
+    pmullw         m0, m3
+    pmullw         m1, m3
     psrlw          m0, 6
     psrlw          m1, 6
 
@@ -102,8 +102,8 @@ cglobal bitpacked_unpack_yuv422p10, 5, 5, 6, src, y, u, v, w
 
     pshufb         m0, m4
     pshufb         m1, m5
-    pmullw         m0, m6
-    pmullw         m1, m6
+    pmullw         m0, m3
+    pmullw         m1, m3
     psrlw          m0, 6
     psrlw          m1, 6
 
@@ -122,10 +122,10 @@ cglobal bitpacked_unpack_yuv422p10, 5, 5, 6, src, y, u, v, w
 %endmacro
 
 INIT_YMM avx2
-cglobal bitpacked_unpack_yuv422p10, 5, 5, 7, src, y, u, v, w
+cglobal bitpacked_unpack_yuv422p10, 5, 5, 6, src, y, u, v, w
     mova           m4, [unpack_shuf]
     mova           m5, [unpack_shuf_avx2]
-    VBROADCASTI128 m6, [unpack_mult]
+    VBROADCASTI128 m3, [unpack_mult]
 
     sub            wd, 16
     jl             .tail
@@ -143,8 +143,8 @@ cglobal bitpacked_unpack_yuv422p10, 5, 5, 7, src, y, u, v, w
 
     pshufb        xm0, xm4
     pshufb        xm1, xm4
-    pmullw        xm0, xm6
-    pmullw        xm1, xm6
+    pmullw        xm0, xm3
+    pmullw        xm1, xm3
     psrlw         xm0, 6
     psrlw         xm1, 6
 
