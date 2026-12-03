@@ -1,0 +1,12 @@
+ffc8fe11d654e4b09676e7623c9ba175 *tests/data/fate/mov-mp4-h264-intra-refresh-seek.mp4
+547895 tests/data/fate/mov-mp4-h264-intra-refresh-seek.mp4
+#tb 0: 1/25
+#media_type 0: video
+#codec_id 0: rawvideo
+#dimensions 0: 320x240
+#sar 0: 0/1
+0,         33,         33,        1,   115200, 0xee02e02d
+0,         36,         36,        1,   115200, 0xd2b2f951
+0,         37,         37,        1,   115200, 0x26b7fa89
+0,         38,         38,        1,   115200, 0x93fa0031
+0,         39,         39,        1,   115200, 0xde98de0d

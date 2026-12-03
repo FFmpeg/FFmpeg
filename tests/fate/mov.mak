@@ -263,6 +263,35 @@ fate-mov-opus-timescale1000-trim: CMD = framecrc -i $(TARGET_SAMPLES)/mov/opus-t
 fate-mov-opus-timescale32000-trim: CMD = framecrc -i $(TARGET_SAMPLES)/mov/opus-timescale32000-trim.mp4 -c copy
 fate-mov-ima-timescale1000-full: CMD = framecrc -i $(TARGET_SAMPLES)/mov/ima-timescale1000-full.mov -c copy
 
+# Seek with the pre-roll in H.264 with intra refresh: the key sample before
+# the target is a recovery point, the pictures decoded from it are whole 21
+# reference pictures later, after the target. A seek that lands on the
+# recovery point before it starts the output at the target.
+FATE_MOV_FFMPEG_SAMPLES-$(call REMUX, MP4 MOV, H264_DEMUXER H264_PARSER H264_DECODER EXTRACT_EXTRADATA_BSF RAWVIDEO_ENCODER) \
+                          += fate-mov-mp4-h264-intra-refresh-seek
+fate-mov-mp4-h264-intra-refresh-seek: CMD = transcode h264 $(TARGET_SAMPLES)/h264/intra_refresh.h264 mp4 "-c copy" "-frames:v 5" "" "" "-seek_flags preroll -ss 4.5"
+
+# The same seek with a recovery point SEI over 4096 bytes.
+FATE_MOV_SEI_USER_DATA := 0123456789abcdef
+$(foreach n,1 2 3 4 5 6 7 8,$(eval FATE_MOV_SEI_USER_DATA := $(FATE_MOV_SEI_USER_DATA)$(FATE_MOV_SEI_USER_DATA)))
+FATE_MOV_FFMPEG_SAMPLES-$(call REMUX, MP4 MOV, H264_DEMUXER H264_PARSER H264_DECODER EXTRACT_EXTRADATA_BSF H264_METADATA_BSF RAWVIDEO_ENCODER) \
+                          += fate-mov-mp4-h264-intra-refresh-seek-large-sei
+fate-mov-mp4-h264-intra-refresh-seek-large-sei: CMD = transcode h264 $(TARGET_SAMPLES)/h264/intra_refresh.h264 mp4 "-c copy -bsf:v h264_metadata=sei_user_data=dc45e9bde2d19e43dc45e9bde2d19e43+$(FATE_MOV_SEI_USER_DATA)" "-frames:v 2" "" "" "-seek_flags preroll -ss 4.5"
+
+# The same seek with two copies of the video track, to check that the second
+# track lands on the same key sample as the first one.
+FATE_MOV_FFMPEG_FFPROBE_SAMPLES-$(call REMUX, MP4 MOV, H264_DEMUXER H264_PARSER H264_DECODER EXTRACT_EXTRADATA_BSF RAWVIDEO_ENCODER) \
+                          += fate-mov-mp4-h264-intra-refresh-seek-two-tracks
+fate-mov-mp4-h264-intra-refresh-seek-two-tracks: CMD = transcode h264 $(TARGET_SAMPLES)/h264/intra_refresh.h264 mp4 "-map 0:v -map 0:v -c copy" "-map 0:v:1 -frames:v 2" "-seek_flags preroll -read_intervals 4.5%+\#4 -show_entries packet=stream_index,pts,flags -print_format compact" "" "-seek_flags preroll -ss 4.5"
+
+# Seek with the pre-roll in VVC with gradual decoding refresh: the GDR key
+# sample before the target recovers 51 pictures later, after the target. A
+# seek that lands on the GDR picture before it starts the output at the
+# target.
+FATE_MOV_FFMPEG_SAMPLES-$(call REMUX, MP4 MOV, VVC_DEMUXER VVC_PARSER VVC_DECODER SETTS_BSF SCALE_FILTER RAWVIDEO_ENCODER) \
+                          += fate-mov-mp4-vvc-gdr-seek
+fate-mov-mp4-vvc-gdr-seek: CMD = transcode vvc $(TARGET_SAMPLES)/vvc-conformance/GDR_B_2.bit mp4 "-c copy -bsf:v setts=ts=N/30/TB -video_track_timescale 30" "-pix_fmt yuv420p10le -vf scale -frames:v 2" "" "" "-seek_flags preroll -ss 3.3"
+
 FATE_MOV_FFMPEG_FFPROBE_SAMPLES-$(call REMUX, MP4 MOV, OGG_DEMUXER VORBIS_DECODER) \
                           += fate-mov-mp4-chapters
 fate-mov-mp4-chapters: CMD = transcode ogg $(TARGET_SAMPLES)/vorbis/vorbis_chapter_extension_demo.ogg mp4 "-c copy" "-c copy -t 0.1" "-show_chapters"
