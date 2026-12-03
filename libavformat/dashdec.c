@@ -2616,10 +2616,9 @@ static int dash_read_seek(AVFormatContext *s, int stream_index, int64_t timestam
 {
     int ret = 0, i;
     DASHContext *c = s->priv_data;
-    int64_t seek_pos_msec = av_rescale_rnd(timestamp, 1000,
-                                           s->streams[stream_index]->time_base.den,
-                                           flags & AVSEEK_FLAG_BACKWARD ?
-                                           AV_ROUND_DOWN : AV_ROUND_UP);
+    int64_t seek_pos_msec = av_rescale_q_rnd(timestamp, s->streams[stream_index]->time_base,
+                                             (AVRational){ 1, 1000 }, flags & AVSEEK_FLAG_BACKWARD ?
+                                             AV_ROUND_DOWN : AV_ROUND_UP);
     if ((flags & AVSEEK_FLAG_BYTE) || c->is_live)
         return AVERROR(ENOSYS);
 
