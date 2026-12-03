@@ -45,18 +45,10 @@ ALIGN 32
 unpack_shuf_avx2:
     db 1,0, 2,1, 3,2, 4,3, 6,5, 7,6, 8,7, 9,8
     db 5,4, 6,5, 7,6, 8,7, 10,9, 11,10, 12,11, 13,12
-u_shuf_ymm:
-    db 0,1, 8,9, -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1
-    db 0,1, 8,9, -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1
-v_shuf_ymm:
-    db 4,5, 12,13, -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1
-    db 4,5, 12,13, -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1
 
 unpack_shuf: db 1,0, 2,1, 3,2, 4,3, 6,5, 7,6, 8,7, 9,8
 unpack_mult: dw 1,4,16,64, 1,4,16,64
-y_shuf:      db 2,3, 6,7, 10,11, 14,15, -1,-1,-1,-1,-1,-1,-1,-1
-u_shuf:      db 0,1, 8,9, -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1
-v_shuf:      db 4,5, 12,13, -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1
+shuf:        db 2,3, 6,7, 10,11, 14,15, 0,1, 8,9, 4,5, 12,13,
 
 SECTION .text
 
@@ -66,7 +58,7 @@ SECTION .text
 ; Form four big-endian 16-bit windows per five input bytes. Multiplication by
 ; 1, 4, 16 and 64 aligns all four samples for a common six-bit right shift.
 INIT_XMM ssse3
-cglobal bitpacked_unpack_yuv422p10, 5, 5, 8, src, y, u, v, w
+cglobal bitpacked_unpack_yuv422p10, 5, 5, 6, src, y, u, v, w
     movsxdifnidn wq, wd
     lea            yq, [yq+2*wq]
     add            uq, wq
@@ -75,8 +67,7 @@ cglobal bitpacked_unpack_yuv422p10, 5, 5, 8, src, y, u, v, w
 
     mova           m4, [unpack_shuf]
     mova           m5, [unpack_mult]
-    mova           m6, [y_shuf]
-    mova           m7, [u_shuf]
+    mova           m3, [shuf]
 
 .loop:
     movq           m0, [srcq]
@@ -91,24 +82,14 @@ cglobal bitpacked_unpack_yuv422p10, 5, 5, 8, src, y, u, v, w
     psrlw          m0, 6
     psrlw          m1, 6
 
-    mova           m2, m0
-    mova           m3, m1
-    pshufb         m2, m6
-    pshufb         m3, m6
-    punpcklqdq     m2, m3
+    pshufb         m0, m3
+    pshufb         m1, m3
+    punpcklqdq     m2, m0, m1
     movu           [yq+2*wq], m2
 
-    mova           m2, m0
-    mova           m3, m1
-    pshufb         m2, m7
-    pshufb         m3, m7
-    punpckldq      m2, m3
-    movq           [uq+wq], m2
-
-    pshufb         m0, [v_shuf]
-    pshufb         m1, [v_shuf]
-    punpckldq      m0, m1
-    movq           [vq+wq], m0
+    punpckhdq      m0, m1
+    movq      [uq+wq], m0
+    movhps    [vq+wq], m0
 
     add            srcq, 20
     add            wq, 8
@@ -133,22 +114,15 @@ cglobal bitpacked_unpack_yuv422p10, 5, 5, 8, src, y, u, v, w
     psrlw          m0, 6
     psrlw          m1, 6
 
-    pshufb         m2, m0, m7
-    pshufb         m3, m1, m7
-    punpcklqdq     m2, m3
+    pshufb         m0, m3
+    pshufb         m1, m3
+    punpcklqdq     m2, m0, m1
     movu           [yq], m2
 
-    pshufb         m2, m0, [u_shuf_ymm]
-    pshufb         m3, m1, [u_shuf_ymm]
-    punpckldq      m2, m3
-    vpermq         m2, m2, 0xd8
-    movu           [uq], xm2
-
-    pshufb         m2, m0, [v_shuf_ymm]
-    pshufb         m3, m1, [v_shuf_ymm]
-    punpckldq      m2, m3
-    vpermq         m2, m2, 0xd8
-    movu           [vq], xm2
+    punpckhdq      m0, m1
+    vpermq         m0, m0, q3120
+    movu         [uq], xm0
+    vextracti128 [vq], m0, 1
 
     add            srcq, 40
     add            yq, 32
@@ -157,11 +131,11 @@ cglobal bitpacked_unpack_yuv422p10, 5, 5, 8, src, y, u, v, w
 %endmacro
 
 INIT_YMM avx2
-cglobal bitpacked_unpack_yuv422p10, 5, 5, 8, src, y, u, v, w
+cglobal bitpacked_unpack_yuv422p10, 5, 5, 7, src, y, u, v, w
     mova           m4, [unpack_shuf_avx2]
     VBROADCASTI128 m5, [unpack_shuf]
     VBROADCASTI128 m6, [unpack_mult]
-    VBROADCASTI128 m7, [y_shuf]
+    VBROADCASTI128 m3, [shuf]
 
     sub            wd, 16
     jl             .tail
@@ -183,23 +157,14 @@ cglobal bitpacked_unpack_yuv422p10, 5, 5, 8, src, y, u, v, w
     pmullw         m0, m6
     psrlw          m0, 6
 
-    pshufb         m1, m0, m7
-    vextracti128   xm2, m1, 1
-    punpcklqdq     xm1, xm2
-    movu           [yq], xm1
+    pshufb         m0, m3
+    vextracti128  xm1, m0, 1
+    punpcklqdq    xm2, xm0, xm1
+    movu         [yq], xm2
 
-    VBROADCASTI128 m3, [u_shuf]
-    pshufb         m1, m0, m3
-    vextracti128   xm2, m1, 1
-    punpckldq      xm1, xm2
-    movq           [uq], xm1
-
-    VBROADCASTI128 m3, [v_shuf]
-    pshufb         m1, m0, m3
-    vextracti128   xm2, m1, 1
-    punpckldq      xm1, xm2
-    movq           [vq], xm1
-
+    punpckhdq     xm0, xm1
+    movq         [uq], xm0
+    movhps       [vq], xm0
 .ret:
     RET
 %endif
