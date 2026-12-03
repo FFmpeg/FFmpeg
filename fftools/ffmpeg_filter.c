@@ -102,6 +102,9 @@ typedef struct InputFilterPriv {
 
     InputFilterOptions  opts;
 
+    AVFilterContext     *trim_filter;
+    Timestamp            trim_end;
+
     // used to hold submitted input
     AVFrame            *frame;
 
@@ -1659,7 +1662,7 @@ retry:
     return 0;
 }
 
-static int insert_trim(void *logctx, int64_t start_time, int64_t duration,
+static int insert_trim(void *logctx, int64_t start_time, int64_t duration, int force,
                        AVFilterContext **last_filter, int *pad_idx,
                        const char *filter_name)
 {
@@ -1670,7 +1673,7 @@ static int insert_trim(void *logctx, int64_t start_time, int64_t duration,
     const char *name = (type == AVMEDIA_TYPE_VIDEO) ? "trim" : "atrim";
     int ret = 0;
 
-    if (duration == INT64_MAX && start_time == AV_NOPTS_VALUE)
+    if (duration == INT64_MAX && start_time == AV_NOPTS_VALUE && !force)
         return 0;
 
     trim = avfilter_get_by_name(name);
@@ -1684,7 +1687,9 @@ static int insert_trim(void *logctx, int64_t start_time, int64_t duration,
     if (!ctx)
         return AVERROR(ENOMEM);
 
-    if (duration != INT64_MAX) {
+    // The CLI owns these limits, including after a graph rebuild.
+    ret = av_opt_set_int(ctx, "disable_commands", 1, AV_OPT_SEARCH_CHILDREN);
+    if (ret >= 0 && duration != INT64_MAX) {
         ret = av_opt_set_int(ctx, "durationi", duration,
                                 AV_OPT_SEARCH_CHILDREN);
     }
@@ -1708,6 +1713,29 @@ static int insert_trim(void *logctx, int64_t start_time, int64_t duration,
     *last_filter = ctx;
     *pad_idx     = 0;
     return 0;
+}
+
+static int insert_input_trim(FilterGraph *fg, InputFilterPriv *ifp,
+                             AVFilterContext **last_filter, int *pad_idx,
+                             const char *name)
+{
+    const int restore_end = ifp->trim_end.tb.num != 0;
+    const int64_t duration = restore_end ? INT64_MAX : ifp->opts.trim_end_us;
+    int ret;
+
+    ret = insert_trim(fg, ifp->opts.trim_start_us, duration, restore_end,
+                      last_filter, pad_idx, name);
+    if (ret >= 0 && (restore_end || duration != INT64_MAX))
+        ifp->trim_filter = *last_filter;
+    return ret;
+}
+
+static AVRational input_trim_time_base(const AVFilterContext *filter)
+{
+    const AVFilterLink *link = filter->inputs[0];
+
+    return link->type == AVMEDIA_TYPE_AUDIO ?
+           (AVRational){ 1, link->sample_rate } : link->time_base;
 }
 
 static int insert_filter(AVFilterContext **last_filter, int *pad_idx,
@@ -1855,7 +1883,7 @@ static int configure_output_video_filter(FilterGraphPriv *fgp, AVFilterGraph *gr
     }
 
     snprintf(name, sizeof(name), "trim_out_%s", ofilter->output_name);
-    ret = insert_trim(fgp, ofp->trim_start_us, ofp->trim_duration_us,
+    ret = insert_trim(fgp, ofp->trim_start_us, ofp->trim_duration_us, 0,
                       &last_filter, &pad_idx, name);
     if (ret < 0)
         return ret;
@@ -1934,7 +1962,7 @@ static int configure_output_audio_filter(FilterGraphPriv *fgp, AVFilterGraph *gr
         AUTO_INSERT_FILTER("-apad", "apad", ofilter->apad);
 
     snprintf(name, sizeof(name), "trim for output %s", ofilter->output_name);
-    ret = insert_trim(fgp, ofp->trim_start_us, ofp->trim_duration_us,
+    ret = insert_trim(fgp, ofp->trim_start_us, ofp->trim_duration_us, 0,
                       &last_filter, &pad_idx, name);
     if (ret < 0)
         goto fail;
@@ -2074,8 +2102,7 @@ static int configure_input_video_filter(FilterGraph *fg, AVFilterGraph *graph,
     }
 
     snprintf(name, sizeof(name), "trim_in_%s", ifp->opts.name);
-    ret = insert_trim(fg, ifp->opts.trim_start_us, ifp->opts.trim_end_us,
-                      &last_filter, &pad_idx, name);
+    ret = insert_input_trim(fg, ifp, &last_filter, &pad_idx, name);
     if (ret < 0)
         return ret;
 
@@ -2128,8 +2155,7 @@ static int configure_input_audio_filter(FilterGraph *fg, AVFilterGraph *graph,
     last_filter = ifilter->filter;
 
     snprintf(name, sizeof(name), "trim for input stream %s", ifp->opts.name);
-    ret = insert_trim(fg, ifp->opts.trim_start_us, ifp->opts.trim_end_us,
-                      &last_filter, &pad_idx, name);
+    ret = insert_input_trim(fg, ifp, &last_filter, &pad_idx, name);
     if (ret < 0)
         return ret;
 
@@ -2153,8 +2179,10 @@ static void cleanup_filtergraph(FilterGraph *fg, FilterGraphThread *fgt)
 {
     for (int i = 0; i < fg->nb_outputs; i++)
         fg->outputs[i]->filter = NULL;
-    for (int i = 0; i < fg->nb_inputs; i++)
+    for (int i = 0; i < fg->nb_inputs; i++) {
         fg->inputs[i]->filter = NULL;
+        ifp_from_ifilter(fg->inputs[i])->trim_filter = NULL;
+    }
     avfilter_graph_free(&fgt->graph);
 }
 
@@ -2192,6 +2220,21 @@ static int configure_filtergraph(FilterGraph *fg, FilterGraphThread *fgt)
     int ret = AVERROR_BUG, i, simple = filtergraph_is_simple(fg);
     int have_input_eof = 0;
     const char *graph_desc = fg->graph_desc;
+
+    // Save the cutoff chosen by the previous graph before freeing it.
+    for (int i = 0; i < fg->nb_inputs; i++) {
+        InputFilterPriv *ifp = ifp_from_ifilter(fg->inputs[i]);
+        int64_t end;
+
+        if (!ifp->trim_filter || ifp->trim_end.tb.num)
+            continue;
+        ret = av_opt_get_int(ifp->trim_filter, "duration_end_pts",
+                             AV_OPT_SEARCH_CHILDREN, &end);
+        if (ret < 0)
+            return ret;
+        if (end != AV_NOPTS_VALUE)
+            ifp->trim_end = (Timestamp){ end, input_trim_time_base(ifp->trim_filter) };
+    }
 
     cleanup_filtergraph(fg, fgt);
     fgt->graph = avfilter_graph_alloc();
@@ -2267,6 +2310,28 @@ static int configure_filtergraph(FilterGraph *fg, FilterGraphThread *fgt)
         avfilter_graph_set_auto_convert(fgt->graph, AVFILTER_AUTO_CONVERT_NONE);
     if ((ret = avfilter_graph_config(fgt->graph, NULL)) < 0)
         goto fail;
+
+    // Auto-conversion can change the sample rate at the trim input.
+    for (int i = 0; i < fg->nb_inputs; i++) {
+        InputFilterPriv *ifp = ifp_from_ifilter(fg->inputs[i]);
+        int64_t end;
+
+        if (!ifp->trim_end.tb.num)
+            continue;
+
+        end = av_rescale_q_rnd(ifp->trim_end.ts, ifp->trim_end.tb,
+                               input_trim_time_base(ifp->trim_filter), AV_ROUND_UP);
+        if (end == AV_NOPTS_VALUE) {
+            // An out-of-range positive end is beyond all valid timestamps.
+            if (ifp->trim_end.ts > 0)
+                continue;
+            end = INT64_MIN + 1;
+        }
+
+        ret = av_opt_set_int(ifp->trim_filter, "end_pts", end, AV_OPT_SEARCH_CHILDREN);
+        if (ret < 0)
+            goto fail;
+    }
 
     fgp->is_meta = graph_is_meta(fgt->graph);
 

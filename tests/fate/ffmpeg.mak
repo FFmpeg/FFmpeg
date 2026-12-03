@@ -588,3 +588,11 @@ fate-ffmpeg-mjpeg-422-slice fate-ffmpeg-mjpeg-444-slice: CMD = framecrc -cpuflag
 # Padding in an empty bottom pass must not affect denoising of the next frame.
 FATE_FFMPEG-$(call ALLYES, TESTSRC2_FILTER FORMAT_FILTER NOISE_FILTER LAVFI_INDEV WRAPPED_AVFRAME_DECODER MJPEG_ENCODER FRAMECRC_MUXER PIPE_PROTOCOL) += fate-ffmpeg-mjpeg-empty-pass
 fate-ffmpeg-mjpeg-empty-pass: CMD = framecrc -cpuflags 0 -f lavfi -i "testsrc2=s=352x120,format=yuvj422p,noise=alls=100:allf=t+u" -flags +bitexact -dct fastint -idct simple -threads 1 -c:v mjpeg -huffman default -q:v 6 -mbd rd -noise_reduction 2000 -frames:v 2
+
+# Preserve an exclusive sub-microsecond cutoff after filtergraph reinit.
+FATE_FFMPEG-$(call FILTERFRAMECRC, TESTSRC2 SCALE SETTB SETPTS TRIM, LAVFI_INDEV WRAPPED_AVFRAME_DECODER) += fate-ffmpeg-input-t-reinit
+fate-ffmpeg-input-t-reinit: CMD = framecrc -copyts -t 0.2 -f lavfi -i "testsrc2=s=64x64:r=10:d=1,scale=eval=frame:w=if(lt(n\,2)\,64\,32):h=-2:flags=neighbor+bitexact,settb=1/1000000000,setpts=PTS+600" -sws_flags neighbor+bitexact -enc_time_base filter -fps_mode passthrough
+
+# An auto-inserted resampler can change the sample rate before input trim.
+FATE_FFMPEG-$(call FILTERFRAMECRC, SINE AFORMAT ARESAMPLE ATRIM, LAVFI_INDEV PCM_S16$(if $(filter yes,$(HAVE_BIGENDIAN)),BE,LE)_DECODER) += fate-ffmpeg-input-t-reinit-aresample
+fate-ffmpeg-input-t-reinit-aresample: CMD = framecrc -auto_conversion_filters -copyts -t 0.6 -f lavfi -i "sine=f=0:r=8000:d=1:samples_per_frame=800" -af aformat=sample_rates=16000 -reinit_opts:a "pts=200000|force_reinit=1"
