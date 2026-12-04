@@ -4972,11 +4972,11 @@ static void mov_fix_index(MOVContext *mov, AVStream *st)
 
             // Only start incrementing DTS in frame_duration amounts, when we encounter a frame in edit list.
             if (edit_list_start_encountered > 0) {
-                edit_list_dts_counter = edit_list_dts_counter + frame_duration;
+                edit_list_dts_counter = av_sat_add64(edit_list_dts_counter, frame_duration);
             }
 
             // Break when found first key frame after edit entry completion
-            if ((curr_cts + frame_duration >= (edit_list_duration + edit_list_media_time)) &&
+            if ((av_sat_add64(curr_cts, frame_duration) >= (edit_list_duration + edit_list_media_time)) &&
                 ((flags & AVINDEX_KEYFRAME) || ((st->codecpar->codec_type == AVMEDIA_TYPE_AUDIO)))) {
                 if (msc->ctts_count) {
                     // If we have CTTS and this is the first keyframe after edit elist,
