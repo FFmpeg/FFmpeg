@@ -84,7 +84,7 @@ static int aarch64_setup_linear(const SwsAArch64UOpImplParams *p,
 
     /**
      * Copy non-zero coefficients, packed in sequential order, offset first.
-     * The same order must be followed in asmgen_op_linear().
+     * The same order must be followed in asmgen_uop_linear().
      */
     int i_coeff = 0;
     LOOP_MASK(p, i) {
