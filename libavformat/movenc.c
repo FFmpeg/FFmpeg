@@ -9731,6 +9731,15 @@ static int mov_init(AVFormatContext *s)
             if (ret)
                 return ret;
         } else if (mov->encryption_scheme == MOV_ENC_CENC_AES_CBC) {
+            if ((track->par->codec_type != AVMEDIA_TYPE_AUDIO &&
+                 track->par->codec_type != AVMEDIA_TYPE_VIDEO) ||
+                track->par->codec_id == AV_CODEC_ID_AC3 ||
+                track->par->codec_id == AV_CODEC_ID_EAC3) {
+                av_log(s, AV_LOG_ERROR, "CBCS encryption is unsupported for %s tracks\n",
+                       avcodec_get_name(track->par->codec_id));
+                return AVERROR(ENOSYS);
+            }
+
             ret = ff_mov_cenc_init(&track->cenc, mov->encryption_scheme_str, mov->encryption_key, mov->encryption_iv,
                 1, track->par->codec_id, s->flags & AVFMT_FLAG_BITEXACT, s);
             if (ret)
