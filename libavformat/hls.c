@@ -868,7 +868,8 @@ static int is_native_http(AVIOContext *pb)
 }
 
 static int open_url_keepalive(AVFormatContext *s, AVIOContext **pb,
-                              const char *url, AVDictionary **options)
+                              const char *url, AVDictionary **options,
+                              int *can_reopen)
 {
 #if !CONFIG_HTTP_PROTOCOL
     return AVERROR_PROTOCOL_NOT_FOUND;
@@ -877,7 +878,7 @@ static int open_url_keepalive(AVFormatContext *s, AVIOContext **pb,
     URLContext *uc = ffio_geturlcontext(*pb);
     av_assert0(uc);
     (*pb)->eof_reached = 0;
-    ret = ff_http_do_new_request2(uc, url, options, NULL);
+    ret = ff_http_do_new_request2(uc, url, options, can_reopen);
     if (ret < 0) {
         ff_format_io_close(s, pb);
     }
@@ -937,8 +938,9 @@ static int open_url(AVFormatContext *s, AVIOContext **pb, const char *url,
     av_dict_copy(&tmp, opts2, 0);
 
     if (av_strstart(url, "http", NULL) && is_http && c->http_persistent && is_native_http(*pb)) {
-        ret = open_url_keepalive(c->ctx, pb, url, &tmp);
-        if (ret == AVERROR_EXIT) {
+        int can_reopen = 1;
+        ret = open_url_keepalive(c->ctx, pb, url, &tmp, &can_reopen);
+        if (ret == AVERROR_EXIT || (ret < 0 && !can_reopen)) {
             av_dict_free(&tmp);
             return ret;
         } else if (ret < 0) {
@@ -1049,9 +1051,10 @@ static int parse_playlist(HLSContext *c, const char *url,
     int finished = 0;
 
     if (is_http && !in && c->http_persistent && c->playlist_pb) {
+        int can_reopen = 1;
         in = c->playlist_pb;
-        ret = open_url_keepalive(c->ctx, &c->playlist_pb, url, NULL);
-        if (ret == AVERROR_EXIT) {
+        ret = open_url_keepalive(c->ctx, &c->playlist_pb, url, NULL, &can_reopen);
+        if (ret == AVERROR_EXIT || (ret < 0 && !can_reopen)) {
             return ret;
         } else if (ret < 0) {
             if (ret != AVERROR_EOF)
