@@ -50,7 +50,7 @@ static_assert(alignof_impl           == alignof(SwsOpImpl),            "SwsOpImp
 static const struct {
     void (*func)(void);
     SwsAArch64UOpImplParams params;
-} ops_entries[] = {
+} uops_entries[] = {
 #define ENTRY(fname, ...) { .func = fname, .params = __VA_ARGS__ },
 #include "uops_entries.c"
 #undef ENTRY
@@ -59,9 +59,9 @@ static const struct {
 /* Look up the exported function pointer for the given parameters. */
 static SwsFuncPtr aarch64_lookup(const SwsAArch64UOpImplParams *p)
 {
-    for (int i = 0; i < FF_ARRAY_ELEMS(ops_entries); i++)
-        if (!memcmp(p, &ops_entries[i].params, sizeof(SwsAArch64UOpImplParams)))
-            return ops_entries[i].func;
+    for (int i = 0; i < FF_ARRAY_ELEMS(uops_entries); i++)
+        if (!memcmp(p, &uops_entries[i].params, sizeof(SwsAArch64UOpImplParams)))
+            return uops_entries[i].func;
     return NULL;
 }
 

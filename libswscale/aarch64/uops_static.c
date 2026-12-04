@@ -119,7 +119,7 @@ typedef struct SwsAArch64UOpEntry {
     SwsAArch64UOpImplParams params;
 } SwsAArch64UOpEntry;
 
-static const SwsAArch64UOpEntry ops_entries[] = {
+static const SwsAArch64UOpEntry uops_entries[] = {
 #define ENTRY(fname, ...) { .name = #fname, .params = __VA_ARGS__ },
 #include "uops_entries.c"
 #undef ENTRY
@@ -680,7 +680,7 @@ static int asmgen(void)
     asmgen_process_cps(&s, SWS_COMP_ELEMS(4));
 
     /* Generate all functions from uops_entries.c using rasm. */
-    const SwsAArch64UOpEntry *entries = ops_entries;
+    const SwsAArch64UOpEntry *entries = uops_entries;
     while (entries->name) {
         asmgen_uop_cps(&s, entries++);
         if (rctx->error) {
