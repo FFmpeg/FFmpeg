@@ -2035,7 +2035,9 @@ restart:
             v->first_read_seq_no = v->cur_seq_no;
     }
 
-    if (c->http_multiple == -1) {
+    /* AES-128 segments are not opened ahead of time in automatic mode, so
+     * the HTTP version of their replies does not decide whether it is on. */
+    if (c->http_multiple == -1 && seg->key_type != KEY_AES_128) {
         uint8_t *http_version_opt = NULL;
         int r = av_opt_get(v->input, "http_version", AV_OPT_SEARCH_CHILDREN, &http_version_opt);
         if (r >= 0) {
