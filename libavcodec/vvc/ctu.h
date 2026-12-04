@@ -188,7 +188,7 @@ typedef struct TransformUnit {
     uint8_t nb_tbs;
     TransformBlock tbs[VVC_MAX_SAMPLE_ARRAYS];
 
-    struct TransformUnit *next;                         ///< RefStruct reference
+    struct TransformUnit *next;
 } TransformUnit;
 
 typedef enum PredMode {
@@ -332,8 +332,8 @@ typedef struct CodingUnit {
     int apply_lfnst_flag[VVC_MAX_SAMPLE_ARRAYS];    ///< ApplyLfnstFlag[]
 
     struct {
-        TransformUnit *head;                        ///< RefStruct reference
-        TransformUnit *tail;                        ///< RefStruct reference
+        TransformUnit *head;
+        TransformUnit *tail;
     } tus;
 
     int8_t qp[4];                                   ///< QpY, Qp′Cb, Qp′Cr, Qp′CbCr
@@ -342,8 +342,31 @@ typedef struct CodingUnit {
 
     PredictionUnit pu;
 
-    struct CodingUnit *next;                        ///< RefStruct reference
+    struct CodingUnit *next;
 } CodingUnit;
+
+#define VVC_CTU_PAGE_ENTRIES 16
+
+typedef struct VVCUnitPage {
+    struct VVCUnitPage *next;                    ///< RefStruct reference
+    unsigned used;
+} VVCUnitPage;
+
+typedef struct VVCCodingUnitPage {
+    VVCUnitPage header;
+    CodingUnit entries[VVC_CTU_PAGE_ENTRIES];
+} VVCCodingUnitPage;
+
+typedef struct VVCTransformUnitPage {
+    VVCUnitPage header;
+    TransformUnit entries[VVC_CTU_PAGE_ENTRIES];
+} VVCTransformUnitPage;
+
+typedef struct VVCCTUUnits {
+    CodingUnit *head;
+    VVCUnitPage *cu_pages;
+    VVCUnitPage *tu_pages;
+} VVCCTUUnits;
 
 typedef struct CTU {
     int max_y[2][VVC_MAX_REF_ENTRIES];
@@ -411,6 +434,7 @@ typedef struct VVCLocalContext {
 
         int mts_dc_only;                        ///< MtsDcOnly
         int mts_zero_out_sig_coeff_flag;        ///< MtsZeroOutSigCoeffFlag;
+        VVCCTUUnits *units;
     } parse;
 
     struct {
@@ -519,7 +543,7 @@ int ff_vvc_coding_tree_unit(VVCLocalContext *lc, int ctu_idx, int rs, int rx, in
 //utils
 void ff_vvc_set_neighbour_available(VVCLocalContext *lc, int x0, int y0, int w, int h);
 void ff_vvc_decode_neighbour(VVCLocalContext *lc, int x_ctb, int y_ctb, int rx, int ry, int rs);
-void ff_vvc_ctu_free_cus(CodingUnit **cus);
+void ff_vvc_ctu_free_units(VVCCTUUnits *units);
 int ff_vvc_get_qPy(const VVCFrameContext *fc, int xc, int yc);
 void ff_vvc_ep_init_stat_coeff(EntryPoint *ep, int bit_depth, int persistent_rice_adaptation_enabled_flag);
 void ff_vvc_channel_range(int *start, int *end, VVCTreeType tree_type, uint8_t chroma_format_idc);

@@ -194,7 +194,7 @@ typedef struct VVCFrameContext {
 
         int                 *coeffs;
         struct CTU          *ctus;
-        struct CodingUnit  **cus;
+        struct VVCCTUUnits *units;
 
         uint8_t *ibc_vir_buf[VVC_MAX_SAMPLE_ARRAYS];    ///< IbcVirBuf[]
 

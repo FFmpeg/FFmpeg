@@ -683,7 +683,7 @@ void ff_vvc_deblock_bs(VVCLocalContext *lc, const int rx, const int ry, const in
     const int y0               = ry << sps->ctb_log2_size_y;
 
     ff_vvc_decode_neighbour(lc, x0, y0, rx, ry, rs);
-    for (const CodingUnit *cu = fc->tab.cus[rs]; cu; cu = cu->next) {
+    for (const CodingUnit *cu = fc->tab.units[rs].head; cu; cu = cu->next) {
         for (const TransformUnit *tu = cu->tus.head; tu; tu = tu->next) {
             for (int vertical = 0; vertical <= 1; vertical++) {
                 if (tu->avail[LUMA])

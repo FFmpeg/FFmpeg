@@ -259,16 +259,36 @@ static void set_qp_c(VVCLocalContext *lc)
     }
 }
 
-static TransformUnit* alloc_tu(VVCFrameContext *fc, CodingUnit *cu)
+static av_always_inline VVCUnitPage *alloc_unit_page(VVCUnitPage **pages, AVRefStructPool *pool)
 {
-    TransformUnit *tu = av_refstruct_pool_get(fc->tu_pool);
-    if (!tu)
+    VVCUnitPage *page = *pages;
+
+    if (!page || page->used == VVC_CTU_PAGE_ENTRIES) {
+        page = av_refstruct_pool_get(pool);
+        if (!page)
+            return NULL;
+
+        page->next = *pages;
+        page->used = 0;
+        *pages     = page;
+    }
+
+    return page;
+}
+
+static TransformUnit *alloc_tu(VVCLocalContext *lc, CodingUnit *cu)
+{
+    VVCUnitPage *page = alloc_unit_page(&lc->parse.units->tu_pages, lc->fc->tu_pool);
+    TransformUnit *tu;
+
+    if (!page)
         return NULL;
 
+    tu       = &((VVCTransformUnitPage *)page)->entries[page->used++];
     tu->next = NULL;
 
     if (cu->tus.tail)
-        cu->tus.tail->next =  tu;
+        cu->tus.tail->next = tu;
     else
         cu->tus.head = tu;
     cu->tus.tail = tu;
@@ -276,9 +296,10 @@ static TransformUnit* alloc_tu(VVCFrameContext *fc, CodingUnit *cu)
     return tu;
 }
 
-static TransformUnit* add_tu(VVCFrameContext *fc, CodingUnit *cu, const int x0, const int y0, const int tu_width, const int tu_height)
+static TransformUnit *add_tu(VVCLocalContext *lc, CodingUnit *cu,
+                             int x0, int y0, int tu_width, int tu_height)
 {
-    TransformUnit *tu = alloc_tu(fc, cu);
+    TransformUnit *tu = alloc_tu(lc, cu);
 
     if (!tu)
         return NULL;
@@ -367,7 +388,7 @@ static int hls_transform_unit(VVCLocalContext *lc, int x0, int y0,int tu_width, 
     const VVCSPS *sps   = fc->ps.sps;
     const VVCPPS *pps   = fc->ps.pps;
     CodingUnit *cu      = lc->cu;
-    TransformUnit *tu   = add_tu(fc, cu, x0, y0, tu_width, tu_height);
+    TransformUnit *tu   = add_tu(lc, cu, x0, y0, tu_width, tu_height);
     const VVCTreeType tree_type = cu->tree_type;
     const int is_128            = cu->cb_width > 64 || cu->cb_height > 64;
     const int is_isp            = cu->isp_split_type != ISP_NO_SPLIT;
@@ -551,7 +572,7 @@ static int skipped_transform_tree(VVCLocalContext *lc, int x0, int y0,int tu_wid
         else
             SKIPPED_TRANSFORM_TREE(x0, y0 + trafo_height);
     } else {
-        TransformUnit *tu    = add_tu(fc, lc->cu, x0, y0, tu_width, tu_height);
+        TransformUnit *tu    = add_tu(lc, lc->cu, x0, y0, tu_width, tu_height);
         int start, end;
 
         if (!tu)
@@ -1258,24 +1279,22 @@ static void set_cb_pos(const VVCFrameContext *fc, const CodingUnit *cu)
     }
 }
 
-static CodingUnit* alloc_cu(VVCLocalContext *lc, const int x0, const int y0)
+static CodingUnit *alloc_cu(VVCLocalContext *lc)
 {
-    VVCFrameContext *fc = lc->fc;
-    const VVCSPS *sps   = fc->ps.sps;
-    const VVCPPS *pps   = fc->ps.pps;
-    const int rx        = x0 >> sps->ctb_log2_size_y;
-    const int ry        = y0 >> sps->ctb_log2_size_y;
-    CodingUnit **cus    = fc->tab.cus + ry * pps->ctb_width + rx;
-    CodingUnit *cu      = av_refstruct_pool_get(fc->cu_pool);
+    VVCUnitPage *page = alloc_unit_page(&lc->parse.units->cu_pages, lc->fc->cu_pool);
+    CodingUnit *cu;
 
-    if (!cu)
+    if (!page)
         return NULL;
+
+    cu       = &((VVCCodingUnitPage *)page)->entries[page->used++];
     cu->next = NULL;
+    cu->plt  = NULL;
 
     if (lc->cu)
         lc->cu->next = cu;
     else
-        *cus = cu;
+        lc->parse.units->head = cu;
     lc->cu = cu;
 
     return cu;
@@ -1286,7 +1305,7 @@ static CodingUnit* add_cu(VVCLocalContext *lc, const int x0, const int y0,
 {
     VVCFrameContext *fc = lc->fc;
     const int ch_type   = tree_type == DUAL_TREE_CHROMA ? 1 : 0;
-    CodingUnit *cu      = alloc_cu(lc, x0, y0);
+    CodingUnit *cu      = alloc_cu(lc);
 
     if (!cu)
         return NULL;
@@ -1907,7 +1926,7 @@ static TransformUnit* palette_add_tu(VVCLocalContext *lc, const int start, const
 {
     CodingUnit   *cu  = lc->cu;
     const VVCSPS *sps = lc->fc->ps.sps;
-    TransformUnit *tu = add_tu(lc->fc, cu, cu->x0, cu->y0, cu->cb_width, cu->cb_height);
+    TransformUnit *tu = add_tu(lc, cu, cu->x0, cu->y0, cu->cb_width, cu->cb_height);
 
     if (!tu)
         return NULL;
@@ -2917,7 +2936,7 @@ static void ctu_get_pred(VVCLocalContext *lc, const int rs)
     const VVCFrameContext *fc       = lc->fc;
     const H266RawSliceHeader *rsh   = lc->sc->sh.r;
     CTU *ctu                        = fc->tab.ctus + rs;
-    const CodingUnit *cu            = fc->tab.cus[rs];
+    const CodingUnit *cu            = fc->tab.units[rs].head;
 
     ctu->has_dmvr = 0;
 
@@ -2957,6 +2976,7 @@ int ff_vvc_coding_tree_unit(VVCLocalContext *lc,
 
     lc->coeffs = fc->tab.coeffs + rs * ctb_size * VVC_MAX_SAMPLE_ARRAYS;
     lc->cu     = NULL;
+    lc->parse.units = fc->tab.units + rs;
 
     ret = ff_vvc_cabac_init(lc, ctu_idx, rx, ry);
     if (ret < 0)
@@ -3018,25 +3038,29 @@ void ff_vvc_set_neighbour_available(VVCLocalContext *lc,
     lc->na.cand_up_right = lc->na.cand_up_right_sap && (x0 + w) < lc->end_of_tiles_x;
 }
 
-void ff_vvc_ctu_free_cus(CodingUnit **cus)
+static av_always_inline void free_unit_pages(VVCUnitPage **pages, int is_cu)
 {
-    while (*cus) {
-        CodingUnit *cu          = *cus;
-        TransformUnit **head    = &cu->tus.head;
+    while (*pages) {
+        VVCUnitPage *page = *pages;
 
-        *cus = cu->next;
+        *pages = page->next;
+        if (is_cu) {
+            VVCCodingUnitPage *cu_page = (VVCCodingUnitPage *)page;
 
-        while (*head) {
-            TransformUnit *tu = *head;
-            *head = tu->next;
-            av_refstruct_unref(&tu);
+            for (unsigned i = 0; i < page->used; i++) {
+                if (cu_page->entries[i].plt)
+                    av_free(cu_page->entries[i].plt);
+            }
         }
-        cu->tus.tail = NULL;
-
-        if (cu->plt)
-            av_freep(&cu->plt);
-        av_refstruct_unref(&cu);
+        av_refstruct_unref(&page);
     }
+}
+
+void ff_vvc_ctu_free_units(VVCCTUUnits *units)
+{
+    free_unit_pages(&units->tu_pages, 0);
+    free_unit_pages(&units->cu_pages, 1);
+    units->head = NULL;
 }
 
 int ff_vvc_get_qPy(const VVCFrameContext *fc, const int xc, const int yc)

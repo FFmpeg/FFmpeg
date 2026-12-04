@@ -1261,7 +1261,7 @@ static int has_inter_luma(const CodingUnit *cu)
 int ff_vvc_predict_inter(VVCLocalContext *lc, const int rs)
 {
     const VVCFrameContext *fc = lc->fc;
-    CodingUnit *cu            = fc->tab.cus[rs];
+    CodingUnit *cu            = fc->tab.units[rs].head;
 
     while (cu) {
         lc->cu = cu;
