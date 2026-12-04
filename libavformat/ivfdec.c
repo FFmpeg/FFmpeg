@@ -37,6 +37,8 @@ static int read_header(AVFormatContext *s)
 {
     AVStream *st;
     AVRational time_base;
+    uint8_t unused[4];
+    int ret;
 
     avio_rl32(s->pb); // DKIF
     avio_rl16(s->pb); // version
@@ -55,7 +57,9 @@ static int read_header(AVFormatContext *s)
     time_base.den            = avio_rl32(s->pb);
     time_base.num            = avio_rl32(s->pb);
     st->nb_frames            = avio_rl32(s->pb);
-    avio_skip(s->pb, 4); // unused
+    ret = avio_read(s->pb, unused, 4);
+    if (ret < 4)
+        return ret < 0 ? ret : AVERROR_INVALIDDATA;
 
     // Infer duration from nb_frames, in order to be backward compatible with
     // previous IVF demuxer.
@@ -67,8 +71,8 @@ static int read_header(AVFormatContext *s)
     ffstream(st)->need_parsing = AVSTREAM_PARSE_HEADERS;
 
     if (!time_base.den || !time_base.num) {
-        av_log(s, AV_LOG_ERROR, "Invalid frame rate\n");
-        return AVERROR_INVALIDDATA;
+        av_log(s, AV_LOG_WARNING, "Invalid time base, assuming 1/25\n");
+        time_base = (AVRational) { 1, 25 };
     }
 
     avpriv_set_pts_info(st, 64, time_base.num, time_base.den);
