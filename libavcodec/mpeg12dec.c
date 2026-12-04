@@ -1635,10 +1635,10 @@ static int mpeg_decode_slice(Mpeg12SliceContext *const s, int mb_y,
                     s->c.field_select[0][0] = (s->c.picture_structure - 1) & 1;
                 } else {
                     /* if B type, reuse previous vectors and directions */
-                    s->c.mv[0][0][0] = s->c.last_mv[0][0][0];
-                    s->c.mv[0][0][1] = s->c.last_mv[0][0][1];
-                    s->c.mv[1][0][0] = s->c.last_mv[1][0][0];
-                    s->c.mv[1][0][1] = s->c.last_mv[1][0][1];
+                    for (i = 0; i < 2; i++) {
+                        s->c.mv[i][0][0] = s->c.last_mv[i][0][0] * (1 << s->c.full_pel[i]);
+                        s->c.mv[i][0][1] = s->c.last_mv[i][0][1] * (1 << s->c.full_pel[i]);
+                    }
                     s->c.field_select[0][0] = (s->c.picture_structure - 1) & 1;
                     s->c.field_select[1][0] = (s->c.picture_structure - 1) & 1;
                 }
