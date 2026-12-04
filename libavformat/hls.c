@@ -1726,6 +1726,11 @@ static int open_input(HLSContext *c, struct playlist *pls, struct segment *seg,
     if (c->http_persistent)
         av_dict_set(&opts, "multiple_requests", "1", 0);
 
+    /* If opening a segment ahead of time fails, it is opened again when it is
+     * reached, so the request is not retried here. */
+    if (in == &pls->input_next)
+        av_dict_set(&opts, FF_HTTP_SKIP_OPEN_RETRIES, "1", 0);
+
     *end = -1;
     if (seg->size >= 0) {
         /* Restrict the request to the wanted byte range, extended so that one
