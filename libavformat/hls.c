@@ -1693,21 +1693,23 @@ static int read_key(HLSContext *c, struct playlist *pls, struct segment *seg)
         return ret;
     }
 
-    ret = avio_read(pb, pls->key, sizeof(pls->key));
+    uint8_t key[sizeof(pls->key)];
+    ret = avio_read(pb, key, sizeof(key));
     ff_format_io_close(pls->parent, &pb);
-    if (ret != sizeof(pls->key)) {
+    if (ret != sizeof(key)) {
         if (ret < 0) {
             av_log(pls->parent, AV_LOG_ERROR, "Unable to read key file %s, %s\n",
                    seg->key, av_err2str(ret));
         } else {
             av_log(pls->parent, AV_LOG_ERROR, "Unable to read key file %s, read bytes %d != %zu\n",
-                   seg->key, ret, sizeof(pls->key));
+                   seg->key, ret, sizeof(key));
             ret = AVERROR_INVALIDDATA;
         }
 
         return ret;
     }
 
+    memcpy(pls->key, key, sizeof(key));
     av_strlcpy(pls->key_url, seg->key, sizeof(pls->key_url));
 
     return 0;
