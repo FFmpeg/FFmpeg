@@ -9425,6 +9425,11 @@ static int mov_init(AVFormatContext *s)
         } else if (use_cbcs) {
             mov->encryption_scheme = MOV_ENC_CENC_AES_CBC;
 
+            if (mov->flags & FF_MOV_FLAG_RTP_HINT) {
+                av_log(s, AV_LOG_ERROR, "CBCS encryption is incompatible with RTP hint tracks\n");
+                return AVERROR(EINVAL);
+            }
+
             if (mov->encryption_key_len != AES_CTR_KEY_SIZE) {
                 av_log(s, AV_LOG_ERROR, "Invalid encryption key len %d expected %d\n",
                     mov->encryption_key_len, AES_CTR_KEY_SIZE);
