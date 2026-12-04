@@ -436,6 +436,7 @@ OBJS-$(CONFIG_OVERLAY_VULKAN_FILTER)         += vf_overlay_vulkan.o framesync.o 
 OBJS-$(CONFIG_OWDENOISE_FILTER)              += vf_owdenoise.o wavelet97.o
 OBJS-$(CONFIG_PAD_FILTER)                    += vf_pad.o
 OBJS-$(CONFIG_PAD_CUDA_FILTER)               += vf_pad_cuda.o vf_pad_cuda.ptx.o cuda/load_helper.o
+OBJS-$(CONFIG_PAD_D3D12_FILTER)              += vf_pad_d3d12.o d3d12_filter.o d3d12_vpp.o
 OBJS-$(CONFIG_PAD_OPENCL_FILTER)             += vf_pad_opencl.o opencl.o opencl/pad.o
 OBJS-$(CONFIG_PALETTEGEN_FILTER)             += vf_palettegen.o palette.o
 OBJS-$(CONFIG_PALETTEUSE_FILTER)             += vf_paletteuse.o framesync.o palette.o
@@ -682,7 +683,7 @@ SKIPHEADERS-$(CONFIG_LCMS2)                  += fflcms2.h
 SKIPHEADERS-$(CONFIG_LIBVIDSTAB)             += vidstabutils.h
 
 SKIPHEADERS-$(CONFIG_AMF)                    += vf_amf_common.h
-SKIPHEADERS-$(or $(CONFIG_SCALE_D3D12_FILTER),$(CONFIG_DEINTERLACE_D3D12_FILTER)) += d3d12_filter.h d3d12_vpp.h
+SKIPHEADERS-$(or $(CONFIG_PAD_D3D12_FILTER),$(CONFIG_SCALE_D3D12_FILTER),$(CONFIG_DEINTERLACE_D3D12_FILTER)) += d3d12_filter.h d3d12_vpp.h
 SKIPHEADERS-$(CONFIG_QSVVPP)                 += qsvvpp.h stack_internal.h
 SKIPHEADERS-$(CONFIG_OPENCL)                 += opencl.h
 SKIPHEADERS-$(CONFIG_VAAPI)                  += vaapi_vpp.h stack_internal.h

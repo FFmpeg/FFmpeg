@@ -10842,6 +10842,7 @@ ffmpeg -i file.ts -vf find_rect=newref.pgm,cover_rect=cover.jpg:mode=cover new.m
 @end example
 @end itemize
 
+@anchor{crop}
 @section crop
 
 Crop the input video to given dimensions.
@@ -20339,6 +20340,172 @@ Double the output size and put the input video in the bottom-right
 corner of the output padded area:
 @example
 pad="2*iw:2*ih:ow-iw:oh-ih"
+@end example
+@end itemize
+
+@section pad_d3d12
+
+Add paddings to the input image using D3D12 hardware-accelerated video
+processing, and place the original input at the provided @var{x}, @var{y}
+coordinates. It requires the input to be in @code{d3d12} hardware pixel
+format.
+
+This filter supports the @code{nv12}, @code{p010}, @code{p012},
+@code{bgra}, @code{rgba}, @code{x2bgr10} and @code{rgbaf16} pixel formats,
+subject to the capabilities of the GPU and driver. The padding color is
+converted using the input's color matrix and range. When a YUV input does
+not specify a matrix, it is inferred from BT.2020 or BT.601 primaries, and
+BT.709 is used otherwise. Padding linear-light RGB or BT.2020
+constant-luminance YUV input is not supported.
+
+This filter resolves @var{width}, @var{height}, @var{x} and @var{y} once,
+from the input link's dimensions at filter graph configuration. Unlike
+@ref{pad}, it has no @code{eval=frame} mode; an input frame of a different
+size is rejected.
+
+Because chroma-subsampled pixel formats need the padded luma origin and
+size aligned to a whole number of chroma samples, a resolved
+@var{width} or @var{height} that actually differs from the input is
+silently rounded down to the next multiple of the chroma subsampling
+factor (2 for @code{nv12}, @code{p010} and @code{p012}; no rounding for
+the RGB formats) before being used, and @var{x}/@var{y} are always
+rounded down this way. For interlaced @code{nv12}, @code{p010} and
+@code{p012} input, the resulting @var{y} must also be a multiple of 4 so
+that the chroma field order is preserved.
+
+When padding changes the canvas size, a frame cropped via the
+@code{crop_top}/@code{crop_bottom}/@code{crop_left}/@code{crop_right}
+AVFrame properties (e.g. by @ref{crop}, or a decoder's own cropping) is
+scaled back to its uncropped size and placed in the padded area,
+discarding the cropped-out border. This scaling requires progressive
+input. A same-size request instead forwards the crop metadata unchanged,
+as described next.
+
+If no padding is needed, the frame is passed through unchanged, including
+any @code{crop_*} properties; a consumer that ignores those properties
+sees the full, uncropped picture.
+
+It accepts the following options:
+
+@table @option
+@item width, w
+@item height, h
+Specify an expression for the size of the output image with the
+paddings added. If the value for @var{width} or @var{height} is 0, the
+corresponding input size is used for the output.
+
+The @var{width} expression can reference the value set by the
+@var{height} expression, and vice versa.
+
+The default value of @var{width} and @var{height} is the input size
+(@var{iw} and @var{ih}).
+
+@item x
+@item y
+Specify the offsets to place the input image at within the padded area,
+with respect to the top/left border of the output image.
+
+The @var{x} expression can reference the value set by the @var{y}
+expression, and vice versa.
+
+The default value of @var{x} and @var{y} is 0.
+
+If @var{x} or @var{y} evaluate to a negative number, they'll be changed
+so the input image is centered on the padded area.
+
+@item color
+Specify the color of the padded area. For the syntax of this option,
+check the @ref{color syntax,,"Color" section in the ffmpeg-utils
+manual,ffmpeg-utils}.
+
+The default value of @var{color} is "black".
+
+@item aspect
+Pad to an aspect instead of a resolution.
+@end table
+
+The value for the @var{width}, @var{height}, @var{x}, and @var{y}
+options are expressions containing the following constants:
+
+@table @option
+@item in_w
+@item in_h
+The input video width and height.
+
+@item iw
+@item ih
+These are the same as @var{in_w} and @var{in_h}.
+
+@item out_w
+@item out_h
+The output width and height (the size of the padded area), as
+specified by the @var{width} and @var{height} expressions.
+
+@item ow
+@item oh
+These are the same as @var{out_w} and @var{out_h}.
+
+@item x
+@item y
+The x and y offsets as specified by the @var{x} and @var{y}
+expressions, or NAN if not yet specified.
+
+@item a
+same as @var{iw} / @var{ih}
+
+@item sar
+input sample aspect ratio
+
+@item dar
+input display aspect ratio, it is the same as (@var{iw} / @var{ih}) * @var{sar}
+
+@item hsub
+@item vsub
+The horizontal and vertical chroma subsample values. For example for
+@code{nv12} @var{hsub} and @var{vsub} are both 2.
+@end table
+
+@subsection Examples
+
+@itemize
+@item
+Pad a decoded frame to 1920x1080 using software decoding and hardware
+padding:
+@example
+ffmpeg -init_hw_device d3d12va=d3d12 -filter_hw_device d3d12 -i input.mp4 \
+       -vf "format=nv12,hwupload,pad_d3d12=1920:1080:(ow-iw)/2:(oh-ih)/2,hwdownload,format=nv12" \
+       -c:v libx264 output.mp4
+@end example
+
+@item
+Pad using hardware decoding and encoding (full d3d12 pipeline):
+@example
+ffmpeg -hwaccel d3d12va -hwaccel_output_format d3d12 -i input.mp4 \
+       -vf "pad_d3d12=1920:1080:-1:-1:color=white" \
+       -c:v h264_d3d12va output.mp4
+@end example
+
+@item
+Pad to a 16:9 aspect ratio, growing whichever dimension is needed and
+centering the input:
+@example
+ffmpeg -hwaccel d3d12va -hwaccel_output_format d3d12 -i input.mp4 \
+       -vf "pad_d3d12=aspect=16/9:x=-1:y=-1" \
+       -c:v h264_d3d12va output.mp4
+@end example
+
+@item
+Crop 20 pixels off each edge of a 1920x1080 hardware frame, then pad the
+result to a larger 2000x1160 canvas, centered. @code{crop} only updates
+metadata on a @code{d3d12} frame; since the pad size here differs from
+the input size, @code{pad_d3d12} uses the D3D12 video processor to scale
+the cropped region back up before padding. (Padding to the original
+1920x1080 size instead would make @code{pad_d3d12} pass the frame
+through unchanged, without invoking the video processor.)
+@example
+ffmpeg -hwaccel d3d12va -hwaccel_output_format d3d12 -i input.mp4 \
+       -vf "crop=iw-40:ih-40,pad_d3d12=2000:1160:x=-1:y=-1" \
+       -c:v h264_d3d12va output.mp4
 @end example
 @end itemize
 
