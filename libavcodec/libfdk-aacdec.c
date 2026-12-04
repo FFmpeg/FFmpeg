@@ -21,6 +21,7 @@
 
 #include "libavutil/channel_layout.h"
 #include "libavutil/common.h"
+#include "libavutil/mathematics.h"
 #include "libavutil/opt.h"
 #include "avcodec.h"
 #include "codec_internal.h"
@@ -60,9 +61,11 @@ typedef struct FDKAACDecContext {
     int album_mode;
     int level_limit;
 #if FDKDEC_VER_AT_LEAST(2, 5) // 2.5.10
-    int output_delay_set;
+    int output_delay;
     int flush_samples;
     int delay_samples;
+    int64_t next_pts;
+    int64_t next_dts;
 #endif
     AVChannelLayout downmix_layout;
 } FDKAACDecContext;
@@ -133,11 +136,11 @@ static int get_stream_info(AVCodecContext *avctx, AVFrame *frame)
 
     frame->key_frame = !!(info->flags & AC_INDEP);
 #if FDKDEC_VER_AT_LEAST(2, 5) // 2.5.10
-    if (!s->output_delay_set && info->outputDelay) {
-        // Set this only once.
-        s->flush_samples    = info->outputDelay;
-        s->delay_samples    = info->outputDelay;
-        s->output_delay_set = 1;
+    if (!s->output_delay && info->outputDelay) {
+        // Set this only once between flushes.
+        s->flush_samples = info->outputDelay;
+        s->delay_samples = info->outputDelay;
+        s->output_delay  = info->outputDelay;
     }
 #endif
 
@@ -389,6 +392,9 @@ static int fdk_aac_decode_frame(AVCodecContext *avctx, AVFrame *frame,
     UINT valid = avpkt->size;
     UINT flags = 0;
     int input_offset = 0;
+#if FDKDEC_VER_AT_LEAST(2, 5) // 2.5.10
+    int drop_samples = 0;
+#endif
 
     if (avpkt->size) {
         err = aacDecoder_Fill(s->handle, &avpkt->data, &avpkt->size, &valid);
@@ -440,21 +446,55 @@ static int fdk_aac_decode_frame(AVCodecContext *avctx, AVFrame *frame,
         // delay. We could also just adjust the pts, but this avoids
         // including the extra samples in the output altogether.
         if (s->delay_samples) {
-            int drop_samples = FFMIN(s->delay_samples, frame->nb_samples);
+            drop_samples = FFMIN(s->delay_samples, frame->nb_samples);
             av_log(s, AV_LOG_DEBUG, "Dropping %d/%d delayed samples.\n",
                                     drop_samples, s->delay_samples);
             s->delay_samples  -= drop_samples;
             frame->nb_samples -= drop_samples;
             input_offset = drop_samples * avctx->ch_layout.nb_channels *
                            av_get_bytes_per_sample(avctx->sample_fmt);
-            if (frame->nb_samples <= 0)
-                return avpkt->size - valid;
         }
+    }
+#endif
+
+#if FDKDEC_VER_AT_LEAST(2, 5) // 2.5.10
+    if (!frame->nb_samples) {
+        s->next_pts = avpkt->pts;
+        s->next_dts = avpkt->dts;
+        return avpkt->size - valid;
     }
 #endif
 
     if ((ret = ff_get_buffer(avctx, frame, 0)) < 0)
         goto end;
+
+#if FDKDEC_VER_AT_LEAST(2, 5) // 2.5.10
+    frame->pkt_dts = avpkt->dts;
+    if (avctx->pkt_timebase.num > 0 && avctx->pkt_timebase.den > 0) {
+        const AVRational sample_timebase = { 1, avctx->sample_rate };
+        int64_t duration = av_rescale_q(frame->nb_samples, sample_timebase,
+                                        avctx->pkt_timebase);
+
+        if (flags & AACDEC_FLUSH) {
+            frame->pts     = s->next_pts;
+            frame->pkt_dts = s->next_dts;
+        } else {
+            // The kept samples start after the samples dropped in this
+            // frame, on a timeline delayed by the full decoder delay.
+            int64_t offset = av_rescale_q((int64_t)drop_samples - s->output_delay,
+                                          sample_timebase, avctx->pkt_timebase);
+            if (frame->pts != AV_NOPTS_VALUE)
+                frame->pts = av_sat_add64(frame->pts, offset);
+            if (frame->pkt_dts != AV_NOPTS_VALUE)
+                frame->pkt_dts = av_sat_add64(frame->pkt_dts, offset);
+        }
+
+        s->next_pts = frame->pts == AV_NOPTS_VALUE ? AV_NOPTS_VALUE :
+                      av_sat_add64(frame->pts, duration);
+        s->next_dts = frame->pkt_dts == AV_NOPTS_VALUE ? AV_NOPTS_VALUE :
+                      av_sat_add64(frame->pkt_dts, duration);
+    }
+#endif
 
     memcpy(frame->extended_data[0], s->decoder_buffer + input_offset,
            avctx->ch_layout.nb_channels * frame->nb_samples *
@@ -480,9 +520,11 @@ static av_cold void fdk_aac_decode_flush(AVCodecContext *avctx)
         av_log(avctx, AV_LOG_WARNING, "failed to clear buffer when flushing\n");
 
 #if FDKDEC_VER_AT_LEAST(2, 5) // 2.5.10
-    s->output_delay_set = 0;
-    s->flush_samples    = 0;
-    s->delay_samples    = 0;
+    s->output_delay  = 0;
+    s->flush_samples = 0;
+    s->delay_samples = 0;
+    s->next_pts      = AV_NOPTS_VALUE;
+    s->next_dts      = AV_NOPTS_VALUE;
 
     // Call aacDecoder_DecodeFrame() with flush and clear history flags as the
     // above aacDecoder_SetParam() call is seemingly not sufficient.
@@ -512,6 +554,9 @@ const FFCodec ff_libfdk_aac_decoder = {
     ,
     .p.priv_class   = &fdk_aac_dec_class,
     .caps_internal  = FF_CODEC_CAP_INIT_THREADSAFE |
+#if FDKDEC_VER_AT_LEAST(2, 5) // 2.5.10
+                      FF_CODEC_CAP_SETS_PKT_DTS |
+#endif
                       FF_CODEC_CAP_INIT_CLEANUP,
     .p.wrapper_name = "libfdk",
 };
