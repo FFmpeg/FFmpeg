@@ -33,7 +33,7 @@
 #define CMTF(fmt, ...) rasm_annotatef(r, (char[128]){0}, 128, fmt, __VA_ARGS__)
 
 /* Reshape input/output vector registers for current SwsOp. */
-static void reshape_io_vectors(SwsAArch64OpRegs *regs, int el_count, int el_size)
+static void reshape_io_vectors(SwsAArch64UOpRegs *regs, int el_count, int el_size)
 {
     for (int i = 0; i < 4; i++) {
         regs->sl[i] = a64op_make_vec(a64op_vec_n(regs->sl[i]), el_count, el_size);
@@ -44,14 +44,14 @@ static void reshape_io_vectors(SwsAArch64OpRegs *regs, int el_count, int el_size
 }
 
 /* Reshape temp vector registers for current SwsOp. */
-static void reshape_temp_vectors(SwsAArch64OpRegs *regs, int el_count, int el_size)
+static void reshape_temp_vectors(SwsAArch64UOpRegs *regs, int el_count, int el_size)
 {
     for (int i = 0; i < FF_ARRAY_ELEMS(regs->vt); i++)
         regs->vt[i] = a64op_make_vec(a64op_vec_n(regs->vt[i]), el_count, el_size);
 }
 
 /* Reshape const vector registers for current SwsOp. */
-static void reshape_const_vectors(SwsAArch64OpRegs *regs, int el_count, int el_size)
+static void reshape_const_vectors(SwsAArch64UOpRegs *regs, int el_count, int el_size)
 {
     for (int i = 0; i < FF_ARRAY_ELEMS(regs->vk); i++)
         regs->vk[i] = a64op_make_vec(a64op_vec_n(regs->vk[i]), el_count, el_size);
@@ -211,8 +211,8 @@ static void asmgen_process(SwsAArch64Context *s, SwsCompMask imask, SwsCompMask 
 /* SWS_UOP_READ_PACKED: simple packed byte-aligned read */
 /* SWS_UOP_READ_PLANAR: simple planar byte-aligned read */
 
-static void asmgen_op_read_bit(SwsAArch64Context *s, const SwsAArch64OpImplParams *p,
-                               SwsAArch64OpRegs *regs)
+static void asmgen_op_read_bit(SwsAArch64Context *s, const SwsAArch64UOpImplParams *p,
+                               SwsAArch64UOpRegs *regs)
 {
     RasmContext *r = s->rctx;
     AArch64VecViews dl[1]       = { a64op_vec_views(regs->dl[0]) };
@@ -240,8 +240,8 @@ static void asmgen_op_read_bit(SwsAArch64Context *s, const SwsAArch64OpImplParam
     }
 }
 
-static void asmgen_op_read_nibble(SwsAArch64Context *s, const SwsAArch64OpImplParams *p,
-                                  SwsAArch64OpRegs *regs)
+static void asmgen_op_read_nibble(SwsAArch64Context *s, const SwsAArch64UOpImplParams *p,
+                                  SwsAArch64UOpRegs *regs)
 {
     RasmContext *r = s->rctx;
     AArch64VecViews dl[1]       = { a64op_vec_views(regs->dl[0]) };
@@ -262,7 +262,7 @@ static void asmgen_op_read_nibble(SwsAArch64Context *s, const SwsAArch64OpImplPa
     }
 }
 
-static void asmgen_op_read_packed_n(SwsAArch64Context *s, const SwsAArch64OpImplParams *p, RasmOp *vx)
+static void asmgen_op_read_packed_n(SwsAArch64Context *s, const SwsAArch64UOpImplParams *p, RasmOp *vx)
 {
     RasmContext *r = s->rctx;
 
@@ -273,8 +273,8 @@ static void asmgen_op_read_packed_n(SwsAArch64Context *s, const SwsAArch64OpImpl
     }
 }
 
-static void asmgen_op_read_packed(SwsAArch64Context *s, const SwsAArch64OpImplParams *p,
-                                  SwsAArch64OpRegs *regs)
+static void asmgen_op_read_packed(SwsAArch64Context *s, const SwsAArch64UOpImplParams *p,
+                                  SwsAArch64UOpRegs *regs)
 {
     av_assert0(p->mask != 0x0001);
     asmgen_op_read_packed_n(s, p, regs->dl);
@@ -282,8 +282,8 @@ static void asmgen_op_read_packed(SwsAArch64Context *s, const SwsAArch64OpImplPa
         asmgen_op_read_packed_n(s, p, regs->dh);
 }
 
-static void asmgen_op_read_planar(SwsAArch64Context *s, const SwsAArch64OpImplParams *p,
-                                  SwsAArch64OpRegs *regs)
+static void asmgen_op_read_planar(SwsAArch64Context *s, const SwsAArch64UOpImplParams *p,
+                                  SwsAArch64UOpRegs *regs)
 {
     RasmContext *r = s->rctx;
     AArch64VecViews dl[4] = A64OP_VEC_VIEWS4(regs->dl);
@@ -305,8 +305,8 @@ static void asmgen_op_read_planar(SwsAArch64Context *s, const SwsAArch64OpImplPa
 /* SWS_UOP_WRITE_PACKED: simple packed byte-aligned write */
 /* SWS_UOP_WRITE_PLANAR: simple planar byte-aligned write */
 
-static void asmgen_op_write_bit(SwsAArch64Context *s, const SwsAArch64OpImplParams *p,
-                                SwsAArch64OpRegs *regs)
+static void asmgen_op_write_bit(SwsAArch64Context *s, const SwsAArch64UOpImplParams *p,
+                                SwsAArch64UOpRegs *regs)
 {
     RasmContext *r = s->rctx;
     AArch64VecViews sl[1]     = { a64op_vec_views(regs->sl[0]) };
@@ -329,8 +329,8 @@ static void asmgen_op_write_bit(SwsAArch64Context *s, const SwsAArch64OpImplPara
     }
 }
 
-static void asmgen_op_write_nibble(SwsAArch64Context *s, const SwsAArch64OpImplParams *p,
-                                   SwsAArch64OpRegs *regs)
+static void asmgen_op_write_nibble(SwsAArch64Context *s, const SwsAArch64UOpImplParams *p,
+                                   SwsAArch64UOpRegs *regs)
 {
     RasmContext *r = s->rctx;
     AArch64VecViews sl[4] = A64OP_VEC_VIEWS4(regs->sl);
@@ -352,7 +352,7 @@ static void asmgen_op_write_nibble(SwsAArch64Context *s, const SwsAArch64OpImplP
     }
 }
 
-static void asmgen_op_write_packed_n(SwsAArch64Context *s, const SwsAArch64OpImplParams *p, RasmOp *vx)
+static void asmgen_op_write_packed_n(SwsAArch64Context *s, const SwsAArch64UOpImplParams *p, RasmOp *vx)
 {
     RasmContext *r = s->rctx;
 
@@ -363,8 +363,8 @@ static void asmgen_op_write_packed_n(SwsAArch64Context *s, const SwsAArch64OpImp
     }
 }
 
-static void asmgen_op_write_packed(SwsAArch64Context *s, const SwsAArch64OpImplParams *p,
-                                   SwsAArch64OpRegs *regs)
+static void asmgen_op_write_packed(SwsAArch64Context *s, const SwsAArch64UOpImplParams *p,
+                                   SwsAArch64UOpRegs *regs)
 {
     av_assert0(p->mask != 0x0001);
     asmgen_op_write_packed_n(s, p, regs->sl);
@@ -372,8 +372,8 @@ static void asmgen_op_write_packed(SwsAArch64Context *s, const SwsAArch64OpImplP
         asmgen_op_write_packed_n(s, p, regs->sh);
 }
 
-static void asmgen_op_write_planar(SwsAArch64Context *s, const SwsAArch64OpImplParams *p,
-                                   SwsAArch64OpRegs *regs)
+static void asmgen_op_write_planar(SwsAArch64Context *s, const SwsAArch64UOpImplParams *p,
+                                   SwsAArch64UOpRegs *regs)
 {
     RasmContext *r = s->rctx;
     AArch64VecViews sl[4] = A64OP_VEC_VIEWS4(regs->sl);
@@ -392,8 +392,8 @@ static void asmgen_op_write_planar(SwsAArch64Context *s, const SwsAArch64OpImplP
 /*********************************************************************/
 /* SWS_UOP_SWAP_BYTES: swap byte order in components */
 
-static void asmgen_op_swap_bytes(SwsAArch64Context *s, const SwsAArch64OpImplParams *p,
-                                 SwsAArch64OpRegs *regs)
+static void asmgen_op_swap_bytes(SwsAArch64Context *s, const SwsAArch64UOpImplParams *p,
+                                 SwsAArch64UOpRegs *regs)
 {
     RasmContext *r = s->rctx;
     AArch64VecViews sl[4] = A64OP_VEC_VIEWS4(regs->sl);
@@ -427,7 +427,7 @@ static const char *print_swizzle_v(char buf[8], int8_t n, uint8_t vh)
 }
 #define PRINT_SWIZZLE_V(n, vh) print_swizzle_v((char[8]){ 0 }, n, vh)
 
-static RasmOp swizzle_a64op(SwsAArch64OpRegs *regs, int8_t n, uint8_t vh, bool dst)
+static RasmOp swizzle_a64op(SwsAArch64UOpRegs *regs, int8_t n, uint8_t vh, bool dst)
 {
     if (n == -1)
         return regs->vt[vh];
@@ -436,7 +436,7 @@ static RasmOp swizzle_a64op(SwsAArch64OpRegs *regs, int8_t n, uint8_t vh, bool d
     return dst ? regs->dl[n] : regs->sl[n];
 }
 
-static void swizzle_emit(SwsAArch64Context *s, SwsAArch64OpRegs *regs,
+static void swizzle_emit(SwsAArch64Context *s, SwsAArch64UOpRegs *regs,
                          int8_t dst, int8_t src)
 {
     RasmContext *r = s->rctx;
@@ -449,8 +449,8 @@ static void swizzle_emit(SwsAArch64Context *s, SwsAArch64OpRegs *regs,
     }
 }
 
-static void asmgen_op_move(SwsAArch64Context *s, const SwsAArch64OpImplParams *p,
-                           SwsAArch64OpRegs *regs)
+static void asmgen_op_move(SwsAArch64Context *s, const SwsAArch64UOpImplParams *p,
+                           SwsAArch64UOpRegs *regs)
 {
     for (int i = 0; i < p->par.move.num_moves; i++)
         swizzle_emit(s, regs, p->par.move.dst[i], p->par.move.src[i]);
@@ -459,8 +459,8 @@ static void asmgen_op_move(SwsAArch64Context *s, const SwsAArch64OpImplParams *p
 /*********************************************************************/
 /* SWS_UOP_UNPACK: mask = nonzero components in pack pattern */
 
-static void asmgen_op_unpack(SwsAArch64Context *s, const SwsAArch64OpImplParams *p,
-                             SwsAArch64OpRegs *regs)
+static void asmgen_op_unpack(SwsAArch64Context *s, const SwsAArch64UOpImplParams *p,
+                             SwsAArch64UOpRegs *regs)
 {
     RasmContext *r = s->rctx;
     RasmOp *sl    = regs->sl;
@@ -500,8 +500,8 @@ static void asmgen_op_unpack(SwsAArch64Context *s, const SwsAArch64OpImplParams 
 /*********************************************************************/
 /* SWS_UOP_PACK: mask = nonzero components in pack pattern */
 
-static void asmgen_op_pack(SwsAArch64Context *s, const SwsAArch64OpImplParams *p,
-                           SwsAArch64OpRegs *regs)
+static void asmgen_op_pack(SwsAArch64Context *s, const SwsAArch64UOpImplParams *p,
+                           SwsAArch64UOpRegs *regs)
 {
     RasmContext *r = s->rctx;
     RasmOp *sl = regs->sl;
@@ -547,8 +547,8 @@ static void asmgen_op_pack(SwsAArch64Context *s, const SwsAArch64OpImplParams *p
 /*********************************************************************/
 /* SWS_UOP_LSHIFT: mask = components to shift */
 
-static void asmgen_op_lshift(SwsAArch64Context *s, const SwsAArch64OpImplParams *p,
-                             SwsAArch64OpRegs *regs)
+static void asmgen_op_lshift(SwsAArch64Context *s, const SwsAArch64UOpImplParams *p,
+                             SwsAArch64UOpRegs *regs)
 {
     uint8_t shift = p->par.shift.amount;
     RasmContext *r = s->rctx;
@@ -564,8 +564,8 @@ static void asmgen_op_lshift(SwsAArch64Context *s, const SwsAArch64OpImplParams 
 /*********************************************************************/
 /* SWS_UOP_RSHIFT: mask = components to shift */
 
-static void asmgen_op_rshift(SwsAArch64Context *s, const SwsAArch64OpImplParams *p,
-                             SwsAArch64OpRegs *regs)
+static void asmgen_op_rshift(SwsAArch64Context *s, const SwsAArch64UOpImplParams *p,
+                             SwsAArch64UOpRegs *regs)
 {
     uint8_t shift = p->par.shift.amount;
     RasmContext *r = s->rctx;
@@ -581,7 +581,7 @@ static void asmgen_op_rshift(SwsAArch64Context *s, const SwsAArch64OpImplParams 
 /*********************************************************************/
 /* SWS_UOP_CLEAR: mask = components to clear */
 
-static void emit_clear(SwsAArch64Context *s, const SwsAArch64OpImplParams *p,
+static void emit_clear(SwsAArch64Context *s, const SwsAArch64UOpImplParams *p,
                        RasmOp *vx, RasmOp *vk, int i, const char *vx_str)
 {
     RasmContext *r = s->rctx;
@@ -600,8 +600,8 @@ static void emit_clear(SwsAArch64Context *s, const SwsAArch64OpImplParams *p,
     }
 }
 
-static void asmgen_op_clear(SwsAArch64Context *s, const SwsAArch64OpImplParams *p,
-                            SwsAArch64OpRegs *regs)
+static void asmgen_op_clear(SwsAArch64Context *s, const SwsAArch64UOpImplParams *p,
+                            SwsAArch64UOpRegs *regs)
 {
     RasmOp *dl = regs->dl;
     RasmOp *dh = regs->dh;
@@ -617,8 +617,8 @@ static void asmgen_op_clear(SwsAArch64Context *s, const SwsAArch64OpImplParams *
 /* SWS_UOP_TO_U32: cast pixel values to SWS_PIXEL_U32 */
 /* SWS_UOP_TO_F32: cast pixel values to SWS_PIXEL_F32 */
 
-static void asmgen_op_convert(SwsAArch64Context *s, const SwsAArch64OpImplParams *p,
-                              SwsAArch64OpRegs *regs)
+static void asmgen_op_convert(SwsAArch64Context *s, const SwsAArch64UOpImplParams *p,
+                              SwsAArch64UOpRegs *regs)
 {
     RasmContext *r = s->rctx;
     AArch64VecViews sl[4] = A64OP_VEC_VIEWS4(regs->sl);
@@ -714,8 +714,8 @@ static void asmgen_op_convert(SwsAArch64Context *s, const SwsAArch64OpImplParams
 /* SWS_UOP_EXPAND_PAIR: expand bytes in pairs (16 bit) */
 /* SWS_UOP_EXPAND_QUAD: expand bytes in quads (32 bit) */
 
-static void asmgen_op_expand(SwsAArch64Context *s, const SwsAArch64OpImplParams *p,
-                             SwsAArch64OpRegs *regs)
+static void asmgen_op_expand(SwsAArch64Context *s, const SwsAArch64UOpImplParams *p,
+                             SwsAArch64UOpRegs *regs)
 {
     RasmContext *r = s->rctx;
     RasmOp *sl = regs->sl;
@@ -756,8 +756,8 @@ static void asmgen_op_expand(SwsAArch64Context *s, const SwsAArch64OpImplParams 
 /*********************************************************************/
 /* SWS_UOP_ADD: add vec4 to masked components */
 
-static void asmgen_op_add(SwsAArch64Context *s, const SwsAArch64OpImplParams *p,
-                          SwsAArch64OpRegs *regs)
+static void asmgen_op_add(SwsAArch64Context *s, const SwsAArch64UOpImplParams *p,
+                          SwsAArch64UOpRegs *regs)
 {
     RasmContext *r = s->rctx;
     RasmOp *sl = regs->sl;
@@ -775,8 +775,8 @@ static void asmgen_op_add(SwsAArch64Context *s, const SwsAArch64OpImplParams *p,
 /*********************************************************************/
 /* SWS_UOP_MIN: min(x, vec4) on masked components */
 
-static void asmgen_op_min(SwsAArch64Context *s, const SwsAArch64OpImplParams *p,
-                          SwsAArch64OpRegs *regs)
+static void asmgen_op_min(SwsAArch64Context *s, const SwsAArch64UOpImplParams *p,
+                          SwsAArch64UOpRegs *regs)
 {
     RasmContext *r = s->rctx;
     RasmOp *sl = regs->sl;
@@ -797,8 +797,8 @@ static void asmgen_op_min(SwsAArch64Context *s, const SwsAArch64OpImplParams *p,
 /*********************************************************************/
 /* SWS_UOP_MAX: max(x, vec4) on masked components */
 
-static void asmgen_op_max(SwsAArch64Context *s, const SwsAArch64OpImplParams *p,
-                          SwsAArch64OpRegs *regs)
+static void asmgen_op_max(SwsAArch64Context *s, const SwsAArch64UOpImplParams *p,
+                          SwsAArch64UOpRegs *regs)
 {
     RasmContext *r = s->rctx;
     RasmOp *sl = regs->sl;
@@ -819,8 +819,8 @@ static void asmgen_op_max(SwsAArch64Context *s, const SwsAArch64OpImplParams *p,
 /*********************************************************************/
 /* SWS_UOP_SCALE: multiply masked components by scalar */
 
-static void asmgen_op_scale(SwsAArch64Context *s, const SwsAArch64OpImplParams *p,
-                            SwsAArch64OpRegs *regs)
+static void asmgen_op_scale(SwsAArch64Context *s, const SwsAArch64UOpImplParams *p,
+                            SwsAArch64UOpRegs *regs)
 {
     RasmContext *r = s->rctx;
     RasmOp *sl       = regs->sl;
@@ -842,8 +842,8 @@ static void asmgen_op_scale(SwsAArch64Context *s, const SwsAArch64OpImplParams *
 /* SWS_UOP_LINEAR:     mask = non-trivial output rows */
 /* SWS_UOP_LINEAR_FMA: with SWS_UOP_FLAG_FMA */
 
-static void linear_pass(SwsAArch64Context *s, const SwsAArch64OpImplParams *p,
-                        SwsAArch64OpRegs *regs, bool vh_pass)
+static void linear_pass(SwsAArch64Context *s, const SwsAArch64UOpImplParams *p,
+                        SwsAArch64UOpRegs *regs, bool vh_pass)
 {
     RasmContext *r = s->rctx;
     /**
@@ -916,8 +916,8 @@ static void linear_pass(SwsAArch64Context *s, const SwsAArch64OpImplParams *p,
     }
 }
 
-static void asmgen_op_linear(SwsAArch64Context *s, const SwsAArch64OpImplParams *p,
-                             SwsAArch64OpRegs *regs)
+static void asmgen_op_linear(SwsAArch64Context *s, const SwsAArch64UOpImplParams *p,
+                             SwsAArch64UOpRegs *regs)
 {
     /* Perform linear passes for low and high vector banks. */
     linear_pass(s, p, regs, false);
@@ -927,8 +927,8 @@ static void asmgen_op_linear(SwsAArch64Context *s, const SwsAArch64OpImplParams 
 /*********************************************************************/
 /* SWS_UOP_DITHER: mask = components to dither */
 
-static void asmgen_op_dither(SwsAArch64Context *s, const SwsAArch64OpImplParams *p,
-                             SwsAArch64OpRegs *regs)
+static void asmgen_op_dither(SwsAArch64Context *s, const SwsAArch64UOpImplParams *p,
+                             SwsAArch64UOpRegs *regs)
 {
     RasmContext *r = s->rctx;
     RasmOp *sl = regs->sl;

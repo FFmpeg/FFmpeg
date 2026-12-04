@@ -114,12 +114,12 @@ static void *av_dynarray2_add(void **tab_ptr, int *nb_ptr, size_t elem_size,
  * by running:
  *   make fate-sws-uops-entries-aarch64 GEN=1
  */
-typedef struct SwsAArch64OpEntry {
+typedef struct SwsAArch64UOpEntry {
     const char *name;
-    SwsAArch64OpImplParams params;
-} SwsAArch64OpEntry;
+    SwsAArch64UOpImplParams params;
+} SwsAArch64UOpEntry;
 
-static const SwsAArch64OpEntry ops_entries[] = {
+static const SwsAArch64UOpEntry ops_entries[] = {
 #define ENTRY(fname, ...) { .name = #fname, .params = __VA_ARGS__ },
 #include "uops_entries.c"
 #undef ENTRY
@@ -148,8 +148,8 @@ static void asmgen_set_load_cont_node(SwsAArch64Context *s)
 /* SWS_UOP_READ_PACKED: simple packed byte-aligned read */
 /* SWS_UOP_READ_PLANAR: simple planar byte-aligned read */
 
-static void asmgen_setup_read_bit(SwsAArch64Context *s, const SwsAArch64OpImplParams *p,
-                                  SwsAArch64OpRegs *regs)
+static void asmgen_setup_read_bit(SwsAArch64Context *s, const SwsAArch64UOpImplParams *p,
+                                  SwsAArch64UOpRegs *regs)
 {
     RasmContext *r = s->rctx;
     AArch64VecViews shift_vec   = a64op_vec_views(regs->vk[0]);
@@ -165,8 +165,8 @@ static void asmgen_setup_read_bit(SwsAArch64Context *s, const SwsAArch64OpImplPa
     }
 }
 
-static void asmgen_setup_read_nibble(SwsAArch64Context *s, const SwsAArch64OpImplParams *p,
-                                     SwsAArch64OpRegs *regs)
+static void asmgen_setup_read_nibble(SwsAArch64Context *s, const SwsAArch64UOpImplParams *p,
+                                     SwsAArch64UOpRegs *regs)
 {
     RasmContext *r = s->rctx;
     AArch64VecViews nibble_mask = a64op_vec_views(regs->vk[0]);
@@ -175,8 +175,8 @@ static void asmgen_setup_read_nibble(SwsAArch64Context *s, const SwsAArch64OpImp
     i_movi(r, nibble_mask.b8, IMM(0x0f));
 }
 
-static void asmgen_setup_write_bit(SwsAArch64Context *s, const SwsAArch64OpImplParams *p,
-                                   SwsAArch64OpRegs *regs)
+static void asmgen_setup_write_bit(SwsAArch64Context *s, const SwsAArch64UOpImplParams *p,
+                                   SwsAArch64UOpRegs *regs)
 {
     RasmContext *r = s->rctx;
     AArch64VecViews shift_vec = a64op_vec_views(regs->vk[0]);
@@ -186,8 +186,8 @@ static void asmgen_setup_write_bit(SwsAArch64Context *s, const SwsAArch64OpImplP
     asmgen_set_load_cont_node(s);
 }
 
-static void asmgen_setup_unpack(SwsAArch64Context *s, const SwsAArch64OpImplParams *p,
-                                SwsAArch64OpRegs *regs)
+static void asmgen_setup_unpack(SwsAArch64Context *s, const SwsAArch64UOpImplParams *p,
+                                SwsAArch64UOpRegs *regs)
 {
     RasmContext *r = s->rctx;
     RasmOp *vmask = regs->vk;
@@ -223,8 +223,8 @@ static void asmgen_setup_unpack(SwsAArch64Context *s, const SwsAArch64OpImplPara
     }
 }
 
-static void asmgen_setup_clear(SwsAArch64Context *s, const SwsAArch64OpImplParams *p,
-                               SwsAArch64OpRegs *regs)
+static void asmgen_setup_clear(SwsAArch64Context *s, const SwsAArch64UOpImplParams *p,
+                               SwsAArch64UOpRegs *regs)
 {
     RasmContext *r = s->rctx;
     RasmOp *vk = regs->vk;
@@ -246,8 +246,8 @@ static void asmgen_setup_clear(SwsAArch64Context *s, const SwsAArch64OpImplParam
     }
 }
 
-static void asmgen_setup_add(SwsAArch64Context *s, const SwsAArch64OpImplParams *p,
-                             SwsAArch64OpRegs *regs)
+static void asmgen_setup_add(SwsAArch64Context *s, const SwsAArch64UOpImplParams *p,
+                             SwsAArch64UOpRegs *regs)
 {
     RasmContext *r = s->rctx;
     RasmOp *vk = regs->vk;
@@ -258,8 +258,8 @@ static void asmgen_setup_add(SwsAArch64Context *s, const SwsAArch64OpImplParams 
     LOOP_MASK(p, i) { i_dup(r, vk[i], a64op_elem(add_vec, i));      CMTF("v128 vadd%u = add_vec[%u];", i, i); }
 }
 
-static void asmgen_setup_min(SwsAArch64Context *s, const SwsAArch64OpImplParams *p,
-                             SwsAArch64OpRegs *regs)
+static void asmgen_setup_min(SwsAArch64Context *s, const SwsAArch64UOpImplParams *p,
+                             SwsAArch64UOpRegs *regs)
 {
     RasmContext *r = s->rctx;
     RasmOp *vk = regs->vk;
@@ -270,8 +270,8 @@ static void asmgen_setup_min(SwsAArch64Context *s, const SwsAArch64OpImplParams 
     LOOP_MASK(p, i) { i_dup(r, vk[i], a64op_elem(min_vec, i));      CMTF("v128 vmin%u = min_vec[%u];", i, i); }
 }
 
-static void asmgen_setup_max(SwsAArch64Context *s, const SwsAArch64OpImplParams *p,
-                             SwsAArch64OpRegs *regs)
+static void asmgen_setup_max(SwsAArch64Context *s, const SwsAArch64UOpImplParams *p,
+                             SwsAArch64UOpRegs *regs)
 {
     RasmContext *r = s->rctx;
     RasmOp *vk = regs->vk;
@@ -282,8 +282,8 @@ static void asmgen_setup_max(SwsAArch64Context *s, const SwsAArch64OpImplParams 
     LOOP_MASK(p, i) { i_dup(r, vk[i], a64op_elem(max_vec, i));      CMTF("v128 vmax%u = max_vec[%u];", i, i); }
 }
 
-static void asmgen_setup_scale(SwsAArch64Context *s, const SwsAArch64OpImplParams *p,
-                               SwsAArch64OpRegs *regs)
+static void asmgen_setup_scale(SwsAArch64Context *s, const SwsAArch64UOpImplParams *p,
+                               SwsAArch64UOpRegs *regs)
 {
     RasmContext *r = s->rctx;
     RasmOp scale_vec = regs->vk[0];
@@ -294,8 +294,8 @@ static void asmgen_setup_scale(SwsAArch64Context *s, const SwsAArch64OpImplParam
     i_ld1r(r, vv_1(scale_vec), a64op_base(priv_ptr));               CMT("v128 scale_vec = broadcast(*scale_vec_ptr);");
 }
 
-static void asmgen_setup_linear(SwsAArch64Context *s, const SwsAArch64OpImplParams *p,
-                                SwsAArch64OpRegs *regs)
+static void asmgen_setup_linear(SwsAArch64Context *s, const SwsAArch64UOpImplParams *p,
+                                SwsAArch64UOpRegs *regs)
 {
     RasmContext *r = s->rctx;
     RasmOp *sl = regs->sl;
@@ -380,8 +380,8 @@ static void asmgen_setup_linear(SwsAArch64Context *s, const SwsAArch64OpImplPara
     LOOP_VH(s, save_mask, i) { sh[i] = th[i]; }
 }
 
-static void asmgen_setup_dither(SwsAArch64Context *s, const SwsAArch64OpImplParams *p,
-                                SwsAArch64OpRegs *regs)
+static void asmgen_setup_dither(SwsAArch64Context *s, const SwsAArch64UOpImplParams *p,
+                                SwsAArch64UOpRegs *regs)
 {
     RasmContext *r = s->rctx;
     RasmOp src_ptr = s->tmp0;
@@ -481,7 +481,7 @@ static void asmgen_op_frame(SwsAArch64Context *s, SwsCompMask imask, SwsCompMask
 
 /*********************************************************************/
 /* Vector register assignment. */
-static void init_vectors_cps(SwsAArch64Context *s, SwsAArch64OpRegs *regs)
+static void init_vectors_cps(SwsAArch64Context *s, SwsAArch64UOpRegs *regs)
 {
     regs->sl[ 0] = a64op_vec( 0);
     regs->sl[ 1] = a64op_vec( 1);
@@ -542,9 +542,9 @@ static void asmgen_process_cps(SwsAArch64Context *s, SwsCompMask mask)
 }
 
 /*********************************************************************/
-static void asmgen_op_cps(SwsAArch64Context *s, const SwsAArch64OpEntry *entry)
+static void asmgen_op_cps(SwsAArch64Context *s, const SwsAArch64UOpEntry *entry)
 {
-    const SwsAArch64OpImplParams *p = &entry->params;
+    const SwsAArch64UOpImplParams *p = &entry->params;
     RasmContext *r = s->rctx;
 
     bool is_read = false;
@@ -680,7 +680,7 @@ static int asmgen(void)
     asmgen_process_cps(&s, SWS_COMP_ELEMS(4));
 
     /* Generate all functions from uops_entries.c using rasm. */
-    const SwsAArch64OpEntry *entries = ops_entries;
+    const SwsAArch64UOpEntry *entries = ops_entries;
     while (entries->name) {
         asmgen_op_cps(&s, entries++);
         if (rctx->error) {

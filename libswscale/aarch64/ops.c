@@ -49,7 +49,7 @@ static_assert(alignof_impl           == alignof(SwsOpImpl),            "SwsOpImp
 
 static const struct {
     void (*func)(void);
-    SwsAArch64OpImplParams params;
+    SwsAArch64UOpImplParams params;
 } ops_entries[] = {
 #define ENTRY(fname, ...) { .func = fname, .params = __VA_ARGS__ },
 #include "uops_entries.c"
@@ -57,16 +57,16 @@ static const struct {
 };
 
 /* Look up the exported function pointer for the given parameters. */
-static SwsFuncPtr aarch64_lookup(const SwsAArch64OpImplParams *p)
+static SwsFuncPtr aarch64_lookup(const SwsAArch64UOpImplParams *p)
 {
     for (int i = 0; i < FF_ARRAY_ELEMS(ops_entries); i++)
-        if (!memcmp(p, &ops_entries[i].params, sizeof(SwsAArch64OpImplParams)))
+        if (!memcmp(p, &ops_entries[i].params, sizeof(SwsAArch64UOpImplParams)))
             return ops_entries[i].func;
     return NULL;
 }
 
 /*********************************************************************/
-static int aarch64_setup_linear(const SwsAArch64OpImplParams *p,
+static int aarch64_setup_linear(const SwsAArch64UOpImplParams *p,
                                 const SwsUOp *uop, SwsImplResult *res)
 {
     /**
@@ -114,7 +114,7 @@ static int aarch64_setup_dither(const SwsUOp *uop, SwsImplResult *res)
 }
 
 /*********************************************************************/
-static int aarch64_setup(const SwsUOp *uop, const SwsAArch64OpImplParams *p,
+static int aarch64_setup(const SwsUOp *uop, const SwsAArch64UOpImplParams *p,
                          SwsImplResult *out)
 {
     switch (uop->uop) {
@@ -184,7 +184,7 @@ static int compile_uops_aarch64(SwsContext *ctx, const SwsUOpList *uops,
 
     /* Look up kernel functions. */
     for (int i = 0; i < uops->num_ops; i++) {
-        SwsAArch64OpImplParams params = { 0 };
+        SwsAArch64UOpImplParams params = { 0 };
         convert_to_aarch64_impl(&uops->ops[i], block_size, &params);
         SwsFuncPtr func = aarch64_lookup(&params);
         if (!func) {

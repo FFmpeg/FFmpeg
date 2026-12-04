@@ -89,7 +89,7 @@ static uint64_t linear_to_mask(const SwsLinearUOp *linear)
     return mask;
 }
 
-static uint16_t dither_to_mask(const SwsAArch64OpImplParams *p, const SwsDitherUOp *dither)
+static uint16_t dither_to_mask(const SwsAArch64UOpImplParams *p, const SwsDitherUOp *dither)
 {
     uint16_t mask = 0;
     for (int i = 0; i < 4; i++) {
@@ -104,8 +104,8 @@ static uint16_t dither_to_mask(const SwsAArch64OpImplParams *p, const SwsDitherU
 
 static int aarch64_op_impl_cmp(const void *a, const void *b)
 {
-    const SwsAArch64OpImplParams *pa = (const SwsAArch64OpImplParams *) a;
-    const SwsAArch64OpImplParams *pb = (const SwsAArch64OpImplParams *) b;
+    const SwsAArch64UOpImplParams *pa = (const SwsAArch64UOpImplParams *) a;
+    const SwsAArch64UOpImplParams *pb = (const SwsAArch64UOpImplParams *) b;
     const SwsUOpParams *para = &pa->par;
     const SwsUOpParams *parb = &pb->par;
 
@@ -176,13 +176,13 @@ struct EnumPriv {
     AVMutex lock;
 };
 
-/* Insert the SwsAArch64OpImplParams structure into the AVTreeNode. */
-static int aarch64_collect_op(const SwsAArch64OpImplParams *params, struct EnumPriv *s)
+/* Insert the SwsAArch64UOpImplParams structure into the AVTreeNode. */
+static int aarch64_collect_op(const SwsAArch64UOpImplParams *params, struct EnumPriv *s)
 {
     int ret = 0;
 
     struct AVTreeNode *node = av_tree_node_alloc();
-    SwsAArch64OpImplParams *copy = av_memdup(params, sizeof(*params));
+    SwsAArch64UOpImplParams *copy = av_memdup(params, sizeof(*params));
     if (!node || !copy) {
         ret = AVERROR(ENOMEM);
         goto error;
@@ -224,7 +224,7 @@ static int collect_ops_compile(SwsContext *ctx, const SwsOpList *ops,
     int block_size = (uops->pixel_size_max == 4) ? 8 : 16;
 
     for (int i = 0; i < uops->num_ops; i++) {
-        SwsAArch64OpImplParams params = { 0 };
+        SwsAArch64UOpImplParams params = { 0 };
         convert_to_aarch64_impl(&uops->ops[i], block_size, &params);
         ret = aarch64_collect_op(&params, s);
         if (ret < 0)
@@ -361,7 +361,7 @@ static const char pixel_types[SWS_PIXEL_TYPE_NB][32] = {
     [SWS_PIXEL_F32] = "SWS_PIXEL_F32",
 };
 
-static void serialize_op(AVBPrint *bp, const SwsAArch64OpImplParams *params)
+static void serialize_op(AVBPrint *bp, const SwsAArch64UOpImplParams *params)
 {
 #define FUNC_NAME_WIDTH 45
 #define UOP_NAME_WIDTH  21
@@ -444,10 +444,10 @@ static void serialize_op(AVBPrint *bp, const SwsAArch64OpImplParams *params)
     av_bprintf(bp, " })");
 }
 
-/* Serialize SwsAArch64OpImplParams for one function. */
+/* Serialize SwsAArch64UOpImplParams for one function. */
 static int print_op(void *opaque, void *elem)
 {
-    SwsAArch64OpImplParams *params = (SwsAArch64OpImplParams *) elem;
+    SwsAArch64UOpImplParams *params = (SwsAArch64UOpImplParams *) elem;
     FILE *fp = (FILE *) opaque;
 
     AVBPrint bp;

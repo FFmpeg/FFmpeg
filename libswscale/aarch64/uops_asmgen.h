@@ -24,7 +24,7 @@
 #include "rasm.h"
 
 /*********************************************************************/
-typedef struct SwsAArch64OpRegs {
+typedef struct SwsAArch64UOpRegs {
     RasmOp sl[ 4]; /* input vector registers (low bank) */
     RasmOp sh[ 4]; /* input vector registers (high bank) */
     RasmOp dl[ 4]; /* output vector registers (low bank) */
@@ -37,7 +37,7 @@ typedef struct SwsAArch64OpRegs {
         RasmOp dither_ptr;
         RasmOp linear_vcoeff[4][5];
     };
-} SwsAArch64OpRegs;
+} SwsAArch64UOpRegs;
 
 /*********************************************************************/
 typedef struct SwsAArch64Context {
@@ -64,7 +64,7 @@ typedef struct SwsAArch64Context {
     RasmOp op0_impl;
     RasmOp cont;
     RasmNode *load_cont_node;
-    SwsAArch64OpRegs regs;
+    SwsAArch64UOpRegs regs;
 
     /* Read/Write data pointers and padding. */
     RasmOp in[4];
