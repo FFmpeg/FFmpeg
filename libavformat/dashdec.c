@@ -223,37 +223,29 @@ static int64_t get_utc_date_time_insec(AVFormatContext *s, const char *datetime)
 static int64_t get_duration_us(AVFormatContext *s, const char *duration, int64_t fallback)
 {
     /* ISO-8601 duration parser */
+    static const char designators[2][4] = { "YMD", "HMS" };
+    /* Years and months have no fixed length, only zero of them can be converted. */
+    static const int unit[2][3] = { { 0, 0, 86400 }, { 3600, 60, 1 } };
     double seconds = 0;
     int size = 0;
     double value;
     char type = '\0';
     const char *ptr = duration;
+    int time = 0;
 
     while (*ptr) {
         if (*ptr == 'P' || *ptr == 'T') {
+            time |= *ptr == 'T';
             ptr++;
             continue;
         }
 
         if (av_sscanf(ptr, "%lf%c%n", &value, &type, &size) != 2 || value < 0)
             goto invalid;
-        switch (type) {
-        case 'D':
-            seconds += value * 86400;
-            break;
-        case 'H':
-            seconds += value * 3600;
-            break;
-        case 'M':
-            seconds += value * 60;
-            break;
-        case 'S':
-            seconds += value;
-            break;
-        default:
-            // handle invalid type
-            break;
-        }
+        const char *designator = strchr(designators[time], type);
+        if (!designator || !unit[time][designator - designators[time]] && value)
+            goto invalid;
+        seconds += value * unit[time][designator - designators[time]];
         ptr += size;
     }
     if (seconds * AV_TIME_BASE < 0x1p63)
