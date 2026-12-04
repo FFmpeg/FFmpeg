@@ -854,7 +854,11 @@ static int tls_open(URLContext *h, const char *uri, int flags, AVDictionary **op
         ret = AVERROR(EIO);
         goto fail;
     }
-    SSL_set_ex_data(c->ssl, 0, c);
+    if (!SSL_set_ex_data(c->ssl, 0, c)) {
+        av_log(h, AV_LOG_ERROR, "Failed to set SSL ex_data: %s\n", openssl_get_error(c));
+        ret = AVERROR_EXTERNAL;
+        goto fail;
+    }
     SSL_CTX_set_info_callback(c->ctx, openssl_info_callback);
 
     if (s->is_dtls) {
