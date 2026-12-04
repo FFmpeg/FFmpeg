@@ -1545,6 +1545,16 @@ static void ape_unpack_stereo(APEContext *ctx, int count)
     }
 }
 
+static void ape_unpack(APEContext *ctx, int count)
+{
+    ctx->error = 0;
+
+    if ((ctx->channels == 1) || (ctx->frameflags & APE_FRAMECODE_PSEUDO_STEREO))
+        ape_unpack_mono(ctx, count);
+    else
+        ape_unpack_stereo(ctx, count);
+}
+
 static int ape_decode_frame(AVCodecContext *avctx, AVFrame *frame,
                             int *got_frame_ptr, AVPacket *avpkt)
 {
@@ -1669,12 +1679,7 @@ static int ape_decode_frame(AVCodecContext *avctx, AVFrame *frame,
         memset(s->interim, 0, sizeof(s->interim));
     }
 
-    s->error=0;
-
-    if ((s->channels == 1) || (s->frameflags & APE_FRAMECODE_PSEUDO_STEREO))
-        ape_unpack_mono(s, blockstodecode);
-    else
-        ape_unpack_stereo(s, blockstodecode);
+    ape_unpack(s, blockstodecode);
 
     if (s->error) {
         s->samples=0;
