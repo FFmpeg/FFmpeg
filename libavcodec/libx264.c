@@ -800,6 +800,9 @@ static int X264_frame(AVCodecContext *ctx, AVPacket *pkt, const AVFrame *frame,
         return AVERROR_EXTERNAL;
     }
 
+    if (pic_out.i_type == X264_TYPE_B)
+        pkt->flags |= AV_PKT_FLAG_DISPOSABLE;
+
     pkt->flags |= AV_PKT_FLAG_KEY*pic_out.b_keyframe;
     if (ret) {
         int error_count = 0;
