@@ -369,6 +369,13 @@ $(eval $(call FATE_MOV_CENC_TEST,h264_iso,H264,matroska,MATROSKA,h264/dts_5frame
 $(eval $(call FATE_MOV_CENC_TEST,hevc,HEVC,hevc,HEVC,hevc-conformance/ipcm_A_NEC_3.bit))
 $(eval $(call FATE_MOV_CENC_TEST,hevc_iso,HEVC,mov,MOV,hevc/extradata-reload-multi-stsd.mov))
 
+# Standalone AV1 tile groups containing more than one tile.
+$(eval $(call FATE_MOV_CENC_TEST,av1-multitile,AV1,ivf,IVF,av1-test-vectors/av1-1-b8-22-svc-L2T1.ivf))
+FATE_MOV_FFMPEG_SAMPLES-$(call REMUX, MP4 IVF, MOV_DEMUXER AV1_PARSER EXTRACT_EXTRADATA_BSF) += fate-mov-av1-multitile-cbcs
+fate-mov-av1-multitile-cbcs: CMD = transcode ivf $(TARGET_SAMPLES)/av1-test-vectors/av1-1-b8-22-svc-L2T1.ivf mp4 \
+    "-c:v copy -encryption_scheme cenc-aes-cbc -encryption_key 00112233445566778899aabbccddeeff -encryption_kid 00112233445566778899aabbccddeeff -encryption_iv ffeeddccbbaa99887766554433221100" \
+    "-c:v copy" "" "" "-decryption_key 00112233445566778899aabbccddeeff"
+
 # Interleave two encrypted tracks in each moof after normalizing omit_tfhd_offset.
 FATE_MOV_FFMPEG_SAMPLES-$(call REMUX, MP4 MOV, AAC_DECODER) += fate-mov-aac-cenc-frag-2tracks
 fate-mov-aac-cenc-frag-2tracks: CMD = transcode mp4 $(TARGET_SAMPLES)/aac/al04_44.mp4 mp4 \

@@ -1,0 +1,16 @@
+32bf1bc7440ba51820013bff9f54d2a6 *tests/data/fate/mov-av1-multitile-cenc.mp4
+160277 tests/data/fate/mov-av1-multitile-cenc.mp4
+#extradata 0:       19, 0x29c00681
+#tb 0: 1/15360
+#media_type 0: video
+#codec_id 0: av1
+#dimensions 0: 1280x720
+#sar 0: 1/1
+0,          0,          0,      512,    64236, 0x94430d41
+0,        512,        512,      512,    14541, 0xab6c816d, F=0x0
+0,       1024,       1024,      512,    12554, 0x09c337b1, F=0x0
+0,       1536,       1536,      512,    11737, 0xdf8aa6bd, F=0x0
+0,       2048,       2048,      512,    14678, 0x7cdd640b, F=0x0
+0,       2560,       2560,      512,    12719, 0x3ffc957c, F=0x0
+0,       3072,       3072,      512,    14346, 0xa56be117, F=0x0
+0,       3584,       3584,      512,    14082, 0xe74b7738, F=0x0
