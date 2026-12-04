@@ -32,7 +32,7 @@ typedef struct SwsAArch64UOpRegs {
     RasmOp vt[12]; /* temp vector registers */
     RasmOp vk[ 4]; /* constant data (may be gprs) */
 
-    /* Op-specific registers. */
+    /* Uop-specific registers. */
     union {
         RasmOp dither_ptr;
         RasmOp linear_vcoeff[4][5];

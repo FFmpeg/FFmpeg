@@ -231,7 +231,7 @@ static int collect_ops_compile(SwsContext *ctx, const SwsOpList *ops,
             goto end;
         if (params.uop == SWS_UOP_LINEAR_FMA && params.type == SWS_PIXEL_F32) {
             /**
-             * Generate both sets of linear op functions that do use
+             * Generate both sets of linear uop functions that do use
              * and do not use fmla (selected by SWS_BITEXACT).
              */
             params.uop = SWS_UOP_LINEAR;

@@ -397,17 +397,16 @@ static void asmgen_setup_dither(SwsAArch64Context *s, const SwsAArch64UOpImplPar
  *
  * The entry point of the SwsOpFunc is the `process` function. The
  * first kernel function is called from `process`, and subsequent
- * kernel functions are chained by directly branching to the next
- * operation, using a continuation-passing style design. The last
- * operation must be a write operation, which returns from the call
- * to the `process` function.
+ * kernel functions are chained by directly branching to the next uop,
+ * using a continuation-passing style design. The last uop must be a
+ * write uop, which returns from the call to the `process` function.
  *
  * The GPRs used by the entire call-chain are listed below.
  *
  * Function arguments are passed in r0-r5. After the parameters from
  * `exec` have been read, r0 is reused to branch to the continuation
  * functions. After the original parameters from `impl` have been
- * computed, r1 is reused as the `impl` pointer for each operation.
+ * computed, r1 is reused as the `impl` pointer for each uop.
  *
  * Loop iterators are r6 for `bx` and r3 for `y`, reused from
  * `y_start`, which doesn't need to be preserved.

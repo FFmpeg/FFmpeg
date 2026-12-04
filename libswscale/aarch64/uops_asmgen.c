@@ -32,7 +32,7 @@
 #define CMT(comment)   rasm_annotate(r, comment)
 #define CMTF(fmt, ...) rasm_annotatef(r, (char[128]){0}, 128, fmt, __VA_ARGS__)
 
-/* Reshape input/output vector registers for current SwsOp. */
+/* Reshape input/output vector registers for current SwsUOp. */
 static void reshape_io_vectors(SwsAArch64UOpRegs *regs, int el_count, int el_size)
 {
     for (int i = 0; i < 4; i++) {
@@ -43,14 +43,14 @@ static void reshape_io_vectors(SwsAArch64UOpRegs *regs, int el_count, int el_siz
     }
 }
 
-/* Reshape temp vector registers for current SwsOp. */
+/* Reshape temp vector registers for current SwsUOp. */
 static void reshape_temp_vectors(SwsAArch64UOpRegs *regs, int el_count, int el_size)
 {
     for (int i = 0; i < FF_ARRAY_ELEMS(regs->vt); i++)
         regs->vt[i] = a64op_make_vec(a64op_vec_n(regs->vt[i]), el_count, el_size);
 }
 
-/* Reshape const vector registers for current SwsOp. */
+/* Reshape const vector registers for current SwsUOp. */
 static void reshape_const_vectors(SwsAArch64UOpRegs *regs, int el_count, int el_size)
 {
     for (int i = 0; i < FF_ARRAY_ELEMS(regs->vk); i++)
@@ -627,9 +627,9 @@ static void asmgen_uop_convert(SwsAArch64Context *s, const SwsAArch64UOpImplPara
     AArch64VecViews dh[4] = A64OP_VEC_VIEWS4(regs->dh);
 
     /**
-     * Since each instruction in the convert operation needs specific
-     * element types, it is simpler to use arrangement specifiers for
-     * each operand instead of reshaping all vectors.
+     * Since each instruction in the convert uop needs specific element
+     * types, it is simpler to use arrangement specifiers for each
+     * operand instead of reshaping all vectors.
      */
 
     size_t src_el_size = s->el_size;
@@ -951,11 +951,11 @@ static void asmgen_uop_dither(SwsAArch64Context *s, const SwsAArch64UOpImplParam
      * (1 << size_log2). The matrix buffer is prepared by
      * translate_dither_op() in libswscale/uops.c.
      * The width of the matrix is assumed to be at least 8, which matches
-     * the maximum block_size for aarch64 asmgen when f32 operations
-     * (i.e., dithering) are used. This guarantees that the x offset is
-     * aligned and that reading block_size elements does not extend past
-     * the end of the row. The x offset doesn't change between components,
-     * so it is only required to be masked once.
+     * the maximum block_size for aarch64 asmgen when f32 uops (i.e.,
+     * dithering) are used. This guarantees that the x offset is aligned
+     * and that reading block_size elements does not extend past the end
+     * of the row. The x offset doesn't change between components, so it
+     * is only required to be masked once.
      * The y offset, on the other hand, may change per component, and
      * would therefore need to be masked for every y_offset value. To
      * avoid this, the matrix buffer is over-allocated by the largest
