@@ -877,7 +877,7 @@ static int open_url_keepalive(AVFormatContext *s, AVIOContext **pb,
     URLContext *uc = ffio_geturlcontext(*pb);
     av_assert0(uc);
     (*pb)->eof_reached = 0;
-    ret = ff_http_do_new_request2(uc, url, options);
+    ret = ff_http_do_new_request2(uc, url, options, NULL);
     if (ret < 0) {
         ff_format_io_close(s, pb);
     }

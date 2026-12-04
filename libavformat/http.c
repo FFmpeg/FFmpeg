@@ -597,10 +597,11 @@ fail:
 }
 
 int ff_http_do_new_request(URLContext *h, const char *uri) {
-    return ff_http_do_new_request2(h, uri, NULL);
+    return ff_http_do_new_request2(h, uri, NULL, NULL);
 }
 
-int ff_http_do_new_request2(URLContext *h, const char *uri, AVDictionary **opts)
+int ff_http_do_new_request2(URLContext *h, const char *uri, AVDictionary **opts,
+                            int *can_reopen)
 {
     HTTPContext *s = h->priv_data;
     AVDictionary *options = NULL;
@@ -663,7 +664,13 @@ int ff_http_do_new_request2(URLContext *h, const char *uri, AVDictionary **opts)
         return ret;
 
     av_log(s, AV_LOG_INFO, "Opening \'%s\' for %s\n", uri, h->flags & AVIO_FLAG_WRITE ? "writing" : "reading");
-    ret = http_open_cnx(h, &options, 0, take_skip_open_retries(opts));
+    int skip_retries = take_skip_open_retries(opts);
+    int prior_reconnects = s->nb_reconnects;
+    ret = http_open_cnx(h, &options, 0, skip_retries);
+    if (ret < 0 && can_reopen &&
+        (skip_retries || s->nb_reconnects != prior_reconnects ||
+         (s->http_code >= 400 && http_should_reconnect(s, ret))))
+        *can_reopen = 0;
     av_dict_free(&options);
     return ret;
 }
