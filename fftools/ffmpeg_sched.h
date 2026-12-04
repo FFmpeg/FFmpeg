@@ -135,6 +135,7 @@ void sch_free(Scheduler **sch);
 
 int sch_start(Scheduler *sch);
 int sch_stop(Scheduler *sch, int64_t *finish_ts);
+int sch_is_stopping(const Scheduler *sch);
 
 /**
  * Wait until transcoding terminates or the specified timeout elapses.

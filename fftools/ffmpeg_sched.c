@@ -2797,6 +2797,11 @@ static int task_stop(Scheduler *sch, SchTask *task)
     return (intptr_t)thread_ret;
 }
 
+int sch_is_stopping(const Scheduler *sch)
+{
+    return atomic_load(&sch->terminate);
+}
+
 int sch_stop(Scheduler *sch, int64_t *finish_ts)
 {
     int ret = 0, err;

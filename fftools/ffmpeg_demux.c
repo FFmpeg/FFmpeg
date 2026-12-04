@@ -866,6 +866,11 @@ static int input_thread(void *arg)
 
         ret = av_read_frame(f->ctx, dt.pkt_demux);
 
+        if ((ret == AVERROR(EAGAIN) || ret == AVERROR_EXIT) &&
+            sch_is_stopping(d->sch)) {
+            ret = AVERROR_EXIT;
+            break;
+        }
         if (ret == AVERROR(EAGAIN)) {
             av_usleep(10000);
             continue;
@@ -2316,6 +2321,11 @@ static Demuxer *demux_alloc(void)
     return d;
 }
 
+static int input_interrupt_cb(void *opaque)
+{
+    return sch_is_stopping(opaque) || int_cb.callback(int_cb.opaque);
+}
+
 int ifile_open(const OptionsContext *o, const char *filename, Scheduler *sch)
 {
     Demuxer   *d;
@@ -2452,10 +2462,15 @@ int ifile_open(const OptionsContext *o, const char *filename, Scheduler *sch)
     ic->subtitle_codec_id  = subtitle_codec_name ? ic->subtitle_codec->id : AV_CODEC_ID_NONE;
     ic->data_codec_id      = data_codec_name     ? ic->data_codec->id     : AV_CODEC_ID_NONE;
 
-    ic->flags |= AVFMT_FLAG_NONBLOCK;
+    if (file_iformat && !strcmp(file_iformat->name, "avfoundation")) {
+        // Capture callbacks wake blocking reads when a frame is ready.
+        ic->interrupt_callback = (AVIOInterruptCB){ input_interrupt_cb, sch };
+    } else {
+        ic->flags |= AVFMT_FLAG_NONBLOCK;
+        ic->interrupt_callback = int_cb;
+    }
     if (o->bitexact)
         ic->flags |= AVFMT_FLAG_BITEXACT;
-    ic->interrupt_callback = int_cb;
 
     if (!av_dict_get(o->g->format_opts, "scan_all_pmts", NULL, AV_DICT_MATCH_CASE)) {
         av_dict_set(&o->g->format_opts, "scan_all_pmts", "1", AV_DICT_DONT_OVERWRITE);
@@ -2510,6 +2525,9 @@ int ifile_open(const OptionsContext *o, const char *filename, Scheduler *sch)
         for (int i = 0; i < orig_nb_streams; i++)
             av_dict_free(&opts[i]);
         av_freep(&opts);
+
+        if (int_cb.callback(int_cb.opaque))
+            return AVERROR_EXIT;
 
         if (ret < 0) {
             av_log(d, AV_LOG_FATAL, "could not find codec parameters\n");

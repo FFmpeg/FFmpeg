@@ -1059,7 +1059,7 @@ int main(int argc, char **argv)
 
 finish:
     if (ret == AVERROR_EXIT)
-        ret = 0;
+        ret = received_nb_signals ? 255 : 0;
 
     ffmpeg_cleanup(ret);
 
