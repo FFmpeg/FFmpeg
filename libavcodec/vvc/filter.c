@@ -1247,7 +1247,7 @@ void ff_vvc_alf_filter(VVCLocalContext *lc, const int x0, const int y0)
     const int rx            = x0 >> sps->ctb_log2_size_y;
     const int ry            = y0 >> sps->ctb_log2_size_y;
     const int ps            = sps->pixel_shift;
-    const int padded_stride = EDGE_EMU_BUFFER_STRIDE << ps;
+    const int padded_stride = ALF_BUFFER_STRIDE << ps;
     const int padded_offset = padded_stride * ALF_PADDING_SIZE + (ALF_PADDING_SIZE << ps);
     const int c_end         = sps->r->sps_chroma_format_idc ? VVC_MAX_SAMPLE_ARRAYS : 1;
     const int has_chroma    = !!sps->r->sps_chroma_format_idc;

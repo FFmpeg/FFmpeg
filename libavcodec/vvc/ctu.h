@@ -53,6 +53,7 @@
 
 #define MAX_PB_SIZE             128
 #define MAX_SCALING_RATIO       8
+#define PADDED_EDGE_STRIDE(w)   FFALIGN((w) + 32, 32)
 #define EDGE_EMU_BUFFER_STRIDE  ((MAX_PB_SIZE + 32) * MAX_SCALING_RATIO)
 
 #define CHROMA_EXTRA_BEFORE     1
@@ -77,6 +78,9 @@
 #define SAO_PADDING_SIZE        1
 
 #define ALF_PADDING_SIZE        8
+#define ALF_BUFFER_WIDTH        (MAX_CTU_SIZE + 2 * ALF_PADDING_SIZE)
+#define ALF_BUFFER_STRIDE       PADDED_EDGE_STRIDE(ALF_BUFFER_WIDTH)
+#define ALF_BUFFER_SIZE         (ALF_BUFFER_WIDTH * ALF_BUFFER_STRIDE * 2)
 #define ALF_BLOCK_SIZE          4
 
 #define ALF_BORDER_LUMA         3
@@ -486,8 +490,8 @@ typedef struct VVCLocalContext {
             DECLARE_ALIGNED(32, uint8_t, buffer)[(MAX_CTU_SIZE + 2 * SAO_PADDING_SIZE) * EDGE_EMU_BUFFER_STRIDE * 2];
         } sao; ///< only accessed in ff_vvc_sao_filter() during the sao processing stage
         struct {
-            DECLARE_ALIGNED(32, uint8_t, buffer_luma)[(MAX_CTU_SIZE + 2 * ALF_PADDING_SIZE) * EDGE_EMU_BUFFER_STRIDE * 2];
-            DECLARE_ALIGNED(32, uint8_t, buffer_chroma)[(MAX_CTU_SIZE + 2 * ALF_PADDING_SIZE) * EDGE_EMU_BUFFER_STRIDE * 2];
+            DECLARE_ALIGNED(32, uint8_t, buffer_luma)[ALF_BUFFER_SIZE];
+            DECLARE_ALIGNED(32, uint8_t, buffer_chroma)[ALF_BUFFER_SIZE];
             DECLARE_ALIGNED(32, int32_t, gradient_tmp)[ALF_GRADIENT_SIZE * ALF_GRADIENT_SIZE * ALF_NUM_DIR];
             DECLARE_ALIGNED(32, int16_t, coeff_tmp)[ALF_MAX_FILTER_SIZE];
             /* *2: tpixel is int for bit depths > 12 */
