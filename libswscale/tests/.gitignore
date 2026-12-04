@@ -5,5 +5,5 @@
 /rational64
 /swscale
 /sws_ops
-/sws_ops_aarch64
+/sws_uops_aarch64
 /unscaled_threaded

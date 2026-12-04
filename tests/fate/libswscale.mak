@@ -188,10 +188,10 @@ fate-sws-rational64: CMD = run libswscale/tests/rational64$(EXESUF)
 fate-sws-rational64: CMP = null
 
 # Disable by default without int128 because it is too slow (several minutes)
-FATE_LIBSWSCALE-$(HAVE_INT128) += fate-sws-ops-entries-aarch64
-fate-sws-ops-entries-aarch64: libswscale/tests/sws_ops_aarch64$(EXESUF)
-fate-sws-ops-entries-aarch64: REF = $(SRC_PATH)/libswscale/aarch64/ops_entries.c
-fate-sws-ops-entries-aarch64: CMD = run libswscale/tests/sws_ops_aarch64$(EXESUF)
+FATE_LIBSWSCALE-$(HAVE_INT128) += fate-sws-uops-entries-aarch64
+fate-sws-uops-entries-aarch64: libswscale/tests/sws_uops_aarch64$(EXESUF)
+fate-sws-uops-entries-aarch64: REF = $(SRC_PATH)/libswscale/aarch64/uops_entries.c
+fate-sws-uops-entries-aarch64: CMD = run libswscale/tests/sws_uops_aarch64$(EXESUF)
 
 FATE_LIBSWSCALE += $(FATE_LIBSWSCALE-yes)
 FATE_LIBSWSCALE_SAMPLES += $(FATE_LIBSWSCALE_SAMPLES-yes)

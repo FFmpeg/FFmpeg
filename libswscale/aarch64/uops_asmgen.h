@@ -18,8 +18,8 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
-#ifndef SWSCALE_AARCH64_OPS_ASMGEN_H
-#define SWSCALE_AARCH64_OPS_ASMGEN_H
+#ifndef SWSCALE_AARCH64_UOPS_ASMGEN_H
+#define SWSCALE_AARCH64_UOPS_ASMGEN_H
 
 #include "rasm.h"
 
@@ -83,4 +83,4 @@ typedef struct SwsAArch64Context {
     bool use_vh;
 } SwsAArch64Context;
 
-#endif /* SWSCALE_AARCH64_OPS_ASMGEN_H */
+#endif /* SWSCALE_AARCH64_UOPS_ASMGEN_H */

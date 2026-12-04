@@ -24,13 +24,13 @@
 #include "libavutil/avstring.h"
 #include "libavutil/tree.h"
 
-#include "ops_impl_conv.c"
+#include "uops_impl_conv.c"
 
 /**
  * Check that there is no mismatch for the SwsOpExec/SwsOpImpl offset
- * values used by ops_static.
+ * values used by uops_static.
  * NOTE: The check is performed here since this file only ever targets
- *       aarch64, differently from ops_static which may be built on any
+ *       aarch64, differently from uops_static which may be built on any
  *       host.
  */
 static_assert(offsetof_exec_in       == offsetof(SwsOpExec, in),       "SwsOpExec layout mismatch");
@@ -44,7 +44,7 @@ static_assert(alignof_impl           == alignof(SwsOpImpl),            "SwsOpImp
 /*********************************************************************/
 /* Forward-declare exported functions. */
 #define ENTRY(fname, ...) extern void fname(void);
-#include "ops_entries.c"
+#include "uops_entries.c"
 #undef ENTRY
 
 static const struct {
@@ -52,7 +52,7 @@ static const struct {
     SwsAArch64OpImplParams params;
 } ops_entries[] = {
 #define ENTRY(fname, ...) { .func = fname, .params = __VA_ARGS__ },
-#include "ops_entries.c"
+#include "uops_entries.c"
 #undef ENTRY
 };
 

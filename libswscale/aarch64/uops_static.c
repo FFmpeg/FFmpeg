@@ -105,14 +105,14 @@ static void *av_dynarray2_add(void **tab_ptr, int *nb_ptr, size_t elem_size,
 /*********************************************************************/
 #include "rasm.c"
 #include "rasm_print.c"
-#include "ops_impl.h"
+#include "uops_impl.h"
 
 /**
  * Implementation parameters for all exported functions. This list is
  * compiled by performing a dummy run of all conversions in sws_ops and
  * collecting all functions that need to be generated. This is achieved
  * by running:
- *   make fate-sws-ops-entries-aarch64 GEN=1
+ *   make fate-sws-uops-entries-aarch64 GEN=1
  */
 typedef struct SwsAArch64OpEntry {
     const char *name;
@@ -121,12 +121,12 @@ typedef struct SwsAArch64OpEntry {
 
 static const SwsAArch64OpEntry ops_entries[] = {
 #define ENTRY(fname, ...) { .name = #fname, .params = __VA_ARGS__ },
-#include "ops_entries.c"
+#include "uops_entries.c"
 #undef ENTRY
     { NULL }
 };
 
-#include "ops_asmgen.c"
+#include "uops_asmgen.c"
 
 /*********************************************************************/
 #define IMPL_PRIV(s) a64op_off(s->impl, offsetof_impl_priv)
@@ -660,7 +660,7 @@ static void asmgen_op_cps(SwsAArch64Context *s, const SwsAArch64OpEntry *entry)
 
 /*********************************************************************/
 
-/* Generate all functions described by ops_entries.c */
+/* Generate all functions described by uops_entries.c */
 static int asmgen(void)
 {
     RasmContext *rctx = rasm_alloc();
@@ -679,7 +679,7 @@ static int asmgen(void)
     asmgen_process_cps(&s, SWS_COMP_ELEMS(3));
     asmgen_process_cps(&s, SWS_COMP_ELEMS(4));
 
-    /* Generate all functions from ops_entries.c using rasm. */
+    /* Generate all functions from uops_entries.c using rasm. */
     const SwsAArch64OpEntry *entries = ops_entries;
     while (entries->name) {
         asmgen_op_cps(&s, entries++);

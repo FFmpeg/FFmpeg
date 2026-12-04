@@ -18,8 +18,8 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
-#ifndef SWSCALE_AARCH64_OPS_IMPL_H
-#define SWSCALE_AARCH64_OPS_IMPL_H
+#ifndef SWSCALE_AARCH64_UOPS_IMPL_H
+#define SWSCALE_AARCH64_UOPS_IMPL_H
 
 #include <assert.h>
 #include <stddef.h>
@@ -109,7 +109,7 @@ static inline int aarch64_priv_size(const SwsAArch64OpImplParams *params)
 }
 
 /**
- * These values will be used by ops_asmgen to access fields inside of
+ * These values will be used by uops_asmgen to access fields inside of
  * SwsOpExec and SwsOpImpl. The sizes are checked in aarch64/ops.c when
  * compiling for AArch64 to make sure there is no mismatch.
  */
@@ -121,4 +121,4 @@ static inline int aarch64_priv_size(const SwsAArch64OpImplParams *params)
 #define offsetof_impl_priv       8
 #define alignof_impl             8
 
-#endif /* SWSCALE_AARCH64_OPS_IMPL_H */
+#endif /* SWSCALE_AARCH64_UOPS_IMPL_H */

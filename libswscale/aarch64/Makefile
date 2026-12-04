@@ -12,9 +12,9 @@ NEON-OBJS   += aarch64/hscale.o                 \
                aarch64/yuv2rgb_neon.o           \
 
 NEON-OBJS   += aarch64/ops.o                    \
-               aarch64/ops_neon.gen.o           \
+               aarch64/uops_neon.gen.o          \
 
-$(SUBDIR)aarch64/ops_neon.gen.S: $(SUBDIR)aarch64/ops_static$(HOSTEXESUF)
+$(SUBDIR)aarch64/uops_neon.gen.S: $(SUBDIR)aarch64/uops_static$(HOSTEXESUF)
 	$(M)$< > $@.tmp
 	$(CP) $@.tmp $@
 	$(RM) $@.tmp
@@ -22,4 +22,4 @@ $(SUBDIR)aarch64/ops_neon.gen.S: $(SUBDIR)aarch64/ops_static$(HOSTEXESUF)
 clean::
 	$(RM) $(CLEANSUFFIXES:%=libswscale/aarch64/%)
 
-HOSTPROGS = aarch64/ops_static
+HOSTPROGS = aarch64/uops_static
