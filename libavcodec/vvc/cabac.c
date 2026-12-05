@@ -2288,13 +2288,16 @@ static inline int residual_coding_subblock(VVCLocalContext *lc, ResidualCoding *
 {
     const H266RawSliceHeader *rsh = lc->sc->sh.r;
     TransformBlock *tb            = rc->tb;
-    int first_sig_scan_pos_sb, last_sig_scan_pos_sb;
+    struct {
+        uint8_t index;
+        uint8_t dep_quant_offset;
+    } significant[MAX_SUB_BLOCK_SIZE * MAX_SUB_BLOCK_SIZE];
+    int nb_significant = 0;
     int first_pos_mode0, first_pos_mode1;
     int infer_sb_dc_sig_coeff_flag = 0;
-    int n, sig_hidden_flag, sum = 0;
+    int n, parity = 0;
     int abs_level_gt2_flag[MAX_SUB_BLOCK_SIZE * MAX_SUB_BLOCK_SIZE];
     int levels[MAX_SUB_BLOCK_SIZE * MAX_SUB_BLOCK_SIZE];
-    const int start_qstate_sb = rc->qstate;
     const int xs = rc->sb_scan_x_off[i];
     const int ys = rc->sb_scan_y_off[i];
     uint8_t *sb_coded_flag = rc->sb_coded_flag + ys * rc->width_in_sbs + xs;
@@ -2313,8 +2316,6 @@ static inline int residual_coding_subblock(VVCLocalContext *lc, ResidualCoding *
     if (!*sb_coded_flag)
         return 0;
 
-    first_sig_scan_pos_sb = rc->num_sb_coeff;
-    last_sig_scan_pos_sb = -1;
     first_pos_mode0 = (i == rc->last_sub_block ? rc->last_scan_pos : rc->num_sb_coeff -1);
     first_pos_mode1 = first_pos_mode0;
     for (n = first_pos_mode0; n >= 0 && rc->rem_bins_pass1 >= 4; n--) {
@@ -2346,9 +2347,8 @@ static inline int residual_coding_subblock(VVCLocalContext *lc, ResidualCoding *
             } else {
                 abs_level_gt2_flag[n] = 0;
             }
-            if (last_sig_scan_pos_sb == -1)
-                last_sig_scan_pos_sb = n;
-            first_sig_scan_pos_sb = n;
+            significant[nb_significant].index = n;
+            significant[nb_significant++].dep_quant_offset = rc->qstate > 1;
 
             *abs_level_pass1 =
                 1  + par_level_flag + abs_level_gt1_flag + (abs_level_gt2_flag[n] << 1);
@@ -2388,46 +2388,37 @@ static inline int residual_coding_subblock(VVCLocalContext *lc, ResidualCoding *
         levels[n] = abs_level;
         rc->abs_level[pos] = abs_level;
         if (abs_level > 0) {
-            if (last_sig_scan_pos_sb == -1)
-                last_sig_scan_pos_sb = n;
-            first_sig_scan_pos_sb = n;
+            significant[nb_significant].index = n;
+            significant[nb_significant++].dep_quant_offset = rc->qstate > 1;
         }
         if (rsh->sh_dep_quant_used_flag)
             rc->qstate = qstate_translate_table[rc->qstate][abs_level & 1];
     }
-    sig_hidden_flag = rsh->sh_sign_data_hiding_used_flag &&
-        (last_sig_scan_pos_sb - first_sig_scan_pos_sb > 3 ? 1 : 0);
 
-    if (rsh->sh_dep_quant_used_flag)
-        rc->qstate = start_qstate_sb;
-    n = (i == rc->last_sub_block ? rc->last_scan_pos : rc->num_sb_coeff -1);
-    for (/* nothing */; n >= 0; n--) {
-        int trans_coeff_level;
-        const int xc  = (xs << rc->log2_sb_w) + rc->scan_x_off[n];
-        const int yc  = (ys << rc->log2_sb_h) + rc->scan_y_off[n];
-        const int off = yc * tb->tb_width + xc;
-        const int level = levels[n];
+    const int hide_last_sign = rsh->sh_sign_data_hiding_used_flag && nb_significant > 0 &&
+        significant[0].index - significant[nb_significant - 1].index > 3;
 
-        if (level > 0) {
-            int sign = 1;
-            if (!sig_hidden_flag || (n != first_sig_scan_pos_sb))
-                sign = 1 - 2 * coeff_sign_flag_decode(lc);
-            if (rsh->sh_dep_quant_used_flag) {
-                trans_coeff_level = (2 * level - (rc->qstate > 1)) * sign;
-            } else {
-                trans_coeff_level = level * sign;
-                if (sig_hidden_flag) {
-                    sum += level;
-                    if (n == first_sig_scan_pos_sb && (sum % 2))
-                        trans_coeff_level = -trans_coeff_level;
-                }
-            }
-            store_coeff(rc->tb, off, trans_coeff_level);
-            tb->max_scan_x = FFMAX(xc, tb->max_scan_x);
-            tb->max_scan_y = FFMAX(yc, tb->max_scan_y);
-        }
-        if (rsh->sh_dep_quant_used_flag)
-            rc->qstate = qstate_translate_table[rc->qstate][level & 1];
+    for (int j = 0; j < nb_significant; j++) {
+        const int index = significant[j].index;
+        const int xc = (xs << rc->log2_sb_w) + rc->scan_x_off[index];
+        const int yc = (ys << rc->log2_sb_h) + rc->scan_y_off[index];
+        const int level = levels[index];
+        const int last_sign = hide_last_sign && j == nb_significant - 1;
+        int sign;
+
+        if (last_sign)
+            sign = 1 - 2 * (!rsh->sh_dep_quant_used_flag && (parity ^ (level & 1)));
+        else
+            sign = 1 - 2 * coeff_sign_flag_decode(lc);
+
+        const int pos = yc * tb->tb_width + xc;
+        const int coeff = rsh->sh_dep_quant_used_flag ?
+            (2 * level - significant[j].dep_quant_offset) * sign : level * sign;
+        store_coeff(tb, pos, coeff);
+        if (hide_last_sign)
+            parity ^= level & 1;
+        tb->max_scan_x = FFMAX(xc, tb->max_scan_x);
+        tb->max_scan_y = FFMAX(yc, tb->max_scan_y);
     }
 
     return 0;
