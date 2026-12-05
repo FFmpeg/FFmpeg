@@ -4939,10 +4939,11 @@ static void mov_fix_index(MOVContext *mov, AVStream *st)
                     }
                 }
             } else {
+                int64_t pts = av_sat_add64(edit_list_dts_counter, curr_ctts + msc->dts_shift);
                 if (msc->min_corrected_pts < 0) {
-                    msc->min_corrected_pts = edit_list_dts_counter + curr_ctts + msc->dts_shift;
+                    msc->min_corrected_pts = pts;
                 } else {
-                    msc->min_corrected_pts = FFMIN(msc->min_corrected_pts, edit_list_dts_counter + curr_ctts + msc->dts_shift);
+                    msc->min_corrected_pts = FFMIN(msc->min_corrected_pts, pts);
                 }
                 if (edit_list_start_encountered == 0) {
                     edit_list_start_encountered = 1;
