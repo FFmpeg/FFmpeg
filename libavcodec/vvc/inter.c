@@ -60,6 +60,11 @@ static void clip_to_subpic(int *x_off, int *y_off, int *pic_width, int *pic_heig
     *pic_height = b - t;
 }
 
+static av_always_inline ptrdiff_t emulated_edge_stride(int width, int pixel_shift)
+{
+    return FFMIN(PADDED_EDGE_STRIDE(width), EDGE_EMU_BUFFER_STRIDE) << pixel_shift;
+}
+
 static void emulated_edge_no_wrap(const VVCLocalContext *lc, uint8_t *dst,
     const uint8_t **src, ptrdiff_t *src_stride,
     int x_off, int y_off, const int block_w, const int block_h,
@@ -78,7 +83,7 @@ static void emulated_edge_no_wrap(const VVCLocalContext *lc, uint8_t *dst,
         x_off >= pic_width - block_w - extra_after ||
         y_off >= pic_height - block_h - extra_after) {
         const int ps                    = fc->ps.sps->pixel_shift;
-        const ptrdiff_t edge_emu_stride = EDGE_EMU_BUFFER_STRIDE << ps;
+        const ptrdiff_t edge_emu_stride = emulated_edge_stride(block_w + extra, ps);
         const int offset                = extra_before * *src_stride     + (extra_before << ps);
         const int buf_offset            = extra_before * edge_emu_stride + (extra_before << ps);
 
@@ -135,7 +140,7 @@ static void emulated_edge(const VVCLocalContext *lc, uint8_t *dst,
     const int top              = y_off - extra_before;
     const int pic_width        = pps->width >> sps->hshift[is_chroma];
     const int wrap             = pps->ref_wraparound_offset << (sps->min_cb_log2_size_y - sps->hshift[is_chroma]);
-    const ptrdiff_t dst_stride = EDGE_EMU_BUFFER_STRIDE << ps;
+    const ptrdiff_t dst_stride = emulated_edge_stride(block_w + extra, ps);
     VVCRect sb                 = { x_sb - extra_before, y_sb - extra_before, x_sb + block_w + extra_after, y_sb + block_h + extra_after };
     VVCRect subpic;
 
