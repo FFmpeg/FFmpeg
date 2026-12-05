@@ -843,6 +843,45 @@ seek_concat(){
     run libavformat/tests/seek${EXECSUF} $(target_path $concatfile) -safe 0 "$@"
 }
 
+seek_output(){
+    format=$1
+    output_args=$2
+    shift 2
+
+    file="${outdir}/${test}.${format}"
+    cleanfiles="$cleanfiles $file"
+
+    ffmpeg $output_args -fflags +bitexact -f $format -y $(target_path $file) || return
+    run libavformat/tests/seek${EXECSUF} $(target_path $file) "$@"
+}
+
+seek_chained_output(){
+    output_args=$1
+    shift
+
+    file="${outdir}/${test}.ogg"
+    cleanfiles="$cleanfiles $file ${file}.1 ${file}.2"
+
+    ffmpeg $output_args -fflags +bitexact -serial_offset 1 -f ogg -y $(target_path ${file}.1) || return
+    ffmpeg $output_args -fflags +bitexact -serial_offset 2 -f ogg -y $(target_path ${file}.2) || return
+    cat ${file}.1 ${file}.2 > $file
+    run libavformat/tests/seek${EXECSUF} $(target_path $file) "$@"
+}
+
+seek_concat_output(){
+    output_args=$1
+    shift
+
+    file="${outdir}/${test}.ogg"
+    concatfile="${outdir}/${test}.ffconcat"
+    cleanfiles="$cleanfiles $file $concatfile"
+
+    ffmpeg $output_args -fflags +bitexact -f ogg -y $(target_path $file) || return
+    printf "ffconcat version 1.0\nfile %s\nduration 5\nfile %s\nduration 5\n" \
+        "${test}.ogg" "${test}.ogg" > $concatfile
+    run libavformat/tests/seek${EXECSUF} $(target_path $concatfile) "$@"
+}
+
 seek_staggered(){
     sample=$1
     offset=$2

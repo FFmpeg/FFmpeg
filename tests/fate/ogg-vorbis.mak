@@ -43,6 +43,10 @@ fate-ogg-vorbis-ts-offset: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -show_frames -o
 FATE_OGG_VORBIS_PROBE-$(call DEMDEC, OGG, VORBIS) += fate-ogg-vorbis-ts-seek
 fate-ogg-vorbis-ts-seek: CMD = ffprobe_demux -of default -bitexact -select_streams a -read_intervals 2.5%+\#5 -show_packets -show_entries packet=pts,dts,duration,flags -show_entries stream=codec_name,initial_padding $(TARGET_SAMPLES)/ogg-vorbis/tos.ogg
 
+# AVIO can satisfy some timestamp seeks even without normal seekability.
+FATE_OGG_VORBIS_PROBE-$(call DEMDEC, OGG, VORBIS, FILE_PROTOCOL) += fate-ogg-vorbis-ts-seek-buffered
+fate-ogg-vorbis-ts-seek-buffered: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -bitexact -seekable 0 -read_intervals 2%+\#2 -show_entries packet=pts,pos -of compact $(TARGET_SAMPLES)/ogg-vorbis/tos.ogg
+
 FATE_OGG_VORBIS_PROBE-$(call DEMDEC, OGG, VORBIS) += fate-ogg-vorbis-ts-seek-1.5s
 fate-ogg-vorbis-ts-seek-1.5s: CMD = ffprobe_demux -of default -bitexact -select_streams a -read_intervals 1.5%+\#5 -show_packets -show_entries packet=pts,dts,duration,flags -show_entries stream=codec_name,initial_padding $(TARGET_SAMPLES)/ogg-vorbis/tos.ogg
 
