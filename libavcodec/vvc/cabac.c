@@ -802,7 +802,11 @@ typedef struct ResidualCoding {
 
     //for ts only
     uint8_t infer_sb_cbf;
-    int coeff_sign_level[MAX_TB_SIZE * MAX_TB_SIZE];             ///< CoeffSignLevel[][]
+    union {
+        int coeff_sign_level[MAX_TB_SIZE * MAX_TB_SIZE];         ///< CoeffSignLevel[][]
+        uint16_t pass1_context[(32 + 2) * (32 + 2)];
+    };
+    int pass1_stride;
 
     //for non ts only
     int qstate;
@@ -1843,8 +1847,19 @@ static int get_local_sum(const int *level, const int w, const int h,
     return loc_sum;
 }
 
+static av_always_inline void update_pass1_context(uint16_t *ctx, int stride, int level)
+{
+    const unsigned c = level + ((level - 1) << 8);
+
+    ctx[-1]          += c;
+    ctx[-2]          += c;
+    ctx[-stride]     += c;
+    ctx[-stride - 1] += c;
+    ctx[-2 * stride] += c;
+}
+
 //9.3.4.2.7 Derivation process for the variables locNumSig, locSumAbsPass1
-static int get_local_sum_ts(const int *level, const int w, const int h, const int xc, const int yc)
+static int get_local_sum_ts(const int *level, const int w, const int xc, const int yc)
 {
     int loc_sum = 0;
     level += w * yc + xc;
@@ -1855,22 +1870,16 @@ static int get_local_sum_ts(const int *level, const int w, const int h, const in
     return loc_sum;
 }
 
-static int get_gtx_flag_inc(const ResidualCoding* rc, const int xc, const int yc, const int last)
+static av_always_inline int get_gtx_flag_inc(int c_idx, int d, int local_sum, int last)
 {
-    const TransformBlock *tb = rc->tb;
     int inc;
     if (last) {
         const int incs[] = {0, 21, 21};
-        inc =  incs[tb->c_idx];
+        inc =  incs[c_idx];
     } else {
-        const int d = xc + yc;
-        const int local_sum_sig = get_local_sum(rc->sig_coeff_flag,
-                tb->tb_width,tb->tb_height, xc, yc, rc->hist_value);
-        const int loc_sum_abs_pass1 = get_local_sum(rc->abs_level_pass1,
-                tb->tb_width, tb->tb_height, xc, yc, rc->hist_value);
-        const int offset = FFMIN(loc_sum_abs_pass1 - local_sum_sig, 4);
+        const int offset = FFMIN(local_sum, 4);
 
-        if (!tb->c_idx)
+        if (!c_idx)
             inc =  1 + offset + (!d ? 15 : (d < 3 ? 10 : (d < 10 ? 5 : 0)));
         else
             inc = 22 + offset + (!d ? 5 : 0);
@@ -1915,26 +1924,20 @@ static int sb_coded_flag_decode(VVCLocalContext *lc, const uint8_t *sb_coded_fla
     return GET_CABAC(SB_CODED_FLAG + inc);
 }
 
-static int sig_coeff_flag_decode(VVCLocalContext *lc, const ResidualCoding* rc, const int xc, const int yc)
+static int sig_coeff_flag_ts_decode(VVCLocalContext *lc, const ResidualCoding *rc,
+                                    const int xc, const int yc)
 {
-    const H266RawSliceHeader *rsh = lc->sc->sh.r;
-    const TransformBlock *tb      = rc->tb;
-    int inc;
+    const int local_num_sig = get_local_sum_ts(rc->sig_coeff_flag, rc->tb->tb_width, xc, yc);
+    return GET_CABAC(SIG_COEFF_FLAG + 60 + local_num_sig);
+}
 
-    if (tb->ts && !rsh->sh_ts_residual_coding_disabled_flag) {
-        const int local_num_sig = get_local_sum_ts(rc->sig_coeff_flag, tb->tb_width, tb->tb_height, xc, yc);
-        inc = 60 + local_num_sig;
-    } else {
-        const int d = xc + yc;
-        const int loc_sum_abs_pass1 = get_local_sum(rc->abs_level_pass1,
-                tb->tb_width, tb->tb_height, xc, yc, 0);
-
-        if (!tb->c_idx) {
-            inc = 12 * FFMAX(0, rc->qstate - 1) + FFMIN((loc_sum_abs_pass1 + 1) >> 1, 3) + ((d < 2) ? 8 : (d < 5 ? 4 : 0));
-        } else {
-            inc = 36 + 8 * FFMAX(0, rc->qstate - 1) + FFMIN((loc_sum_abs_pass1 + 1) >> 1, 3) + (d < 2 ? 4 : 0);
-        }
-    }
+static av_always_inline int sig_coeff_flag_decode(VVCLocalContext *lc, int c_idx, int d,
+                                                   int qstate, int loc_sum_abs_pass1)
+{
+    const int offset = FFMIN((loc_sum_abs_pass1 + 1) >> 1, 3);
+    const int state = FFMAX(0, qstate - 1);
+    const int inc = !c_idx ? 12 * state + offset + (d < 2 ? 8 : d < 5 ? 4 : 0)
+                          : 36 + 8 * state + offset + (d < 2 ? 4 : 0);
     return GET_CABAC(SIG_COEFF_FLAG + inc);
 }
 
@@ -2164,7 +2167,7 @@ static int residual_ts_coding_subblock(VVCLocalContext *lc, ResidualCoding* rc, 
         abs_level_gtx_flag[n] = 0;
         last_scan_pos_pass1 = n;
         if (*sb_coded_flag && (n != rc->num_sb_coeff - 1 || !infer_sb_sig_coeff_flag)) {
-            *sig_coeff_flag = sig_coeff_flag_decode(lc, rc, xc, yc);
+            *sig_coeff_flag = sig_coeff_flag_ts_decode(lc, rc, xc, yc);
             rc->rem_bins_pass1--;
             if (*sig_coeff_flag)
                 infer_sb_sig_coeff_flag = 0;
@@ -2297,6 +2300,8 @@ static inline int residual_coding_subblock(VVCLocalContext *lc, ResidualCoding *
     int infer_sb_dc_sig_coeff_flag = 0;
     int n, parity = 0;
     int abs_level_gt2_flag[MAX_SUB_BLOCK_SIZE * MAX_SUB_BLOCK_SIZE];
+    const int stride = rc->pass1_stride;
+    uint16_t *const context = rc->pass1_context + 2 * stride + 2;
     int levels[MAX_SUB_BLOCK_SIZE * MAX_SUB_BLOCK_SIZE];
     const int xs = rc->sb_scan_x_off[i];
     const int ys = rc->sb_scan_y_off[i];
@@ -2322,42 +2327,41 @@ static inline int residual_coding_subblock(VVCLocalContext *lc, ResidualCoding *
         const int xc   = (xs << rc->log2_sb_w) + rc->scan_x_off[n];
         const int yc   = (ys << rc->log2_sb_h) + rc->scan_y_off[n];
         const int last = (xc == rc->last_significant_coeff_x && yc == rc->last_significant_coeff_y);
-        int *abs_level_pass1 = rc->abs_level_pass1 + yc * tb->tb_width + xc;
-        int *sig_coeff_flag  = rc->sig_coeff_flag + yc * tb->tb_width + xc;
+        uint16_t *const ctx = context + yc * stride + xc;
+        const unsigned context_value = *ctx;
+        int abs_level = 0;
+        int sig_coeff_flag;
 
+        abs_level_gt2_flag[n] = 0;
         if ((n > 0 || !infer_sb_dc_sig_coeff_flag ) && !last) {
-            *sig_coeff_flag = sig_coeff_flag_decode(lc, rc, xc, yc);
+            sig_coeff_flag = sig_coeff_flag_decode(lc, tb->c_idx, xc + yc, rc->qstate, context_value & 255);
             rc->rem_bins_pass1--;
-            if (*sig_coeff_flag)
+            if (sig_coeff_flag)
                 infer_sb_dc_sig_coeff_flag = 0;
         } else {
-            *sig_coeff_flag = last || (!rc->scan_x_off[n] && !rc ->scan_y_off[n] &&
+            sig_coeff_flag = last || (!rc->scan_x_off[n] && !rc ->scan_y_off[n] &&
                 infer_sb_dc_sig_coeff_flag);
         }
-        *abs_level_pass1 = 0;
-        if (*sig_coeff_flag) {
+        if (sig_coeff_flag) {
             int abs_level_gt1_flag, par_level_flag = 0;
-            const int inc = get_gtx_flag_inc(rc, xc, yc, last);
+            const int inc = get_gtx_flag_inc(tb->c_idx, xc + yc, context_value >> 8, last);
             abs_level_gt1_flag = abs_level_gtx_flag_decode(lc, inc);
             rc->rem_bins_pass1--;
             if (abs_level_gt1_flag) {
                 par_level_flag = par_level_flag_decode(lc, inc);
                 abs_level_gt2_flag[n] = abs_level_gtx_flag_decode(lc, inc + 32);
                 rc->rem_bins_pass1 -= 2;
-            } else {
-                abs_level_gt2_flag[n] = 0;
             }
             significant[nb_significant].index = n;
             significant[nb_significant++].dep_quant_offset = rc->qstate > 1;
 
-            *abs_level_pass1 =
-                1  + par_level_flag + abs_level_gt1_flag + (abs_level_gt2_flag[n] << 1);
-        } else {
-            abs_level_gt2_flag[n] = 0;
+            abs_level = 1 + par_level_flag + abs_level_gt1_flag + (abs_level_gt2_flag[n] << 1);
+            update_pass1_context(ctx, stride, abs_level);
         }
+        levels[n] = abs_level;
 
         if (rsh->sh_dep_quant_used_flag)
-            rc->qstate = qstate_translate_table[rc->qstate][*abs_level_pass1 & 1];
+            rc->qstate = qstate_translate_table[rc->qstate][abs_level & 1];
 
         first_pos_mode1 = n - 1;
     }
@@ -2365,7 +2369,7 @@ static inline int residual_coding_subblock(VVCLocalContext *lc, ResidualCoding *
         const int xc  = (xs << rc->log2_sb_w) + rc->scan_x_off[n];
         const int yc  = (ys << rc->log2_sb_h) + rc->scan_y_off[n];
         const int pos = yc * tb->tb_width + xc;
-        int abs_level = rc->abs_level_pass1[pos];
+        int abs_level = levels[n];
 
         if (abs_level_gt2_flag[n]) {
             const int abs_remainder = abs_remainder_decode(lc, rc, xc, yc);
@@ -2512,8 +2516,9 @@ static int hls_residual_coding(VVCLocalContext *lc, TransformBlock *tb)
            (tb->packed_coeffs ? sizeof(int16_t) : sizeof(*tb->coeffs)));
     memset(rc.abs_level, 0, tb->tb_width * tb->tb_height * sizeof(rc.abs_level[0]));
     memset(rc.sb_coded_flag, 0, rc.nb_sbs);
-    memset(rc.abs_level_pass1, 0, tb->tb_width * tb->tb_height * sizeof(rc.abs_level_pass1[0]));
-    memset(rc.sig_coeff_flag, 0, tb->tb_width * tb->tb_height * sizeof(rc.sig_coeff_flag[0]));
+    rc.pass1_stride = (1 << log2_zo_tb_width) + 2;
+    memset(rc.pass1_context, 0, ((1 << log2_zo_tb_height) + 2) *
+           rc.pass1_stride * sizeof(rc.pass1_context[0]));
 
     for (int i = rc.last_sub_block; i >= 0; i--) {
         int ret = residual_coding_subblock(lc, &rc, i);
