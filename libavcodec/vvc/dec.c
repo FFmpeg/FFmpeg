@@ -419,12 +419,19 @@ fail:
 
 int ff_vvc_per_frame_init(VVCFrameContext *fc)
 {
+    const H266RawSPS *sps = fc->ps.sps->r;
+
     fc->sao_mask = 0;
-    if (fc->ps.sps->r->sps_sao_enabled_flag) {
-        for (int i = 0; i < fc->nb_slices; i++) {
-            const H266RawSliceHeader *sh = fc->slices[i]->sh.r;
+    fc->alf_mask = 0;
+    for (int i = 0; i < fc->nb_slices; i++) {
+        const H266RawSliceHeader *sh = fc->slices[i]->sh.r;
+
+        if (sps->sps_sao_enabled_flag)
             fc->sao_mask |= sh->sh_sao_luma_used_flag |
                 (sh->sh_sao_chroma_used_flag ? (1 << CB) | (1 << CR) : 0);
+        if (sps->sps_alf_enabled_flag && sh->sh_alf_enabled_flag) {
+            fc->alf_mask |= (1 << LUMA) |
+                (sh->sh_alf_cb_enabled_flag << CB) | (sh->sh_alf_cr_enabled_flag << CR);
         }
     }
     return frame_context_for_each_tl(fc, tl_zero);

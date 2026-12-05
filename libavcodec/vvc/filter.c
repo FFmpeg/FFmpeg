@@ -129,6 +129,11 @@ static void copy_vert(uint8_t *dst, const uint8_t *src, const int pixel_shift, c
     copy_ctb(dst, src, 1 << pixel_shift, height, dst_stride, src_stride);
 }
 
+static av_always_inline int ctb_in_picture(const VVCPPS *pps, int rx, int ry)
+{
+    return (unsigned)rx < pps->ctb_width && (unsigned)ry < pps->ctb_height;
+}
+
 static void copy_ctb_to_hv(VVCFrameContext *fc, const uint8_t *src,
     const ptrdiff_t src_stride, const int x, const int y, const int width, const int height,
     const int c_idx, const int rx, const int ry, const int top)
@@ -962,6 +967,19 @@ static void alf_extend_horz(uint8_t *dst, const uint8_t *src,
     copy_ctb(dst, src, width << pixel_shift, height, stride, 0);
 }
 
+static av_always_inline int alf_needs_input(const VVCFrameContext *fc,
+    int rx, int ry, int c_idx)
+{
+    const ALFParams *alf;
+
+    if (!ctb_in_picture(fc->ps.pps, rx, ry))
+        return 0;
+
+    alf = &CTB(fc->tab.alf, rx, ry);
+    return alf->ctb_flag[c_idx] ||
+           (c_idx == LUMA && (alf->ctb_cc_idc[0] || alf->ctb_cc_idc[1]));
+}
+
 static void alf_copy_ctb_to_hv(VVCFrameContext *fc, const uint8_t *src, const ptrdiff_t src_stride,
     const int x, const int y, const int width, const int height, const int rx, const int ry, const int c_idx)
 {
@@ -974,11 +992,21 @@ static void alf_copy_ctb_to_hv(VVCFrameContext *fc, const uint8_t *src, const pt
 
     /* copy horizontal edges */
     for (int i = 0; i < FF_ARRAY_ELEMS(offset_h); i++) {
+        if (!alf_needs_input(fc, rx, ry + 2 * i - 1, c_idx))
+            continue;
+
         alf_copy_border(fc->tab.alf_pixel_buffer_h[c_idx][i] + ((border_pixels * ry * w + x)<< ps),
             src + offset_h[i] * src_stride, ps, width, border_pixels, w << ps, src_stride);
     }
     /* copy vertical edges */
     for (int i = 0; i < FF_ARRAY_ELEMS(offset_v); i++) {
+        const int peer = rx + 2 * i - 1;
+
+        if (!alf_needs_input(fc, peer, ry, c_idx) &&
+            !alf_needs_input(fc, peer, ry - 1, c_idx) &&
+            !alf_needs_input(fc, peer, ry + 1, c_idx))
+            continue;
+
         alf_copy_border(fc->tab.alf_pixel_buffer_v[c_idx][i] + ((h * rx + y) * (border_pixels << ps)),
             src + (offset_v[i] << ps), ps, border_pixels, height, border_pixels << ps, src_stride);
     }
@@ -1155,7 +1183,8 @@ void ff_vvc_alf_copy_ctu_to_hv(VVCLocalContext* lc, const int x0, const int y0)
         const int src_stride = fc->frame->linesize[c_idx];
         uint8_t *src = POS(c_idx, x0, y0);
 
-        alf_copy_ctb_to_hv(fc, src, src_stride, x, y, width, height, rx, ry, c_idx);
+        if (fc->alf_mask & (1 << c_idx))
+            alf_copy_ctb_to_hv(fc, src, src_stride, x, y, width, height, rx, ry, c_idx);
     }
 }
 

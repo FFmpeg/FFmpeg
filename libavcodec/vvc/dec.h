@@ -136,6 +136,7 @@ typedef struct VVCFrameContext {
     int nb_slices;
     int nb_slices_allocated;
     int sao_mask;
+    int alf_mask;
 
     VVCFrame *ref;
 

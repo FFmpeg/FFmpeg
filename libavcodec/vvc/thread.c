@@ -582,7 +582,7 @@ static int run_sao(VVCContext *s, VVCLocalContext *lc, VVCTask *t)
         ff_vvc_sao_filter(lc, x0, y0);
     }
 
-    if (fc->ps.sps->r->sps_alf_enabled_flag)
+    if (fc->alf_mask)
         ff_vvc_alf_copy_ctu_to_hv(lc, x0, y0);
 
     return 0;
@@ -596,7 +596,7 @@ static int run_alf(VVCContext *s, VVCLocalContext *lc, VVCTask *t)
     const int x0        = t->rx * ctu_size;
     const int y0        = t->ry * ctu_size;
 
-    if (fc->ps.sps->r->sps_alf_enabled_flag) {
+    if (fc->alf_mask) {
         ff_vvc_decode_neighbour(lc, x0, y0, t->rx, t->ry, t->rs);
         ff_vvc_alf_filter(lc, x0, y0);
     }
