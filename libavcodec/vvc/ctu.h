@@ -384,7 +384,8 @@ typedef struct ReconstructedArea {
 
 typedef struct VVCCabacState {
     uint16_t state[2];
-    uint8_t  shift[2];
+    uint16_t shift[2];
+    int16_t bias[2][2];
 } VVCCabacState;
 
 // VVC_CONTEXTS matched with SYNTAX_ELEMENT_LAST, it's checked by cabac_init_state.

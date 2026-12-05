@@ -839,10 +839,19 @@ static void cabac_init_state(VVCLocalContext *lc)
         const int n = ((init_value & 7) * 18) + 1;
         const int pre = av_clip(((m * (qp - 16)) >> 1) + n, 1, 127);
 
-        state->state[0] = pre << 3;
-        state->state[1] = pre << 7;
-        state->shift[0] = (shift_idx >> 2 ) + 2;
-        state->shift[1] = (shift_idx & 3 ) + 3 + state->shift[0];
+        const int shift0 = (shift_idx >> 2) + 2;
+        const int shift1 = (shift_idx & 3) + 3 + shift0;
+        const int bias0  = (1 << shift0) - 1;
+        const int bias1  = (1 << shift1) - 1;
+
+        state->state[0]   = pre << 7;
+        state->state[1]   = pre << 7;
+        state->shift[0]   = shift0 + 4;
+        state->shift[1]   = shift1;
+        state->bias[0][0] = bias0 << 4;
+        state->bias[0][1] = bias1;
+        state->bias[1][0] = 1023 << 4;
+        state->bias[1][1] = 16383;
     }
 }
 
@@ -891,14 +900,16 @@ static void vvc_refill2(CABACContext* c) {
 
 static inline int vvc_get_cabac(CABACContext *c, VVCCabacState *base, const int ctx)
 {
-    VVCCabacState *s = base + ctx;
-    int range = c->range;
-    int low = c->low;
-    const int qRangeIdx = range >> 5;
-    const int pState = s->state[1] + (s->state[0] << 4);
-    const int valMps = pState >> 14;
+    VVCCabacState *s      = base + ctx;
+    int range             = c->range;
+    int low               = c->low;
+    const int qRangeIdx   = range >> 5;
+    const int state0      = s->state[0];
+    const int state1      = s->state[1];
+    const int pState      = state0 + state1;
+    const int valMps      = pState >> 14;
     const int probability = (pState >> 9) ^ (-valMps & 63);
-    const int RangeLPS = ((qRangeIdx * probability) >> 1) + 4;
+    const int RangeLPS    = ((qRangeIdx * probability) >> 1) + 4;
     int bit, lps_mask;
 
     range -= RangeLPS;
@@ -913,10 +924,14 @@ static inline int vvc_get_cabac(CABACContext *c, VVCCabacState *base, const int 
     c->range = range << lps_mask;
     c->low   = low << lps_mask;
 
+    const int16_t *bias = s->bias[bit];
+    const int delta0    = (bias[0] - state0) >> s->shift[0];
+    const int delta1    = (bias[1] - state1) >> s->shift[1];
+    s->state[0] = state0 + delta0 * 16;
+    s->state[1] = state1 + delta1;
+
     if (!(c->low & CABAC_MASK))
         vvc_refill2(c);
-    s->state[0] = s->state[0] - (s->state[0] >> s->shift[0]) + (1023 * bit >> s->shift[0]);
-    s->state[1] = s->state[1] - (s->state[1] >> s->shift[1]) + (16383 * bit >> s->shift[1]);
     return bit;
 }
 
