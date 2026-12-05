@@ -2293,6 +2293,7 @@ static inline int residual_coding_subblock(VVCLocalContext *lc, ResidualCoding *
     int infer_sb_dc_sig_coeff_flag = 0;
     int n, sig_hidden_flag, sum = 0;
     int abs_level_gt2_flag[MAX_SUB_BLOCK_SIZE * MAX_SUB_BLOCK_SIZE];
+    int levels[MAX_SUB_BLOCK_SIZE * MAX_SUB_BLOCK_SIZE];
     const int start_qstate_sb = rc->qstate;
     const int xs = rc->sb_scan_x_off[i];
     const int ys = rc->sb_scan_y_off[i];
@@ -2361,34 +2362,38 @@ static inline int residual_coding_subblock(VVCLocalContext *lc, ResidualCoding *
         first_pos_mode1 = n - 1;
     }
     for (n = first_pos_mode0; n > first_pos_mode1; n--) {
-        const int xc = (xs << rc->log2_sb_w) + rc->scan_x_off[n];
-        const int yc = (ys << rc->log2_sb_h) + rc->scan_y_off[n];
-        const int *abs_level_pass1 = rc->abs_level_pass1 + yc * tb->tb_width + xc;
-        int *abs_level             = rc->abs_level + yc * tb->tb_width + xc;
+        const int xc  = (xs << rc->log2_sb_w) + rc->scan_x_off[n];
+        const int yc  = (ys << rc->log2_sb_h) + rc->scan_y_off[n];
+        const int pos = yc * tb->tb_width + xc;
+        int abs_level = rc->abs_level_pass1[pos];
 
-        *abs_level = *abs_level_pass1;
         if (abs_level_gt2_flag[n]) {
             const int abs_remainder = abs_remainder_decode(lc, rc, xc, yc);
             ep_update_hist(lc->ep, rc, abs_remainder, 2);
-            *abs_level += 2 * abs_remainder;
+            abs_level += 2 * abs_remainder;
         }
+        levels[n] = abs_level;
+        rc->abs_level[pos] = abs_level;
     }
     for (n = first_pos_mode1; n >= 0; n--) {
-        const int xc   = (xs << rc->log2_sb_w) + rc->scan_x_off[n];
-        const int yc   = (ys << rc->log2_sb_h) + rc->scan_y_off[n];
-        int *abs_level = rc->abs_level + yc * tb->tb_width + xc;
+        const int xc  = (xs << rc->log2_sb_w) + rc->scan_x_off[n];
+        const int yc  = (ys << rc->log2_sb_h) + rc->scan_y_off[n];
+        const int pos = yc * tb->tb_width + xc;
+        int abs_level = 0;
 
         if (*sb_coded_flag) {
-            const int dec_abs_level = dec_abs_level_decode(lc, rc, xc, yc, abs_level);
+            const int dec_abs_level = dec_abs_level_decode(lc, rc, xc, yc, &abs_level);
             ep_update_hist(lc->ep, rc, dec_abs_level, 0);
         }
-        if (*abs_level > 0) {
+        levels[n] = abs_level;
+        rc->abs_level[pos] = abs_level;
+        if (abs_level > 0) {
             if (last_sig_scan_pos_sb == -1)
                 last_sig_scan_pos_sb = n;
             first_sig_scan_pos_sb = n;
         }
         if (rsh->sh_dep_quant_used_flag)
-            rc->qstate = qstate_translate_table[rc->qstate][*abs_level & 1];
+            rc->qstate = qstate_translate_table[rc->qstate][abs_level & 1];
     }
     sig_hidden_flag = rsh->sh_sign_data_hiding_used_flag &&
         (last_sig_scan_pos_sb - first_sig_scan_pos_sb > 3 ? 1 : 0);
@@ -2401,18 +2406,18 @@ static inline int residual_coding_subblock(VVCLocalContext *lc, ResidualCoding *
         const int xc  = (xs << rc->log2_sb_w) + rc->scan_x_off[n];
         const int yc  = (ys << rc->log2_sb_h) + rc->scan_y_off[n];
         const int off = yc * tb->tb_width + xc;
-        const int *abs_level = rc->abs_level + off;
+        const int level = levels[n];
 
-        if (*abs_level > 0) {
+        if (level > 0) {
             int sign = 1;
             if (!sig_hidden_flag || (n != first_sig_scan_pos_sb))
                 sign = 1 - 2 * coeff_sign_flag_decode(lc);
             if (rsh->sh_dep_quant_used_flag) {
-                trans_coeff_level = (2 * *abs_level - (rc->qstate > 1)) * sign;
+                trans_coeff_level = (2 * level - (rc->qstate > 1)) * sign;
             } else {
-                trans_coeff_level = *abs_level * sign;
+                trans_coeff_level = level * sign;
                 if (sig_hidden_flag) {
-                    sum += *abs_level;
+                    sum += level;
                     if (n == first_sig_scan_pos_sb && (sum % 2))
                         trans_coeff_level = -trans_coeff_level;
                 }
@@ -2422,7 +2427,7 @@ static inline int residual_coding_subblock(VVCLocalContext *lc, ResidualCoding *
             tb->max_scan_y = FFMAX(yc, tb->max_scan_y);
         }
         if (rsh->sh_dep_quant_used_flag)
-            rc->qstate = qstate_translate_table[rc->qstate][*abs_level & 1];
+            rc->qstate = qstate_translate_table[rc->qstate][level & 1];
     }
 
     return 0;
