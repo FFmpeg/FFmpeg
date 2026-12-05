@@ -694,8 +694,10 @@ void ff_vvc_report_progress(VVCFrame *frame, const VVCProgress vp, const int y)
     ff_mutex_unlock(&p->lock);
 
     while (l) {
+        VVCProgressListener *next = l->next;
+
         l->progress_done(l);
-        l = l->next;
+        l = next;
     }
 }
 

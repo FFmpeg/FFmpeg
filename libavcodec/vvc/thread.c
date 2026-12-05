@@ -65,9 +65,6 @@ typedef struct VVCTask {
     int rx, ry, rs;
     VVCFrameContext *fc;
 
-    ProgressListener col_listener;
-    ProgressListener listener[2][VVC_MAX_REF_ENTRIES];
-
     // for parse task only
     SliceContext *sc;
     EntryPoint *ep;
@@ -77,6 +74,11 @@ typedef struct VVCTask {
     atomic_uchar score[VVC_TASK_STAGE_LAST];
     atomic_uchar target_inter_score;
 } VVCTask;
+
+typedef struct VVCTaskListeners {
+    ProgressListener col;
+    ProgressListener inter[2][VVC_MAX_REF_ENTRIES];
+} VVCTaskListeners;
 
 typedef struct VVCRowThread {
     atomic_int col_progress[VVC_PROGRESS_LAST];
@@ -88,6 +90,7 @@ typedef struct VVCFrameThread {
 
     VVCRowThread *rows;
     VVCTask *tasks;
+    VVCTaskListeners *listeners;
 
     int ctu_size;
     int ctu_width;
@@ -325,7 +328,7 @@ static void schedule_inter(VVCContext *s, VVCFrameContext *fc, const SliceContex
                 VVCRefPic *refp = sc->rpl[lx].refs + i;
                 VVCFrame *ref   = refp->ref;
                 if (ref && y >= 0)
-                    add_progress_listener(ref, &t->listener[lx][i], t, s, VVC_PROGRESS_PIXEL, y + LUMA_EXTRA_AFTER);
+                    add_progress_listener(ref, &fc->ft->listeners[rs].inter[lx][i], t, s, VVC_PROGRESS_PIXEL, y + LUMA_EXTRA_AFTER);
             }
         }
     }
@@ -406,7 +409,7 @@ static void check_colocation(VVCContext *s, VVCTask *t)
         if (col && first_col) {
             //we depend on bottom and right boundary, do not - 1 for y
             const int y = (t->ry << fc->ps.sps->ctb_log2_size_y);
-            add_progress_listener(col, &t->col_listener, t, s, VVC_PROGRESS_MV, y);
+            add_progress_listener(col, &fc->ft->listeners[t->rs].col, t, s, VVC_PROGRESS_MV, y);
             return;
         }
     }
@@ -703,6 +706,7 @@ void ff_vvc_frame_thread_free(VVCFrameContext *fc)
     ff_cond_destroy(&ft->cond);
     av_freep(&ft->rows);
     av_freep(&ft->tasks);
+    av_freep(&ft->listeners);
     av_freep(&fc->ft);
 }
 
@@ -761,6 +765,10 @@ int ff_vvc_frame_thread_init(VVCFrameContext *fc)
         if (!ft->tasks)
             goto fail;
 
+        ft->listeners = av_malloc_array(ft->ctu_count, sizeof(*ft->listeners));
+        if (!ft->listeners)
+            goto fail;
+
         if ((ret = ff_cond_init(&ft->cond, NULL)))
             goto fail;
 
@@ -791,6 +799,7 @@ fail:
     if (ft) {
         av_freep(&ft->rows);
         av_freep(&ft->tasks);
+        av_freep(&ft->listeners);
         av_freep(&ft);
     }
 
