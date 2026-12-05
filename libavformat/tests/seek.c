@@ -63,21 +63,34 @@ int main(int argc, char **argv)
     int j;
     int64_t timestamp;
     AVDictionary *format_opts = NULL;
-    int64_t seekfirst = AV_NOPTS_VALUE;
-    int64_t seekfirst_min = AV_NOPTS_VALUE;
+    int64_t seekfirst = 0;
+    int has_seekfirst = 0;
+    int64_t seekfirst_min = INT64_MIN;
+    int64_t seekfirst_max = INT64_MAX;
+    int has_seekfirst_min = 0, has_seekfirst_max = 0;
     int firstback=0;
     int frame_count = 1;
     int duration = 4;
     int seekfirst_stream = -1;
 
     for(i=2; i<argc; i+=2){
+        if (i + 1 == argc) {
+            argc = 1;
+            break;
+        }
         if       (!strcmp(argv[i], "-seekforw")){
             seekfirst = strtoll(argv[i+1], NULL, 10);
+            has_seekfirst = 1;
         } else if(!strcmp(argv[i], "-seekback")){
             seekfirst = strtoll(argv[i+1], NULL, 10);
+            has_seekfirst = 1;
             firstback = 1;
         } else if(!strcmp(argv[i], "-seekmin")){
             seekfirst_min = strtoll(argv[i+1], NULL, 10);
+            has_seekfirst_min = 1;
+        } else if(!strcmp(argv[i], "-seekmax")){
+            seekfirst_max = strtoll(argv[i+1], NULL, 10);
+            has_seekfirst_max = 1;
         } else if(!strcmp(argv[i], "-stream_id")){
             seekfirst_stream = atoi(argv[i+1]);
         } else if(!strcmp(argv[i], "-frames")){
@@ -119,11 +132,16 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    if(seekfirst != AV_NOPTS_VALUE){
-        if(firstback)   avformat_seek_file(ic, seekfirst_stream, INT64_MIN, seekfirst, seekfirst, 0);
-        else            avformat_seek_file(ic, seekfirst_stream,
-                                           seekfirst_min != AV_NOPTS_VALUE ? seekfirst_min : seekfirst,
-                                           seekfirst, INT64_MAX, 0);
+    if (has_seekfirst) {
+        int64_t min_ts = has_seekfirst_min || firstback ? seekfirst_min : seekfirst;
+        int64_t max_ts = has_seekfirst_max || !firstback ? seekfirst_max : seekfirst;
+        ret = avformat_seek_file(ic, seekfirst_stream, min_ts, seekfirst,
+                                 max_ts, 0);
+        if (ret < 0) {
+            printf("ret:%-10s first seek\n", ret_str(ret));
+            avformat_close_input(&ic);
+            return 0;
+        }
     }
     for(i=0; ; i++){
         AVPacket pkt = { 0 };
@@ -151,7 +169,9 @@ int main(int argc, char **argv)
             }
         }
 
-        if(i>25) break;
+        // A zero duration tests only the initial seek.
+        if (!duration || i > 25)
+            break;
 
         stream_id= (i>>1)%(ic->nb_streams+1) - 1;
         timestamp= (i*19362894167LL) % (duration*AV_TIME_BASE) - AV_TIME_BASE;
