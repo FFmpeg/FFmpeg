@@ -322,6 +322,12 @@ fail:
     return err;
 }
 
+static int is_subsampled(enum AVPixelFormat fmt)
+{
+    const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(fmt);
+    return desc->log2_chroma_w || desc->log2_chroma_h;
+}
+
 static int scale_vulkan_config_output(AVFilterLink *outlink)
 {
     int err;
@@ -366,7 +372,10 @@ static int scale_vulkan_config_output(AVFilterLink *outlink)
             return AVERROR_PATCHWELCOME;
         }
     } else if ((inlink->w == outlink->w || inlink->h == outlink->h) &&
-               (s->vkctx.input_format != s->vkctx.output_format)) {
+               (s->vkctx.input_format != s->vkctx.output_format) &&
+               /* swscale's Vulkan backend can't do subsampled formats yet */
+               !is_subsampled(s->vkctx.input_format) &&
+               !is_subsampled(s->vkctx.output_format)) {
         s->sws = sws_alloc_context();
         if (!s->sws)
             return AVERROR(ENOMEM);
