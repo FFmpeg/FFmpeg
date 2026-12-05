@@ -198,7 +198,11 @@ static int get_buffer(AVCodecContext *avctx, AVFrame *frame, int flags)
     if (!new)
         return AVERROR(ENOMEM);
 
-    av_frame_copy_props(new, frame);
+    int ret = av_frame_copy_props(new, frame);
+    if (ret < 0) {
+        av_frame_free(&new);
+        return ret;
+    }
     av_frame_unref(frame);
     av_frame_move_ref(frame, new);
     av_frame_free(&new);
