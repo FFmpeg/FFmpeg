@@ -2115,7 +2115,8 @@ int ff_vk_create_imageview(FFVulkanContext *s,
         .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_CREATE_INFO,
         .usage = vkfc->usage &
                  (~(VK_IMAGE_USAGE_VIDEO_ENCODE_SRC_BIT_KHR |
-                    VK_IMAGE_USAGE_VIDEO_DECODE_DST_BIT_KHR)),
+                    VK_IMAGE_USAGE_VIDEO_DECODE_DST_BIT_KHR |
+                    VK_IMAGE_USAGE_HOST_TRANSFER_BIT_EXT)),
     };
     VkImageViewCreateInfo view_create_info = {
         .sType      = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
@@ -2170,7 +2171,8 @@ int ff_vk_create_imageviews_fmt(FFVulkanContext *s, FFVkExecContext *e,
             .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_CREATE_INFO,
             .usage = vkfc->usage &
                      (~(VK_IMAGE_USAGE_VIDEO_ENCODE_SRC_BIT_KHR |
-                        VK_IMAGE_USAGE_VIDEO_DECODE_DST_BIT_KHR)),
+                        VK_IMAGE_USAGE_VIDEO_DECODE_DST_BIT_KHR |
+                        VK_IMAGE_USAGE_HOST_TRANSFER_BIT_EXT)),
         };
         VkImageViewCreateInfo view_create_info = {
             .sType      = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
