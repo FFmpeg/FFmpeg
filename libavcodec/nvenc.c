@@ -1720,10 +1720,10 @@ FF_ENABLE_DEPRECATION_WARNINGS
         }
     }
 
-    if (avctx->gop_size > 0) {
+    if (avctx->gop_size > 1) {
         // only overwrite preset if a GOP size was selected as input
         ctx->encode_config.gopLength = avctx->gop_size;
-    } else if (avctx->gop_size == 0) {
+    } else if (avctx->gop_size >= 0) {
         ctx->encode_config.frameIntervalP = 0;
         ctx->encode_config.gopLength = 1;
     }
