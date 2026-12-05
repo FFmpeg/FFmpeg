@@ -960,19 +960,11 @@ static int parse_feedback_units(AVCodecContext *avctx,
         return err;
     }
 
-    /* If PPS has an override, just copy it entirely. */
+    /* The driver writes frame headers against its own sequence header */
     for (int i = 0; i < obu.nb_units; i++) {
         if (obu.units[i].type == AV1_OBU_SEQUENCE_HEADER) {
             AV1RawOBU *f_seq_obu = obu.units[i].content;
-            AV1RawSequenceHeader *f_seq = &f_seq_obu->obu.sequence_header;
-            seq->frame_width_bits_minus_1 = f_seq->frame_width_bits_minus_1;
-            seq->frame_height_bits_minus_1 = f_seq->frame_height_bits_minus_1;
-            seq->max_frame_width_minus_1 = f_seq->max_frame_width_minus_1;
-            seq->max_frame_height_minus_1 = f_seq->max_frame_height_minus_1;
-            seq->seq_choose_screen_content_tools = f_seq->seq_choose_screen_content_tools;
-            seq->seq_force_screen_content_tools = f_seq->seq_force_screen_content_tools;
-            seq->seq_choose_integer_mv = f_seq->seq_choose_integer_mv;
-            seq->seq_force_integer_mv = f_seq->seq_force_integer_mv;
+            *seq = f_seq_obu->obu.sequence_header;
         }
     }
 
