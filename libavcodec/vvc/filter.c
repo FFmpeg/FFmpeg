@@ -776,22 +776,27 @@ static void max_filter_length(const VVCFrameContext *fc, const int qx, const int
                     0, MAX_QP + DEFAULT_INTRA_TC_OFFSET)]
 
 // part of 8.8.3.6.2 Decision process for luma block edges
-static int get_qp_y(const VVCFrameContext *fc, const uint8_t *src, const int x, const int y, const int vertical)
+static int ladf_qp_offset(const VVCFrameContext *fc, const uint8_t *src, int vertical)
 {
     const VVCSPS *sps = fc->ps.sps;
-    const int qp      = (ff_vvc_get_qPy(fc, x - vertical, y - !vertical) + ff_vvc_get_qPy(fc, x, y) + 1) >> 1;
-    int qp_offset     = 0;
-    int level;
+    const int level = fc->vvcdsp.lf.ladf_level[vertical](src, fc->frame->linesize[LUMA]);
+    int offset = sps->r->sps_ladf_lowest_interval_qp_offset;
 
-    if (!sps->r->sps_ladf_enabled_flag)
-        return qp;
-
-    level = fc->vvcdsp.lf.ladf_level[vertical](src, fc->frame->linesize[LUMA]);
-    qp_offset = sps->r->sps_ladf_lowest_interval_qp_offset;
     for (int i = 0; i < sps->num_ladf_intervals - 1 && level > sps->ladf_interval_lower_bound[i + 1]; i++)
-        qp_offset = sps->r->sps_ladf_qp_offset[i];
+        offset = sps->r->sps_ladf_qp_offset[i];
+    return offset;
+}
 
-    return qp + qp_offset;
+static av_always_inline int get_qp_y(const VVCFrameContext *fc,
+    int x, int y, int vertical)
+{
+    const int p = ff_vvc_get_qPy(fc, x - vertical, y - !vertical);
+    const int q = ff_vvc_get_qPy(fc, x, y);
+    int qp = (p + q + 1) >> 1;
+
+    if (fc->ps.sps->r->sps_ladf_enabled_flag)
+        qp += ladf_qp_offset(fc, POS(LUMA, x, y), vertical);
+    return qp;
 }
 
 // part of 8.8.3.6.2 Decision process for luma block edges
@@ -801,10 +806,11 @@ static int get_qp_c(const VVCFrameContext *fc, const int x, const int y, const i
     return (get_qPc(fc, x - vertical, y - !vertical, c_idx) + get_qPc(fc, x, y, c_idx) - 2 * sps->qp_bd_offset + 1) >> 1;
 }
 
-static int get_qp(const VVCFrameContext *fc, const uint8_t *src, const int x, const int y, const int c_idx, const int vertical)
+static int get_qp(const VVCFrameContext *fc,
+    int x, int y, int c_idx, int vertical)
 {
     if (!c_idx)
-        return get_qp_y(fc, src, x, y, vertical);
+        return get_qp_y(fc, x, y, vertical);
     return get_qp_c(fc, x, y, c_idx, vertical);
 }
 
@@ -881,7 +887,7 @@ static void vvc_deblock(const VVCLocalContext *lc, int x0, int y0, const int rs,
                         FFSWAP(int, tx, ty);
 
                     if (bs) {
-                        const int qp = get_qp(fc, POS(c_idx, tx, ty), tx, ty, c_idx, vertical);
+                        const int qp = get_qp(fc, tx, ty, c_idx, vertical);
                         beta[i] = betatable[av_clip(qp + beta_offset, 0, MAX_QP)];
                         tc[i] = TC_CALC(qp, bs);
                         max_filter_length(fc, tx, ty, c_idx, vertical, horizontal_ctu_edge, bs, &max_len_p[i], &max_len_q[i]);
