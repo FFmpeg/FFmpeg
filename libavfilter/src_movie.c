@@ -563,7 +563,10 @@ static int decode_packet(AVFilterContext *ctx, int i)
             }
             st->last_pts = frame->pts;
         }
-        ret = ff_filter_frame(outlink, av_frame_clone(frame));
+        AVFrame *out = av_frame_clone(frame);
+        if (!out)
+            return AVERROR(ENOMEM);
+        ret = ff_filter_frame(outlink, out);
         if (ret < 0)
             return ret;
         if (ret == 0)
