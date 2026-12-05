@@ -134,6 +134,16 @@ static av_always_inline int ctb_in_picture(const VVCPPS *pps, int rx, int ry)
     return (unsigned)rx < pps->ctb_width && (unsigned)ry < pps->ctb_height;
 }
 
+static av_always_inline int sao_reads_border(const VVCFrameContext *fc,
+    int rx, int ry, int c_idx, unsigned directions)
+{
+    if (ctb_in_picture(fc->ps.pps, rx, ry)) {
+        const SAOParams *sao = &CTB(fc->tab.sao, rx, ry);
+        return sao->type_idx[c_idx] == SAO_EDGE && (directions & (1U << sao->eo_class[c_idx]));
+    }
+    return 0;
+}
+
 static void copy_ctb_to_hv(VVCFrameContext *fc, const uint8_t *src,
     const ptrdiff_t src_stride, const int x, const int y, const int width, const int height,
     const int c_idx, const int rx, const int ry, const int top)
@@ -142,18 +152,27 @@ static void copy_ctb_to_hv(VVCFrameContext *fc, const uint8_t *src,
     const int w  = fc->ps.pps->width >> fc->ps.sps->hshift[c_idx];
     const int h  = fc->ps.pps->height >> fc->ps.sps->vshift[c_idx];
 
-    if (top) {
-        /* top */
-        memcpy(fc->tab.sao_pixel_buffer_h[c_idx] + (((2 * ry) * w + x) << ps),
-            src, width << ps);
-    } else {
-        /* bottom */
-        memcpy(fc->tab.sao_pixel_buffer_h[c_idx] + (((2 * ry + 1) * w + x) << ps),
-            src + src_stride * (height - 1), width << ps);
+    const int consumer_row        = top ? ry - 1 : ry + 1;
+    const unsigned diagonals     = (1U << SAO_EO_135D) | (1U << SAO_EO_45D);
+    const unsigned row_directions = diagonals | (1U << SAO_EO_VERT);
+    const unsigned col_directions = diagonals | (1U << SAO_EO_HORIZ);
 
-        /* copy vertical edges */
-        copy_vert(fc->tab.sao_pixel_buffer_v[c_idx] + (((2 * rx) * h + y) << ps), src, ps, height, 1 << ps, src_stride);
-        copy_vert(fc->tab.sao_pixel_buffer_v[c_idx] + (((2 * rx + 1) * h + y) << ps), src + ((width - 1) << ps), ps, height, 1 << ps, src_stride);
+    if (sao_reads_border(fc, rx, consumer_row, c_idx, row_directions) ||
+        sao_reads_border(fc, rx - 1, consumer_row, c_idx, diagonals) ||
+        sao_reads_border(fc, rx + 1, consumer_row, c_idx, diagonals)) {
+        const int index    = (2 * ry + !top) * w + x;
+        const uint8_t *row = top ? src : src + src_stride * (height - 1);
+
+        memcpy(fc->tab.sao_pixel_buffer_h[c_idx] + (index << ps), row, width << ps);
+    }
+
+    if (!top) {
+        if (sao_reads_border(fc, rx - 1, ry, c_idx, col_directions))
+            copy_vert(fc->tab.sao_pixel_buffer_v[c_idx] + (((2 * rx) * h + y) << ps),
+                      src, ps, height, 1 << ps, src_stride);
+        if (sao_reads_border(fc, rx + 1, ry, c_idx, col_directions))
+            copy_vert(fc->tab.sao_pixel_buffer_v[c_idx] + (((2 * rx + 1) * h + y) << ps),
+                      src + ((width - 1) << ps), ps, height, 1 << ps, src_stride);
     }
 }
 
@@ -254,11 +273,11 @@ static void sao_get_edges(uint8_t vert_edge[2], uint8_t horiz_edge[2], uint8_t d
         diag_edge[3] = !sao_can_cross_slices(fc, rx, ry, -1,  1) || lf_edge[LEFT] || lf_edge[BOTTOM];
 }
 
-static void sao_copy_hor(uint8_t *dst, const ptrdiff_t dst_stride,
-    const uint8_t *src, const ptrdiff_t src_stride, const int width, const int edges[4], const int ps)
+static void sao_copy_hor(uint8_t *dst, const uint8_t *src,
+    const int width, const int edges[4], const int ps, const int corners)
 {
-    const int left      = 1 - edges[LEFT];
-    const int right     = 1 - edges[RIGHT];
+    const int left      = corners && !edges[LEFT];
+    const int right     = corners && !edges[RIGHT];
     int pos             = 0;
 
     src -= left << ps;
@@ -277,7 +296,8 @@ static void sao_copy_hor(uint8_t *dst, const ptrdiff_t dst_stride,
 
 static void sao_extends_edges(uint8_t *dst, const ptrdiff_t dst_stride,
     const uint8_t *src, const ptrdiff_t src_stride, const int width, const int height,
-    const VVCFrameContext *fc, const int x0, const int y0, const int rx, const int ry, const int edges[4], const int c_idx)
+    const VVCFrameContext *fc, const int x0, const int y0, const int rx, const int ry, const int edges[4],
+    const int c_idx, const int direction)
 {
     const uint8_t *sao_h = fc->tab.sao_pixel_buffer_h[c_idx];
     const uint8_t *sao_v = fc->tab.sao_pixel_buffer_v[c_idx];
@@ -287,17 +307,25 @@ static void sao_extends_edges(uint8_t *dst, const ptrdiff_t dst_stride,
     const int h          = fc->ps.pps->height >> fc->ps.sps->vshift[c_idx];
     const int ps         = fc->ps.sps->pixel_shift;
 
-    if (!edges[TOP])
-        sao_copy_hor(dst - dst_stride, dst_stride, sao_h + (((2 * ry - 1) * w + x) << ps), src_stride, width, edges, ps);
+    const int corners = direction == SAO_EO_135D || direction == SAO_EO_45D;
 
-    if (!edges[BOTTOM])
-        sao_copy_hor(dst + height * dst_stride, dst_stride, sao_h + (((2 * ry + 2) * w + x) << ps), src_stride, width, edges, ps);
+    if (direction != SAO_EO_HORIZ) {
+        if (!edges[TOP])
+            sao_copy_hor(dst - dst_stride, sao_h + (((2 * ry - 1) * w + x) << ps),
+                         width, edges, ps, corners);
+        if (!edges[BOTTOM])
+            sao_copy_hor(dst + height * dst_stride, sao_h + (((2 * ry + 2) * w + x) << ps),
+                         width, edges, ps, corners);
+    }
 
-    if (!edges[LEFT])
-        copy_vert(dst - (1 << ps), sao_v + (((2 * rx - 1) * h + y) << ps), ps, height, dst_stride, 1 << ps);
-
-    if (!edges[RIGHT])
-        copy_vert(dst + (width << ps), sao_v + (((2 * rx + 2) * h + y) << ps),  ps, height, dst_stride, 1 << ps);
+    if (direction != SAO_EO_VERT) {
+        if (!edges[LEFT])
+            copy_vert(dst - (1 << ps), sao_v + (((2 * rx - 1) * h + y) << ps),
+                      ps, height, dst_stride, 1 << ps);
+        if (!edges[RIGHT])
+            copy_vert(dst + (width << ps), sao_v + (((2 * rx + 2) * h + y) << ps),
+                      ps, height, dst_stride, 1 << ps);
+    }
 
     copy_ctb(dst, src, width << ps, height, dst_stride, src_stride);
 }
@@ -366,7 +394,8 @@ void ff_vvc_sao_filter(VVCLocalContext *lc, int x0, int y0)
                 const ptrdiff_t dst_stride = 2 * MAX_PB_SIZE + AV_INPUT_BUFFER_PADDING_SIZE;
                 uint8_t *dst               = lc->sao.buffer + dst_stride + AV_INPUT_BUFFER_PADDING_SIZE;
 
-                sao_extends_edges(dst, dst_stride, src, src_stride, width, height, fc, x0, y0, rx, ry, edges, c_idx);
+                sao_extends_edges(dst, dst_stride, src, src_stride, width, height,
+                                  fc, x0, y0, rx, ry, edges, c_idx, sao_eo_class);
 
                 fc->vvcdsp.sao.edge_filter[tab](src, dst, src_stride, sao->offset_val[c_idx],
                     sao->eo_class[c_idx], width, height);
