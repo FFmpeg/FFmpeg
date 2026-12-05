@@ -3944,12 +3944,19 @@ static int vulkan_map_from_drm_frame_sync(AVHWFramesContext *hwfc, AVFrame *dst,
                                     drm_sync_sem, desc->nb_objects,
                                     VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, 1);
 
+        /* No reference to the mapping: it references this frames context,
+         * which owns compute_exec. Unmapping waits on the frame's semaphores. */
+        AVFrame map_frame = {
+            .data[0]       = dst->data[0],
+            .hw_frames_ctx = dst->hw_frames_ctx,
+        };
+
         /* The imported DRM sync file only orders the external data, not this
          * frame's earlier use by FFmpeg. The frame may be recycled from the
          * pool while it is still in flight (and last used on another queue),
          * so the map waits on its last signal, at ALL_COMMANDS, to be ordered
          * after that previous use. */
-        err = ff_vk_exec_add_dep_frame(&p->vkctx, exec, dst,
+        err = ff_vk_exec_add_dep_frame(&p->vkctx, exec, &map_frame,
                                        VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
                                        VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
         if (err < 0) {
@@ -3957,7 +3964,7 @@ static int vulkan_map_from_drm_frame_sync(AVHWFramesContext *hwfc, AVFrame *dst,
             return err;
         }
 
-        ff_vk_frame_barrier(&p->vkctx, exec, dst, img_bar, &nb_img_bar,
+        ff_vk_frame_barrier(&p->vkctx, exec, &map_frame, img_bar, &nb_img_bar,
                             VK_PIPELINE_STAGE_2_NONE,
                             VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
                             ((flags & AV_HWFRAME_MAP_READ) ?
