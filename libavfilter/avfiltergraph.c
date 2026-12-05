@@ -583,6 +583,7 @@ retry:
             const AVFilterFormatsMerger *mergers[4]; /* triggered mergers */
             const char *conv_filters[4], *conv_opts[4] = {0};
             unsigned neg_step, num_conv = 0, num_mergers = 0;
+            int all_lists_set = 1;
 
             if (!link)
                 continue;
@@ -591,9 +592,15 @@ retry:
             av_assert0(neg);
             for (neg_step = 0; neg_step < neg->nb_mergers; neg_step++) {
                 const AVFilterFormatsMerger *m = &neg->mergers[neg_step];
+                if (!FF_FIELD_AT(void *, m->offset, link->incfg) ||
+                    !FF_FIELD_AT(void *, m->offset, link->outcfg))
+                    all_lists_set = 0;
+            }
+            for (neg_step = 0; neg_step < neg->nb_mergers; neg_step++) {
+                const AVFilterFormatsMerger *m = &neg->mergers[neg_step];
                 void *a = FF_FIELD_AT(void *, m->offset, link->incfg);
                 void *b = FF_FIELD_AT(void *, m->offset, link->outcfg);
-                if (a && b && a != b && !m->can_merge(a, b)) {
+                if (all_lists_set && a != b && !m->can_merge(a, b)) {
                     for (k = 0; k < num_conv; k++) {
                         if (!strcmp(conv_filters[k], m->conversion_filter))
                             break;
@@ -617,6 +624,8 @@ retry:
                     count_delayed++;
                 } else if (a == b) {
                     count_already_merged++;
+                } else if (!all_lists_set && !m->can_merge(a, b)) {
+                    count_delayed++;
                 } else if (!num_conv) {
                     count_merged++;
                     ret = m->merge(a, b);
