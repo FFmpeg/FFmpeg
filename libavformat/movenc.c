@@ -9738,6 +9738,10 @@ static int mov_init(AVFormatContext *s)
             if (ret)
                 return ret;
         } else if (mov->encryption_scheme == MOV_ENC_CENC_AES_CBC) {
+            if (track->iamf) {
+                av_log(s, AV_LOG_ERROR, "CBCS encryption is unsupported for IAMF tracks\n");
+                return AVERROR(ENOSYS);
+            }
             if ((track->par->codec_type != AVMEDIA_TYPE_AUDIO &&
                  track->par->codec_type != AVMEDIA_TYPE_VIDEO)) {
                 av_log(s, AV_LOG_ERROR, "CBCS encryption is unsupported for %s tracks\n",
