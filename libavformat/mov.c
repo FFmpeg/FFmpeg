@@ -5020,7 +5020,8 @@ truncated:
     st->start_time = empty_edits_sum_duration;
 
     // Update av stream length, if it ends up shorter than the track's media duration
-    st->duration = FFMIN(st->duration, edit_list_dts_entry_end - start_dts);
+    int64_t edits_duration = av_sat_sub64(edit_list_dts_entry_end, start_dts);
+    st->duration = FFMIN(st->duration, edits_duration);
     // The skipped samples are counted in the track's clock. With explicit SBR
     // signalling, HE-AAC often keeps it at the core rate, half the output
     // rate. A sample rate below the clock may be the core rate of implicit
