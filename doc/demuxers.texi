@@ -982,8 +982,11 @@ that stream from identified point. This can lead to a different sequence of pack
 to demuxing linearly from the beginning. Default is true.
 
 @item ignore_editlist
-Ignore any edit list atoms. The demuxer, by default, modifies the stream index to reflect the
-timeline described by the edit list. Default is false.
+Ignore any edit list atoms. By default, packet timestamps follow the edit list,
+while the stream index keeps the coded timestamps. Default is false.
+
+Stream copy can make audio preroll audible or retain packets omitted by
+a cut between edits. Re-encode the audio to keep the cut.
 
 @item best_fit_ts @var{bool}
 Fit audio timestamps to the packet length in samples when that length is
@@ -1008,11 +1011,7 @@ read, which may cost extra requests on network input.
 Default is disabled.
 
 @item advanced_editlist
-Modify the stream index to reflect the timeline described by the edit list. @code{ignore_editlist}
-must be set to false for this option to be effective.
-If both @code{ignore_editlist} and this option are set to false, then only the
-start of the stream index is modified to reflect initial dwell time or starting timestamp
-described by the edit list. Default is true.
+Deprecated, has no effect.
 
 @item ignore_chapters
 Don't parse chapters. This includes GoPro 'HiLight' tags/moments. Note that chapters are

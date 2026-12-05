@@ -1,0 +1,10 @@
+packet|pts=0|dts=-4|duration=4
+packet|pts=8|dts=0|duration=8
+packet|pts=4|dts=4|duration=4
+packet|pts=16|dts=8|duration=6
+packet|pts=16|dts=12|duration=6
+packet|pts=26|dts=16|duration=4
+packet|pts=22|dts=22|duration=4
+packet|pts=34|dts=26|duration=4
+packet|pts=30|dts=30|duration=4
+packet|pts=38|dts=34|duration=2

@@ -1,0 +1,28 @@
+9d9a5d5caa285e89f0cf13d20bbbfcde *tests/data/fate/mov-flac-short-last-remux.mp4
+4388 tests/data/fate/mov-flac-short-last-remux.mp4
+#extradata 0:       34, 0x90e90ca1
+#tb 0: 1/48000
+#media_type 0: audio
+#codec_id 0: flac
+#sample_rate 0: 48000
+#channel_layout_name 0: mono
+0,          0,          0,     1024,      386, 0x583a916f
+0,       1024,       1024,     1024,      352, 0x41d68ef7
+0,       2048,       2048,     1024,      331, 0xe0708d2b
+0,       3072,       3072,     1024,      370, 0x8bce8c7f
+0,       4096,       4096,     1024,      372, 0x461f9c7f
+0,       5120,       5120,     1024,      355, 0x227387ad
+0,       6144,       6144,     1024,      331, 0x567b91da
+0,       7168,       7168,     1024,      370, 0x930f9587
+0,       8192,       8192,     1024,      378, 0xb06390f7
+0,       9216,       9216,     1024,      379, 0x093485a6, S=1, Skip Samples,       10, 0x000a0002
+frame|pts=0|nb_samples=1024
+frame|pts=1024|nb_samples=1024
+frame|pts=2048|nb_samples=1024
+frame|pts=3072|nb_samples=1024
+frame|pts=4096|nb_samples=1024
+frame|pts=5120|nb_samples=1024
+frame|pts=6144|nb_samples=1024
+frame|pts=7168|nb_samples=1024
+frame|pts=8192|nb_samples=1024
+frame|pts=9216|nb_samples=512

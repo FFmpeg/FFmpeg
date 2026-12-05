@@ -11,3 +11,7 @@ packets 62, decoded samples 93132
 skip 3500/100 reason 1/1
 packet 0: pts 0 size 1536 skip 3500/100 reason 1/1
 packet 3: pts 4608 size 1536 skip 0/100 reason 0/1
+skip 3500/100 reason 1/1
+packet 2: pts 3072 size 1536 skip 428/0 reason 1/0
+packet 3: pts 4608 size 1536 skip 0/100 reason 0/1
+packets 62, decoded samples 85488

@@ -9,7 +9,7 @@ bf67b2d726e78c6f71c6b01e401b00bb *tests/data/fate/mov-adpcm-ms-mov-remux.mov
 0,       1012,       1012,     1012,     4048, 0x4524f707
 0,       2024,       2024,     1012,     4048, 0xedcee0dd
 0,       3036,       3036,     1012,     4048, 0x1ce0cf87
-0,       4048,       4048,     1012,     4048, 0x1411c3b9
+0,       4048,       4048,      362,     1448, 0x005dbf6e
 [STREAM]
 codec_name=adpcm_ms
 sample_rate=44100

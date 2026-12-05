@@ -40,6 +40,7 @@ static uint8_t *file_buf;
 static size_t file_size, file_pos;
 static uint32_t skip_start, skip_end, next_skip_start;
 static uint8_t reason_start, reason_end;
+static int set_duration;
 
 static int read_header(AVFormatContext *s)
 {
@@ -75,6 +76,12 @@ static int read_packet(AVFormatContext *s, AVPacket *pkt)
         sd[8] = reason_start;
         sd[9] = reason_end;
     }
+    if (set_duration) {
+        pkt->duration = size / FRAME_SIZE * 1536;
+        /* The parser emits the first packet's trimmed tail while reading this one. */
+        if (file_pos == FRAME_SIZE * FRAMES_PER_PACKET)
+            pkt->flags |= AV_PKT_FLAG_DISCARD;
+    }
     file_pos += size;
     return 0;
 }
@@ -104,6 +111,15 @@ static int run(void)
     ret = avformat_open_input(&s, NULL, &test_demuxer.p, NULL);
     if (ret < 0)
         goto end;
+    if (set_duration) {
+        /* Seek back with the last frame and its discard still buffered. */
+        ret = av_read_frame(s, pkt);
+        if (ret < 0)
+            goto end;
+        av_packet_unref(pkt);
+        avformat_flush(s);
+        file_pos = 0;
+    }
     avctx = avcodec_alloc_context3(codec);
     if (!avctx) {
         ret = AVERROR(ENOMEM);
@@ -120,7 +136,8 @@ static int run(void)
         const uint8_t *sd = av_packet_get_side_data(pkt, AV_PKT_DATA_SKIP_SAMPLES,
                                                     &sd_size);
         /* Check trailing discard at the end of the group and leading skip everywhere. */
-        if (sd && sd_size >= 10 && (!skip_end || n == 0 || n >= FRAMES_PER_PACKET - 1 ||
+        if (sd && sd_size >= 10 && (set_duration || !skip_end || n == 0 ||
+                                   n >= FRAMES_PER_PACKET - 1 ||
                                    AV_RL32(sd) || sd[8]))
             printf("packet %d: pts %"PRId64" size %d skip %"PRIu32"/%"PRIu32
                    " reason %d/%d\n", n, pkt->pts, pkt->size,
@@ -144,7 +161,7 @@ static int run(void)
         samples += frame->nb_samples;
         av_frame_unref(frame);
     }
-    if (!skip_end)
+    if (!skip_end || set_duration)
         printf("packets %d, decoded samples %"PRId64"\n", n, samples);
     ret = ret == AVERROR_EOF ? 0 : ret;
 
@@ -162,11 +179,13 @@ int main(int argc, char **argv)
         uint32_t start, end;
         uint8_t  reason_start, reason_end;
         uint32_t next_start;
+        int set_duration;
     } tests[] = {
         { 2000,   0, 0, 0,    0 }, /* leading skip ending in the second frame */
         { 3500,   0, 0, 0,    0 }, /* leading skip over three frames */
         { 1000,   0, 0, 0, 1100 }, /* successive packets with distinct leading skips */
         { 3500, 100, 1, 1,    0 }, /* leading skip and trailing discard */
+        { 3500, 100, 1, 1,    0, 1 }, /* known group duration, last frame buffered */
     };
     int ret = 0;
 
@@ -183,6 +202,7 @@ int main(int argc, char **argv)
         reason_start = tests[i].reason_start;
         reason_end   = tests[i].reason_end;
         next_skip_start = tests[i].next_start;
+        set_duration = tests[i].set_duration;
         ret = run();
     }
     av_file_unmap(file_buf, file_size);

@@ -59,6 +59,7 @@ typedef struct MOVIentry {
 #define MOV_SYNC_SAMPLE         0x0001
 #define MOV_PARTIAL_SYNC_SAMPLE 0x0002
 #define MOV_DISPOSABLE_SAMPLE   0x0004
+#define MOV_END_TRUN            0x0008
     uint32_t     flags;
     AVProducerReferenceTime prft;
 } MOVIentry;
@@ -112,6 +113,7 @@ typedef struct MOVTrack {
     int         last_stsd_index;
     uint8_t     **extradata;
     int         *extradata_size;
+    struct AVVorbisParseContext *vorbis_parse;
 
     long        sample_count;
     long        sample_size;
@@ -147,6 +149,7 @@ typedef struct MOVTrack {
     int64_t     end_pts;
     int64_t     elst_end_pts;
     int         end_reliable;
+    int         end_trimmed; ///< trailing discard fixes the end independently of the next DTS
     int64_t     dts_shift;
     int64_t     start_delay; ///< presentation delay kept in the composition offsets
     int         dts_shift_final; ///< dts_shift covers the leading pictures
@@ -250,7 +253,6 @@ typedef struct MOVMuxContext {
     int max_fragment_size;
     int ism_lookahead;
     AVIOContext *mdat_buf;
-    int first_trun;
 
     int video_track_timescale;
 

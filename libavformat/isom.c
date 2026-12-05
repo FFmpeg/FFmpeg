@@ -21,15 +21,24 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#include "config_components.h"
 #include "amr.h"
 #include "avformat.h"
 #include "avlanguage.h"
 #include "demux.h"
 #include "internal.h"
 #include "isom.h"
+#include "libavcodec/dca.h"
+#include "libavcodec/flac.h"
+#include "libavcodec/g723_1.h"
 #include "libavcodec/mpeg4audio.h"
 #include "libavcodec/mpegaudiodata.h"
+#include "libavcodec/opus/parse.h"
+#include "libavcodec/vorbis_parser.h"
+#include "libavcodec/xiph.h"
 #include "libavutil/channel_layout.h"
+#include "libavutil/intreadwrite.h"
+#include "libavutil/mathematics.h"
 #include "libavutil/mem.h"
 
 /* http://www.mp4ra.org */
@@ -546,3 +555,144 @@ const struct MP4TrackKindMapping ff_mov_track_kind_table[] = {
     { "urn:mpeg:dash:role:2011", dash_role_map },
     { 0, NULL }
 };
+
+#if CONFIG_MOV_DEMUXER || CONFIG_MOV_MUXER
+/* An audio sample entry may have only 16 bits for the sample rate.
+ * Prefer the full rate in its codec configuration when available. */
+int ff_mov_audio_sample_rate(const AVCodecParameters *par)
+{
+    const uint8_t *data = par->extradata;
+    int size = par->extradata_size;
+    unsigned rate = 0;
+
+    switch (par->codec_id) {
+    case AV_CODEC_ID_ALAC:
+        if (size >= 36)
+            rate = AV_RB32(data + 32);
+        break;
+    case AV_CODEC_ID_FLAC:
+        if (size == FLAC_STREAMINFO_SIZE)
+            rate = AV_RB24(data + 10) >> 4;
+        break;
+    case AV_CODEC_ID_VORBIS: {
+        const uint8_t *headers[3];
+        int sizes[3];
+
+        if (avpriv_split_xiph_headers(data, size, 30, headers, sizes) >= 0 &&
+            sizes[0] >= 30 && !memcmp(headers[0], "\x01vorbis", 7))
+            rate = AV_RL32(headers[0] + 12);
+        break;
+    }
+    }
+    return rate && rate <= INT_MAX ? rate : par->sample_rate;
+}
+
+/**
+ * @return the decoded length of a DTS packet from its core frame header, or
+ *         0 without one
+ */
+static int dts_packet_samples(int rate, const AVPacket *pkt)
+{
+    uint8_t hdr[DCA_CORE_FRAME_HEADER_SIZE + AV_INPUT_BUFFER_PADDING_SIZE] = { 0 };
+    DCACoreFrameHeader h;
+    int ret;
+
+    if (pkt->size < DCA_CORE_FRAME_HEADER_SIZE)
+        return 0;
+    ret = avpriv_dca_convert_bitstream(pkt->data, DCA_CORE_FRAME_HEADER_SIZE,
+                                       hdr, DCA_CORE_FRAME_HEADER_SIZE);
+    if (ret < 0 || avpriv_dca_parse_core_frame_header(&h, hdr, ret) < 0)
+        return 0;
+    // The decoder can output an extension such as X96 at another rate than
+    // the core's. A core at the stream rate is assumed to decode at it.
+    if (ff_dca_sample_rates[h.sr_code] != rate)
+        return 0;
+    return h.npcmblocks * DCA_PCMBLOCK_SAMPLES;
+}
+
+static int flac_frame_samples(const uint8_t *buf, int size)
+{
+    int code, pos = 5;
+
+    if (size < 7)
+        return 0;
+    code = buf[2] >> 4;
+    if (code == 6 || code == 7) {
+        /* The block size follows the coded number. */
+        for (int i = 0x40; buf[4] & 0x80 && buf[4] & i; i >>= 1)
+            pos++;
+        if (pos + 2 > size)
+            return 0;
+        return (code == 6 ? buf[pos] : AV_RB16(buf + pos)) + 1;
+    }
+    if (code >= 8)
+        return 256 << (code - 8);
+    return code >= 2 ? 576 << (code - 2) : code ? 192 : 0;
+}
+
+static int64_t alac_frame_samples(const uint8_t *buf, int size,
+                                  const uint8_t *cookie, int cookie_size)
+{
+    uint32_t max;
+
+    if (size < 7 || cookie_size < 16)
+        return 0;
+    // The decoder rejects a frame longer than the default.
+    max = AV_RB32(cookie + 12);
+    // The element header can hold the length of a shorter frame.
+    return buf[2] & 0x10 ? FFMIN(AV_RB32(buf + 3) >> 1 | (buf[2] & 1U) << 31, max) : max;
+}
+
+static int64_t mov_codec_packet_samples(const AVCodecParameters *par, const AVPacket *pkt,
+                                        AVVorbisParseContext **vorbis)
+{
+    switch (par->codec_id) {
+    case AV_CODEC_ID_G723_1: {
+        int64_t channels = FFMAX(1, par->ch_layout.nb_channels);
+        int64_t samples = 0;
+
+        /* Speech, comfort noise and untransmitted frames differ in size. */
+        for (int pos = 0; pos < pkt->size; ) {
+            int64_t bytes = channels * frame_size[pkt->data[pos] & 3];
+            if (bytes > pkt->size - pos)
+                return 0;
+            pos += bytes;
+            samples += FRAME_LEN;
+        }
+        return samples;
+    }
+    case AV_CODEC_ID_OPUS: {
+        int samples = ff_opus_packet_samples(pkt->data, pkt->size);
+        return samples > 0 ? av_rescale(samples, par->sample_rate, OPUS_TIMESTAMP_RATE) : 0;
+    }
+    case AV_CODEC_ID_FLAC:
+        return flac_frame_samples(pkt->data, pkt->size);
+    case AV_CODEC_ID_ALAC:
+        return alac_frame_samples(pkt->data, pkt->size, par->extradata, par->extradata_size);
+    case AV_CODEC_ID_DTS:
+        /* The frame size from ddts takes precedence over the core. */
+        return par->frame_size > 0 ? par->frame_size : dts_packet_samples(par->sample_rate, pkt);
+    case AV_CODEC_ID_VORBIS: {
+        int samples, flags = 0;
+
+        if (!vorbis || !*vorbis)
+            return 0;
+        samples = av_vorbis_parse_frame_flags(*vorbis, pkt->data, pkt->size, &flags);
+        /* In-band headers can replace the sample description's setup. */
+        if (flags & (VORBIS_FLAG_HEADER | VORBIS_FLAG_SETUP))
+            av_vorbis_parse_free(vorbis);
+        return samples;
+    }
+    default:
+        return 0;
+    }
+}
+
+int64_t ff_mov_packet_samples(AVCodecParameters *par, const AVPacket *pkt,
+                              AVVorbisParseContext **vorbis)
+{
+    int64_t samples = mov_codec_packet_samples(par, pkt, vorbis);
+
+    return samples > 0 ? samples : av_get_audio_frame_duration2(par, pkt->size);
+}
+#endif

@@ -1,3 +1,3 @@
-cf4c92e0155cd491de6188e7f19d26f3 *tests/data/lavf-fate/lavf.qtrle_mace6.mov
+8ecaa0a2435d6058cb7d3210640b3f02 *tests/data/lavf-fate/lavf.qtrle_mace6.mov
 1270415 tests/data/lavf-fate/lavf.qtrle_mace6.mov
-tests/data/lavf-fate/lavf.qtrle_mace6.mov CRC=0x40401364
+tests/data/lavf-fate/lavf.qtrle_mace6.mov CRC=0x54e3e187

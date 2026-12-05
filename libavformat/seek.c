@@ -865,6 +865,7 @@ void ff_read_frame_flush_stream(AVFormatContext *s, AVStream *st)
         av_parser_close(sti->parser);
         sti->parser = NULL;
     }
+    av_packet_unref(sti->parse_pkt);
     sti->last_IP_pts = AV_NOPTS_VALUE;
     sti->last_dts_for_order_check = AV_NOPTS_VALUE;
     if (sti->first_dts == AV_NOPTS_VALUE)

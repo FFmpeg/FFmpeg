@@ -54,6 +54,7 @@
 #include "libavcodec/put_bits.h"
 #include "libavcodec/vc1_common.h"
 #include "libavcodec/raw.h"
+#include "libavcodec/vorbis_parser.h"
 #include "internal.h"
 #include "libavutil/avstring.h"
 #include "libavutil/channel_layout.h"
@@ -6140,8 +6141,8 @@ static int mov_write_trun_tag(AVIOContext *pb, MOVMuxContext *mov,
     avio_wb32(pb, end - first); /* sample count */
     if (mov->flags & FF_MOV_FLAG_OMIT_TFHD_OFFSET &&
         !(mov->flags & FF_MOV_FLAG_DEFAULT_BASE_MOOF) &&
-        !mov->first_trun)
-        avio_wb32(pb, 0); /* Later tracks follow immediately after the previous one */
+        track->data_offset)
+        avio_wb32(pb, track->cluster[first].pos); /* Relative to the end of the previous traf. */
     else
         avio_wb32(pb, moof_size + 8 + track->data_offset +
                       track->cluster[first].pos); /* data offset */
@@ -6159,7 +6160,6 @@ static int mov_write_trun_tag(AVIOContext *pb, MOVMuxContext *mov,
             avio_wb32(pb, track->cluster[i].cts);
     }
 
-    mov->first_trun = 0;
     return update_size(pb, pos);
 }
 
@@ -6319,7 +6319,8 @@ static int mov_write_traf_tag(AVIOContext *pb, MOVMuxContext *mov,
     if (mov->mode != MODE_ISM)
         mov_write_tfdt_tag(pb, track, mov);
     for (i = 1; i < track->entry; i++) {
-        if (track->cluster[i].pos != track->cluster[i - 1].pos + track->cluster[i - 1].size) {
+        if (track->cluster[i - 1].flags & MOV_END_TRUN ||
+            track->cluster[i].pos != track->cluster[i - 1].pos + track->cluster[i - 1].size) {
             mov_write_trun_tag(pb, mov, track, moof_size, start, i);
             start = i;
         }
@@ -6358,7 +6359,6 @@ static int mov_write_moof_tag_internal(AVIOContext *pb, MOVMuxContext *mov,
 
     avio_wb32(pb, 0); /* size placeholder */
     ffio_wfourcc(pb, "moof");
-    mov->first_trun = 1;
 
     mov_write_mfhd_tag(pb, mov);
     for (i = 0; i < mov->nb_tracks; i++) {
@@ -7281,7 +7281,7 @@ static int mov_flush_fragment_internal(AVFormatContext *s, int force)
     // tracks may need to be filled in.
     for (i = 0; i < mov->nb_streams; i++) {
         MOVTrack *track = &mov->tracks[i];
-        if (!track->end_reliable) {
+        if (!track->end_reliable && !track->end_trimmed) {
             const AVPacket *pkt = ff_interleaved_peek(s, i);
             if (pkt) {
                 int64_t offset, dts, pts;
@@ -7616,6 +7616,8 @@ int ff_mov_set_fragment_end_hint(AVFormatContext *s, int stream_index,
         return 0;
 
     needs_pts_continuity = !track->frag_discont && mov_frag_needs_pts_continuity(mov);
+    if (track->end_trimmed && candidate_duration > track->track_duration)
+        goto keep_endpoint;
     /* Trailing discard can leave the presentation endpoint before the
      * decode boundary. Now that we have a successor, update the index too:
      * forcing its PTS back to that endpoint would retime it. */
@@ -7725,6 +7727,7 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
     int64_t duration;
     int size = pkt->size, ret = 0, offset = 0, coded_samples = 0;
     int64_t discard = 0;
+    AVRational sample_tb;
     size_t prft_size;
     uint8_t *reformatted_data = NULL;
 
@@ -7840,6 +7843,7 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
         memset(trk->extradata[0] + size, 0, AV_INPUT_BUFFER_PADDING_SIZE);
     }
 
+    int prev_stsd_index = trk->last_stsd_index;
     const AVPacketSideData *sd = av_packet_side_data_get(pkt->side_data, pkt->side_data_elems, AV_PKT_DATA_NEW_EXTRADATA);
     if (pkt->size && sd && sd->size > 0) {
         int i;
@@ -7862,15 +7866,35 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
                 return AVERROR(ENOMEM);
             trk->extradata_size = extradata_size;
 
-            trk->extradata[trk->stsd_count] = av_memdup(sd->data, sd->size);
+            if (sd->size > INT_MAX - AV_INPUT_BUFFER_PADDING_SIZE)
+                return AVERROR(EINVAL);
+            trk->extradata[trk->stsd_count] = av_mallocz(sd->size + AV_INPUT_BUFFER_PADDING_SIZE);
             if (!trk->extradata[trk->stsd_count])
                 return AVERROR(ENOMEM);
 
+            memcpy(trk->extradata[trk->stsd_count], sd->data, sd->size);
             trk->extradata_size[trk->stsd_count] = sd->size;
             trk->last_stsd_index = trk->stsd_count;
             trk->stsd_count = new_count;
         } else
             return AVERROR(ENOMEM);
+    }
+
+    /* A contiguous trim ends the audio run without cutting the video GOP. */
+    int64_t next_dts = av_sat_sub64(pkt->dts, trk->start_dts);
+    int trim_gap = trk->end_trimmed && next_dts > trk->track_duration;
+    if (trim_gap)
+        trk->frag_discont = 1;
+    else if (trk->entry && trk->end_trimmed && next_dts == trk->track_duration)
+        trk->cluster[trk->entry - 1].flags |= MOV_END_TRUN;
+    if (trim_gap && trk->entry && !mov_packet_uses_stbl(mov) &&
+        (ret = mov_auto_flush_fragment(s, 1)) < 0)
+        return ret;
+
+    if (par->codec_id == AV_CODEC_ID_VORBIS && (!trk->sample_count || prev_stsd_index != trk->last_stsd_index)) {
+        av_vorbis_parse_free(&trk->vorbis_parse);
+        trk->vorbis_parse = av_vorbis_parse_init(trk->extradata[trk->last_stsd_index],
+                                                 trk->extradata_size[trk->last_stsd_index]);
     }
 
     if (par->codec_id == AV_CODEC_ID_AAC && pkt->size > 2 &&
@@ -8128,23 +8152,52 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
     }
 
     sd = av_packet_side_data_get(pkt->side_data, pkt->side_data_elems, AV_PKT_DATA_SKIP_SAMPLES);
-    if (sd && sd->size >= 10 && trk->par->frame_size)
+    if (sd && sd->size >= 10)
         discard = AV_RL32(sd->data + 4);
     else
         sd = NULL;
 
+    int trimmed = 0;
+    sample_tb = (AVRational){ 1, par->sample_rate };
     if (coded_samples) {
-        if (!sd && pkt->duration == coded_samples &&
-            !av_cmp_q(trk->st->time_base, (AVRational){ 1, par->sample_rate }))
+        if (!sd && pkt->duration == coded_samples && !av_cmp_q(trk->st->time_base, sample_tb))
             coded_samples = 0; /* full packet, nothing to trim */
         else if (!discard && pkt->duration > 0)
             /* a last packet of whole blocks may be shorter than its blocks */
             discard = FFMAX(coded_samples - av_rescale_q(pkt->duration, trk->st->time_base,
-                                                         (AVRational){ 1, par->sample_rate }), 0);
+                                                         sample_tb), 0);
     } else if (sd && (discard || !pkt->duration)) {
-        coded_samples = av_get_audio_frame_duration2(par, pkt->size);
-        if (coded_samples <= 0)
+        if (trk->iamf) {
+            /* An IAMF sample holds one frame of each substream. */
             coded_samples = par->frame_size;
+        } else if (trk->sample_size && !trk->audio_vbr) {
+            coded_samples = samples_in_chunk;
+        } else {
+            int i = trk->last_stsd_index;
+            AVCodecParameters selected;
+
+            /* Discard is measured in samples of the active description. */
+            if (i) {
+                selected = *par;
+                selected.extradata      = trk->extradata[i];
+                selected.extradata_size = trk->extradata_size[i];
+                if (par->codec_id == AV_CODEC_ID_AAC) {
+                    MPEG4AudioConfig cfg = { 0 };
+
+                    if (avpriv_mpeg4audio_get_config2(&cfg, selected.extradata, selected.extradata_size, 1, s) >= 0 &&
+                        cfg.frame_length > 0 && cfg.sample_rate > 0) {
+                        selected.sample_rate = cfg.ext_sample_rate ? cfg.ext_sample_rate : cfg.sample_rate;
+                        selected.frame_size  = ff_mov_audio_frame_length(&cfg);
+                    }
+                } else
+                    selected.sample_rate = ff_mov_audio_sample_rate(&selected);
+                sample_tb.den = selected.sample_rate;
+            }
+            coded_samples = ff_mov_packet_samples(i ? &selected : par, pkt, &trk->vorbis_parse);
+        }
+    } else if (trk->vorbis_parse) {
+        /* The next packet's overlap depends on this block. */
+        ff_mov_packet_samples(par, pkt, &trk->vorbis_parse);
     }
     if (coded_samples > 0) {
         /* An edit list rounds to the movie clock, which can be coarser than
@@ -8155,19 +8208,23 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
                                    par->codec_id == AV_CODEC_ID_ADPCM_IMA_WAV) &&
                                   !mov_packet_uses_stbl(mov));
 
-        duration = FFMAX(av_rescale_q(coded_samples, (AVRational){ 1, trk->par->sample_rate },
-                                      trk->st->time_base), pkt->duration);
+        duration = FFMAX(av_rescale_q(coded_samples, sample_tb, trk->st->time_base), pkt->duration);
         if (mov->use_editlist && !adpcm_short_sample)
             pkt->duration = duration;
-        duration -= av_rescale_q(discard, (AVRational){ 1, trk->par->sample_rate },
-                                 trk->st->time_base);
-        if (duration < 0)
-            return AVERROR_INVALIDDATA;
-        if (adpcm_short_sample)
+        /* Decoders ignore a trim longer than the packet. */
+        if (discard && discard <= coded_samples) {
+            duration = av_rescale_q(coded_samples - discard, sample_tb, trk->st->time_base);
+            trimmed = duration > 0;
+        }
+        /* Without an edit list, and in fragments, the shorter sample
+         * carries the trim. */
+        if (adpcm_short_sample ||
+            (trimmed && (!mov->use_editlist || !mov_packet_uses_stbl(mov))))
             pkt->duration = duration;
     } else
         duration = pkt->duration;
 
+    trk->end_trimmed = trimmed && !mov_packet_uses_stbl(mov);
     trk->track_duration = pkt->dts - trk->start_dts + pkt->duration;
     trk->last_sample_is_subtitle_end = 0;
 
@@ -8379,7 +8436,7 @@ static int mov_write_single_packet(AVFormatContext *s, AVPacket *pkt)
             (mov->flags & FF_MOV_FLAG_FRAG_EVERY_FRAME)) {
         if (frag_duration >= mov->min_fragment_duration) {
             int64_t dts_shift = trk->dts_shift;
-            if (trk->entry) {
+            if (trk->entry && !trk->end_trimmed) {
                 // Set the duration of this track to line up with the next
                 // sample in this track. This avoids relying on AVPacket
                 // duration, but only helps for this particular track, not
@@ -8952,6 +9009,7 @@ static void mov_free(AVFormatContext *s)
             av_freep(&track->extradata[j]);
         av_freep(&track->extradata);
         av_freep(&track->extradata_size);
+        av_vorbis_parse_free(&track->vorbis_parse);
 
         for (int i = 0; i < track->nb_tref_tags; i++)
             av_freep(&track->tref_tags[i].id);

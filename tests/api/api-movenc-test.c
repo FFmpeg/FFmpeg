@@ -413,6 +413,55 @@ static void test_global_sidx(const char *movflags)
     avformat_close_input(&ic);
 }
 
+/* Trim a packet under a second AAC description, with and without a switch. */
+static void test_aac_stsd(int change)
+{
+    AVFormatContext *ic = NULL;
+    uint8_t *config;
+    const uint8_t *trim;
+
+    av_dict_set(&opts, "use_editlist", "0", 0);
+    init(0, 0);
+    if (av_new_packet(pkt, 6) < 0)
+        exit(1);
+    memcpy(pkt->data, "\x21\x10\x04\x60\x8c\x1c", 6);
+    pkt->stream_index = audio_st->index;
+    pkt->pts = pkt->dts = 0;
+    if (change) {
+        uint8_t *sd;
+
+        pkt->duration = 1024;
+        check(av_write_frame(ctx, pkt) >= 0, "Failed to write initial AAC packet");
+        pkt->pts = pkt->dts = 1024;
+        sd = av_packet_new_side_data(pkt, AV_PKT_DATA_SKIP_SAMPLES, 10);
+        if (!sd)
+            exit(1);
+        AV_WL32(sd + 4, 524);
+    }
+    config = av_packet_new_side_data(pkt, AV_PKT_DATA_NEW_EXTRADATA, 2);
+    if (!config)
+        exit(1);
+    AV_WB16(config, change ? 0x1390 : 0x1190); // 22050 or 48000 Hz
+    pkt->duration = change ? 2048 : 441;
+    check(av_write_frame(ctx, pkt) >= 0, "Failed to write AAC packet");
+    av_packet_unref(pkt);
+    finish();
+
+    if (avformat_open_input(&ic, out_path, NULL, NULL) < 0 || av_read_frame(ic, pkt) < 0)
+        exit(1);
+    if (change) {
+        av_packet_unref(pkt);
+        if (av_read_frame(ic, pkt) < 0)
+            exit(1);
+    }
+    trim = av_packet_get_side_data(pkt, AV_PKT_DATA_SKIP_SAMPLES, NULL);
+    printf("rate=%d duration=%"PRId64" discard=%u\n",
+           ic->streams[pkt->stream_index]->codecpar->sample_rate, pkt->duration,
+           trim ? AV_RL32(trim + 4) : 0);
+    av_packet_unref(pkt);
+    avformat_close_input(&ic);
+}
+
 typedef struct DirectInput {
     const uint8_t *data;
     size_t size, pos, split;
@@ -545,8 +594,9 @@ static void test_failed_staged_moof(void)
 
 static void help(void)
 {
-    printf("movenc-test [-w] [-s file] [-r file]\n"
+    printf("movenc-test [-w] [-s file] [-r file] [-a file]\n"
            "-w          write output into files\n"
+           "-a file     check audio trim across sample descriptions\n"
            "-s file     check global_sidx output written to file\n"
            "-r file     decode a MOV through direct nonseekable I/O\n");
 }
@@ -556,14 +606,19 @@ int main(int argc, char **argv)
     int c;
     uint8_t header[HASH_SIZE];
     uint8_t content[HASH_SIZE];
+    int aac_stsd = 0;
     int empty_moov_pos;
     int prev_pos;
 
     for (;;) {
-        c = getopt(argc, argv, "ws:r:h");
+        c = getopt(argc, argv, "ws:r:a:h");
         if (c == -1)
             break;
         switch (c) {
+        case 'a':
+            aac_stsd = 1;
+            out_path = optarg;
+            break;
         case 's':
             out_path = optarg;
             break;
@@ -588,6 +643,11 @@ int main(int argc, char **argv)
         return 1;
     }
 
+    if (aac_stsd) {
+        test_aac_stsd(0);
+        test_aac_stsd(1);
+        goto end;
+    }
     if (out_path) {
         test_global_sidx("frag_keyframe+empty_moov+global_sidx");
         test_global_sidx("frag_keyframe+delay_moov+global_sidx");

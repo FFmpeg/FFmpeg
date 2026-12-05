@@ -10,7 +10,7 @@ c1a5265b04c578a2cb818920e5b84a64 *tests/data/fate/mov-adpcm-ms-remux-delay-moov.
 0,       1012,       1012,     1012,     1024, 0x76db0918
 0,       2024,       2024,     1012,     1024, 0xbad708b0
 0,       3036,       3036,     1012,     1024, 0x7f09088a
-0,       4048,       4048,      362,     1024, 0xe3b90b09
+0,       4048,       4048,     1012,     1024, 0xe3b90b09, S=1, Skip Samples,       10, 0x0346008c
 [STREAM]
 duration_ts=4410
 [/STREAM]

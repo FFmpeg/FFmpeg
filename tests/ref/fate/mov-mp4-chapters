@@ -1,4 +1,4 @@
-3b28521197af4669a4af8110c5f35f26 *tests/data/fate/mov-mp4-chapters.mp4
+ad24bd1736729610249dfc6a1f1df816 *tests/data/fate/mov-mp4-chapters.mp4
 111295 tests/data/fate/mov-mp4-chapters.mp4
 #extradata 0:     3469, 0xc6769ddc
 #tb 0: 1/44100
@@ -6,7 +6,7 @@
 #codec_id 0: vorbis
 #sample_rate 0: 44100
 #channel_layout_name 0: mono
-0,       -256,       -256,      256,       28, 0xefcf103e, F=0x5
+0,       -256,       -256,      256,       28, 0xefcf103e, F=0x5, S=1, Skip Samples,       10, 0x00090001
 0,          0,          0,     1152,      198, 0xfbbe5eb5
 0,       1152,       1152,     2048,      198, 0xabd95c6c
 0,       3200,       3200,     1152,       41, 0x954b12a5

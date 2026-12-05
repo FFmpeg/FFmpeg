@@ -1,0 +1,9 @@
+packet|pts=-100|duration=2048|side_datum/skip_samples:skip_samples=100|side_datum/skip_samples:discard_padding=0
+frame|pts=0|nb_samples=1948
+packet|pts=-100|duration=2048|side_datum/skip_samples:skip_samples=100|side_datum/skip_samples:discard_padding=0
+packet|pts=1948|duration=2048
+frame|pts=0|nb_samples=1948
+packet|pts=3996|duration=2048|side_datum/skip_samples:skip_samples=0|side_datum/skip_samples:discard_padding=956
+frame|pts=1948|nb_samples=2048
+frame|pts=3996|nb_samples=1092
+stream|sample_rate=44100|time_base=1/44100
