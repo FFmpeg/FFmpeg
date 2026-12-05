@@ -616,7 +616,9 @@ static int activate(AVFilterContext *ctx)
         for (int i = 0; i < ctx->nb_outputs; i++) {
             if (!movie->st[i].eof) {
                 ret = decode_packet(ctx, i);
-                if (ret <= 0)
+                if (ret < 0)
+                    return ret;
+                if (ret == 0)
                     movie->st[i].eof = 1;
             }
             nb_eofs += movie->st[i].eof == 1;
