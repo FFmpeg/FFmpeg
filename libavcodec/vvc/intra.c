@@ -592,7 +592,7 @@ static void add_residual(const VVCLocalContext *lc, TransformUnit *tu, const int
     }
 }
 
-static void itransform(VVCLocalContext *lc, TransformUnit *tu, const int target_ch_type)
+static void itransform_coeffs(VVCLocalContext *lc, TransformUnit *tu, const int target_ch_type)
 {
     const VVCFrameContext *fc = lc->fc;
     const CodingUnit *cu      = lc->cu;
@@ -631,6 +631,39 @@ static void itransform(VVCLocalContext *lc, TransformUnit *tu, const int target_
     }
 
     add_residual(lc, tu, target_ch_type);
+}
+
+static void itransform_packed(VVCLocalContext *lc, const TransformUnit *tu,
+                              int target_ch_type)
+{
+    TransformUnit unpacked = *tu;
+
+    for (int i = 0; i < tu->nb_tbs; i++) {
+        TransformBlock *tb = unpacked.tbs + i;
+
+        if (tb->packed_coeffs && !!tb->c_idx == target_ch_type) {
+            const int16_t *src = (const int16_t *)tb->coeffs;
+            const int count    = tb->tb_width * tb->tb_height;
+
+            tb->coeffs = lc->unpacked_coeffs[tb->c_idx];
+            for (int j = 0; j < count; j++)
+                tb->coeffs[j] = src[j];
+        }
+    }
+    itransform_coeffs(lc, &unpacked, target_ch_type);
+}
+
+static av_always_inline void itransform(VVCLocalContext *lc, TransformUnit *tu, int target_ch_type)
+{
+    for (int i = 0; i < tu->nb_tbs; i++) {
+        const TransformBlock *tb = tu->tbs + i;
+
+        if (tb->packed_coeffs && !!tb->c_idx == target_ch_type) {
+            itransform_packed(lc, tu, target_ch_type);
+            return;
+        }
+    }
+    itransform_coeffs(lc, tu, target_ch_type);
 }
 
 static int reconstruct(VVCLocalContext *lc)

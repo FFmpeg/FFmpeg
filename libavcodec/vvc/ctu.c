@@ -321,6 +321,8 @@ static TransformBlock* add_tb(TransformUnit *tu, VVCLocalContext *lc,
 {
     TransformBlock *tb;
 
+    (void)lc;
+
     tb = &tu->tbs[tu->nb_tbs++];
     tb->has_coeffs = 0;
     tb->x0 = x0;
@@ -333,12 +335,18 @@ static TransformBlock* add_tb(TransformUnit *tu, VVCLocalContext *lc,
     tb->max_scan_x = tb->max_scan_y = 0;
     tb->min_scan_x = tb->min_scan_y = 0;
 
-    tb->c_idx = c_idx;
-    tb->ts = 0;
-    tb->coeffs = lc->coeffs;
-    lc->coeffs += tb_width * tb_height;
+    tb->c_idx         = c_idx;
+    tb->ts            = 0;
+    tb->coeffs        = NULL;
+    tb->packed_coeffs = 0;
     tu->avail[!!c_idx] = true;
     return tb;
+}
+
+static av_always_inline void alloc_tb_coeffs(VVCLocalContext *lc, TransformBlock *tb)
+{
+    tb->coeffs = lc->coeffs;
+    lc->coeffs += tb->tb_width * tb->tb_height;
 }
 
 static uint8_t tu_y_coded_flag_decode(VVCLocalContext *lc, const int is_sbt_not_coded,
@@ -450,6 +458,9 @@ static int hls_transform_unit(VVCLocalContext *lc, int x0, int y0,int tu_width, 
         tb->has_coeffs = tu->coded_flag[tb->c_idx];
         if (tb->has_coeffs && is_chroma)
             tb->has_coeffs = tb->c_idx == CB ? 1 : !(tu->coded_flag[CB] && tu->joint_cbcr_residual_flag);
+        if (tb->has_coeffs || cu->act_enabled_flag ||
+            (is_chroma && tu->joint_cbcr_residual_flag))
+            alloc_tb_coeffs(lc, tb);
         if (tb->has_coeffs) {
             tb->ts = cu->bdpcm_flag[tb->c_idx];
             if (sps->r->sps_transform_skip_enabled_flag && !cu->bdpcm_flag[tb->c_idx] &&
@@ -457,9 +468,15 @@ static int hls_transform_unit(VVCLocalContext *lc, int x0, int y0,int tu_width, 
                 !cu->sbt_flag && (is_chroma || !is_isp)) {
                 tb->ts = ff_vvc_transform_skip_flag(lc, is_chroma);
             }
+            const int count = tb->tb_width * tb->tb_height;
+
+            tb->packed_coeffs = count >= 64 && !tb->ts && !cu->act_enabled_flag &&
+                                fc->ps.sps->log2_transform_range <= 15;
             ret = ff_vvc_residual_coding(lc, tb);
             if (ret < 0)
                 return ret;
+            if (tb->packed_coeffs)
+                lc->coeffs -= count / 2;
             set_tb_tab(fc->tab.tu_coded_flag[tb->c_idx], tu->coded_flag[tb->c_idx], fc, tb);
         } else if (cu->act_enabled_flag) {
             memset(tb->coeffs, 0, tb->tb_width * tb->tb_height * sizeof(*tb->coeffs));
@@ -1935,6 +1952,7 @@ static TransformUnit* palette_add_tu(VVCLocalContext *lc, const int start, const
         const int w = tu->width >> sps->hshift[c];
         const int h = tu->height >> sps->vshift[c];
         TransformBlock *tb = add_tb(tu, lc, tu->x0, tu->y0, w, h, c);
+        alloc_tb_coeffs(lc, tb);
         if (c != CR)
             set_tb_size(lc->fc, tb);
     }

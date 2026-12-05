@@ -148,6 +148,7 @@ typedef struct TransformBlock {
     uint8_t has_coeffs;
     uint8_t c_idx;
     uint8_t ts;             ///<  transform_skip_flag
+    uint8_t packed_coeffs;
     int x0;
     int y0;
 
@@ -491,6 +492,7 @@ typedef struct VVCLocalContext {
             /* *2: tpixel is int for bit depths > 12 */
             DECLARE_ALIGNED(32, int16_t, clip_tmp)[ALF_MAX_FILTER_SIZE * 2];
         } alf; ///< only accessed in ff_vvc_alf_filter() during the alf processing stage
+        DECLARE_ALIGNED(32, int, unpacked_coeffs)[VVC_MAX_SAMPLE_ARRAYS][MAX_TB_SIZE * MAX_TB_SIZE];
     };
 } VVCLocalContext;
 

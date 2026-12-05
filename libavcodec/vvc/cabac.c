@@ -22,6 +22,7 @@
 
 #include <assert.h>
 
+#include "libavutil/intreadwrite.h"
 #include "libavcodec/cabac_functions.h"
 
 #include "cabac.h"
@@ -2262,6 +2263,27 @@ static int hls_residual_ts_coding(VVCLocalContext *lc, TransformBlock *tb)
     return 0;
 }
 
+static av_noinline void widen_coeffs(TransformBlock *tb)
+{
+    const uint8_t *const packed = (const uint8_t *)tb->coeffs;
+
+    for (int i = tb->tb_width * tb->tb_height - 1; i >= 0; i--)
+        tb->coeffs[i] = (int16_t)AV_RN16(packed + i * sizeof(int16_t));
+    tb->packed_coeffs = 0;
+}
+
+static av_always_inline void store_coeff(TransformBlock *tb, int pos, int level)
+{
+    if (tb->packed_coeffs) {
+        if ((unsigned)level + 32768U <= UINT16_MAX) {
+            AV_WN16((uint8_t *)tb->coeffs + pos * sizeof(int16_t), level);
+            return;
+        }
+        widen_coeffs(tb);
+    }
+    tb->coeffs[pos] = level;
+}
+
 static inline int residual_coding_subblock(VVCLocalContext *lc, ResidualCoding *rc, const int i)
 {
     const H266RawSliceHeader *rsh = lc->sc->sh.r;
@@ -2395,7 +2417,7 @@ static inline int residual_coding_subblock(VVCLocalContext *lc, ResidualCoding *
                         trans_coeff_level = -trans_coeff_level;
                 }
             }
-            tb->coeffs[off] = trans_coeff_level;
+            store_coeff(rc->tb, off, trans_coeff_level);
             tb->max_scan_x = FFMAX(xc, tb->max_scan_x);
             tb->max_scan_y = FFMAX(yc, tb->max_scan_y);
         }
@@ -2490,7 +2512,8 @@ static int hls_residual_coding(VVCLocalContext *lc, TransformBlock *tb)
     if ((rc.last_sub_block > 0 || rc.last_scan_pos > 0 ) && !c_idx)
         lc->parse.mts_dc_only = 0;
 
-    memset(tb->coeffs, 0, tb->tb_width * tb->tb_height * sizeof(*tb->coeffs));
+    memset(tb->coeffs, 0, tb->tb_width * tb->tb_height *
+           (tb->packed_coeffs ? sizeof(int16_t) : sizeof(*tb->coeffs)));
     memset(rc.abs_level, 0, tb->tb_width * tb->tb_height * sizeof(rc.abs_level[0]));
     memset(rc.sb_coded_flag, 0, rc.nb_sbs);
     memset(rc.abs_level_pass1, 0, tb->tb_width * tb->tb_height * sizeof(rc.abs_level_pass1[0]));
