@@ -562,12 +562,23 @@ static int mov_cenc_write_units(AVFormatContext *s, MOVMuxCencContext* ctx, AVIO
     }
 
     if (td->data_size - (cur_pos - td->data) > 0) {
-        avio_write(pb, cur_pos, td->data_size - (cur_pos - td->data));
-        written += td->data_size - (cur_pos - td->data);
-        ret = auxiliary_info_add_subsample(ctx, remaining_clear_bytes + td->data_size - (cur_pos - td->data), 0);
-        remaining_clear_bytes = 0;
-        if (ret) {
-            return ret;
+        if ((ctx->codec_id == AV_CODEC_ID_H264 || ctx->codec_id == AV_CODEC_ID_H265) && ctx->h2645_context->nal_length_size == 0) {
+            avio_wb32(pb, td->data_size - (cur_pos - td->data));
+            avio_write(pb, cur_pos, td->data_size - (cur_pos - td->data));
+            written += 4 + td->data_size - (cur_pos - td->data);
+            ret = auxiliary_info_add_subsample(ctx, 4 + remaining_clear_bytes + td->data_size - (cur_pos - td->data), 0);
+            remaining_clear_bytes = 0;
+            if (ret) {
+                return ret;
+            }
+        } else {
+            avio_write(pb, cur_pos, td->data_size - (cur_pos - td->data));
+            written += td->data_size - (cur_pos - td->data);
+            ret = auxiliary_info_add_subsample(ctx, remaining_clear_bytes + td->data_size - (cur_pos - td->data), 0);
+            remaining_clear_bytes = 0;
+            if (ret) {
+                return ret;
+            }
         }
     }
 
