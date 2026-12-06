@@ -60,16 +60,25 @@ typedef struct {
     int constant_iv;
 
     uint8_t* auxiliary_info;
+    uint8_t* total_auxiliary_info;
     size_t auxiliary_info_size;
+    size_t total_auxiliary_info_size;
     size_t auxiliary_info_alloc_size;
+    size_t total_auxiliary_info_alloc_size;
     uint32_t auxiliary_info_entries;
+    uint32_t total_auxiliary_info_entries;
 
     /* subsample support */
     int use_subsamples;
     uint16_t subsample_count;
     size_t auxiliary_info_subsample_start;
+    size_t total_auxiliary_info_subsample_start;
     uint8_t* auxiliary_info_sizes;
+    uint8_t* total_auxiliary_info_sizes;
     size_t  auxiliary_info_sizes_alloc_size;
+    size_t  total_auxiliary_info_sizes_alloc_size;
+
+    int total_info_needed;
 
     /* H264/HEVC specific */
     CodedBitstreamH2645Context* h2645_context;
@@ -103,7 +112,7 @@ typedef struct {
  * @param use_subsamples when enabled parts of a packet can be encrypted, otherwise the whole packet is encrypted
  */
 int ff_mov_cenc_init(MOVMuxCencContext* ctx, char* encryption_scheme, uint8_t* encryption_key, uint8_t* encryption_iv, int use_subsamples,
-                     enum AVCodecID codec_id, int bitexact, void *log_ctx);
+                     enum AVCodecID codec_id, int bitexact,  int total_info_needed, void *log_ctx);
 
 int ff_mov_cbcs_set_extradata(AVFormatContext* s, MOVMuxCencContext* ctx, enum AVMediaType codec_type, const AVCodecParameters* par);
 
@@ -139,7 +148,7 @@ void ff_mov_cenc_flush(MOVMuxCencContext* ctx);
 /**
  * Write the cenc atoms that should reside inside stbl
  */
-void ff_mov_cenc_write_stbl_atoms(MOVMuxCencContext* ctx, AVIOContext *pb, int64_t offset_adjustment);
+void ff_mov_cenc_write_stbl_atoms(MOVMuxCencContext* ctx, AVIOContext *pb, int64_t offset_adjustment, int use_total);
 
 /**
  * Write the sinf atom, contained inside stsd

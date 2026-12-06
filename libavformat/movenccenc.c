@@ -31,60 +31,63 @@
 #include "avc.h"
 #include "nal.h"
 
-static int auxiliary_info_alloc_size(MOVMuxCencContext* ctx, int size)
-{
-    size_t new_alloc_size;
-
-    if (ctx->auxiliary_info_size + size > ctx->auxiliary_info_alloc_size) {
-        new_alloc_size = FFMAX(ctx->auxiliary_info_size + size, ctx->auxiliary_info_alloc_size * 2);
-        if (av_reallocp(&ctx->auxiliary_info, new_alloc_size)) {
-            return AVERROR(ENOMEM);
-        }
-
-        ctx->auxiliary_info_alloc_size = new_alloc_size;
-    }
-
-    return 0;
-}
+#define AUXILIARY_INFO_ALLOC_SIZE(size, info, info_size, alloc_size) do { \
+    size_t new_alloc_size; \
+    uint8_t *new_info; \
+    if ((info_size) + (size) > (alloc_size)) { \
+        new_alloc_size = FFMAX((info_size) + (size), (alloc_size) * 2); \
+        new_info = av_realloc((info), new_alloc_size); \
+        if (!new_info) { \
+            return AVERROR(ENOMEM); \
+        } \
+        (info) = new_info; \
+        (alloc_size) = new_alloc_size; \
+    } \
+} while (0)
 
 static int auxiliary_info_write(MOVMuxCencContext* ctx,
                                          const uint8_t *buf_in, int size)
 {
-    int ret;
+    AUXILIARY_INFO_ALLOC_SIZE(size, ctx->auxiliary_info, ctx->auxiliary_info_size, ctx->auxiliary_info_alloc_size);
 
-    ret = auxiliary_info_alloc_size(ctx, size);
-    if (ret) {
-        return ret;
+    if (ctx->total_info_needed) {
+        AUXILIARY_INFO_ALLOC_SIZE(size, ctx->total_auxiliary_info, ctx->total_auxiliary_info_size, ctx->total_auxiliary_info_alloc_size);
     }
+
     memcpy(ctx->auxiliary_info + ctx->auxiliary_info_size, buf_in, size);
     ctx->auxiliary_info_size += size;
 
+    if (ctx->total_info_needed) {
+        memcpy(ctx->total_auxiliary_info + ctx->total_auxiliary_info_size, buf_in, size);
+        ctx->total_auxiliary_info_size += size;
+    }
+
     return 0;
 }
+
+#define AUXILIARY_INFO_WS(info, info_size, clear_bytes, encrypted_bytes, alloc_size) do { \
+    AUXILIARY_INFO_ALLOC_SIZE(6, (info), (info_size), (alloc_size)); \
+    p = (info) + (info_size); \
+    AV_WB16(p, (clear_bytes)); \
+    p += sizeof(uint16_t); \
+    AV_WB32(p, (encrypted_bytes)); \
+    (info_size) += 6; \
+} while (0)
 
 static int auxiliary_info_write_subsample(MOVMuxCencContext* ctx,
     uint16_t clear_bytes, uint32_t encrypted_bytes)
 {
     uint8_t* p;
-    int ret;
 
     if (!ctx->use_subsamples) {
         return 0;
     }
 
-    ret = auxiliary_info_alloc_size(ctx, 6);
-    if (ret) {
-        return ret;
-    }
+    AUXILIARY_INFO_WS(ctx->auxiliary_info, ctx->auxiliary_info_size, clear_bytes, encrypted_bytes, ctx->auxiliary_info_alloc_size);
 
-    p = ctx->auxiliary_info + ctx->auxiliary_info_size;
+    if (ctx->total_info_needed)
+        AUXILIARY_INFO_WS(ctx->total_auxiliary_info, ctx->total_auxiliary_info_size, clear_bytes, encrypted_bytes, ctx->total_auxiliary_info_alloc_size);
 
-    AV_WB16(p, clear_bytes);
-    p += sizeof(uint16_t);
-
-    AV_WB32(p, encrypted_bytes);
-
-    ctx->auxiliary_info_size += 6;
     ctx->subsample_count++;
 
     return 0;
@@ -190,8 +193,18 @@ static int mov_cenc_start_packet(MOVMuxCencContext* ctx)
         return 0;
     }
 
+    /* add the auxiliary info entry size*/
+    AUXILIARY_INFO_ALLOC_SIZE(1, ctx->auxiliary_info_sizes,
+        ctx->auxiliary_info_entries, ctx->auxiliary_info_sizes_alloc_size);
+
+    if (ctx->total_info_needed) {
+        AUXILIARY_INFO_ALLOC_SIZE(1, ctx->total_auxiliary_info_sizes,
+            ctx->total_auxiliary_info_entries, ctx->total_auxiliary_info_sizes_alloc_size);
+    }
+
     /* write a zero subsample count */
     ctx->auxiliary_info_subsample_start = ctx->auxiliary_info_size;
+    ctx->total_auxiliary_info_subsample_start = ctx->total_auxiliary_info_size;
     ctx->subsample_count = 0;
     ret = auxiliary_info_write(ctx, (uint8_t*)&ctx->subsample_count, sizeof(ctx->subsample_count));
     if (ret) {
@@ -206,7 +219,6 @@ static int mov_cenc_start_packet(MOVMuxCencContext* ctx)
  */
 static int mov_cenc_end_packet(MOVMuxCencContext* ctx)
 {
-    size_t new_alloc_size;
 
     if (ctx->aes_ctr) {
         av_aes_ctr_increment_iv(ctx->aes_ctr);
@@ -215,24 +227,25 @@ static int mov_cenc_end_packet(MOVMuxCencContext* ctx)
 
     if (!ctx->use_subsamples) {
         ctx->auxiliary_info_entries++;
+        ctx->total_auxiliary_info_entries++;
         return 0;
     }
 
-    /* add the auxiliary info entry size*/
-    if (ctx->auxiliary_info_entries >= ctx->auxiliary_info_sizes_alloc_size) {
-        new_alloc_size = ctx->auxiliary_info_entries * 2 + 1;
-        if (av_reallocp(&ctx->auxiliary_info_sizes, new_alloc_size)) {
-            return AVERROR(ENOMEM);
-        }
-
-        ctx->auxiliary_info_sizes_alloc_size = new_alloc_size;
-    }
     ctx->auxiliary_info_sizes[ctx->auxiliary_info_entries] =
         (ctx->constant_iv ? 0 : ctx->iv_size) + ctx->auxiliary_info_size - ctx->auxiliary_info_subsample_start;
     ctx->auxiliary_info_entries++;
 
     /* update the subsample count*/
     AV_WB16(ctx->auxiliary_info + ctx->auxiliary_info_subsample_start, ctx->subsample_count);
+
+    if (ctx->total_info_needed) {
+        ctx->total_auxiliary_info_sizes[ctx->total_auxiliary_info_entries] =
+            (ctx->constant_iv ? 0 : ctx->iv_size) + ctx->total_auxiliary_info_size - ctx->total_auxiliary_info_subsample_start;
+        ctx->total_auxiliary_info_entries++;
+
+        /* update the subsample count*/
+        AV_WB16(ctx->total_auxiliary_info + ctx->total_auxiliary_info_subsample_start, ctx->subsample_count);
+    }
 
     return 0;
 }
@@ -769,16 +782,20 @@ static int64_t update_size(AVIOContext *pb, int64_t pos)
 }
 
 static int mov_cenc_write_senc_tag(MOVMuxCencContext* ctx, AVIOContext *pb,
-                                   int64_t* auxiliary_info_offset)
+                                   int64_t* auxiliary_info_offset, int use_total_info)
 {
     int64_t pos = avio_tell(pb);
 
     avio_wb32(pb, 0); /* size */
     ffio_wfourcc(pb, "senc");
     avio_wb32(pb, ctx->use_subsamples ? 0x02 : 0); /* version & flags */
-    avio_wb32(pb, ctx->auxiliary_info_entries); /* entry count */
+    avio_wb32(pb, use_total_info ? ctx->total_auxiliary_info_entries : ctx->auxiliary_info_entries); /* entry count */
     *auxiliary_info_offset = avio_tell(pb);
-    avio_write(pb, ctx->auxiliary_info, ctx->auxiliary_info_size);
+    if (use_total_info) {
+        avio_write(pb, ctx->total_auxiliary_info, ctx->total_auxiliary_info_size);
+    } else {
+        avio_write(pb, ctx->auxiliary_info, ctx->auxiliary_info_size);
+    }
     return update_size(pb, pos);
 }
 
@@ -801,28 +818,32 @@ static int mov_cenc_write_saio_tag(AVIOContext *pb, int64_t auxiliary_info_offse
     return update_size(pb, pos);
 }
 
-static int mov_cenc_write_saiz_tag(MOVMuxCencContext* ctx, AVIOContext *pb)
+static int mov_cenc_write_saiz_tag(MOVMuxCencContext* ctx, AVIOContext *pb, int use_total_info)
 {
     int64_t pos = avio_tell(pb);
     avio_wb32(pb, 0); /* size */
     ffio_wfourcc(pb, "saiz");
     avio_wb32(pb, 0); /* version & flags */
     avio_w8(pb, ctx->use_subsamples ? 0 : AES_CTR_IV_SIZE);    /* default size*/
-    avio_wb32(pb, ctx->auxiliary_info_entries); /* entry count */
+    avio_wb32(pb, use_total_info ? ctx->total_auxiliary_info_entries : ctx->auxiliary_info_entries); /* entry count */
     if (ctx->use_subsamples) {
-        avio_write(pb, ctx->auxiliary_info_sizes, ctx->auxiliary_info_entries);
+        if (use_total_info) {
+            avio_write(pb, ctx->total_auxiliary_info_sizes, ctx->total_auxiliary_info_entries);
+        } else {
+            avio_write(pb, ctx->auxiliary_info_sizes, ctx->auxiliary_info_entries);
+        }
     }
     return update_size(pb, pos);
 }
 
 void ff_mov_cenc_write_stbl_atoms(MOVMuxCencContext* ctx, AVIOContext *pb,
-                                  int64_t offset_adjustment)
+                                  int64_t offset_adjustment, int use_total_info)
 {
     int64_t auxiliary_info_offset;
 
-    mov_cenc_write_senc_tag(ctx, pb, &auxiliary_info_offset);
+    mov_cenc_write_senc_tag(ctx, pb, &auxiliary_info_offset, use_total_info);
     mov_cenc_write_saio_tag(pb, auxiliary_info_offset + offset_adjustment);
-    mov_cenc_write_saiz_tag(ctx, pb);
+    mov_cenc_write_saiz_tag(ctx, pb, use_total_info);
 }
 
 static int mov_cenc_write_schi_tag(MOVTrack* track, AVIOContext *pb, uint8_t* kid, char iv_size)
@@ -906,7 +927,7 @@ static const CodedBitstreamUnitType decompose_unit_types[] = {
 
 int ff_mov_cenc_init(MOVMuxCencContext* ctx, char* encryption_scheme,
                      uint8_t* encryption_key, uint8_t* encryption_iv, int use_subsamples,
-                     enum AVCodecID codec_id, int bitexact, void *log_ctx)
+                     enum AVCodecID codec_id, int bitexact, int total_info_needed, void *log_ctx)
 {
     int ret;
 
@@ -960,6 +981,7 @@ int ff_mov_cenc_init(MOVMuxCencContext* ctx, char* encryption_scheme,
         }
     }
 
+    ctx->total_info_needed = total_info_needed;
     ctx->codec_id = codec_id;
     if (codec_id == AV_CODEC_ID_AV1 || codec_id == AV_CODEC_ID_VP9 ||
          (ctx->aes_cbc && (codec_id == AV_CODEC_ID_H264 || codec_id == AV_CODEC_ID_HEVC))) {
@@ -988,6 +1010,10 @@ void ff_mov_cenc_free(MOVMuxCencContext* ctx)
     }
     av_freep(&ctx->auxiliary_info);
     av_freep(&ctx->auxiliary_info_sizes);
+    if (ctx->total_info_needed) {
+        av_freep(&ctx->total_auxiliary_info);
+        av_freep(&ctx->total_auxiliary_info_sizes);
+    }
     av_freep(&ctx->tile_group_info);
     ff_lavf_cbs_fragment_free(&ctx->temporal_unit);
     ff_lavf_cbs_close(&ctx->cbc);

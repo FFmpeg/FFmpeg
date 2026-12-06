@@ -3710,8 +3710,11 @@ static int mov_write_stbl_tag(AVFormatContext *s, AVIOContext *pb, MOVMuxContext
     mov_write_stsc_tag(pb, track);
     mov_write_stsz_tag(pb, track);
     mov_write_stco_tag(pb, track);
-    if ((track->cenc.aes_ctr || track->cenc.aes_cbc) && (track->entry || !(mov->flags & FF_MOV_FLAG_FRAGMENT))) {
-        ff_mov_cenc_write_stbl_atoms(&track->cenc, pb, mov->moov_file_offset);
+    if ((track->cenc.aes_ctr || track->cenc.aes_cbc) && track->entry) {
+        ff_mov_cenc_write_stbl_atoms(&track->cenc, pb, mov->moov_file_offset, 1);
+        if (!(mov->flags & FF_MOV_FLAG_HYBRID_FRAGMENTED)){
+            track->cenc.total_info_needed = 0;
+        }
     }
     if (track->par->codec_id == AV_CODEC_ID_OPUS || track->par->codec_id == AV_CODEC_ID_AAC) {
         ret = mov_preroll_write_stbl_atoms(pb, track);
@@ -6340,7 +6343,7 @@ static int mov_write_traf_tag(AVIOContext *pb, MOVMuxContext *mov,
     }
 
     if ((track->cenc.aes_ctr || track->cenc.aes_cbc) && mov->flags & FF_MOV_FLAG_FRAGMENT) {
-        ff_mov_cenc_write_stbl_atoms(&track->cenc, pb, -moof_pos);
+        ff_mov_cenc_write_stbl_atoms(&track->cenc, pb, -moof_pos, 0);
     }
 
     return update_size(pb, pos);
@@ -9405,10 +9408,6 @@ static int mov_init(AVFormatContext *s)
                 av_log(s, AV_LOG_ERROR, "Common encryption is not supported in QuickTime MOV\n");
                 return AVERROR(EINVAL);
             }
-            if (mov->flags & FF_MOV_FLAG_HYBRID_FRAGMENTED) {
-                av_log(s, AV_LOG_ERROR, "Common encryption is not supported with hybrid_fragmented\n");
-                return AVERROR(EINVAL);
-            }
             mov->encryption_scheme = MOV_ENC_CENC_AES_CTR;
 
             if (mov->encryption_key_len != AES_CTR_KEY_SIZE) {
@@ -9727,7 +9726,8 @@ static int mov_init(AVFormatContext *s)
             ret = ff_mov_cenc_init(&track->cenc, mov->encryption_scheme_str, mov->encryption_key, NULL,
                 (track->par->codec_id == AV_CODEC_ID_H264 || track->par->codec_id == AV_CODEC_ID_HEVC ||
                  track->par->codec_id == AV_CODEC_ID_VVC || track->par->codec_id == AV_CODEC_ID_AV1 ||
-                 track->par->codec_id == AV_CODEC_ID_VP9), track->par->codec_id, s->flags & AVFMT_FLAG_BITEXACT, s);
+                 track->par->codec_id == AV_CODEC_ID_VP9), track->par->codec_id, s->flags & AVFMT_FLAG_BITEXACT,
+                 (mov->flags & FF_MOV_FLAG_HYBRID_FRAGMENTED || !(mov->flags & FF_MOV_FLAG_FRAGMENT) || !(mov->flags & FF_MOV_FLAG_EMPTY_MOOV)), s);
             if (ret)
                 return ret;
         } else if (mov->encryption_scheme == MOV_ENC_CENC_AES_CBC) {
@@ -9740,8 +9740,9 @@ static int mov_init(AVFormatContext *s)
                 return AVERROR(ENOSYS);
             }
 
-            ret = ff_mov_cenc_init(&track->cenc, mov->encryption_scheme_str, mov->encryption_key, mov->encryption_iv,
-                1, track->par->codec_id, s->flags & AVFMT_FLAG_BITEXACT, s);
+            ret = ff_mov_cenc_init(&track->cenc, mov->encryption_scheme_str, mov->encryption_key,
+                mov->encryption_iv, 1, track->par->codec_id, s->flags & AVFMT_FLAG_BITEXACT,
+                (mov->flags & FF_MOV_FLAG_HYBRID_FRAGMENTED || !(mov->flags & FF_MOV_FLAG_FRAGMENT) || !(mov->flags & FF_MOV_FLAG_EMPTY_MOOV)), s);
             if (ret)
                 return ret;
             ret = ff_mov_cbcs_set_extradata(s, &track->cenc, track->par->codec_type, track->par);
