@@ -72,6 +72,7 @@ int main(int argc, char **argv)
     int frame_count = 1;
     int duration = 4;
     int seekfirst_stream = -1;
+    int read_first = 0;
 
     for(i=2; i<argc; i+=2){
         if (i + 1 == argc) {
@@ -93,6 +94,8 @@ int main(int argc, char **argv)
             has_seekfirst_max = 1;
         } else if(!strcmp(argv[i], "-stream_id")){
             seekfirst_stream = atoi(argv[i+1]);
+        } else if(!strcmp(argv[i], "-readfirst")){
+            read_first = atoi(argv[i+1]);
         } else if(!strcmp(argv[i], "-frames")){
             frame_count = atoi(argv[i+1]);
         } else if(!strcmp(argv[i], "-duration")){
@@ -130,6 +133,14 @@ int main(int argc, char **argv)
     if (ret < 0) {
         fprintf(stderr, "%s: could not find codec parameters\n", filename);
         return 1;
+    }
+
+    for (j = 0; j < read_first; j++) {
+        AVPacket pkt = { 0 };
+
+        if (av_read_frame(ic, &pkt) < 0)
+            break;
+        av_packet_unref(&pkt);
     }
 
     if (has_seekfirst) {
