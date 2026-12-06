@@ -420,6 +420,21 @@ int ff_amf_init_encoder_component(AVCodecContext *avctx, const wchar_t *pa_enabl
     return 0;
 }
 
+static int amf_reserve_fifo_slot(AVFifo *fifo)
+{
+    size_t limit, used;
+
+    if (av_fifo_can_write(fifo))
+        return 0;
+
+    limit = (1024 * 1024) / av_fifo_elem_size(fifo);
+    used  = av_fifo_can_read(fifo);
+    if (used >= limit)
+        return AVERROR(ENOSPC);
+
+    return av_fifo_grow2(fifo, FFMIN(limit - used, FFMAX(used, 1)));
+}
+
 // amfenc API implementation
 int ff_amf_encode_init(AVCodecContext *avctx)
 {
@@ -428,8 +443,7 @@ int ff_amf_encode_init(AVCodecContext *avctx)
     AVHWDeviceContext   *hwdev_ctx = NULL;
 
     // hardcoded to current HW queue size - will auto-realloc if too small
-    ctx->timestamp_list = av_fifo_alloc2(avctx->max_b_frames + 16, sizeof(int64_t),
-                                         AV_FIFO_FLAG_AUTO_GROW);
+    ctx->timestamp_list = av_fifo_alloc2(avctx->max_b_frames + 16, sizeof(int64_t), 0);
     if (!ctx->timestamp_list) {
         return AVERROR(ENOMEM);
     }
@@ -820,6 +834,10 @@ static int amf_submit_frame(AVCodecContext *avctx, AVFrame    *frame, AMFSurface
     default:
         break;
     }
+    ret = amf_reserve_fifo_slot(ctx->timestamp_list);
+    if (ret < 0)
+        goto fail;
+
     // submit surface
     res = ctx->encoder->pVtbl->SubmitInput(ctx->encoder, (AMFData*)surface);
     if (res == AMF_INPUT_FULL) { // handle full queue
