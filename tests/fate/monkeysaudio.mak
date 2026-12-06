@@ -40,6 +40,8 @@ fate-lossless-monkeysaudio-24bit-interim-max-samples-7: REF = $(SRC_PATH)/tests/
 fate-lossless-monkeysaudio-24bit-interim-max-samples-1000: CMD = md5 -xerror -err_detect crccheck+explode -max_samples 1000 -i $(TARGET_SAMPLES)/lossless-audio/24bit-interim-stereo.ape -f s32le -af aresample
 fate-lossless-monkeysaudio-24bit-interim-max-samples-1000: REF = $(SRC_PATH)/tests/ref/fate/lossless-monkeysaudio-24bit-interim
 
+fate-lossless-monkeysaudio-24bit-damaged: CMD = md5 -bsf:a noise=amount=165838 -i $(TARGET_SAMPLES)/lossless-audio/sine-24bit-mac1326-c5000.ape -f s32le -af aresample
+
 FATE_APE := $(if $(call CRC, APE, APE, ARESAMPLE_FILTER), $(FATE_APE))
 FATE_APE += $(if $(call FILTERDEMDECENCMUX, ARESAMPLE ATRIM, APE, APE, PCM_S16LE, PCM_S16LE), fate-lossless-monkeysaudio-399-max-samples)
 FATE_APE += $(if $(call FILTERDEMDECENCMUX, ARESAMPLE ATRIM, APE, APE, PCM_S32LE, PCM_S32LE), fate-lossless-monkeysaudio-legacy-max-samples)
@@ -50,5 +52,6 @@ FATE_APE += $(if $(call FILTERDEMDECENCMUX, ARESAMPLE, APE, APE, PCM_S32LE, PCM_
                                                                                    fate-lossless-monkeysaudio-24bit-interim \
                                                                                    fate-lossless-monkeysaudio-24bit-interim-max-samples-7 \
                                                                                    fate-lossless-monkeysaudio-24bit-interim-max-samples-1000)
+FATE_APE += $(if $(call FILTERDEMDECENCMUX, ARESAMPLE, APE, APE, PCM_S32LE, PCM_S32LE, NOISE_BSF), fate-lossless-monkeysaudio-24bit-damaged)
 FATE_SAMPLES_FFMPEG += $(FATE_APE)
 fate-lossless-monkeysaudio: $(FATE_APE)
