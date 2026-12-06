@@ -161,7 +161,6 @@ int av_cold ff_amf_encode_close(AVCodecContext *avctx)
     ctx->nb_attached_frames = 0;
     ctx->hwsurfaces_in_queue = 0;
 
-    av_buffer_unref(&ctx->device_ctx_ref);
     av_fifo_freep2(&ctx->timestamp_list);
 
     if (ctx->output_list) {
@@ -174,6 +173,7 @@ int av_cold ff_amf_encode_close(AVCodecContext *avctx)
         }
         av_fifo_freep2(&ctx->output_list);
     }
+    av_buffer_unref(&ctx->device_ctx_ref);
     av_freep(&ctx->pts_property_name);
     av_freep(&ctx->av_frame_property_name);
 
