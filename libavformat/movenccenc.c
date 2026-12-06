@@ -21,6 +21,7 @@
 #include "movenccenc.h"
 #include "libavcodec/av1_parse.h"
 #include "libavcodec/bytestream.h"
+#include "libavcodec/golomb.h"
 #include "libavutil/attributes.h"
 #include "libavutil/intreadwrite.h"
 #include "libavutil/mem.h"
@@ -377,6 +378,7 @@ static int mov_cenc_write_units(AVFormatContext *s, MOVMuxCencContext* ctx, AVIO
     if (ctx->codec_id == AV_CODEC_ID_H264) {
         CodedBitstreamH264Context* priv = ctx->cbc->priv_data;
         ctx->h2645_context = &priv->common;
+        ctx->dp_attached_to = -1;
         initial_header_size = 1;
     } else if (ctx->codec_id == AV_CODEC_ID_HEVC){
         CodedBitstreamH265Context* priv = ctx->cbc->priv_data;
@@ -428,7 +430,7 @@ static int mov_cenc_write_units(AVFormatContext *s, MOVMuxCencContext* ctx, AVIO
                 case HEVC_NAL_IDR_N_LP:
                 case HEVC_NAL_CRA_NUT: {
                     const H265RawSlice *slice = unit->content;
-                    slice_header_size = unit->data_size - slice->data_size - initial_header_size + (slice->data_bit_start + 7) >> 3;
+                    slice_header_size = unit->data_size - slice->data_size - initial_header_size + ((slice->data_bit_start + 7) >> 3);
                     is_vcl = 1;
                     break;
                 }
@@ -437,15 +439,62 @@ static int mov_cenc_write_units(AVFormatContext *s, MOVMuxCencContext* ctx, AVIO
                     break;
             }
         } else if (ctx->codec_id == AV_CODEC_ID_H264) {
+            CodedBitstreamH264Context* h264 = ctx->cbc->priv_data;
+            H2645Packet h2645_packet = ctx->h2645_context->read_packet;
+            slice_header_size = 0;
             switch (unit->type) {
-                case H264_NAL_DPA:
-                case H264_NAL_DPB:
-                case H264_NAL_DPC:
+                case H264_NAL_DPA: {
+                    GetBitContext gbc;
+                    const H264RawSlice *slice = unit->content;
+                    ret = init_get_bits(&gbc, slice->data, 8 * slice->data_size);
+                    if (ret < 0)
+                        return ret;
+                    skip_bits(&gbc, slice->data_bit_start);
+                    ctx->slice_id = get_ue_golomb_long(&gbc);
+                    ctx->redundant_pic_cnt_present_flag = h264->pps[slice->header.pic_parameter_set_id]->redundant_pic_cnt_present_flag;
+                    ctx->separate_colour_plane_flag =  h264->sps[h264->pps[slice->header.pic_parameter_set_id]->seq_parameter_set_id]->separate_colour_plane_flag;
+                    slice_header_size = unit->data_size - slice->data_size - initial_header_size + ((get_bits_count(&gbc) + 7) >> 3);
+                    ctx->dp_attached_to = i;
+                    while (ctx->dp_attached_to + 1 < td->nb_units) {
+                        const H2645NAL *nal = &h2645_packet.nals[ctx->dp_attached_to + 1];
+                        if (nal->type != H264_NAL_DPB && nal->type != H264_NAL_DPC)
+                            break;
+                        ctx->dp_attached_to++;
+                    }
+                    is_vcl = 1;
+                    break;
+                }
                 case H264_NAL_AUXILIARY_SLICE:
                 case H264_NAL_IDR_SLICE:
                 case H264_NAL_SLICE: {
                     const H264RawSlice *slice = unit->content;
-                    slice_header_size = unit->data_size - slice->data_size - initial_header_size + (slice->data_bit_start + 7) >> 3;
+                    slice_header_size = unit->data_size - slice->data_size - initial_header_size + ((slice->data_bit_start + 7) >> 3);
+                    is_vcl = 1;
+                    break;
+                }
+                case H264_NAL_DPB:
+                case H264_NAL_DPC:{
+                    if (i > ctx->dp_attached_to) {
+                        av_log(s, AV_LOG_ERROR, "B/C partition does not match A partition\n");
+                        return AVERROR_INVALIDDATA;
+                    }
+                    H2645NAL nal = h2645_packet.nals[i];
+                    GetBitContext *gb = &nal.gb;
+                    if (ctx->slice_id != get_ue_golomb_long(gb)) {
+                        av_log(s, AV_LOG_ERROR, "B/C partition does not match A partition\n");
+                        return AVERROR_INVALIDDATA;
+                    }
+                    if (ctx->separate_colour_plane_flag)
+                        skip_bits(gb, 2);                  // colour_plane_id
+                    if (ctx->redundant_pic_cnt_present_flag)
+                        if (get_ue_golomb(gb) < 0) { //redundant_pic_cnt
+                            return AVERROR_INVALIDDATA;
+                        }
+                    if (get_bits_left(gb) < 0) {
+                        av_log(s, AV_LOG_ERROR, "Truncated slice data partition\n");
+                        return AVERROR_INVALIDDATA;
+                    }
+                    slice_header_size = ((get_bits_count(gb) + 7) >> 3) - initial_header_size;
                     is_vcl = 1;
                     break;
                 }

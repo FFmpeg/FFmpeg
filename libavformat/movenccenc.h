@@ -73,6 +73,10 @@ typedef struct {
 
     /* H264/HEVC specific */
     CodedBitstreamH2645Context* h2645_context;
+    int dp_attached_to; ///< index of the last partition B/C claimed
+    unsigned slice_id;
+    uint8_t separate_colour_plane_flag;
+    uint8_t redundant_pic_cnt_present_flag;
 
     /* AV1 specific */
     TileGroupInfo *tile_group_info;

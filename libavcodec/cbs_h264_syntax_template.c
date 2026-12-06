@@ -1068,7 +1068,8 @@ static int FUNC(slice_header)(CodedBitstreamContext *ctx, RWContext *rw,
     CHECK(FUNC(nal_unit_header)(ctx, rw, &current->nal_unit_header,
                                 1 << H264_NAL_SLICE     |
                                 1 << H264_NAL_IDR_SLICE |
-                                1 << H264_NAL_AUXILIARY_SLICE));
+                                1 << H264_NAL_AUXILIARY_SLICE |
+                                1 << H264_NAL_DPA));
 
     if (current->nal_unit_header.nal_unit_type == H264_NAL_AUXILIARY_SLICE) {
         if (!h264->last_slice_nal_unit_type) {

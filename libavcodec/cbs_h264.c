@@ -444,6 +444,7 @@ static int cbs_h264_read_nal_unit(CodedBitstreamContext *ctx,
     case H264_NAL_SLICE:
     case H264_NAL_IDR_SLICE:
     case H264_NAL_AUXILIARY_SLICE:
+    case H264_NAL_DPA:
         {
             H264RawSlice *slice = unit->content;
             int pos, len;
@@ -561,6 +562,7 @@ static int cbs_h264_write_nal_unit(CodedBitstreamContext *ctx,
     case H264_NAL_SLICE:
     case H264_NAL_IDR_SLICE:
     case H264_NAL_AUXILIARY_SLICE:
+    case H264_NAL_DPA:
         {
             H264RawSlice *slice = unit->content;
 
@@ -727,6 +729,8 @@ static CodedBitstreamUnitTypeDescriptor cbs_h264_unit_types[] = {
     CBS_UNIT_TYPES_INTERNAL_REF((H264_NAL_IDR_SLICE,
                                  H264_NAL_SLICE,
                                  H264_NAL_AUXILIARY_SLICE), H264RawSlice, data),
+
+    CBS_UNIT_TYPE_INTERNAL_REF(H264_NAL_DPA, H264RawSlice, data),
 
     CBS_UNIT_TYPE_POD(H264_NAL_AUD,          H264RawAUD),
     CBS_UNIT_TYPE_POD(H264_NAL_FILLER_DATA,  H264RawFiller),
