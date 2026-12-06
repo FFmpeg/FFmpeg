@@ -171,6 +171,7 @@ libavformat/pp_bnk.* @zane
 libavformat/rm.* @pross
 libavformat/sauce.* @pross
 libavformat/scd.* @zane
+libavformat/tls.* @JackLau
 libavformat/tty.* @pross
 libavformat/vorbis/comment/reader[.]c @toots
 libavformat/whip.c @JackLau

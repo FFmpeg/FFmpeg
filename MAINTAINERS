@@ -526,6 +526,7 @@ Protocols:
   libssh.c                              Lukasz Marek
   libzmq.c                              Andriy Gelman
   mms*.c                                Ronald S. Bultje
+  tls*                              [2] Jack Lau
   udp.c                                 Luca Abeni
   icecast.c                         [2] Marvin Scholz (CC <epirat07@gmail.com>)
 
