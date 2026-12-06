@@ -9617,11 +9617,31 @@ static int cens_scheme_decrypt(MOVContext *c, MOVStreamContext *sc, AVEncryption
     return 0;
 }
 
+static void cbcs_decrypt_range(struct AVAES *aes, const AVEncryptionInfo *sample,
+                               uint8_t *data, int size)
+{
+    uint8_t iv[16];
+
+    memcpy(iv, sample->iv, sizeof(iv));
+    if (!sample->skip_byte_block) {
+        av_aes_crypt(aes, data, data, size / 16, iv, 1);
+    } else if (sample->crypt_byte_block) {
+        while (size >= 16) {
+            int crypt_blocks = FFMIN(sample->crypt_byte_block, size / 16);
+            int skip_bytes;
+
+            av_aes_crypt(aes, data, data, crypt_blocks, iv, 1);
+            size -= 16 * crypt_blocks;
+            skip_bytes = FFMIN(16 * sample->skip_byte_block, size);
+            data += 16 * crypt_blocks + skip_bytes;
+            size -= skip_bytes;
+        }
+    }
+}
+
 static int cbcs_scheme_decrypt(MOVContext *c, MOVStreamContext *sc, AVEncryptionInfo *sample, uint8_t *input, int size)
 {
-    int i, ret, rem_bytes, crypt_blocks;
-    uint8_t iv[16];
-    uint8_t *data;
+    int i, ret;
     uint8_t decryption_key[16];
 
     if (!sc->cenc.aes_ctx) {
@@ -9644,25 +9664,7 @@ static int cbcs_scheme_decrypt(MOVContext *c, MOVStreamContext *sc, AVEncryption
 
     /* whole-block full sample encryption */
     if (!sample->subsample_count) {
-        memcpy(iv, sample->iv, 16);
-        if (!sample->crypt_byte_block && !sample->skip_byte_block) {
-            /* decrypt the whole packet */
-            av_aes_crypt(sc->cenc.aes_ctx, input, input, size / 16, iv, 1);
-        } else {
-            /* apply the crypt/skip pattern to the whole sample */
-            data = input;
-            rem_bytes = size;
-            while (rem_bytes >= 16) {
-                crypt_blocks = FFMIN(sample->crypt_byte_block, rem_bytes / 16);
-
-                av_aes_crypt(sc->cenc.aes_ctx, data, data, crypt_blocks, iv, 1);
-                data += 16 * crypt_blocks;
-                rem_bytes -= 16 * crypt_blocks;
-
-                data += FFMIN(16 * sample->skip_byte_block, rem_bytes);
-                rem_bytes -= FFMIN(16 * sample->skip_byte_block, rem_bytes);
-            }
-        }
+        cbcs_decrypt_range(sc->cenc.aes_ctx, sample, input, size);
         return 0;
     }
 
@@ -9676,24 +9678,8 @@ static int cbcs_scheme_decrypt(MOVContext *c, MOVStreamContext *sc, AVEncryption
         input += sample->subsamples[i].bytes_of_clear_data;
         size -= sample->subsamples[i].bytes_of_clear_data;
 
-        /* decrypt the encrypted bytes */
-        memcpy(iv, sample->iv, 16);
-        data = input;
-        rem_bytes = sample->subsamples[i].bytes_of_protected_data;
-        if (!sample->crypt_byte_block && !sample->skip_byte_block) {
-            av_aes_crypt(sc->cenc.aes_ctx, data, data, rem_bytes / 16, iv, 1);
-        } else {
-            while (rem_bytes >= 16) {
-                crypt_blocks = FFMIN(sample->crypt_byte_block, rem_bytes / 16);
-
-                av_aes_crypt(sc->cenc.aes_ctx, data, data, crypt_blocks, iv, 1);
-                data += 16 * crypt_blocks;
-                rem_bytes -= 16 * crypt_blocks;
-
-                data += FFMIN(16 * sample->skip_byte_block, rem_bytes);
-                rem_bytes -= FFMIN(16 * sample->skip_byte_block, rem_bytes);
-            }
-        }
+        cbcs_decrypt_range(sc->cenc.aes_ctx, sample, input,
+                           sample->subsamples[i].bytes_of_protected_data);
         input += sample->subsamples[i].bytes_of_protected_data;
         size -= sample->subsamples[i].bytes_of_protected_data;
     }
