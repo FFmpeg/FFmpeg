@@ -24,23 +24,16 @@
 SECTION_RODATA 64
 
 unpack_shuf_avx512icl:
-    db  1, 0,  2, 1,  3, 2,  4, 3,  6, 5,  7, 6,  8, 7,  9, 8
-    db 11,10, 12,11, 13,12, 14,13, 16,15, 17,16, 18,17, 19,18
-    db 21,20, 22,21, 23,22, 24,23, 26,25, 27,26, 28,27, 29,28
-    db 31,30, 32,31, 33,32, 34,33, 36,35, 37,36, 38,37, 39,38
-y_shuf_avx512icl:
-    db  2, 3,  6, 7, 10,11, 14,15, 18,19, 22,23, 26,27, 30,31
-    db 34,35, 38,39, 42,43, 46,47, 50,51, 54,55, 58,59, 62,63
-    times 32 db 0
-u_shuf_avx512icl:
-    db  0, 1,  8, 9, 16,17, 24,25, 32,33, 40,41, 48,49, 56,57
-    times 48 db 0
-v_shuf_avx512icl:
-    db  4, 5, 12,13, 20,21, 28,29, 36,37, 44,45, 52,53, 60,61
-    times 48 db 0
+    db  2, 1,  4, 3,  7, 6,  9, 8, 12,11, 14,13, 17,16, 19,18
+    db 22,21, 24,23, 27,26, 29,28, 32,31, 34,33, 37,36, 39,38
+    db  1, 0,  6, 5, 11,10, 16,15, 21,20, 26,25, 31,30, 36,35
+    db  3, 2,  8, 7, 13,12, 18,17, 23,22, 28,27, 33,32, 38,37
+unpack_mult_avx512icl:
+    times 8 dw 4,64
+    times 8 dw 1
+    times 8 dw 16
 input_mask_avx512icl: dq 0x000000ffffffffff
 tail_mask_avx512icl:  dq 0x00000000000fffff
-unpack_mult_avx512icl: dw 1,4,16,64, 1,4,16,64
 
 unpack_mult: dw 4,64,4,64, 1,1, 16,16
 ALIGN 32
@@ -160,12 +153,9 @@ cglobal bitpacked_unpack_yuv422p10, 5, 5, 6, src, y, u, v, w
 
 %if HAVE_AVX512ICL_EXTERNAL
 INIT_ZMM avx512icl
-cglobal bitpacked_unpack_yuv422p10, 5, 5, 7, src, y, u, v, w
+cglobal bitpacked_unpack_yuv422p10, 5, 5, 4, src, y, u, v, w
     mova           m2, [unpack_shuf_avx512icl]
-    VBROADCASTI128 m3, [unpack_mult_avx512icl]
-    mova           m4, [y_shuf_avx512icl]
-    mova           m5, [u_shuf_avx512icl]
-    mova           m6, [v_shuf_avx512icl]
+    mova           m3, [unpack_mult_avx512icl]
     kmovq          k1, [input_mask_avx512icl]
     kmovq          k2, [tail_mask_avx512icl]
 
@@ -176,12 +166,11 @@ cglobal bitpacked_unpack_yuv422p10, 5, 5, 7, src, y, u, v, w
     pmullw         m0, m3
     psrlw          m0, 6
 
-    vpermb         m1, m4, m0
-    movu           [yq], xm1
-    vpermb         m1, m5, m0
-    movq           [uq], xm1
-    vpermb         m1, m6, m0
-    movq           [vq], xm1
+    movu         [yq], xm0
+    vextracti64x2 xm1, m0, 2
+    vextracti64x2 xm0, m0, 3
+    movq         [uq], xm1
+    movq         [vq], xm0
 
     add            srcq, 20
     add            yq, 16
@@ -203,12 +192,9 @@ cglobal bitpacked_unpack_yuv422p10, 5, 5, 7, src, y, u, v, w
     pmullw         m0, m3
     psrlw          m0, 6
 
-    vpermb         m1, m4, m0
-    movu           [yq+2*wq], ym1
-    vpermb         m1, m5, m0
-    movu           [uq+wq], xm1
-    vpermb         m1, m6, m0
-    movu           [vq+wq], xm1
+    movu    [yq+2*wq], ym0
+    vextracti64x2 [uq+wq], m0, 2
+    vextracti64x2 [vq+wq], m0, 3
 
     add            srcq, 40
     add            wq, 16
