@@ -73,6 +73,7 @@ int main(int argc, char **argv)
     int duration = 4;
     int seekfirst_stream = -1;
     int read_first = 0;
+    int seek_frame = 0, seek_byte = 0;
 
     for(i=2; i<argc; i+=2){
         if (i + 1 == argc) {
@@ -96,6 +97,10 @@ int main(int argc, char **argv)
             seekfirst_stream = atoi(argv[i+1]);
         } else if(!strcmp(argv[i], "-readfirst")){
             read_first = atoi(argv[i+1]);
+        } else if(!strcmp(argv[i], "-seekframe")){
+            seek_frame = atoi(argv[i+1]);
+        } else if(!strcmp(argv[i], "-seekbyte")){
+            seek_byte = atoi(argv[i+1]) ? AVSEEK_FLAG_BYTE : 0;
         } else if(!strcmp(argv[i], "-frames")){
             frame_count = atoi(argv[i+1]);
         } else if(!strcmp(argv[i], "-duration")){
@@ -146,8 +151,13 @@ int main(int argc, char **argv)
     if (has_seekfirst) {
         int64_t min_ts = has_seekfirst_min || firstback ? seekfirst_min : seekfirst;
         int64_t max_ts = has_seekfirst_max || !firstback ? seekfirst_max : seekfirst;
-        ret = avformat_seek_file(ic, seekfirst_stream, min_ts, seekfirst,
-                                 max_ts, 0);
+        if (seek_frame)
+            ret = av_seek_frame(ic, seekfirst_stream, seekfirst,
+                                (firstback ? AVSEEK_FLAG_BACKWARD : 0) |
+                                seek_byte);
+        else
+            ret = avformat_seek_file(ic, seekfirst_stream, min_ts, seekfirst,
+                                     max_ts, seek_byte);
         if (ret < 0) {
             printf("ret:%-10s first seek\n", ret_str(ret));
             avformat_close_input(&ic);
