@@ -399,6 +399,12 @@ static int mov_cenc_write_units(AVFormatContext *s, MOVMuxCencContext* ctx, AVIO
         initial_header_size = 2;
     }
 
+    if (ctx->h2645_context && td->nb_units != ctx->h2645_context->read_packet.nb_nals) {
+        av_log(s, AV_LOG_ERROR, "Number of units must match the number of NALU in the packet. "
+                "Please check the input is not layered HEVC which is not supported.\n");
+        return AVERROR(EINVAL);
+    }
+
     for (int i = 0; i < td->nb_units; i++) {
         CodedBitstreamUnit *unit = &td->units[i];
         unit_size = unit->data_size;
@@ -624,23 +630,12 @@ static int mov_cenc_write_units(AVFormatContext *s, MOVMuxCencContext* ctx, AVIO
     }
 
     if (td->data_size - (cur_pos - td->data) > 0) {
-        if ((ctx->codec_id == AV_CODEC_ID_H264 || ctx->codec_id == AV_CODEC_ID_H265) && ctx->h2645_context->nal_length_size == 0) {
-            avio_wb32(pb, td->data_size - (cur_pos - td->data));
-            avio_write(pb, cur_pos, td->data_size - (cur_pos - td->data));
-            written += 4 + td->data_size - (cur_pos - td->data);
-            ret = auxiliary_info_add_subsample(ctx, 4 + remaining_clear_bytes + td->data_size - (cur_pos - td->data), 0);
-            remaining_clear_bytes = 0;
-            if (ret) {
-                return ret;
-            }
-        } else {
-            avio_write(pb, cur_pos, td->data_size - (cur_pos - td->data));
-            written += td->data_size - (cur_pos - td->data);
-            ret = auxiliary_info_add_subsample(ctx, remaining_clear_bytes + td->data_size - (cur_pos - td->data), 0);
-            remaining_clear_bytes = 0;
-            if (ret) {
-                return ret;
-            }
+        avio_write(pb, cur_pos, td->data_size - (cur_pos - td->data));
+        written += td->data_size - (cur_pos - td->data);
+        ret = auxiliary_info_add_subsample(ctx, remaining_clear_bytes + td->data_size - (cur_pos - td->data), 0);
+        remaining_clear_bytes = 0;
+        if (ret) {
+            return ret;
         }
     }
 
@@ -651,6 +646,7 @@ static int mov_cenc_write_units(AVFormatContext *s, MOVMuxCencContext* ctx, AVIO
             return ret;
         }
     }
+
     return written;
 }
 

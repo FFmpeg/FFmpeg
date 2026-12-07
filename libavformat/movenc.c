@@ -7977,7 +7977,14 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
             return size;
         else if (!size)
             goto end;
-        avio_write(pb, pkt->data, size);
+        if (trk->cenc.aes_ctr || trk->cenc.aes_cbc) {
+            ret = ff_mov_cenc_write_packet(&trk->cenc, pb, pkt->data, size);
+            if (ret < 0) {
+                return ret;
+            }
+        } else {
+            avio_write(pb, pkt->data, size);
+        }
     } else if (par->codec_id == AV_CODEC_ID_EIA_608) {
         size = 8;
 
@@ -9732,9 +9739,7 @@ static int mov_init(AVFormatContext *s)
                 return ret;
         } else if (mov->encryption_scheme == MOV_ENC_CENC_AES_CBC) {
             if ((track->par->codec_type != AVMEDIA_TYPE_AUDIO &&
-                 track->par->codec_type != AVMEDIA_TYPE_VIDEO) ||
-                track->par->codec_id == AV_CODEC_ID_AC3 ||
-                track->par->codec_id == AV_CODEC_ID_EAC3) {
+                 track->par->codec_type != AVMEDIA_TYPE_VIDEO)) {
                 av_log(s, AV_LOG_ERROR, "CBCS encryption is unsupported for %s tracks\n",
                        avcodec_get_name(track->par->codec_id));
                 return AVERROR(ENOSYS);
