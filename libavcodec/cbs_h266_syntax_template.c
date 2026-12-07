@@ -443,7 +443,7 @@ static int FUNC(ref_pic_list_struct) (CodedBitstreamContext *ctx,
         return AVERROR_INVALIDDATA;
     }
     //7.4.3.3 (28)
-    for (j = 0; j <= vps->vps_max_layers_minus1; j++) {
+    for (j = 0; j < general_layer_idx; j++) {
         if (vps->vps_direct_ref_layer_flag[general_layer_idx][j])
             num_direct_ref_layers++;
     }
@@ -702,13 +702,12 @@ static int FUNC(dci)(CodedBitstreamContext *ctx, RWContext *rw,
 static int FUNC(vps) (CodedBitstreamContext *ctx, RWContext *rw,
                      H266RawVPS *current)
 {
-    int err, i, j, k;
-    uint16_t total_num_olss = 0;
-    uint8_t ols_mode_idc = 0;
-    uint16_t num_multi_layer_olss = 0;
-    uint8_t layer_included_in_ols_flag[VVC_MAX_TOTAL_NUM_OLSS][VVC_MAX_LAYERS];
-    uint8_t num_ref_layers[VVC_MAX_LAYERS];
-    uint8_t reference_layer_idx[VVC_MAX_LAYERS][VVC_MAX_LAYERS];
+    uint64_t dependencies[VVC_MAX_LAYERS] = { 0 };
+    int err, i, j;
+    int ols_mode_idc = 4;
+    int num_multi_layer_olss = 0;
+
+    memset(current->ref_layers, 0, sizeof(current->ref_layers));
 
     HEADER("Video Parameter Set");
 
@@ -744,6 +743,13 @@ static int FUNC(vps) (CodedBitstreamContext *ctx, RWContext *rw,
                 flags(vps_max_tid_ref_present_flag[i], 1, i);
                 for (j = 0; j < i; j++) {
                     flags(vps_direct_ref_layer_flag[i][j], 2, i, j);
+                    if (current->vps_direct_ref_layer_flag[i][j]) {
+                        const int id  = current->vps_layer_id[i];
+                        const int ref = current->vps_layer_id[j];
+
+                        dependencies[i]         |= (UINT64_C(1) << j) | dependencies[j];
+                        current->ref_layers[id] |= (UINT64_C(1) << ref) | current->ref_layers[ref];
+                    }
                     if (current->vps_max_tid_ref_present_flag[i] &&
                         current->vps_direct_ref_layer_flag[i][j]) {
                         ubs(3, vps_max_tid_il_ref_pics_plus1[i][j], 2, i, j);
@@ -786,15 +792,22 @@ static int FUNC(vps) (CodedBitstreamContext *ctx, RWContext *rw,
         } else {
             ols_mode_idc = 4;
         }
-        if (ols_mode_idc == 4 || ols_mode_idc == 0 || ols_mode_idc == 1)
-            total_num_olss = current->vps_max_layers_minus1 + 1;
-        else if (ols_mode_idc == 2)
-            total_num_olss = current->vps_num_output_layer_sets_minus2 + 2;
-        else
-            av_log(ctx->log_ctx, AV_LOG_ERROR,
-                   "ols_mode_idc == 3, patch welcome");
-        u(8, vps_num_ptls_minus1, 0, total_num_olss - 1);
+        if (ols_mode_idc == 3) {
+            // H.266 7.4.3.3: decoders shall ignore the OLSs with
+            // vps_ols_mode_idc equal to 3, whose number is not specified.
+#ifdef READ
+            av_log(ctx->log_ctx, AV_LOG_DEBUG, "Ignoring VPS with reserved OLS mode 3.\n");
+            return AVERROR(EAGAIN);
+#else
+            return AVERROR_INVALIDDATA;
+#endif
+        }
+        current->total_num_olss = ols_mode_idc == 2 ?
+                                  current->vps_num_output_layer_sets_minus2 + 2 :
+                                  current->vps_max_layers_minus1 + 1;
+        u(8, vps_num_ptls_minus1, 0, current->total_num_olss - 1);
     } else {
+        current->total_num_olss = 1;
         infer(vps_each_layer_is_an_ols_flag, 1);
         infer(vps_num_ptls_minus1, 0);
     }
@@ -813,131 +826,41 @@ static int FUNC(vps) (CodedBitstreamContext *ctx, RWContext *rw,
     while (byte_alignment(rw) != 0)
         fixed(1, vps_ptl_alignment_zero_bit, 0);
 
-    {
-        //calc NumMultiLayerOlss
-        int m;
-        uint8_t dependency_flag[VVC_MAX_LAYERS][VVC_MAX_LAYERS];
-        uint16_t num_output_layers_in_ols[VVC_MAX_TOTAL_NUM_OLSS];
-        uint8_t num_sub_layers_in_layer_in_ols[VVC_MAX_TOTAL_NUM_OLSS][VVC_MAX_TOTAL_NUM_OLSS];
-        uint8_t output_layer_idx[VVC_MAX_TOTAL_NUM_OLSS][VVC_MAX_LAYERS];
+    // H.266 7.4.3.3: derive output layers and their transitive dependencies.
+    for (i = 0; i < current->total_num_olss; i++) {
+        uint64_t output = 0;
+        uint64_t layers;
 
-        //7.4.3.3 vps_direct_ref_layer_flag section
-        for (i = 0; i <= current->vps_max_layers_minus1; i++) {
-            for (j = 0; j <= current->vps_max_layers_minus1; j++) {
-                dependency_flag[i][j] = current->vps_direct_ref_layer_flag[i][j];
-                for (k = 0; k < i; k++) {
-                    if (current->vps_direct_ref_layer_flag[i][k] &&
-                        dependency_flag[k][j])
-                        dependency_flag[i][j] = 1;
-                }
-            }
-        }
-        for (i = 0; i <= current->vps_max_layers_minus1; i++) {
-            int r;
-            for (j = 0, r = 0; j <= current->vps_max_layers_minus1; j++) {
-                if (dependency_flag[i][j])
-                    reference_layer_idx[i][r++] = j;
-            }
-            num_ref_layers[i] = r;
+        if (!i || ols_mode_idc == 0 || ols_mode_idc == 4) {
+            output = UINT64_C(1) << i;
+        } else if (ols_mode_idc == 1) {
+            output = UINT64_MAX >> (63 - i);
+        } else {
+            for (j = 0; j <= current->vps_max_layers_minus1; j++)
+                if (current->vps_ols_output_layer_flag[i][j])
+                    output |= UINT64_C(1) << j;
         }
 
-        //7.4.3.3 vps_ols_output_layer_flag section
-        num_output_layers_in_ols[0] = 1;
-        num_sub_layers_in_layer_in_ols[0][0] =
-            current->vps_ptl_max_tid[current->vps_ols_ptl_idx[0]] + 1;
-        for (i = 1; i < total_num_olss; i++) {
-            if (ols_mode_idc == 4 || ols_mode_idc == 0) {
-                num_output_layers_in_ols[i] = 1;
-                if (current->vps_each_layer_is_an_ols_flag) {
-                    num_sub_layers_in_layer_in_ols[i][0] =
-                        current->vps_ptl_max_tid[current->vps_ols_ptl_idx[i]] + 1;
-                } else {
-                    num_sub_layers_in_layer_in_ols[i][i] =
-                        current->vps_ptl_max_tid[current->vps_ols_ptl_idx[i]] + 1;
-                    for (k = i - 1; k >= 0; k--) {
-                        num_sub_layers_in_layer_in_ols[i][k] = 0;
-                        for (m = k + 1; m <= i; m++) {
-                            uint8_t max_sublayer_needed =
-                                FFMIN(num_sub_layers_in_layer_in_ols[i][m],
-                                      current->vps_max_tid_il_ref_pics_plus1[m][k]);
-                            if (current->vps_direct_ref_layer_flag[m][k] &&
-                                num_sub_layers_in_layer_in_ols[i][k] < max_sublayer_needed)
-                                num_sub_layers_in_layer_in_ols[i][k] = max_sublayer_needed;
-                        }
-                    }
-                }
-            } else if (current->vps_ols_mode_idc == 1) {
-                num_output_layers_in_ols[i] = i + 1;
-                for (j = 0; j < num_output_layers_in_ols[i]; j++) {
-                    num_sub_layers_in_layer_in_ols[i][j] =
-                        current->vps_ptl_max_tid[current->vps_ols_ptl_idx[i]] + 1;
-                }
-            } else if (current->vps_ols_mode_idc == 2) {
-                uint8_t highest_included_layer = 0;
-                for (j = 0; j <= current->vps_max_layers_minus1; j++) {
-                    layer_included_in_ols_flag[i][j] = 0;
-                    num_sub_layers_in_layer_in_ols[i][j] = 0;
-                }
-                for (k = 0, j = 0; k <= current->vps_max_layers_minus1; k++) {
-                    if (current->vps_ols_output_layer_flag[i][k]) {
-                        layer_included_in_ols_flag[i][k] = 1;
-                        highest_included_layer = k;
-                        output_layer_idx[i][j] = k;
-                        num_sub_layers_in_layer_in_ols[i][k] =
-                            current->vps_ptl_max_tid[current->
-                                                     vps_ols_ptl_idx[i]] + 1;
-                        j++;
-                    }
-                }
-                num_output_layers_in_ols[i] = j;
-                for (j = 0; j < num_output_layers_in_ols[i]; j++) {
-                    int idx = output_layer_idx[i][j];
-                    for (k = 0; k < num_ref_layers[idx]; k++) {
-                        if (!layer_included_in_ols_flag[i][reference_layer_idx[idx][k]])
-                            layer_included_in_ols_flag[i][reference_layer_idx[idx][k]] = 1;
-                    }
-                }
-                for (k = highest_included_layer - 1; k >= 0; k--) {
-                    if (layer_included_in_ols_flag[i][k] &&
-                        !current->vps_ols_output_layer_flag[i][k]) {
-                        for (m = k + 1; m <= highest_included_layer; m++) {
-                            uint8_t max_sublayer_needed =
-                                FFMIN(num_sub_layers_in_layer_in_ols[i][m],
-                                      current->vps_max_tid_il_ref_pics_plus1[m][k]);
-                            if (current->vps_direct_ref_layer_flag[m][k] &&
-                                layer_included_in_ols_flag[i][m] &&
-                                num_sub_layers_in_layer_in_ols[i][k] <
-                                max_sublayer_needed)
-                                num_sub_layers_in_layer_in_ols[i][k] =
-                                    max_sublayer_needed;
-                        }
-                    }
-                }
-            }
-            if (!num_output_layers_in_ols[i])
-                av_log(ctx->log_ctx, AV_LOG_DEBUG,
-                       "OLS %d has no output layers.\n", i);
+        if (!output)
+            av_log(ctx->log_ctx, AV_LOG_DEBUG,
+                   "VPS %u OLS %d has no output layers.\n",
+                   current->vps_video_parameter_set_id, i);
+        layers = output;
+        if (ols_mode_idc == 0) {
+            layers = UINT64_MAX >> (63 - i);
+        } else if (ols_mode_idc == 2) {
+            for (j = 0; j <= current->vps_max_layers_minus1; j++)
+                if (output & (UINT64_C(1) << j))
+                    layers |= dependencies[j];
         }
-        for (i = 1; i < total_num_olss; i++) {
-            int num_layers_in_ols = 0;
-            if (current->vps_each_layer_is_an_ols_flag) {
-                num_layers_in_ols = 1;
-            } else if (current->vps_ols_mode_idc == 0 ||
-                       current->vps_ols_mode_idc == 1) {
-                num_layers_in_ols = i + 1;
-            } else if (current->vps_ols_mode_idc == 2) {
-                for (k = 0, j = 0; k <= current->vps_max_layers_minus1; k++)
-                    if (layer_included_in_ols_flag[i][k])
-                        j++;
-                num_layers_in_ols = j;
-            }
-            if (num_layers_in_ols > 1) {
-                num_multi_layer_olss++;
-            }
-        }
-        if (!current->vps_each_layer_is_an_ols_flag && num_multi_layer_olss == 0)
-            return AVERROR_INVALIDDATA;
+
+        current->ols_layers[i]          = layers;
+        current->ols_output_layers[i]   = output;
+        current->multi_layer_ols_idx[i] = (layers & (layers - 1)) ?
+                                          num_multi_layer_olss++ : UINT16_MAX;
     }
+    if (!current->vps_each_layer_is_an_ols_flag && !num_multi_layer_olss)
+        return AVERROR_INVALIDDATA;
 
     allocate(current->vps_profile_tier_level,
              (current->vps_num_ptls_minus1 + 1) *
@@ -948,9 +871,9 @@ static int FUNC(vps) (CodedBitstreamContext *ctx, RWContext *rw,
                                         current->vps_pt_present_flag[i],
                                         current->vps_ptl_max_tid[i]));
     }
-    for (i = 0; i < total_num_olss; i++) {
+    for (i = 0; i < current->total_num_olss; i++) {
         if (current->vps_num_ptls_minus1 > 0 &&
-            current->vps_num_ptls_minus1 + 1 != total_num_olss) {
+            current->vps_num_ptls_minus1 + 1 != current->total_num_olss) {
             us(8, vps_ols_ptl_idx[i], 0, current->vps_num_ptls_minus1, 1, i);
         } else if (current->vps_num_ptls_minus1 == 0) {
             infer(vps_ols_ptl_idx[i], 0);

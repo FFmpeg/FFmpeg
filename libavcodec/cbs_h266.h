@@ -305,6 +305,14 @@ typedef struct H266RawVPS {
 
     uint8_t  vps_extension_flag;
     H266RawExtensionData extension_data;
+
+    uint64_t ref_layers[VVC_MAX_LAYERS];                    ///< reference layers, indexed and masked by nuh_layer_id
+
+    // derived values, bit j of the masks refers to the layer with GeneralLayerIdx j
+    uint16_t total_num_olss;                                ///< TotalNumOlss
+    uint16_t multi_layer_ols_idx[VVC_MAX_TOTAL_NUM_OLSS];   ///< MultiLayerOlsIdx[], UINT16_MAX if single-layer
+    uint64_t ols_layers[VVC_MAX_TOTAL_NUM_OLSS];            ///< layers included in each OLS
+    uint64_t ols_output_layers[VVC_MAX_TOTAL_NUM_OLSS];     ///< output layers of each OLS
 } H266RawVPS;
 
 typedef struct H266RawSPS {
