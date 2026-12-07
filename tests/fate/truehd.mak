@@ -18,5 +18,9 @@ fate-truehd-mono1726: CMD = md5pipe -f truehd -i $(TARGET_SAMPLES)/truehd/ticket
 fate-truehd-mono1726: CMP = oneline
 fate-truehd-mono1726: REF = 9be9551fac418440bb02101bfdb11df9
 
+FATE_TRUEHD_FFMPEG-$(call TRANSCODE, TRUEHD, MATROSKA, LAVFI_INDEV SINE_FILTER ATRIM_FILTER ARESAMPLE_FILTER PCM_S16$(if $(filter yes,$(HAVE_BIGENDIAN)),BE,LE)_DECODER) += fate-truehd-matroska-tail
+fate-truehd-matroska-tail: CMD = transcode lavfi "sine=r=48000,atrim=end_sample=833" matroska "-af aresample -c:a truehd -strict experimental" "-af aresample -c:a pcm_s16le"
+
 FATE_SAMPLES_FFMPEG += $(FATE_TRUEHD-yes)
-fate-audio fate-truehd: $(FATE_TRUEHD-yes)
+FATE_FFMPEG += $(FATE_TRUEHD_FFMPEG-yes)
+fate-audio fate-truehd: $(FATE_TRUEHD-yes) $(FATE_TRUEHD_FFMPEG-yes)

@@ -1353,9 +1353,16 @@ static int read_access_unit(AVCodecContext *avctx, AVFrame *frame,
                 return AVERROR_INVALIDDATA;
 
             shorten_by = get_bits(&gb, 16);
-            if      (m->avctx->codec_id == AV_CODEC_ID_TRUEHD && shorten_by  & 0x2000)
-                s->blockpos -= FFMIN(shorten_by & 0x1FFF, s->blockpos);
-            else if (m->avctx->codec_id == AV_CODEC_ID_MLP    && shorten_by != 0xD234)
+            if (m->avctx->codec_id == AV_CODEC_ID_TRUEHD && shorten_by & 0x2000) {
+                size_t size;
+                const uint8_t *sd = av_packet_get_side_data(avpkt, AV_PKT_DATA_SKIP_SAMPLES, &size);
+                int padding = FFMIN(shorten_by & 0x1FFF, s->blockpos);
+
+                /* the packet discard padding trims the same samples */
+                if (sd && size >= 10 && AV_RL32(sd + 4) <= s->blockpos)
+                    padding -= FFMIN(padding, AV_RL32(sd + 4));
+                s->blockpos -= padding;
+            } else if (m->avctx->codec_id == AV_CODEC_ID_MLP && shorten_by != 0xD234)
                 return AVERROR_INVALIDDATA;
 
             av_log(m->avctx, AV_LOG_DEBUG, "End of stream indicated.\n");
