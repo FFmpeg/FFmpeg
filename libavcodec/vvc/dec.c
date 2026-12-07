@@ -1130,8 +1130,8 @@ static int decode_slice(VVCContext *s, VVCFrameContext *fc, AVBufferRef *buf_ref
     sc = fc->slices[fc->nb_slices];
     av_refstruct_replace(&sc->ref, unit->content_ref);
 
-    s->vcl_unit_type = nal->type;
     if (is_first_slice) {
+        s->vcl_unit_type = ff_vvc_get_picture_nal_unit_type(s->cbc, unit->content, s->pu_start, s->pu_end);
         s->temporal_id   = nal->temporal_id;
 
         ret = frame_setup(fc, s);
