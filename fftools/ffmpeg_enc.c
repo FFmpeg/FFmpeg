@@ -81,6 +81,7 @@ void enc_free(Encoder **penc)
         av_freep(&enc->enc_ctx->stats_in);
     avcodec_free_context(&enc->enc_ctx);
     av_dict_free(&enc->encoder_opts);
+    av_freep(&enc->reinit_opts);
 
     av_freep(penc);
 }
