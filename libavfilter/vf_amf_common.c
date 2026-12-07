@@ -96,10 +96,9 @@ void amf_filter_uninit(AVFilterContext *avctx)
     av_buffer_unref(&ctx->hwframes_out_ref);
 }
 
-static AVRational amf_output_sar(AMFFilterContext *ctx, AVFilterLink *inlink,
+static AVRational amf_output_sar(AMFFilterContext *ctx, AVRational in_wh,
                                  AVFilterLink *outlink, AVRational sar)
 {
-    AVRational in_wh  = { inlink->w, inlink->h };
     AVRational out_hw = { outlink->h, outlink->w };
 
     if (ctx->reset_sar)
@@ -107,6 +106,31 @@ static AVRational amf_output_sar(AMFFilterContext *ctx, AVFilterLink *inlink,
     if (!sar.num || ctx->keep_ratio)
         return sar;
     return av_mul_q(av_mul_q(out_hw, in_wh), sar);
+}
+
+static void amf_keep_ratio_rect(int in_w, int in_h, int out_w, int out_h, int subsampled,
+                                int *x, int *y, int *w, int *h)
+{
+    *x = *y = 0;
+    *w = out_w;
+    *h = out_h;
+    if (!subsampled) {
+        if ((int64_t)out_w * in_h <= (int64_t)out_h * in_w) {
+            *h = av_rescale_rnd(out_w, in_h, in_w, AV_ROUND_DOWN);
+            *y = (out_h - *h) >> 1;
+        } else {
+            *w = av_rescale_rnd(out_h, in_w, in_h, AV_ROUND_DOWN);
+            *x = (out_w - *w) >> 1;
+        }
+    } else if ((int64_t)FFALIGN(out_w, 2) * in_h <= (int64_t)FFALIGN(out_h, 2) * in_w) {
+        *w = FFALIGN(out_w, 2);
+        *h = 2 * av_rescale(*w, in_h, 2LL * in_w);
+        *y = FFMAX(FFALIGN((out_h - *h + 1) >> 1, 2), 0);
+    } else {
+        *h = FFALIGN(out_h, 2);
+        *w = 2 * av_rescale(*h, in_w, 2LL * in_h);
+        *x = FFMAX(FFALIGN((out_w - *w + 1) >> 1, 2), 0);
+    }
 }
 
 static int amf_queue_props(AVFilterContext *avctx, const AVFrame *in)
@@ -148,6 +172,7 @@ static int amf_receive_surface(AVFilterContext *avctx, AMFComponent *component, 
 
 static int amf_deliver_output(AVFilterContext *avctx)
 {
+    AVFilterLink                 *inlink = avctx->inputs[0];
     AMFFilterContext             *ctx = avctx->priv;
     AVFilterLink             *outlink = avctx->outputs[0];
     AMFSurface *surface;
@@ -158,6 +183,8 @@ static int amf_deliver_output(AVFilterContext *avctx)
     int ret, count = 0;
 
     while ((ret = amf_receive_surface(avctx, ctx->component, &surface)) > 0) {
+        AVRational in_wh = { inlink->w, inlink->h };
+
         pts = surface->pVtbl->GetPts(surface);
         out = amf_amfsurface_to_avframe(avctx, surface);
         if (!out)
@@ -186,8 +213,39 @@ static int amf_deliver_output(AVFilterContext *avctx)
             return ret;
         }
         out->pts = pts;
-        out->sample_aspect_ratio = amf_output_sar(ctx, avctx->inputs[0], outlink,
-                                                  out->sample_aspect_ratio);
+        if (ctx->apply_crop &&
+            (out->crop_left || out->crop_right || out->crop_top || out->crop_bottom)) {
+            in_wh.num -= out->crop_left + out->crop_right;
+            in_wh.den -= out->crop_top  + out->crop_bottom;
+            out->crop_left = out->crop_right = out->crop_top = out->crop_bottom = 0;
+            av_frame_side_data_remove_by_props(&out->side_data, &out->nb_side_data,
+                                               AV_SIDE_DATA_PROP_SIZE_DEPENDENT);
+        } else if (!ctx->apply_crop &&
+                   (out->crop_left || out->crop_right || out->crop_top || out->crop_bottom)) {
+            const AVHWFramesContext *frames = (AVHWFramesContext *)ctx->hwframes_out_ref->data;
+            const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(frames->sw_format);
+            int subsampled = desc->log2_chroma_w || desc->log2_chroma_h;
+            int x = 0, y = 0, w = outlink->w, h = outlink->h;
+
+            if (ctx->keep_ratio) {
+                amf_keep_ratio_rect(inlink->w, inlink->h, outlink->w, outlink->h,
+                                    subsampled, &x, &y, &w, &h);
+            } else if (subsampled) {
+                w = FFALIGN(w, 2);
+                h = FFALIGN(h, 2);
+            }
+            out->crop_left   = x + av_rescale(out->crop_left,   w, inlink->w);
+            out->crop_right  = FFMAX(outlink->w - x - w + av_rescale(out->crop_right,  w, inlink->w), 0);
+            out->crop_top    = y + av_rescale(out->crop_top,    h, inlink->h);
+            out->crop_bottom = FFMAX(outlink->h - y - h + av_rescale(out->crop_bottom, h, inlink->h), 0);
+            out->crop_left   = FFMIN(out->crop_left, outlink->w - out->crop_right  - 1);
+            out->crop_top    = FFMIN(out->crop_top,  outlink->h - out->crop_bottom - 1);
+        }
+        out->sample_aspect_ratio = amf_output_sar(ctx, in_wh, outlink,
+                                                out->sample_aspect_ratio);
+        if (outlink->w != inlink->w || outlink->h != inlink->h)
+            av_frame_side_data_remove_by_props(&out->side_data, &out->nb_side_data,
+                                               AV_SIDE_DATA_PROP_SIZE_DEPENDENT);
         if (ctx->outputs_per_input > 1)
             out->duration /= ctx->outputs_per_input;
 
@@ -597,8 +655,11 @@ int amf_init_filter_config(AVFilterLink *outlink, enum AVPixelFormat *in_format)
     outlink->w = ctx->width;
     outlink->h = ctx->height;
 
-    outlink->sample_aspect_ratio = amf_output_sar(ctx, inlink, outlink,
-                                                  inlink->sample_aspect_ratio);
+    outlink->sample_aspect_ratio = amf_output_sar(ctx, (AVRational){ inlink->w, inlink->h },
+                                                outlink, inlink->sample_aspect_ratio);
+    if (outlink->w != inlink->w || outlink->h != inlink->h)
+        av_frame_side_data_remove_by_props(&outlink->side_data, &outlink->nb_side_data,
+                                           AV_SIDE_DATA_PROP_SIZE_DEPENDENT);
 
     hwframes_out->width = outlink->w;
     hwframes_out->height = outlink->h;
@@ -795,6 +856,12 @@ int amf_avframe_to_amfsurface(AVFilterContext *avctx, const AVFrame *frame, AMFS
     AMFSurfaceObserver *observer;
 #endif
 
+    if (frame->crop_right  >= frame->width ||
+        frame->crop_left   >= frame->width  - frame->crop_right ||
+        frame->crop_bottom >= frame->height ||
+        frame->crop_top    >= frame->height - frame->crop_bottom)
+        return AVERROR(EINVAL);
+
     switch (frame->format) {
 #if CONFIG_D3D11VA
     case AV_PIX_FMT_D3D11:
@@ -929,27 +996,44 @@ int amf_avframe_to_amfsurface(AVFilterContext *avctx, const AVFrame *frame, AMFS
         hdrmeta_buffer = NULL;
     }
 
-    if (frame->crop_left || frame->crop_right || frame->crop_top || frame->crop_bottom) {
-        size_t crop_x = frame->crop_left;
-        size_t crop_y = frame->crop_top;
-        size_t crop_w = frame->width - (frame->crop_left + frame->crop_right);
-        size_t crop_h = frame->height - (frame->crop_top + frame->crop_bottom);
+    if (ctx->apply_crop &&
+        (frame->crop_left || frame->crop_right || frame->crop_top || frame->crop_bottom)) {
+        amf_int32 crop_w = frame->width  - frame->crop_left - frame->crop_right;
+        amf_int32 crop_h = frame->height - frame->crop_top  - frame->crop_bottom;
         AVFilterLink *outlink = avctx->outputs[0];
-        if (crop_x || crop_y) {
-            if (crop_w == outlink->w && crop_h == outlink->h) {
-                AMFData *cropped_buffer = NULL;
-                res = surface->pVtbl->Duplicate(surface, surface->pVtbl->GetMemoryType(surface), &cropped_buffer);
-                AMF_RETURN_IF_FALSE(avctx, res == AMF_OK, AVERROR(ENOMEM), "Duplicate() failed  with error %d\n", res);
+        const AVHWFramesContext *frames_out = (AVHWFramesContext *)ctx->hwframes_out_ref->data;
+
+        if (frame->format == AV_PIX_FMT_AMF_SURFACE ||
+            ((frame->crop_left || frame->crop_top) &&
+             crop_w == outlink->w && crop_h == outlink->h &&
+             surface->pVtbl->GetFormat(surface) == av_av_to_amf_format(frames_out->sw_format))) {
+            AMFSurface *cropped = NULL;
+
+            res = ctx->amf_device_ctx->context->pVtbl->AllocSurface(ctx->amf_device_ctx->context,
+                                                                     surface->pVtbl->GetMemoryType(surface),
+                                                                     surface->pVtbl->GetFormat(surface),
+                                                                     crop_w, crop_h, &cropped);
+            if (res == AMF_OK)
+                res = surface->pVtbl->CopySurfaceRegion(surface, cropped, 0, 0,
+                                                        (amf_int32)frame->crop_left, (amf_int32)frame->crop_top,
+                                                        crop_w, crop_h);
+            if (res == AMF_OK)
+                res = surface->pVtbl->AddTo(surface, (AMFPropertyStorage *)cropped, true, false);
+            surface->pVtbl->Release(surface);
+            if (res != AMF_OK && cropped)
+                cropped->pVtbl->Release(cropped);
+            AMF_RETURN_IF_FALSE(avctx, res == AMF_OK, AVERROR_EXTERNAL, "Preparing the cropped surface failed with error %d\n", res);
+            surface = cropped;
+        } else {
+            res = surface->pVtbl->SetCrop(surface, (amf_int32)frame->crop_left,
+                                          (amf_int32)frame->crop_top, crop_w, crop_h);
+            if (res != AMF_OK) {
                 surface->pVtbl->Release(surface);
-                surface = (AMFSurface*)cropped_buffer;
+                av_log(avctx, AV_LOG_ERROR, "SetCrop() failed with error %d\n", res);
+                return AVERROR_EXTERNAL;
             }
-            else
-                surface->pVtbl->SetCrop(surface, (amf_int32)crop_x, (amf_int32)crop_y, (amf_int32)crop_w, (amf_int32)crop_h);
         }
-        else
-            surface->pVtbl->SetCrop(surface, (amf_int32)crop_x, (amf_int32)crop_y, (amf_int32)crop_w, (amf_int32)crop_h);
-    }
-    else if (hw_surface) {
+    } else if (hw_surface) {
         // input HW surfaces can be vertically aligned by 16; tell AMF the real size
         surface->pVtbl->SetCrop(surface, 0, 0, frame->width, frame->height);
     }

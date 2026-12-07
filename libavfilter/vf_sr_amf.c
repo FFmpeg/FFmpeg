@@ -207,6 +207,8 @@ static int amf_filter_config_output(AVFilterLink *outlink)
     }
     AMF_ASSIGN_PROPERTY_BOOL(res, ctx->component, AMF_HQ_SCALER_FILL, ctx->fill);
     AMF_ASSIGN_PROPERTY_BOOL(res, ctx->component, AMF_HQ_SCALER_KEEP_ASPECT_RATIO, ctx->keep_ratio);
+    AMF_RETURN_IF_FALSE(avctx, res == AMF_OK || !ctx->keep_ratio, AVERROR_EXTERNAL,
+                        "Setting AMF_HQ_SCALER_KEEP_ASPECT_RATIO failed with error %d\n", res);
     // Setup default options to skip color conversion
     ctx->in_color_range = AMF_COLOR_RANGE_UNDEFINED;
     ctx->in_primaries = AMF_COLOR_PRIMARIES_UNDEFINED;
