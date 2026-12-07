@@ -1157,7 +1157,13 @@ static int d3d12va_encode_av1_configure(AVCodecContext *avctx)
         priv->q_idx_idr = fixed_qp_key;
         priv->q_idx_p   = fixed_qp_inter;
         priv->q_idx_b   = fixed_qp_b;
-
+    } else {
+        /* Non-CQP: use a mid-range base_q_idx so AV1 does not
+         * infer lossless mode.  Post-encode values overwrite this
+         * on drivers that advertise FLAG_QUANTIZATION. */
+        priv->q_idx_idr = 110;
+        priv->q_idx_p   = 110;
+        priv->q_idx_b   = 110;
     }
 
     // GOP configuration for AV1
@@ -1410,6 +1416,7 @@ static int d3d12va_encode_av1_init_picture_params(AVCodecContext *avctx,
     d3d12va_pic->pic_ctl.pAV1PicData->SpatialLayerIndexPlus1 = hpic->spatial_id + 1;
     d3d12va_pic->pic_ctl.pAV1PicData->PictureIndex = pic->display_order;
     d3d12va_pic->pic_ctl.pAV1PicData->OrderHint = fh->order_hint;
+    d3d12va_pic->pic_ctl.pAV1PicData->Quantization.BaseQIndex = fh->base_q_idx;
     d3d12va_pic->pic_ctl.pAV1PicData->InterpolationFilter = D3D12_VIDEO_ENCODER_AV1_INTERPOLATION_FILTERS_SWITCHABLE;
     d3d12va_pic->pic_ctl.pAV1PicData->PrimaryRefFrame = fh->primary_ref_frame;
     if (fh->error_resilient_mode)
