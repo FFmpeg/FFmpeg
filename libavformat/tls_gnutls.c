@@ -421,8 +421,14 @@ static int tls_close(URLContext *h)
 {
     TLSContext *c = h->priv_data;
     TLSShared *s = &c->tls_shared;
-    if (c->need_shutdown)
+    URLContext *uc = s->is_dtls ? s->udp : s->tcp;
+    if (c->need_shutdown) {
+        if (uc) {
+            uc->flags &= ~AVIO_FLAG_NONBLOCK;
+            uc->flags |= h->flags & AVIO_FLAG_NONBLOCK;
+        }
         gnutls_bye(c->session, GNUTLS_SHUT_WR);
+    }
     if (c->session)
         gnutls_deinit(c->session);
     if (c->cred)

@@ -246,7 +246,12 @@ static OSStatus tls_write_cb(SSLConnectionRef connection, const void *data, size
 static int tls_close(URLContext *h)
 {
     TLSContext *c = h->priv_data;
+    URLContext *uc = c->tls_shared.tcp;
     if (c->ssl_context) {
+        if (uc) {
+            uc->flags &= ~AVIO_FLAG_NONBLOCK;
+            uc->flags |= h->flags & AVIO_FLAG_NONBLOCK;
+        }
         SSLClose(c->ssl_context);
         CFRelease(c->ssl_context);
     }

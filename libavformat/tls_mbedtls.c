@@ -352,7 +352,12 @@ static int tls_close(URLContext *h)
 {
     TLSContext *tls_ctx = h->priv_data;
     TLSShared *shr = &tls_ctx->tls_shared;
+    URLContext *uc = shr->is_dtls ? shr->udp : shr->tcp;
 
+    if (uc) {
+        uc->flags &= ~AVIO_FLAG_NONBLOCK;
+        uc->flags |= h->flags & AVIO_FLAG_NONBLOCK;
+    }
     mbedtls_ssl_close_notify(&tls_ctx->ssl_context);
     mbedtls_pk_free(&tls_ctx->priv_key);
     mbedtls_x509_crt_free(&tls_ctx->ca_cert);
