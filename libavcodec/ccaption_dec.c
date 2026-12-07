@@ -1458,9 +1458,8 @@ static int process_cc608(CCaptionSubContext *ctx, uint8_t hi, uint8_t lo)
         case 0x2f:
             /* end of caption */
             ff_dlog(ctx->logctx, "handle_eoc\n");
-            /* end of caption selects pop-on loading again, also from Text Mode (C.10) */
-            if (ctx->mode == CCMODE_TEXT)
-                ctx->mode = CCMODE_POPON;
+            /* end of caption selects pop-on loading again, from any other style (C.10) */
+            ctx->mode = CCMODE_POPON;
             ret = handle_eoc(ctx);
             break;
         default:
