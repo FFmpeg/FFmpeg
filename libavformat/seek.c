@@ -776,7 +776,7 @@ static int seek_file(AVFormatContext *s, int stream_index, int64_t min_ts,
     if (ffifmt(s->iformat)->read_seek2) {
         ff_read_frame_flush(s);
 
-        if (stream_index == -1 && s->nb_streams == 1) {
+        if (stream_index == -1 && s->nb_streams == 1 && !(flags & AVSEEK_FLAG_BYTE)) {
             ff_rescale_interval(AV_TIME_BASE_Q, s->streams[0]->time_base,
                                 &min_ts, &ts, &max_ts);
             stream_index = 0;
