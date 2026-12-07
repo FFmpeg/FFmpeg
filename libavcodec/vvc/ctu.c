@@ -1395,7 +1395,7 @@ static void derive_mmvd(const VVCLocalContext *lc, MvField *mvf, const Mv *mmvd_
             poc - rpl[L0].refs[mvf->ref_idx[L0]].poc,
             poc - rpl[L1].refs[mvf->ref_idx[L1]].poc
         };
-        const int sign = FFSIGN(diff[0]) != FFSIGN(diff[1]);
+        const int sign = FFDIFFSIGN(diff[0], 0) != FFDIFFSIGN(diff[1], 0);
 
         if (diff[0] == diff[1]) {
             mmvd[1] = mmvd[0] = *mmvd_offset;
