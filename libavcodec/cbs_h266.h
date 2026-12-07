@@ -901,4 +901,8 @@ int ff_vvc_compute_poc(const H266RawPictureHeader *ph, const H266RawSPS *sps,
 int ff_vvc_is_au_start(H266AUContext *au, const H266RawSlice *slice,
                        int nut, int aud, int is_clvss);
 
+enum VVCNALUnitType ff_vvc_get_picture_nal_unit_type(const CodedBitstreamContext *cbc,
+                                                     const H266RawSlice *slice,
+                                                     int start, int end);
+
 #endif /* AVCODEC_CBS_H266_H */

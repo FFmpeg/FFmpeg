@@ -312,6 +312,35 @@ int ff_vvc_is_au_start(H266AUContext *au, const H266RawSlice *slice,
     return start;
 }
 
+// H.266 (V4) 3.118: a RASL picture has at least one RASL slice and
+// otherwise only RASL or RADL slices. Use TRAIL_NUT for other mixtures
+// signalled by the PPS (7.4.3.5).
+enum VVCNALUnitType ff_vvc_get_picture_nal_unit_type(const CodedBitstreamContext *cbc,
+                                                     const H266RawSlice *slice,
+                                                     int start, int end)
+{
+    const H266RawNALUnitHeader *header    = &slice->header.nal_unit_header;
+    const CodedBitstreamH266Context *h266 = cbc->priv_data;
+    int has_rasl = 0;
+
+    if (!slice->pps->pps_mixed_nalu_types_in_pic_flag)
+        return header->nal_unit_type;
+
+    for (int i = start; i < end; i++) {
+        const H2645NAL *nal = &h266->common.read_packet.nals[i];
+        const int nut      = nal->type;
+        const int is_slice = nut <= VVC_RASL_NUT || (nut >= VVC_IDR_W_RADL && nut <= VVC_GDR_NUT);
+
+        if (!is_slice || nal->nuh_layer_id != header->nuh_layer_id)
+            continue;
+        if (nut != VVC_RASL_NUT && nut != VVC_RADL_NUT)
+            return VVC_TRAIL_NUT;
+        has_rasl |= nut == VVC_RASL_NUT;
+    }
+
+    return has_rasl ? VVC_RASL_NUT : VVC_TRAIL_NUT;
+}
+
 static int cbs_h266_split_fragment(CodedBitstreamContext *ctx,
                                    CodedBitstreamFragment *frag,
                                    int header)

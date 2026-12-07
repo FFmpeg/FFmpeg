@@ -31,18 +31,13 @@
 #define IS_H266_SLICE(nut) (nut <= VVC_RASL_NUT || (nut >= VVC_IDR_W_RADL && nut <= VVC_GDR_NUT))
 
 typedef struct PuInfo {
+    const H266RawAUD *aud;
     const H266RawPPS *pps;
     const H266RawSPS *sps;
     const H266RawPictureHeader *ph;
     const H266RawSlice *slice;
     int pic_type;
 } PuInfo;
-
-typedef struct AuDetector {
-    uint8_t prev_layer_id;
-    int prev_tid0_poc;
-    int prev_poc;
-} AuDetector;
 
 typedef struct VVCParserContext {
     ParseContext pc;
@@ -53,7 +48,7 @@ typedef struct VVCParserContext {
     AVPacket au;
     AVPacket last_au;
 
-    AuDetector au_detector;
+    H266AUContext au_detector;
 
     int prefix_start;       ///< candidate PU boundary in the combine buffer
     int pu_vcl_found;
@@ -168,7 +163,7 @@ static int find_frame_end(AVCodecParserContext *s, const uint8_t *buf,
     return END_NOT_FOUND;
 }
 
-static int get_pict_type(const CodedBitstreamFragment *pu)
+static int get_pict_type(const CodedBitstreamFragment *pu, int layer_id)
 {
     int has_p = 0;
     for (int i = 0; i < pu->nb_units; i++) {
@@ -176,6 +171,8 @@ static int get_pict_type(const CodedBitstreamFragment *pu)
         if (IS_H266_SLICE(unit->type)) {
             const H266RawSlice *slice = unit->content;
             uint8_t type = slice->header.sh_slice_type;
+            if (slice->header.nal_unit_header.nuh_layer_id != layer_id)
+                break;
             if (type == VVC_SLICE_TYPE_B) {
                 return AV_PICTURE_TYPE_B;
             }
@@ -188,7 +185,7 @@ static int get_pict_type(const CodedBitstreamFragment *pu)
 }
 
 static void set_parser_ctx(AVCodecParserContext *s, AVCodecContext *avctx,
-                           const PuInfo *pu)
+                           const PuInfo *pu, int nut)
 {
     static const uint8_t h266_sub_width_c[] = {
         1, 2, 2, 1
@@ -198,16 +195,17 @@ static void set_parser_ctx(AVCodecParserContext *s, AVCodecContext *avctx,
     };
     const H266RawSPS *sps = pu->sps;
     const H266RawPPS *pps = pu->pps;
-    const H266RawNALUnitHeader *nal = &pu->slice->header.nal_unit_header;
 
     s->pict_type = pu->pic_type;
     s->format = get_format(sps);
     s->picture_structure = AV_PICTURE_STRUCTURE_FRAME;
 
-    s->key_frame = nal->nal_unit_type == VVC_IDR_W_RADL ||
-                   nal->nal_unit_type == VVC_IDR_N_LP ||
-                   nal->nal_unit_type == VVC_CRA_NUT ||
-                   nal->nal_unit_type == VVC_GDR_NUT;
+    s->key_frame = nut == VVC_IDR_W_RADL ||
+                   nut == VVC_IDR_N_LP ||
+                   nut == VVC_CRA_NUT ||
+                   nut == VVC_GDR_NUT;
+    if (s->key_frame && pu->slice->vps && pu->slice->vps->vps_max_layers_minus1)
+        s->key_frame = pu->aud && pu->aud->aud_irap_or_gdr_flag;
 
     s->coded_width  = pps->pps_pic_width_in_luma_samples;
     s->coded_height = pps->pps_pic_height_in_luma_samples;
@@ -238,80 +236,21 @@ static void set_parser_ctx(AVCodecParserContext *s, AVCodecContext *avctx,
     }
 }
 
-//8.3.1 Decoding process for picture order count.
-//VTM did not follow the spec, and it's much simpler than spec.
-//We follow the VTM.
-static void get_slice_poc(VVCParserContext *s, int *poc,
-                          const H266RawSPS *sps,
-                          const H266RawPictureHeader *ph,
-                          const H266RawSliceHeader *slice, void *log_ctx)
+static void handle_eos(H266AUContext *au, const H2645Packet *pkt)
 {
-    int poc_msb, max_poc_lsb, poc_lsb;
-    AuDetector *d = &s->au_detector;
-    max_poc_lsb = 1 << (sps->sps_log2_max_pic_order_cnt_lsb_minus4 + 4);
-    poc_lsb = ph->ph_pic_order_cnt_lsb;
-    // The first picture starts a CLVS with NoOutputBeforeRecoveryFlag.
-    if (IS_IDR(slice->nal_unit_header.nal_unit_type) ||
-        d->prev_tid0_poc == INT_MAX) {
-        if (ph->ph_poc_msb_cycle_present_flag)
-            poc_msb = ph->ph_poc_msb_cycle_val * max_poc_lsb;
-        else
-            poc_msb = 0;
-    } else {
-        int prev_poc = d->prev_tid0_poc;
-        int prev_poc_lsb = prev_poc & (max_poc_lsb - 1);
-        int prev_poc_msb = prev_poc - prev_poc_lsb;
-        if (ph->ph_poc_msb_cycle_present_flag) {
-            poc_msb = ph->ph_poc_msb_cycle_val * max_poc_lsb;
-        } else {
-            if ((poc_lsb < prev_poc_lsb) && ((prev_poc_lsb - poc_lsb) >=
-                (max_poc_lsb / 2)))
-                poc_msb = prev_poc_msb + (unsigned)max_poc_lsb;
-            else if ((poc_lsb > prev_poc_lsb) && ((poc_lsb - prev_poc_lsb) >
-                     (max_poc_lsb / 2)))
-                poc_msb = prev_poc_msb - (unsigned)max_poc_lsb;
-            else
-                poc_msb = prev_poc_msb;
+    for (int i = pkt->nb_nals - 1; i >= 0; i--) {
+        const H2645NAL *n = &pkt->nals[i];
+        if (n->type == VVC_EOB_NUT) {
+            au->poc_tid0_valid = 0;
+            break;
         }
+        if (n->type != VVC_EOS_NUT)
+            break;
+        au->poc_tid0_valid &= ~(UINT64_C(1) << n->nuh_layer_id);
     }
-
-    *poc = poc_msb + poc_lsb;
 }
 
-static void au_detector_init(AuDetector *d)
-{
-    d->prev_layer_id = UINT8_MAX;
-    d->prev_poc = INT_MAX;
-    d->prev_tid0_poc = INT_MAX;
-}
-
-static int is_au_start(VVCParserContext *s, const PuInfo *pu, void *log_ctx)
-{
-    //7.4.2.4.3
-    AuDetector *d = &s->au_detector;
-    const H266RawSPS *sps = pu->sps;
-    const H266RawNALUnitHeader *nal = &pu->slice->header.nal_unit_header;
-    const H266RawPictureHeader *ph = pu->ph;
-    const H266RawSlice *slice = pu->slice;
-    int ret, poc, nut;
-
-    get_slice_poc(s, &poc, sps, ph, &slice->header, log_ctx);
-
-    ret = (nal->nuh_layer_id <= d->prev_layer_id) || (poc != d->prev_poc);
-
-    nut = nal->nal_unit_type;
-    d->prev_layer_id = nal->nuh_layer_id;
-    d->prev_poc = poc;
-    if (nal->nuh_temporal_id_plus1 == 1 &&
-        !ph->ph_non_ref_pic_flag && nut != VVC_RADL_NUT
-        && nut != VVC_RASL_NUT) {
-        d->prev_tid0_poc = poc;
-    }
-    return ret;
-}
-
-static int get_pu_info(PuInfo *info, const CodedBitstreamH266Context *h266,
-                       const CodedBitstreamFragment *pu, void *logctx)
+static int get_pu_info(PuInfo *info, const CodedBitstreamFragment *pu, void *logctx)
 {
     const H266RawNALUnitHeader *nal;
     int ret;
@@ -342,21 +281,11 @@ static int get_pu_info(PuInfo *info, const CodedBitstreamH266Context *h266,
         ret = AVERROR_INVALIDDATA;
         goto error;
     }
-    info->pps = h266->pps[info->ph->ph_pic_parameter_set_id];
-    if (!info->pps) {
-        av_log(logctx, AV_LOG_ERROR, "PPS id %d is not available.\n",
-               info->ph->ph_pic_parameter_set_id);
-        ret = AVERROR_INVALIDDATA;
-        goto error;
-    }
-    info->sps = h266->sps[info->pps->pps_seq_parameter_set_id];
-    if (!info->sps) {
-        av_log(logctx, AV_LOG_ERROR, "SPS id %d is not available.\n",
-               info->pps->pps_seq_parameter_set_id);
-        ret = AVERROR_INVALIDDATA;
-        goto error;
-    }
-    info->pic_type = get_pict_type(pu);
+    info->aud      = pu->units[0].type == VVC_AUD_NUT ? pu->units[0].content : NULL;
+    info->pps      = info->slice->pps;
+    info->sps      = info->slice->sps;
+    info->pic_type = get_pict_type(pu, info->slice->header.nal_unit_header.nuh_layer_id);
+
     return 0;
 error:
     memset(info, 0, sizeof(*info));
@@ -368,10 +297,8 @@ error:
  * an IDR or CRA picture, or from the first picture whose POC reaches the
  * recovery point when it is a GDR picture.
  */
-static void update_recovery(VVCParserContext *ctx, const PuInfo *info, int poc)
+static void update_recovery(VVCParserContext *ctx, const PuInfo *info, int nut, int poc)
 {
-    int nut = info->slice->header.nal_unit_header.nal_unit_type;
-
     if (IS_IDR(nut) || nut == VVC_CRA_NUT) {
         ctx->skip_rasl = nut == VVC_CRA_NUT && ctx->recovered < 0;
         ctx->recovered = 1;
@@ -414,7 +341,7 @@ static int parse_nal_units(AVCodecParserContext *s, const uint8_t *buf,
     const CodedBitstreamH266Context *h266 = ctx->cbc->priv_data;
 
     CodedBitstreamFragment *pu = &ctx->picture_unit;
-    int ret;
+    int nut, start, ret;
     PuInfo info;
 
     if (!buf_size) {
@@ -429,15 +356,21 @@ static int parse_nal_units(AVCodecParserContext *s, const uint8_t *buf,
         av_log(avctx, AV_LOG_ERROR, "Failed to parse picture unit.\n");
         goto end;
     }
-    if ((ret = get_pu_info(&info, h266, pu, avctx)) < 0)
+    if ((ret = get_pu_info(&info, pu, avctx)) < 0)
         goto end;
-    if (append_au(&ctx->au, buf, buf_size) < 0) {
-        ret = AVERROR(ENOMEM);
+
+    nut   = ff_vvc_get_picture_nal_unit_type(ctx->cbc, info.slice, 0, h266->common.read_packet.nb_nals);
+    start = ff_vvc_is_au_start(&ctx->au_detector, info.slice, nut,
+                                !!info.aud, IS_IDR(nut));
+    handle_eos(&ctx->au_detector, &h266->common.read_packet);
+
+    ret = append_au(&ctx->au, buf, buf_size);
+    if (ret < 0)
         goto end;
-    }
-    if (is_au_start(ctx, &info, avctx)) {
-        update_recovery(ctx, &info, ctx->au_detector.prev_poc);
-        set_parser_ctx(s, avctx, &info);
+
+    if (start || (s->flags & PARSER_FLAG_COMPLETE_FRAMES)) {
+        update_recovery(ctx, &info, nut, ctx->au_detector.poc);
+        set_parser_ctx(s, avctx, &info, nut);
         av_packet_move_ref(&ctx->last_au, &ctx->au);
     } else {
         ret = 1; //not a completed au
@@ -562,7 +495,6 @@ static av_cold int vvc_parser_init(AVCodecParserContext *s)
     if (ret < 0)
         return ret;
     ctx->prefix_start = -1;
-    au_detector_init(&ctx->au_detector);
     ctx->recovered = ctx->picture_recovered = -1;
 
     ctx->cbc->decompose_unit_types    = decompose_unit_types;
