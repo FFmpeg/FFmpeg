@@ -460,6 +460,11 @@ static int ogg_read_page(AVFormatContext *s, int *sid, int probing)
     if (idx >= 0) {
         os = ogg->streams + idx;
 
+        if (!os->codec && !os->header) {
+            os->bufpos = os->pstart = os->psize = 0;
+            os->incomplete = 0;
+        }
+
         ret = buf_realloc(os, size);
         if (ret < 0)
             return ret;
