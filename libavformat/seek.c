@@ -729,6 +729,9 @@ int av_seek_frame(AVFormatContext *s, int stream_index,
         int64_t min_ts = INT64_MIN, max_ts = INT64_MAX;
         if ((flags & AVSEEK_FLAG_BACKWARD))
             max_ts = timestamp;
+        else if (((flags | s->seek_flags) & AVSEEK_FLAG_PREROLL) &&
+                 !(flags & (AVSEEK_FLAG_BYTE | AVSEEK_FLAG_FRAME)))
+            min_ts = preroll_target(s, stream_index, INT64_MIN, timestamp);
         else
             min_ts = timestamp;
         return avformat_seek_file(s, stream_index, min_ts, timestamp, max_ts,
