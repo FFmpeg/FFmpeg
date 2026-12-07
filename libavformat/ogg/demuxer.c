@@ -321,22 +321,31 @@ static int buf_realloc(struct ogg_stream *os, int size)
     return 0;
 }
 
-static int ogg_read_page(AVFormatContext *s, int *sid, int probing)
+/**
+ * Header of an Ogg page. ogg_read_page_header() fills it and leaves the
+ * input at the page body, ogg_check_page() validates the page once the
+ * caller has read the body. Neither touches any stream.
+ */
+struct ogg_page {
+    int64_t pos;       ///< file offset of the page
+    int64_t start_pos; ///< file offset after the capture pattern
+    uint64_t granule;
+    uint32_t serial;
+    uint32_t crc;
+    int version;
+    int flags;
+    int nsegs;
+    int size;          ///< size of the body
+    uint8_t segments[255];
+};
+
+static int ogg_read_page_header(AVFormatContext *s, struct ogg_page *page)
 {
     AVIOContext *bc = s->pb;
     struct ogg *ogg = s->priv_data;
-    struct ogg_stream *os;
-    int ret, i = 0;
-    int flags, nsegs;
-    uint64_t gp;
-    uint32_t serial;
-    uint32_t crc, crc_tmp;
-    int size = 0, idx;
-    int64_t version, page_pos;
-    int64_t start_pos;
+    uint32_t crc_tmp;
     uint8_t sync[4];
-    uint8_t segments[255];
-    uint8_t *readout_buf;
+    int ret, i = 0;
     int sp = 0;
 
     ret = avio_read(bc, sync, 4);
@@ -377,30 +386,74 @@ static int ogg_read_page(AVFormatContext *s, int *sid, int probing)
     ret = ffio_ensure_seekback(bc, MAX_PAGE_SIZE);
     if (ret < 0)
         return ret;
-    start_pos = avio_tell(bc);
+    page->start_pos = avio_tell(bc);
 
-    version = avio_r8(bc);
-    flags   = avio_r8(bc);
-    gp      = avio_rl64(bc);
-    serial  = avio_rl32(bc);
+    page->version = avio_r8(bc);
+    page->flags   = avio_r8(bc);
+    page->granule = avio_rl64(bc);
+    page->serial  = avio_rl32(bc);
     avio_rl32(bc); /* seq */
 
-    crc_tmp = ffio_get_checksum(bc);
-    crc     = avio_rb32(bc);
-    crc_tmp = ff_crc04C11DB7_update(crc_tmp, (uint8_t[4]){0}, 4);
+    crc_tmp    = ffio_get_checksum(bc);
+    page->crc  = avio_rb32(bc);
+    crc_tmp    = ff_crc04C11DB7_update(crc_tmp, (uint8_t[4]){0}, 4);
     ffio_init_checksum(bc, ff_crc04C11DB7_update, crc_tmp);
 
-    nsegs    = avio_r8(bc);
-    page_pos = avio_tell(bc) - 27;
+    page->nsegs = avio_r8(bc);
+    page->pos   = avio_tell(bc) - 27;
 
-    ret = avio_read(bc, segments, nsegs);
-    if (ret < nsegs)
+    ret = avio_read(bc, page->segments, page->nsegs);
+    if (ret < page->nsegs)
         return ret < 0 ? ret : AVERROR_EOF;
 
-    for (i = 0; i < nsegs; i++)
-        size += segments[i];
+    page->size = 0;
+    for (i = 0; i < page->nsegs; i++)
+        page->size += page->segments[i];
 
-    idx = ogg_find_stream(ogg, serial);
+    return 0;
+}
+
+/**
+ * @return 1 if the page is valid, else 0 with the input moved back to
+ *         after its capture pattern
+ */
+static int ogg_check_page(AVFormatContext *s, const struct ogg_page *page)
+{
+    AVIOContext *bc = s->pb;
+
+    if (page->crc ^ ffio_get_checksum(bc)) {
+        av_log(s, AV_LOG_ERROR, "CRC mismatch!\n");
+        avio_seek(bc, page->start_pos, SEEK_SET);
+        return 0;
+    }
+
+    /* Since we're almost sure its a valid packet, checking the version after
+     * the checksum lets the demuxer be more tolerant */
+    if (page->version) {
+        av_log(s, AV_LOG_ERROR, "Invalid Ogg vers!\n");
+        avio_seek(bc, page->start_pos, SEEK_SET);
+        return 0;
+    }
+
+    return 1;
+}
+
+static int ogg_read_page(AVFormatContext *s, int *sid, int probing)
+{
+    AVIOContext *bc = s->pb;
+    struct ogg *ogg = s->priv_data;
+    struct ogg_stream *os;
+    struct ogg_page page;
+    int ret, idx;
+    int size;
+    uint8_t *readout_buf;
+
+    ret = ogg_read_page_header(s, &page);
+    if (ret < 0)
+        return ret;
+    size = page.size;
+
+    idx = ogg_find_stream(ogg, page.serial);
     if (idx >= 0) {
         os = ogg->streams + idx;
 
@@ -420,22 +473,9 @@ static int ogg_read_page(AVFormatContext *s, int *sid, int probing)
         return ret < 0 ? ret : AVERROR_EOF;
     }
 
-    if (crc ^ ffio_get_checksum(bc)) {
-        av_log(s, AV_LOG_ERROR, "CRC mismatch!\n");
+    if (!ogg_check_page(s, &page)) {
         if (idx < 0)
             av_free(readout_buf);
-        avio_seek(bc, start_pos, SEEK_SET);
-        *sid = -1;
-        return 0;
-    }
-
-    /* Since we're almost sure its a valid packet, checking the version after
-     * the checksum lets the demuxer be more tolerant */
-    if (version) {
-        av_log(s, AV_LOG_ERROR, "Invalid Ogg vers!\n");
-        if (idx < 0)
-            av_free(readout_buf);
-        avio_seek(bc, start_pos, SEEK_SET);
         *sid = -1;
         return 0;
     }
@@ -443,9 +483,9 @@ static int ogg_read_page(AVFormatContext *s, int *sid, int probing)
     /* CRC is correct so we can be 99% sure there's an actual change here */
     if (idx < 0) {
         if (data_packets_seen(ogg))
-            idx = ogg_replace_stream(s, serial, readout_buf, size, probing);
+            idx = ogg_replace_stream(s, page.serial, readout_buf, size, probing);
         else
-            idx = ogg_new_stream(s, serial);
+            idx = ogg_new_stream(s, page.serial);
 
         if (idx < 0) {
             av_log(s, AV_LOG_ERROR, "failed to create or replace stream\n");
@@ -465,18 +505,18 @@ static int ogg_read_page(AVFormatContext *s, int *sid, int probing)
         av_free(readout_buf);
     }
 
-    ogg->page_pos = page_pos;
-    os->page_pos  = page_pos;
-    os->nsegs     = nsegs;
+    ogg->page_pos = page.pos;
+    os->page_pos  = page.pos;
+    os->nsegs     = page.nsegs;
     os->segp      = 0;
-    os->got_data  = !(flags & OGG_FLAG_BOS);
+    os->got_data  = !(page.flags & OGG_FLAG_BOS);
     os->bufpos   += size;
-    os->granule   = gp;
-    os->flags     = flags;
-    memcpy(os->segments, segments, nsegs);
+    os->granule   = page.granule;
+    os->flags     = page.flags;
+    memcpy(os->segments, page.segments, page.nsegs);
     memset(os->buf + os->bufpos, 0, AV_INPUT_BUFFER_PADDING_SIZE);
 
-    if (flags & OGG_FLAG_CONT || os->incomplete) {
+    if (page.flags & OGG_FLAG_CONT || os->incomplete) {
         if (!os->psize) {
             // If this is the very first segment we started
             // playback in the middle of a continuation packet.
