@@ -52,7 +52,6 @@ typedef struct AMFEncoderContext {
     wchar_t             *pts_property_name;
     wchar_t             *av_frame_property_name;
 
-    int                 hwsurfaces_in_queue;
     AVFrame           **attached_frames;
     unsigned int        attached_frames_size;
     int                 nb_attached_frames;

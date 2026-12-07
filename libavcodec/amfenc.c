@@ -159,7 +159,6 @@ int av_cold ff_amf_encode_close(AVCodecContext *avctx)
         av_frame_free(&ctx->attached_frames[i]);
     av_freep(&ctx->attached_frames);
     ctx->nb_attached_frames = 0;
-    ctx->hwsurfaces_in_queue = 0;
 
     av_fifo_freep2(&ctx->timestamp_list);
 
@@ -453,8 +452,6 @@ int ff_amf_encode_init(AVCodecContext *avctx)
 
     ctx->dts_delay = 0;
 
-    ctx->hwsurfaces_in_queue = 0;
-
     if (avctx->hw_device_ctx) {
         hwdev_ctx = (AVHWDeviceContext*)avctx->hw_device_ctx->data;
         if (hwdev_ctx->type == AV_HWDEVICE_TYPE_AMF)
@@ -656,8 +653,7 @@ static int amf_copy_dxva2_surface(AVCodecContext *avctx, const AVFrame *frame, A
 
 static void amf_discard_input_surface(AMFEncoderContext *ctx, AMFSurface *surface)
 {
-    if (amf_release_attached_frame_ref(ctx, (AMFData *)surface) == AMF_OK)
-        ctx->hwsurfaces_in_queue--;
+    amf_release_attached_frame_ref(ctx, (AMFData *)surface);
     AMF_IFACE_CALL(surface, Release);
 }
 
@@ -741,7 +737,6 @@ static int amf_submit_frame(AVCodecContext *avctx, AVFrame    *frame, AMFSurface
             AMF_IFACE_CALL(surface, Release);
             return res == AMF_OUT_OF_MEMORY ? AVERROR(ENOMEM) : AVERROR_UNKNOWN;
         }
-        ctx->hwsurfaces_in_queue++;
         // input HW surfaces can be vertically aligned by 16; tell AMF the real size
         surface->pVtbl->SetCrop(surface, 0, 0, frame->width, frame->height);
     }
@@ -889,8 +884,7 @@ static AMF_RESULT amf_query_output(AVCodecContext *avctx, AMFBuffer **buffer)
         AMFGuid guid = IID_AMFBuffer();
         data->pVtbl->QueryInterface(data, &guid, (void**)buffer); // query for buffer interface
         data->pVtbl->Release(data);
-        if (amf_release_attached_frame_ref(ctx, (AMFData *)*buffer) == AMF_OK)
-            ctx->hwsurfaces_in_queue--;
+        amf_release_attached_frame_ref(ctx, (AMFData *)*buffer);
         ctx->encoded_frame++;
     }
     return ret;
@@ -987,7 +981,7 @@ int ff_amf_receive_packet(AVCodecContext *avctx, AVPacket *avpkt)
             av_log(ctx, AV_LOG_ERROR, "QueryOutput() failed with error %d\n", res_query);
             ret = AVERROR_UNKNOWN;
             goto fail;
-        } else if (ctx->delayed_drain || (ctx->eof && res_query != AMF_EOF) || (ctx->hwsurfaces_in_queue >= ctx->hwsurfaces_in_queue_max) || surface) {
+        } else if (ctx->delayed_drain || (ctx->eof && res_query != AMF_EOF) || (ctx->nb_attached_frames >= ctx->hwsurfaces_in_queue_max) || surface) {
             block_and_wait = 1;
             // Only sleep if the driver doesn't support waiting in QueryOutput()
             // or if we already have output data so we will skip calling it.
