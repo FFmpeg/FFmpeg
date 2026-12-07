@@ -421,6 +421,11 @@ void ff_vvc_sao_filter(VVCLocalContext *lc, int x0, int y0)
 #define LUMA_GRID               4
 #define CHROMA_GRID             8
 
+static av_always_inline int same_ref(const VVCRefPic *a, const VVCRefPic *b)
+{
+    return a->poc == b->poc && a->layer_id == b->layer_id;
+}
+
 static int boundary_strength(const VVCLocalContext *lc, const MvField *curr, const MvField *neigh,
     const RefPicList *neigh_rpl)
 {
@@ -433,10 +438,12 @@ static int boundary_strength(const VVCLocalContext *lc, const MvField *curr, con
         return FFABS(neigh->mv[0].x - curr->mv[0].x) >= 8 || FFABS(neigh->mv[0].y - curr->mv[0].y) >= 8;
 
     if (curr->pred_flag == PF_BI &&  neigh->pred_flag == PF_BI) {
-        // same L0 and L1
-        if (rpl[L0].refs[curr->ref_idx[L0]].poc == neigh_rpl[L0].refs[neigh->ref_idx[L0]].poc  &&
-            rpl[L0].refs[curr->ref_idx[L0]].poc == rpl[L1].refs[curr->ref_idx[L1]].poc &&
-            neigh_rpl[L0].refs[neigh->ref_idx[L0]].poc == neigh_rpl[L1].refs[neigh->ref_idx[L1]].poc) {
+        const VVCRefPic *a0 = &rpl[L0].refs[curr->ref_idx[L0]];
+        const VVCRefPic *a1 = &rpl[L1].refs[curr->ref_idx[L1]];
+        const VVCRefPic *b0 = &neigh_rpl[L0].refs[neigh->ref_idx[L0]];
+        const VVCRefPic *b1 = &neigh_rpl[L1].refs[neigh->ref_idx[L1]];
+
+        if (same_ref(a0, b0) && same_ref(a0, a1) && same_ref(b0, b1)) {
             if ((FFABS(neigh->mv[0].x - curr->mv[0].x) >= 8 || FFABS(neigh->mv[0].y - curr->mv[0].y) >= 8 ||
                  FFABS(neigh->mv[1].x - curr->mv[1].x) >= 8 || FFABS(neigh->mv[1].y - curr->mv[1].y) >= 8) &&
                 (FFABS(neigh->mv[1].x - curr->mv[0].x) >= 8 || FFABS(neigh->mv[1].y - curr->mv[0].y) >= 8 ||
@@ -444,15 +451,13 @@ static int boundary_strength(const VVCLocalContext *lc, const MvField *curr, con
                 return 1;
             else
                 return 0;
-        } else if (neigh_rpl[L0].refs[neigh->ref_idx[L0]].poc == rpl[L0].refs[curr->ref_idx[L0]].poc &&
-                   neigh_rpl[L1].refs[neigh->ref_idx[L1]].poc == rpl[L1].refs[curr->ref_idx[L1]].poc) {
+        } else if (same_ref(b0, a0) && same_ref(b1, a1)) {
             if (FFABS(neigh->mv[0].x - curr->mv[0].x) >= 8 || FFABS(neigh->mv[0].y - curr->mv[0].y) >= 8 ||
                 FFABS(neigh->mv[1].x - curr->mv[1].x) >= 8 || FFABS(neigh->mv[1].y - curr->mv[1].y) >= 8)
                 return 1;
             else
                 return 0;
-        } else if (neigh_rpl[L1].refs[neigh->ref_idx[L1]].poc == rpl[L0].refs[curr->ref_idx[L0]].poc &&
-                   neigh_rpl[L0].refs[neigh->ref_idx[L0]].poc == rpl[L1].refs[curr->ref_idx[L1]].poc) {
+        } else if (same_ref(b1, a0) && same_ref(b0, a1)) {
             if (FFABS(neigh->mv[1].x - curr->mv[0].x) >= 8 || FFABS(neigh->mv[1].y - curr->mv[0].y) >= 8 ||
                 FFABS(neigh->mv[0].x - curr->mv[1].x) >= 8 || FFABS(neigh->mv[0].y - curr->mv[1].y) >= 8)
                 return 1;
@@ -463,25 +468,25 @@ static int boundary_strength(const VVCLocalContext *lc, const MvField *curr, con
         }
     } else if ((curr->pred_flag != PF_BI) && (neigh->pred_flag != PF_BI)){ // 1 MV
         Mv A, B;
-        int ref_A, ref_B;
+        const VVCRefPic *ref_A, *ref_B;
 
         if (curr->pred_flag & 1) {
             A     = curr->mv[0];
-            ref_A = rpl[L0].refs[curr->ref_idx[L0]].poc;
+            ref_A = &rpl[L0].refs[curr->ref_idx[L0]];
         } else {
             A     = curr->mv[1];
-            ref_A = rpl[L1].refs[curr->ref_idx[L1]].poc;
+            ref_A = &rpl[L1].refs[curr->ref_idx[L1]];
         }
 
         if (neigh->pred_flag & 1) {
             B     = neigh->mv[0];
-            ref_B = neigh_rpl[L0].refs[neigh->ref_idx[L0]].poc;
+            ref_B = &neigh_rpl[L0].refs[neigh->ref_idx[L0]];
         } else {
             B     = neigh->mv[1];
-            ref_B = neigh_rpl[L1].refs[neigh->ref_idx[L1]].poc;
+            ref_B = &neigh_rpl[L1].refs[neigh->ref_idx[L1]];
         }
 
-        if (ref_A == ref_B) {
+        if (same_ref(ref_A, ref_B)) {
             if (FFABS(A.x - B.x) >= 8 || FFABS(A.y - B.y) >= 8)
                 return 1;
             else

@@ -142,8 +142,9 @@ static VVCFrame *alloc_frame(VVCContext *s, VVCFrameContext *fc)
         if (ret < 0)
             return NULL;
 
-        frame->sps = av_refstruct_ref_c(fc->ps.sps);
-        frame->pps = av_refstruct_ref_c(fc->ps.pps);
+        frame->sps      = av_refstruct_ref_c(fc->ps.sps);
+        frame->pps      = av_refstruct_ref_c(fc->ps.pps);
+        frame->layer_id = fc->layer_id;
 
         size_t rpl_size;
         if (av_size_mult(s->current_frame.nb_units, sizeof(RefPicListTab), &rpl_size) < 0)
@@ -458,6 +459,28 @@ static int check_candidate_ref(const VVCFrame *frame, const VVCRefPic *refp)
 }
 
 #define RPR_SCALE(f) ((((int64_t)ref->f << 14) + (fc->ref->f >> 1)) / fc->ref->f)
+static int set_ref_pic(const VVCFrameContext *fc, VVCRefPic *refp,
+                       VVCFrame *ref, int poc, int long_term)
+{
+    refp->poc       = poc;
+    refp->layer_id  = ref->layer_id;
+    refp->ref       = ref;
+    refp->is_lt     = long_term;
+    refp->is_scaled = ref->sps->r->sps_num_subpics_minus1 != fc->ref->sps->r->sps_num_subpics_minus1 ||
+        memcmp(&ref->scaling_win, &fc->ref->scaling_win, sizeof(ref->scaling_win)) ||
+        ref->pps->r->pps_pic_width_in_luma_samples != fc->ref->pps->r->pps_pic_width_in_luma_samples ||
+        ref->pps->r->pps_pic_height_in_luma_samples != fc->ref->pps->r->pps_pic_height_in_luma_samples;
+
+    if (!check_candidate_ref(fc->ref, refp))
+        return AVERROR_INVALIDDATA;
+
+    if (refp->is_scaled) {
+        refp->scale[0] = RPR_SCALE(ref_width);
+        refp->scale[1] = RPR_SCALE(ref_height);
+    }
+    return 0;
+}
+
 /* add a reference with the given poc to the list and mark it as used in DPB */
 static int add_candidate_ref(VVCContext *s, VVCFrameContext *fc, RefPicList *list,
                              int poc, int ref_flag, uint8_t use_msb)
@@ -490,23 +513,10 @@ static int add_candidate_ref(VVCContext *s, VVCFrameContext *fc, RefPicList *lis
             return AVERROR(ENOMEM);
     }
 
-    refp->poc = poc;
-    refp->ref = ref;
-    refp->is_lt = ref_flag & VVC_FRAME_FLAG_LONG_REF;
-    refp->is_scaled = ref->sps->r->sps_num_subpics_minus1 != fc->ref->sps->r->sps_num_subpics_minus1||
-        memcmp(&ref->scaling_win, &fc->ref->scaling_win, sizeof(ref->scaling_win)) ||
-        ref->pps->r->pps_pic_width_in_luma_samples != fc->ref->pps->r->pps_pic_width_in_luma_samples ||
-        ref->pps->r->pps_pic_height_in_luma_samples != fc->ref->pps->r->pps_pic_height_in_luma_samples;
-
-    if (!check_candidate_ref(fc->ref, refp))
+    if (set_ref_pic(fc, refp, ref, poc, ref_flag & VVC_FRAME_FLAG_LONG_REF) < 0)
         return AVERROR_INVALIDDATA;
 
-    if (refp->is_scaled) {
-        refp->scale[0] = RPR_SCALE(ref_width);
-        refp->scale[1] = RPR_SCALE(ref_height);
-    }
     list->nb_refs++;
-
     mark_ref(ref, ref_flag);
     return 0;
 }

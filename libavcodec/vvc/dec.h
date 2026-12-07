@@ -48,6 +48,7 @@ typedef struct VVCRefPic {
     struct VVCFrame *ref;
     int poc;
     int is_lt;                  // is long term reference
+    int layer_id;
 
     // for RPR
     int is_scaled;              ///< RprConstraintsActiveFlag
@@ -86,6 +87,7 @@ typedef struct VVCFrame {
     int ctb_count;
 
     int poc;
+    int layer_id;
 
     //for RPR
     VVCWindow scaling_win;                      ///< pps_scaling_win_left_offset * SubWithC,  pps_scaling_win_right_offset  * SubWithC,
@@ -137,6 +139,7 @@ typedef struct VVCFrameContext {
     int nb_slices_allocated;
     int sao_mask;
     int alf_mask;
+    int layer_id;
 
     VVCFrame *ref;
 
