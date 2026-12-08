@@ -22,5 +22,19 @@ FATE_TRUEHD_FFMPEG-$(call TRANSCODE, TRUEHD, MATROSKA, LAVFI_INDEV SINE_FILTER A
 fate-truehd-matroska-tail: CMD = transcode lavfi "sine=r=48000,atrim=end_sample=833" matroska "-af aresample -c:a truehd -strict experimental" "-af aresample -c:a pcm_s16le"
 
 FATE_SAMPLES_FFMPEG += $(FATE_TRUEHD-yes)
-FATE_FFMPEG += $(FATE_TRUEHD_FFMPEG-yes)
-fate-audio fate-truehd: $(FATE_TRUEHD-yes) $(FATE_TRUEHD_FFMPEG-yes)
+
+FATE_TRUEHD_ENCODE-$(call ENCMUX, TRUEHD, TRUEHD, LAVFI_INDEV AEVALSRC_FILTER ATRIM_FILTER ARESAMPLE_FILTER \
+                                   PCM_F64$(if $(filter yes,$(HAVE_BIGENDIAN)),BE,LE)_DECODER FILE_PROTOCOL) += \
+    fate-truehd-encode-zero-coeff fate-truehd-encode-low-precision
+
+# Zero prediction coefficients must still use a valid coefficient shift.
+fate-truehd-encode-zero-coeff: CMD = md5 -f lavfi -i "aevalsrc=if(eq(mod(n\,997)\,0)\,1000/32768\,0):c=stereo:s=48000" -af "atrim=end_sample=1280,aresample=out_sample_fmt=s16p" -c:a truehd -strict -2 -flags +bitexact -f truehd
+
+# Preserve a nonzero tap whose analysis shift is 0 at two-bit precision.
+fate-truehd-encode-low-precision: CMD = md5 \
+    -f lavfi -i "aevalsrc=if(lt(mod(n\,128)\,64)\,1000/32768\,-1000/32768):c=mono:s=48000" \
+    -af "atrim=end_sample=1280,aresample=out_sample_fmt=s16p" \
+    -c:a truehd -strict -2 -flags +bitexact -lpc_coeff_precision 2 -f truehd
+
+FATE_FFMPEG += $(FATE_TRUEHD_FFMPEG-yes) $(FATE_TRUEHD_ENCODE-yes)
+fate-audio fate-truehd: $(FATE_TRUEHD-yes) $(FATE_TRUEHD_FFMPEG-yes) $(FATE_TRUEHD_ENCODE-yes)
