@@ -221,6 +221,10 @@ static int dovi_rpu_init(AVBSFContext *bsf)
             AVDOVIDecoderConfigurationRecord *cfg;
             cfg = (AVDOVIDecoderConfigurationRecord *) sd->data;
             s->dec.cfg = *cfg;
+            if (!cfg->dv_profile) {
+                av_log(bsf, AV_LOG_ERROR, "Invalid Dolby Vision profile 0.\n");
+                return AVERROR_INVALIDDATA;
+            }
 
             /* Update configuration record before setting to enc ctx */
             cfg->dv_md_compression = s->compression;
