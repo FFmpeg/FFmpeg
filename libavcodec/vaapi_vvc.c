@@ -581,7 +581,8 @@ static int vaapi_vvc_decode_slice(AVCodecContext *avctx,
     for (int list_idx = 0; list_idx < nb_list; list_idx++) {
         RefPicList *rpl = &sc->rpl[list_idx];
 
-        for (i = 0; i < rpl->nb_refs; i++)
+        for (i = 0; i < FFMIN(rpl->nb_refs,
+                              FF_ARRAY_ELEMS(slice_param->RefPicList[list_idx])); i++)
             slice_param->RefPicList[list_idx][i] = get_ref_pic_index(h, rpl->refs[i].ref);
     }
 
