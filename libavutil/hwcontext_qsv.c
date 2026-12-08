@@ -1839,7 +1839,7 @@ static int qsv_transfer_data_from(AVHWFramesContext *ctx, AVFrame *dst,
     /* According to MSDK spec for mfxframeinfo, "Width must be a multiple of 16.
      * Height must be a multiple of 16 for progressive frame sequence and a
      * multiple of 32 otherwise.", so align all frames to 16 before downloading. */
-    if (dst->height & 15 || dst->linesize[0] & 15) {
+    if (dst->height & 15 || dst->linesize[0] & 15 || dst->linesize[0] < 0) {
         realigned = 1;
         if (tmp_frame->format != dst->format ||
             tmp_frame->width  != tmp_width ||
@@ -1858,8 +1858,12 @@ static int qsv_transfer_data_from(AVHWFramesContext *ctx, AVFrame *dst,
     dst_frame = realigned ? tmp_frame : dst;
 
     if (!s->session_download) {
-        if (s->child_frames_ref)
-            return qsv_transfer_data_child(ctx, dst_frame, src);
+        if (s->child_frames_ref) {
+            ret = qsv_transfer_data_child(ctx, dst_frame, src);
+            if (ret < 0)
+                return ret;
+            goto copy_realigned;
+        }
 
         av_log(ctx, AV_LOG_ERROR, "Surface download not possible\n");
         return AVERROR(ENOSYS);
@@ -1887,6 +1891,7 @@ static int qsv_transfer_data_from(AVHWFramesContext *ctx, AVFrame *dst,
         return AVERROR_UNKNOWN;
     }
 
+copy_realigned:
     if (realigned) {
         tmp_frame->width  = dst->width;
         tmp_frame->height = dst->height;
@@ -1923,7 +1928,7 @@ static int qsv_transfer_data_to(AVHWFramesContext *ctx, AVFrame *dst,
     /* According to MSDK spec for mfxframeinfo, "Width must be a multiple of 16.
      * Height must be a multiple of 16 for progressive frame sequence and a
      * multiple of 32 otherwise.", so align all frames to 16 before uploading. */
-    if (src->height & 15 || src->linesize[0] & 15) {
+    if (src->height & 15 || src->linesize[0] & 15 || src->linesize[0] < 0) {
         realigned = 1;
         if (tmp_frame->format != src->format ||
             tmp_frame->width  != FFALIGN(src->width, 16) ||
@@ -1956,11 +1961,13 @@ static int qsv_transfer_data_to(AVHWFramesContext *ctx, AVFrame *dst,
     src_frame = realigned ? tmp_frame : src;
 
     if (!s->session_upload) {
-        if (s->child_frames_ref)
-            return qsv_transfer_data_child(ctx, dst, src_frame);
-
-        av_log(ctx, AV_LOG_ERROR, "Surface upload not possible\n");
-        return AVERROR(ENOSYS);
+        if (s->child_frames_ref) {
+            ret = qsv_transfer_data_child(ctx, dst, src_frame);
+        } else {
+            av_log(ctx, AV_LOG_ERROR, "Surface upload not possible\n");
+            ret = AVERROR(ENOSYS);
+        }
+        goto restore_crop;
     }
 
     in.Info = out->Info;
@@ -1974,7 +1981,8 @@ static int qsv_transfer_data_to(AVHWFramesContext *ctx, AVFrame *dst,
 
     if (err < 0 || !sync) {
         av_log(ctx, AV_LOG_ERROR, "Error uploading the surface\n");
-        return AVERROR_UNKNOWN;
+        ret = AVERROR_UNKNOWN;
+        goto restore_crop;
     }
 
     do {
@@ -1982,15 +1990,16 @@ static int qsv_transfer_data_to(AVHWFramesContext *ctx, AVFrame *dst,
     } while (err == MFX_WRN_IN_EXECUTION);
     if (err < 0) {
         av_log(ctx, AV_LOG_ERROR, "Error synchronizing the operation\n");
-        return AVERROR_UNKNOWN;
+        ret = AVERROR_UNKNOWN;
     }
 
+restore_crop:
     if (realigned) {
         out->Info.CropW = tmp_info.CropW;
         out->Info.CropH = tmp_info.CropH;
     }
 
-    return 0;
+    return ret;
 }
 
 static int qsv_dynamic_frames_derive_to(AVHWFramesContext *dst_ctx,
