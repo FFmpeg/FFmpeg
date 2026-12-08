@@ -2904,10 +2904,6 @@ static int hls_decode_entry_wpp(AVCodecContext *avctx, void *hevc_lclist,
     lc->sub.size   = lc->sh->size[ctb_row];
     lc->sub.opened = 0;
 
-    /* Slices starting mid-row skip the initialization below */
-    if (ctb_row)
-        ff_init_cabac_decoder(&lc->sub.cc, lc->sub.data, lc->sub.size);
-
     while(more_data && ctb_addr_ts < sps->ctb_size) {
         int x_ctb = (ctb_addr_rs % sps->ctb_width) << sps->log2_ctb_size;
         int y_ctb = (ctb_addr_rs / sps->ctb_width) << sps->log2_ctb_size;
