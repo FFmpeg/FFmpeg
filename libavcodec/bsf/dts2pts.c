@@ -497,6 +497,12 @@ static int hevc_queue_frame(AVBSFContext *ctx, AVPacket *pkt, int poc, bool *que
             DTS2PTSNode *node = c.head, *r;
             c.head = node->next;
             av_tree_insert(&s->root, node, cmp_insert, &tnode);
+            if (node->poc < INT_MIN + dec) {
+                av_refstruct_unref(&node);
+                av_free(tnode);
+                s->nb_nodes--;
+                continue;
+            }
             node->poc -= dec;
             r = av_tree_insert(&s->root, node, cmp_insert, &tnode);
             if (r && r != node) {
