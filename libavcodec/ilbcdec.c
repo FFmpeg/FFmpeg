@@ -93,7 +93,6 @@ typedef struct ILBCContext {
     int              mode;
     ILBCFrame        frame;
 
-    int              prev_enh_pl;
     int              consPLICount;
     int              last_lag;
     int              state_short_len;
@@ -107,9 +106,7 @@ typedef struct ILBCContext {
     int16_t          lsfold[LPC_FILTERORDER];
     int16_t          syntMem[LPC_FILTERORDER];
     int16_t          lsfdeqold[LPC_FILTERORDER];
-    int16_t          weightdenum[(LPC_FILTERORDER + 1) * NSUB_MAX];
     int16_t          syntdenum[NSUB_MAX * (LPC_FILTERORDER + 1)];
-    int16_t          old_syntdenum[NSUB_MAX * (LPC_FILTERORDER + 1)];
     int16_t          enh_buf[ENH_BUFL+ENH_BUFL_FILTEROVERHEAD];
     int16_t          enh_period[ENH_NBLOCKS_TOT];
     int16_t          prevResidual[NSUB_MAX*SUBL];
@@ -428,46 +425,30 @@ static void lsp_interpolate2polydec(int16_t *a, const int16_t *lsf1,
     lsf2poly(a, lsftmp);
 }
 
-static void bw_expand(int16_t *out, const int16_t *in, const int16_t *coef, int length)
-{
-    int i;
-
-    out[0] = in[0];
-    for (i = 1; i < length; i++)
-        out[i] = (coef[i] * in[i] + 16384) >> 15;
-}
-
-static void lsp_interpolate(int16_t *syntdenum, int16_t *weightdenum,
+static void lsp_interpolate(int16_t *syntdenum,
                             const int16_t *lsfdeq, int16_t length,
                             ILBCContext *s)
 {
-    int16_t lp[LPC_FILTERORDER + 1];
     const int16_t *const lsfdeq2 = lsfdeq + length;
     int i, pos, lp_length;
 
     lp_length = length + 1;
 
     if (s->mode == 30) {
-        lsp_interpolate2polydec(lp, (*s).lsfdeqold, lsfdeq, lsf_weight_30ms[0], length);
-        memcpy(syntdenum, lp, lp_length * 2);
-        bw_expand(weightdenum, lp, kLpcChirpSyntDenum, lp_length);
+        lsp_interpolate2polydec(syntdenum, s->lsfdeqold, lsfdeq, lsf_weight_30ms[0], length);
 
         pos = lp_length;
         for (i = 1; i < 6; i++) {
-            lsp_interpolate2polydec(lp, lsfdeq, lsfdeq2,
+            lsp_interpolate2polydec(syntdenum + pos, lsfdeq, lsfdeq2,
                                                  lsf_weight_30ms[i],
                                                  length);
-            memcpy(syntdenum + pos, lp, lp_length * 2);
-            bw_expand(weightdenum + pos, lp, kLpcChirpSyntDenum, lp_length);
             pos += lp_length;
         }
     } else {
         pos = 0;
         for (i = 0; i < s->nsub; i++) {
-            lsp_interpolate2polydec(lp, s->lsfdeqold, lsfdeq,
+            lsp_interpolate2polydec(syntdenum + pos, s->lsfdeqold, lsfdeq,
                                     lsf_weight_20ms[i], length);
-            memcpy(syntdenum + pos, lp, lp_length * 2);
-            bw_expand(weightdenum + pos, lp, kLpcChirpSyntDenum, lp_length);
             pos += lp_length;
         }
     }
@@ -985,10 +966,7 @@ static void do_plc(ILBCContext *s)
         /* Maximum 60 samples are correlated, preserve as high accuracy
            as possible without getting overflow */
         max = max_abs_value_w16(s->prevResidual, s->block_samples);
-        scale3 = (get_size_in_bits(max) << 1) - 25;
-        if (scale3 < 0) {
-            scale3 = 0;
-        }
+        scale3 = FFMAX((get_size_in_bits(max) << 1) - 25, 0);
 
         /* Store scale for use when interpolating between the
          * concealment and the received packet */
@@ -1350,8 +1328,7 @@ static int ilbc_decode_frame(AVCodecContext *avctx, AVFrame *frame,
 
         lsf_dequantization(s->lsfdeq, s->frame.lsf, s->lpc_n);
         lsf_check_stability(s->lsfdeq, LPC_FILTERORDER, s->lpc_n);
-        lsp_interpolate(s->syntdenum, s->weightdenum,
-                        s->lsfdeq, LPC_FILTERORDER, s);
+        lsp_interpolate(s->syntdenum, s->lsfdeq, LPC_FILTERORDER, s);
         decode_residual(s, &s->frame, s->decresidual, s->syntdenum);
 
         memcpy(s->prev_lpc, s->syntdenum + (LPC_FILTERORDER + 1) * (s->nsub - 1),
@@ -1406,11 +1383,6 @@ static int ilbc_decode_frame(AVCodecContext *avctx, AVFrame *frame,
     hp_output((int16_t *)frame->data[0], hp_out_coeffs,
               s->hpimemy, s->hpimemx, s->block_samples);
 
-    memcpy(s->old_syntdenum, s->syntdenum, s->nsub*(LPC_FILTERORDER + 1) * 2);
-
-    s->prev_enh_pl = 0;
-    if (mode == 0)
-        s->prev_enh_pl = 1;
 
     *got_frame_ptr = 1;
 
