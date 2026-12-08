@@ -46,8 +46,8 @@ typedef struct WhisperContext {
     char *language_str;
     char *locked_language;
     bool lock_language;
-    bool translate;
-    bool use_gpu;
+    int translate;
+    int use_gpu;
     int gpu_device;
     char *vad_model_path;
     float vad_threshold;
