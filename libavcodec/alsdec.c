@@ -1628,7 +1628,9 @@ static int read_diff_float_data(ALSDecContext *ctx, unsigned int ra_frame) {
 
                 sign = pcm_sf.sign;
                 e = pcm_sf.exp;
-                mantissa = (pcm_sf.mant | 0x800000) + raw_mantissa[c][i];
+                mantissa = pcm_sf.mant | 0x800000;
+                if (highest_byte)
+                    mantissa += raw_mantissa[c][i];
 
                 while(mantissa >= 0x1000000) {
                     e++;
@@ -1640,7 +1642,7 @@ static int read_diff_float_data(ALSDecContext *ctx, unsigned int ra_frame) {
 
                 tmp_32 = (sign << 31) | ((e + EXP_BIAS) << 23) | (mantissa);
                 ctx->raw_samples[c][i] = tmp_32;
-            } else {
+            } else if (partA_flag) {
                 ctx->raw_samples[c][i] = raw_mantissa[c][i];
             }
         }
