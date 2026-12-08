@@ -56,7 +56,7 @@ static struct AACISError aac_is_encoding_err(AACEncContext *s, ChannelElement *c
     float dist1 = 0.0f, dist2 = 0.0f;
     struct AACISError is_error = {0};
 
-    if (ener01 <= 0 || ener0 <= 0) {
+    if (ener01 <= 0 || ener0 <= 0 || !isfinite(ener0 / ener01)) {
         is_error.pass = 0;
         return is_error;
     }
