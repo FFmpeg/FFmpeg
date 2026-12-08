@@ -98,6 +98,7 @@ typedef struct QSVFrame {
 
     int queued;
     int used;
+    int frame_is_input_ref;
 
     struct QSVFrame *next;
 } QSVFrame;

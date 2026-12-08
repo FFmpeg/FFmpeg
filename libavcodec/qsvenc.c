@@ -2061,9 +2061,14 @@ static int submit_frame(QSVEncContext *q, const AVFrame *frame,
         /* make a copy if the input is not padded as libmfx requires */
         /* and to make allocation continuous for data[0]/data[1] */
          if ((frame->height & (q->height_align - 1) || frame->linesize[0] & (q->width_align - 1)) ||
+             frame->linesize[0] < 0 ||
             ((frame->format == AV_PIX_FMT_NV12 || frame->format == AV_PIX_FMT_P010 || frame->format == AV_PIX_FMT_P012) &&
              (frame->data[1] - frame->data[0] != frame->linesize[0] * FFALIGN(qf->frame->height, q->height_align)))) {
             int tmp_w, tmp_h;
+            if (qf->frame_is_input_ref) {
+                av_frame_unref(qf->frame);
+                qf->frame_is_input_ref = 0;
+            }
             qf->frame->height = tmp_h = FFALIGN(frame->height, q->height_align);
             qf->frame->width  = tmp_w = FFALIGN(frame->width, q->width_align);
 
@@ -2093,6 +2098,7 @@ static int submit_frame(QSVEncContext *q, const AVFrame *frame,
             ret = av_frame_replace(qf->frame, frame);
             if (ret < 0)
                 return ret;
+            qf->frame_is_input_ref = 1;
         }
 
         qf->surface.Info = q->param.mfx.FrameInfo;
