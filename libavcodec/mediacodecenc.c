@@ -472,6 +472,11 @@ static av_cold int mediacodec_init(AVCodecContext *avctx)
     } else {
         s->width = avctx->width;
         s->height = avctx->height;
+        if (avctx->pix_fmt != AV_PIX_FMT_MEDIACODEC && s->width % 2) {
+            av_log(avctx, AV_LOG_ERROR, "Odd width %d is not supported\n", s->width);
+            ret = AVERROR_PATCHWELCOME;
+            goto bailout;
+        }
         if (s->width % 16 || s->height % 16)
             av_log(avctx, AV_LOG_WARNING,
                     "Video size %dx%d isn't align to 16, it may have device compatibility issue\n",
