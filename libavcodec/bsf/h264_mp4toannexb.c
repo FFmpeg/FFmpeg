@@ -332,6 +332,8 @@ static int h264_mp4toannexb_filter(AVBSFContext *ctx, AVPacket *opkt)
         sps_seen = s->idr_sps_seen;
         pps_seen = s->idr_pps_seen;
         out_size = 0;
+        int sps_size = s->sps_size;
+        int pps_size = s->pps_size;
 
         do {
             uint32_t nal_size = 0;
@@ -364,7 +366,8 @@ static int h264_mp4toannexb_filter(AVBSFContext *ctx, AVPacket *opkt)
                     if (!s->sps_size) {
                         LOG_ONCE(ctx, AV_LOG_WARNING, "SPS not present in the stream, nor in AVCC, stream may be unreadable\n");
                     } else {
-                        count_or_copy(&out, &out_size, s->sps, s->sps_size, PS_OUT_OF_BAND, j);
+                        count_or_copy(&out, &out_size, s->sps, sps_size, PS_OUT_OF_BAND, j);
+                        sps_size = 0;
                         sps_seen = 1;
                     }
                 }
@@ -381,28 +384,35 @@ static int h264_mp4toannexb_filter(AVBSFContext *ctx, AVPacket *opkt)
             if (unit_type == H264_NAL_SEI && buf[1] == SEI_TYPE_BUFFERING_PERIOD &&
                 !sps_seen && !pps_seen) {
                 if (s->sps_size) {
-                    count_or_copy(&out, &out_size, s->sps, s->sps_size, PS_OUT_OF_BAND, j);
+                    count_or_copy(&out, &out_size, s->sps, sps_size, PS_OUT_OF_BAND, j);
+                    sps_size = 0;
                     sps_seen = 1;
                 }
                 if (s->pps_size) {
-                    count_or_copy(&out, &out_size, s->pps, s->pps_size, PS_OUT_OF_BAND, j);
+                    count_or_copy(&out, &out_size, s->pps, pps_size, PS_OUT_OF_BAND, j);
+                    pps_size = 0;
                     pps_seen = 1;
                 }
             }
 
             /* prepend only to the first type 5 NAL unit of an IDR picture, if no sps/pps are already present */
             if (new_idr && unit_type == H264_NAL_IDR_SLICE && !sps_seen && !pps_seen) {
-                if (s->sps_size)
-                    count_or_copy(&out, &out_size, s->sps, s->sps_size, PS_OUT_OF_BAND, j);
-                if (s->pps_size)
-                    count_or_copy(&out, &out_size, s->pps, s->pps_size, PS_OUT_OF_BAND, j);
+                if (s->sps_size) {
+                    count_or_copy(&out, &out_size, s->sps, sps_size, PS_OUT_OF_BAND, j);
+                    sps_size = 0;
+                }
+                if (s->pps_size) {
+                    count_or_copy(&out, &out_size, s->pps, pps_size, PS_OUT_OF_BAND, j);
+                    pps_size = 0;
+                }
                 new_idr = 0;
             /* if only SPS has been seen, also insert PPS */
             } else if (new_idr && unit_type == H264_NAL_IDR_SLICE && sps_seen && !pps_seen) {
                 if (!s->pps_size) {
                     LOG_ONCE(ctx, AV_LOG_WARNING, "PPS not present in the stream, nor in AVCC, stream may be unreadable\n");
                 } else {
-                    count_or_copy(&out, &out_size, s->pps, s->pps_size, PS_OUT_OF_BAND, j);
+                    count_or_copy(&out, &out_size, s->pps, pps_size, PS_OUT_OF_BAND, j);
+                    pps_size = 0;
                 }
             }
 
