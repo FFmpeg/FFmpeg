@@ -593,50 +593,6 @@ fail:
     return err;
 }
 
-static uint8_t *write_frame_header(AVCodecContext *avctx, ProresContext *ctx,
-                                   uint8_t **orig_buf, int flags,
-                                   enum AVColorPrimaries color_primaries,
-                                   enum AVColorTransferCharacteristic color_trc,
-                                   enum AVColorSpace colorspace)
-{
-    uint8_t *buf, *tmp;
-    uint8_t frame_flags;
-
-    // frame atom
-    *orig_buf += 4;                            // frame size
-    bytestream_put_be32  (orig_buf, FRAME_ID); // frame container ID
-    buf = *orig_buf;
-
-    // frame header
-    tmp = buf;
-    buf += 2;                                   // frame header size will be stored here
-    bytestream_put_be16  (&buf, ctx->chroma_factor != CFACTOR_Y422 || ctx->alpha_bits ? 1 : 0);
-    bytestream_put_buffer(&buf, (uint8_t*)ctx->vendor, 4);
-    bytestream_put_be16  (&buf, avctx->width);
-    bytestream_put_be16  (&buf, avctx->height);
-
-    frame_flags = ctx->chroma_factor << 6;
-    if (avctx->flags & AV_CODEC_FLAG_INTERLACED_DCT)
-        frame_flags |= (flags & AV_FRAME_FLAG_TOP_FIELD_FIRST) ? 0x04 : 0x08;
-    bytestream_put_byte  (&buf, frame_flags);
-
-    bytestream_put_byte  (&buf, 0);             // reserved
-    bytestream_put_byte  (&buf, ff_prores_color_primaries(color_primaries));
-    bytestream_put_byte  (&buf, ff_prores_color_trc(color_trc));
-    bytestream_put_byte  (&buf, ff_prores_colorspace(colorspace));
-    bytestream_put_byte  (&buf, ctx->alpha_bits >> 3);
-    bytestream_put_byte  (&buf, 0);             // reserved
-    if (ctx->quant_sel != QUANT_MAT_DEFAULT) {
-        bytestream_put_byte  (&buf, 0x03);      // matrix flags - both matrices are present
-        bytestream_put_buffer(&buf, ctx->quant_mat, 64);        // luma quantisation matrix
-        bytestream_put_buffer(&buf, ctx->quant_chroma_mat, 64); // chroma quantisation matrix
-    } else {
-        bytestream_put_byte  (&buf, 0x00);      // matrix flags - default matrices are used
-    }
-    bytestream_put_be16  (&tmp, buf - *orig_buf); // write back frame header size
-    return buf;
-}
-
 /* Return the assembled-frame buffer to its pool when the packet is freed. */
 static void prores_vk_packet_free(void *opaque, uint8_t *data)
 {
@@ -673,7 +629,7 @@ static int get_packet(AVCodecContext *avctx, FFVkExecContext *exec, AVPacket *pk
 
     /* Write frame atom */
     orig_buf = wrap_buf->mapped_mem;
-    buf = write_frame_header(avctx,  ctx, &orig_buf, pd->flags,
+    buf = ff_prores_kostya_write_frame_header(avctx,  ctx, &orig_buf, pd->flags,
                              pd->color_primaries, pd->color_trc,
                              pd->colorspace);
 
@@ -689,10 +645,7 @@ static int get_packet(AVCodecContext *avctx, FFVkExecContext *exec, AVPacket *pk
 
         /* Write picture header */
         picture_size_pos = buf + 1;
-        bytestream_put_byte(&buf, 0x40);          // picture header size (in bits)
-        buf += 4;                                 // picture data size will be stored here
-        bytestream_put_be16(&buf, ctx->slices_per_picture);
-        bytestream_put_byte(&buf, av_log2(ctx->mbs_per_slice) << 4); // slice width and height in MBs
+        buf = ff_prores_kostya_write_picture_header(ctx, buf);
 
         /* Write the seek table from the per-slice sizes; the payload itself
          * was already packed to match by the gather pass. */
@@ -884,7 +837,7 @@ static av_cold int encode_init(AVCodecContext *avctx)
     {
         uint8_t tmp[256];
         uint8_t *start = tmp;
-        uint8_t *end = write_frame_header(avctx, ctx, &start, 0, 0, 0, 0);
+        uint8_t *end = ff_prores_kostya_write_frame_header(avctx, ctx, &start, 0, 0, 0, 0);
         pv->payload_off = (end - tmp) + 8 + ctx->slices_per_picture * 2;
     }
 
