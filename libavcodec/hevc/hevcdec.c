@@ -3907,6 +3907,7 @@ static int decode_slice_data(HEVCContext *s, const HEVCLayerContext *l,
 
     if (s->avctx->active_thread_type == FF_THREAD_SLICE  &&
         s->sh.num_entry_point_offsets > 0                &&
+        s->sh.slice_ctb_addr_rs % pps->sps->ctb_width == 0 &&
         pps->num_tile_rows == 1 && pps->num_tile_columns == 1)
         return hls_slice_data_wpp(s, nal);
 
