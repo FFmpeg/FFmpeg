@@ -390,7 +390,7 @@ static int config_input(AVFilterLink *inlink)
         return AVERROR(ENOMEM);
 
     for (int i = 0; i < MAX_OVERSAMPLE; i++) {
-        get_lowpass(&s->lowpass[i], inlink->sample_rate / 2, inlink->sample_rate * (i + 1));
+        get_lowpass(&s->lowpass[i], inlink->sample_rate / 2, (double)inlink->sample_rate * (i + 1));
     }
 
     return 0;
