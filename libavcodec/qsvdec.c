@@ -1083,14 +1083,14 @@ static int qsv_process_data(AVCodecContext *avctx, QSVContext *q,
 
         param.IOPattern = q->iopattern;
 
+        ret = MFXVideoDECODE_QueryIOSurf(q->session, &param, &request);
+        if (ret < 0)
+            return ff_qsv_print_error(avctx, ret, "Error querying IO surface");
+
         q->orig_pix_fmt = avctx->pix_fmt = pix_fmt = ff_qsv_map_fourcc(param.mfx.FrameInfo.FourCC);
 
         avctx->coded_width  = param.mfx.FrameInfo.Width;
         avctx->coded_height = param.mfx.FrameInfo.Height;
-
-        ret = MFXVideoDECODE_QueryIOSurf(q->session, &param, &request);
-        if (ret < 0)
-            return ff_qsv_print_error(avctx, ret, "Error querying IO surface");
 
         q->suggest_pool_size = request.NumFrameSuggested;
 
