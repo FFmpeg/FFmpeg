@@ -83,7 +83,7 @@ static int write_nalu(LCEVCDecoderConfigurationRecord *lvcc, AVIOContext *pb,
         }
 
         switch (payload_type) {
-        case 0:
+        case LCEVC_PAYLOAD_TYPE_SEQUENCE_CONFIG:
             if (sc)
                 break;
 
@@ -94,7 +94,7 @@ static int write_nalu(LCEVCDecoderConfigurationRecord *lvcc, AVIOContext *pb,
             nalu_length += raw_block_size;
             sc = 1;
             break;
-        case 1: {
+        case LCEVC_PAYLOAD_TYPE_GLOBAL_CONFIG: {
             int resolution_type, bit_depth;
             int processed_planes_type_flag;
 
@@ -152,7 +152,7 @@ static int write_nalu(LCEVCDecoderConfigurationRecord *lvcc, AVIOContext *pb,
             gc = 1;
             break;
         }
-        case 5:
+        case LCEVC_PAYLOAD_TYPE_ADDITIONAL_INFO:
             avio_write(pb, raw_gbc.buffer, raw_block_size);
             nalu_length += raw_block_size;
             break;
