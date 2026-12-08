@@ -1242,78 +1242,111 @@ static av_always_inline int predictor_update_filter(APEPredictor64 *p,
     return p->filterA[filter];
 }
 
-static void predictor_decode_stereo_3950(APEContext *ctx, int count)
+static av_always_inline void predictor_stereo_3950_one(APEPredictor64 *p,
+                                                       int32_t *decoded0, int32_t *decoded1,
+                                                       int interim_mode)
+{
+    /* Predictor Y */
+    *decoded0 = predictor_update_filter(p, *decoded0, 0, YDELAYA, YDELAYB,
+                                        YADAPTCOEFFSA, YADAPTCOEFFSB,
+                                        interim_mode);
+    *decoded1 = predictor_update_filter(p, *decoded1, 1, XDELAYA, XDELAYB,
+                                        XADAPTCOEFFSA, XADAPTCOEFFSB,
+                                        interim_mode);
+}
+
+static av_always_inline void predictor_3950_next(APEPredictor64 *p)
+{
+    /* Combined */
+    p->buf++;
+
+    /* Have we filled the history buffer? */
+    if (p->buf == p->historybuffer + HISTORY_SIZE) {
+        memmove(p->historybuffer, p->buf,
+                PREDICTOR_SIZE * sizeof(*p->historybuffer));
+        p->buf = p->historybuffer;
+    }
+}
+
+/* the 24-bit range check of the decoder without the CRC check */
+static av_always_inline int ape_out_of_range(int32_t left, int32_t right)
+{
+    return FFMIN(FFNABS(left), FFNABS(right)) < -(1 << 23);
+}
+
+static av_always_inline void predictor_stereo_3950(APEContext *ctx, int count,
+                                                   int interim_mode)
+{
+    APEPredictor64 *p = &ctx->predictor64;
+
+    for (int i = 0; i < count; i++) {
+        predictor_stereo_3950_one(p, &ctx->decoded[0][i], &ctx->decoded[1][i],
+                                  interim_mode);
+        predictor_3950_next(p);
+    }
+}
+
+/* one pass of the range check, returns the block that left the range or count */
+static av_always_inline int predictor_stereo_3950_pass(APEPredictor64 *p,
+                                                      int32_t *decoded0, int32_t *decoded1,
+                                                      int count, int interim)
+{
+    for (int i = 0; i < count; i++) {
+        int32_t left;
+
+        predictor_stereo_3950_one(p, &decoded0[i], &decoded1[i], interim);
+        left = decoded1[i] - (unsigned)(decoded0[i] / 2);
+        if (ape_out_of_range(left, left + (unsigned)decoded0[i]))
+            return i;
+        predictor_3950_next(p);
+    }
+    return count;
+}
+
+/**
+ * Stereo decode as without the CRC check, which sets interim_mode to 1 when the
+ * 32-bit predictor leaves the 24-bit range and to 0 when the 64-bit one does.
+ */
+static void predictor_stereo_3950_range(APEContext *ctx, int count)
 {
     APEPredictor64 *p_default = &ctx->predictor64;
-    APEPredictor64 p_interim;
-    int lcount = count;
-    int num_passes = 1;
+    APEPredictor64 p_interim = *p_default;
 
-    /* keep the 64-bit rounding while the mode is undecided */
-    ape_apply_filters(ctx, ctx->decoded[0], ctx->decoded[1], count,
-                      ctx->interim_mode != 0);
-    if (ctx->interim_mode == -1) {
-        p_interim = *p_default;
-        p_interim.buf = p_interim.historybuffer + (p_default->buf - p_default->historybuffer);
-        num_passes ++;
-        memcpy(ctx->interim[0], ctx->decoded[0], sizeof(*ctx->interim[0])*count);
-        memcpy(ctx->interim[1], ctx->decoded[1], sizeof(*ctx->interim[1])*count);
+    p_interim.buf = p_interim.historybuffer + (p_default->buf - p_default->historybuffer);
+    memcpy(ctx->interim[0], ctx->decoded[0], count * sizeof(*ctx->interim[0]));
+    memcpy(ctx->interim[1], ctx->decoded[1], count * sizeof(*ctx->interim[1]));
+
+    if (predictor_stereo_3950_pass(p_default, ctx->decoded[0], ctx->decoded[1],
+                                   count, 0) < count) {
+        ctx->interim_mode = 1;
+        av_log(ctx->avctx, AV_LOG_VERBOSE, "Interim mode: %d\n", ctx->interim_mode);
+    }
+    if (predictor_stereo_3950_pass(&p_interim, ctx->interim[0], ctx->interim[1],
+                                   count, 1) < count) {
+        ctx->interim_mode = 0;
+        av_log(ctx->avctx, AV_LOG_VERBOSE, "Interim mode: %d\n", ctx->interim_mode);
     }
 
-    for (int pass = 0; pass < num_passes; pass++) {
-        int32_t *decoded0, *decoded1;
-        int interim_mode = ctx->interim_mode > 0 || pass;
-        APEPredictor64 *p;
-
-        if (pass) {
-            p        = &p_interim;
-            decoded0 = ctx->interim[0];
-            decoded1 = ctx->interim[1];
-        } else {
-            p        = p_default;
-            decoded0 = ctx->decoded[0];
-            decoded1 = ctx->decoded[1];
-        }
-
-        count = lcount;
-        while (count--) {
-            /* Predictor Y */
-            int32_t a0 = predictor_update_filter(p, *decoded0, 0, YDELAYA, YDELAYB,
-                                                YADAPTCOEFFSA, YADAPTCOEFFSB,
-                                                interim_mode);
-            int32_t a1 = predictor_update_filter(p, *decoded1, 1, XDELAYA, XDELAYB,
-                                                XADAPTCOEFFSA, XADAPTCOEFFSB,
-                                                interim_mode);
-            *decoded0++ = a0;
-            *decoded1++ = a1;
-            if (num_passes > 1) {
-                int32_t left  = a1 - (unsigned)(a0 / 2);
-                int32_t right = left + (unsigned)a0;
-
-                if (FFMIN(FFNABS(left), FFNABS(right)) < -(1<<23)) {
-                    ctx->interim_mode = !interim_mode;
-                    av_log(ctx->avctx, AV_LOG_VERBOSE, "Interim mode: %d\n", ctx->interim_mode);
-                    break;
-                }
-            }
-
-            /* Combined */
-            p->buf++;
-
-            /* Have we filled the history buffer? */
-            if (p->buf == p->historybuffer + HISTORY_SIZE) {
-                memmove(p->historybuffer, p->buf,
-                        PREDICTOR_SIZE * sizeof(*p->historybuffer));
-                p->buf = p->historybuffer;
-            }
-        }
-    }
-    if (num_passes > 1 && ctx->interim_mode > 0) {
-        memcpy(ctx->decoded[0], ctx->interim[0], sizeof(*ctx->interim[0])*lcount);
-        memcpy(ctx->decoded[1], ctx->interim[1], sizeof(*ctx->interim[1])*lcount);
+    if (ctx->interim_mode > 0) {
+        memcpy(ctx->decoded[0], ctx->interim[0], count * sizeof(*ctx->decoded[0]));
+        memcpy(ctx->decoded[1], ctx->interim[1], count * sizeof(*ctx->decoded[1]));
         *p_default = p_interim;
         p_default->buf = p_default->historybuffer + (p_interim.buf - p_interim.historybuffer);
     }
+}
+
+static void predictor_decode_stereo_3950(APEContext *ctx, int count)
+{
+    /* keep the 64-bit rounding while the mode is undecided */
+    ape_apply_filters(ctx, ctx->decoded[0], ctx->decoded[1], count,
+                      ctx->interim_mode != 0);
+
+    if (ctx->interim_mode < 0)
+        predictor_stereo_3950_range(ctx, count);
+    else if (ctx->interim_mode)
+        predictor_stereo_3950(ctx, count, 1);
+    else
+        predictor_stereo_3950(ctx, count, 0);
 }
 
 static void predictor_decode_mono_3950(APEContext *ctx, int count)
