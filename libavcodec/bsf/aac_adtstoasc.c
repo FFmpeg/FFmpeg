@@ -93,6 +93,8 @@ static int aac_adtstoasc_filter(AVBSFContext *bsfc, AVPacket *pkt)
             init_put_bits(&pb, pce_data, MAX_PCE_SIZE);
             pce_size = ff_copy_pce_data(&pb, &gb) / 8;
             flush_put_bits(&pb);
+            if (get_bits_left(&gb) < 0)
+                goto packet_too_small;
             pkt->size -= get_bits_count(&gb)/8;
             pkt->data += get_bits_count(&gb)/8;
         }
