@@ -642,7 +642,7 @@ static int FUNC(ols_timing_hrd_parameters) (CodedBitstreamContext *ctx,
                                         i, general));
         if (general->general_vcl_hrd_params_present_flag)
             CHECK(FUNC(sublayer_hrd_parameters) (ctx, rw,
-                                        &current->nal_sub_layer_hrd_parameters,
+                                        &current->vcl_sub_layer_hrd_parameters,
                                         i, general));
     }
     return 0;
