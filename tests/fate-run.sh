@@ -401,6 +401,86 @@ transcode(){
         run ffprobe${PROGSUF}${EXECSUF} -bitexact -threads $threads $ffprobe_opts $tencfile || return
 }
 
+# The MD5 of the Frames and their dimensions, without the other header lines
+# of framemd5. Every Frame is hashed (-fps_mode passthrough: no Frame dropped
+# or duplicated on its timestamp), ffmpeg exits with an error on a corrupt
+# Frame (-xerror), and its status is checked before the filtering: the status
+# of a pipe is the one of its last command on the shells without pipefail. No
+# Frame is a failure too, reported on stderr as the caller captures stdout.
+frames_md5(){
+    md5=$(framemd5 -xerror "$@" -fps_mode passthrough) || return
+    frames=$(printf '%s\n' "$md5" | grep '^[0-9]') || { echo "no Frame" >&2; return 1; }
+    printf '%s\n' "$md5" | grep '^#dimensions '
+    printf '%s\n' "$frames"
+}
+
+# Lossless round trips, checked by comparing the MD5 of the decoded Frames
+# with the ones of the source Frames; the test fails when they differ, and
+# needs no reference file (CMP = null). Without a hwaccel: software encoder,
+# software decoder. With a hwaccel: software encoder then hwaccel decoder,
+# then the hardware encoder (hw_enc_opt, when given) then software decoder.
+# The source and the software decoder take the output options dec_out (e.g.
+# a pixel format); the hwaccel decoder takes input options in hw_dec_in (e.g.
+# a hw output format, so that a fallback to the software decoder fails) and
+# output options in hw_dec_out (e.g. the download filters). On failure, the
+# MD5 of the source and of the decoding which differs are printed. A test
+# without any encoder to run fails.
+enc_dec_lossless(){
+    src_fmt=$1
+    srcfile=$2
+    enc_opt=$3
+    dec_out=$4
+    hw_enc_opt=$5
+    hw_dec_in=$6
+    hw_dec_out=$7
+    encfile="${outdir}/${test}.nut"
+    test $keep -ge 1 || cleanfiles="$cleanfiles $encfile"
+    if [ "$src_fmt" = "lavfi" ]; then
+        tsrcfile="$srcfile"
+    else
+        tsrcfile=$(target_path $srcfile)
+    fi
+    tencfile=$(target_path $encfile)
+    if [ -z "$enc_opt" ] && { [ "$hwaccel" = none ] || [ -z "$hw_enc_opt" ]; }; then
+        echo "no encoder to run"
+        return 1
+    fi
+    hw=$hwaccel
+    hwaccel=none
+    src_md5=$(frames_md5 -f $src_fmt -i $tsrcfile $dec_out) || return
+    echo "source:"
+    echo "$src_md5"
+    if [ -n "$enc_opt" ]; then
+        ffmpeg -f $src_fmt -i $tsrcfile $enc_opt -bitexact -f nut -y $tencfile || return
+        if [ "$hw" = none ]; then
+            dec_md5=$(frames_md5 -i $tencfile $dec_out) || return
+            what="software decoding"
+        else
+            hwaccel=$hw
+            dec_md5=$(frames_md5 $hw_dec_in -i $tencfile $hw_dec_out) || return
+            hwaccel=none
+            what="$hw decoding of the software encoding"
+        fi
+        if [ "$dec_md5" != "$src_md5" ]; then
+            echo "$what:"
+            echo "$dec_md5"
+            hwaccel=$hw
+            return 1
+        fi
+    fi
+    if [ "$hw" != none ] && [ -n "$hw_enc_opt" ]; then
+        ffmpeg -f $src_fmt -i $tsrcfile $hw_enc_opt -bitexact -f nut -y $tencfile || return
+        dec_md5=$(frames_md5 -i $tencfile $dec_out) || return
+        if [ "$dec_md5" != "$src_md5" ]; then
+            echo "software decoding of the hardware encoding:"
+            echo "$dec_md5"
+            hwaccel=$hw
+            return 1
+        fi
+    fi
+    hwaccel=$hw
+}
+
 dv_720p_sparse_audio(){
     full="${outdir}/${test}-full.dv"
     sparse="${outdir}/${test}-sparse.dv"
