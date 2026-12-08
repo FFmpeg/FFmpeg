@@ -54,6 +54,8 @@ fate-lossless-monkeysaudio-24bit-damaged-after-interim: REF = $(SRC_PATH)/tests/
 fate-lossless-monkeysaudio-24bit-damaged-mode-switch: CMD = printf "ffconcat version 1.0\nfile \047file:%s\047\nfile \047file:%s\047\n" "$(TARGET_SAMPLES)/lossless-audio/24bit-interim-stereo.ape" "$(TARGET_SAMPLES)/lossless-audio/sine-24bit-mac1326-c5000.ape" | md5pipe -bsf:a "noise=amount=765174*n" -protocol_whitelist file,pipe -f concat -safe 0 -i pipe: -f s32le -af aresample
 fate-lossless-monkeysaudio-24bit-damaged-mode-switch: REF = $(SRC_PATH)/tests/ref/fate/lossless-monkeysaudio-24bit-interim-concat
 
+fate-lossless-monkeysaudio-24bit-interim-mono-twice-max-samples-7: CMD = printf "ffconcat version 1.0\nfile \047file:%s\047\nfile \047file:%s\047\n" "$(TARGET_SAMPLES)/lossless-audio/24bit-interim-mono-fast.ape" "$(TARGET_SAMPLES)/lossless-audio/24bit-interim-mono-fast.ape" | md5pipe -xerror -err_detect crccheck+explode -max_samples 7 -protocol_whitelist file,pipe -f concat -safe 0 -i pipe: -f s32le -af aresample
+
 FATE_APE := $(if $(call CRC, APE, APE, ARESAMPLE_FILTER), $(FATE_APE))
 FATE_APE += $(if $(call FILTERDEMDECENCMUX, ARESAMPLE ATRIM, APE, APE, PCM_S16LE, PCM_S16LE), fate-lossless-monkeysaudio-399-max-samples)
 FATE_APE += $(if $(call FILTERDEMDECENCMUX, ARESAMPLE ATRIM, APE, APE, PCM_S32LE, PCM_S32LE), fate-lossless-monkeysaudio-legacy-max-samples)
@@ -66,7 +68,7 @@ FATE_APE += $(if $(call FILTERDEMDECENCMUX, ARESAMPLE, APE, APE, PCM_S32LE, PCM_
                                                                                    fate-lossless-monkeysaudio-24bit-interim-max-samples-7 \
                                                                                    fate-lossless-monkeysaudio-24bit-interim-max-samples-1000)
 FATE_APE += $(if $(call FILTERDEMDECENCMUX, ARESAMPLE, APE, APE, PCM_S32LE, PCM_S32LE, NOISE_BSF), fate-lossless-monkeysaudio-24bit-damaged fate-lossless-monkeysaudio-24bit-interim-damaged-crc)
-FATE_APE += $(if $(call FILTERDEMDECENCMUX, ARESAMPLE, APE CONCAT, APE, PCM_S32LE, PCM_S32LE, MD5_PROTOCOL PIPE_PROTOCOL), fate-lossless-monkeysaudio-24bit-interim-concat)
+FATE_APE += $(if $(call FILTERDEMDECENCMUX, ARESAMPLE, APE CONCAT, APE, PCM_S32LE, PCM_S32LE, MD5_PROTOCOL PIPE_PROTOCOL), fate-lossless-monkeysaudio-24bit-interim-concat fate-lossless-monkeysaudio-24bit-interim-mono-twice-max-samples-7)
 FATE_APE += $(if $(call FILTERDEMDECENCMUX, ARESAMPLE, APE CONCAT, APE, PCM_S32LE, PCM_S32LE, MD5_PROTOCOL PIPE_PROTOCOL NOISE_BSF), fate-lossless-monkeysaudio-24bit-damaged-after-interim fate-lossless-monkeysaudio-24bit-damaged-mode-switch)
 FATE_SAMPLES_FFMPEG += $(FATE_APE)
 fate-lossless-monkeysaudio: $(FATE_APE)
