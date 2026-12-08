@@ -780,6 +780,7 @@ SKIPHEADERS-$(CONFIG_FFRTMPCRYPT_PROTOCOL) += rtmpdh.h
 SKIPHEADERS-$(CONFIG_NETWORK)            += ip.h network.h rtsp.h
 
 TESTPROGS = codecstring                                                 \
+            demux_flush                                                 \
             demux_probe                                                 \
             id3v2                                                       \
             mkdir                                                       \

@@ -1,0 +1,22 @@
+flush without FF_INFMT_FLAG_READ_FLUSH: 0
+seekable: 64 packets
+seek to 0 after 5 packets, flush: 64 packets from packet 0 of the file, ok
+seek to 174420 after 5 packets, flush: 19 packets from packet 35 of the file, ok
+seekable: 64 packets
+flush after 0 packets: 64 packets from packet 0 of the file, ok
+flush after 5 packets: 59 packets from packet 5 of the file, ok
+seek directly to a later syncpoint: 64 packets
+seek to 174835 after 5 packets, flush: 30 packets from packet 34 of the file, ok
+seekable: 64 packets
+seek to 379 after 5 packets, flush: pause at 383, packets before first EAGAIN: 0, 64 packets from packet 0 of the file, ok
+rewind before pause: 64 packets
+seek to 0 after 5 packets, flush: pause at 383, packets before first EAGAIN: 0, 64 packets from packet 0 of the file, ok
+timestamp seek before byte seek: 64 packets
+seek to 146258 after 30 packets, flush: 33 packets from packet 31 of the file, ok
+leading non-key packets: 63 packets
+seek to 304 after 5 packets, flush: 63 packets from packet 0 of the file, ok
+seek to 0 after 5 packets, flush: 63 packets from packet 0 of the file, ok
+audio seek to 0 after 5 packets, flush (first video key: 1): 52 packets from packet 0 of the file, ok
+no syncpoints, not seekable: 64 packets
+flush after 0 packets: 64 packets from packet 0 of the file, ok
+flush after 5 packets: 59 packets from packet 5 of the file, ok

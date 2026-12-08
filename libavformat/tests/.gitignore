@@ -1,4 +1,5 @@
 /auenc
+/demux_flush
 /demux_probe
 /id3v2
 /id3v2enc

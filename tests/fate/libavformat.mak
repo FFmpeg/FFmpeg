@@ -2,6 +2,15 @@ FATE_LIBAVFORMAT += fate-codecstring
 fate-codecstring: libavformat/tests/codecstring$(EXESUF)
 fate-codecstring: CMD = run libavformat/tests/codecstring$(EXESUF)
 
+# avformat_flush() on the files written by fate-lavf-ogg and fate-lavf-nut
+FATE_DEMUX_FLUSH := $(filter fate-lavf-nut, $(FATE_LAVF_CONTAINER)) \
+                    $(if $(call ALLYES,FLAC_PARSER),$(filter fate-lavf-ogg,$(FATE_LAVF_AUDIO)))
+FATE_DEMUX_FLUSH := $(FATE_DEMUX_FLUSH:fate-lavf-%=fate-demux-flush-%)
+$(FATE_DEMUX_FLUSH): fate-demux-flush-%: fate-lavf-% libavformat/tests/demux_flush$(EXESUF)
+$(FATE_DEMUX_FLUSH): CMD = run libavformat/tests/demux_flush$(EXESUF) $(TARGET_PATH)/tests/data/lavf/lavf.$(@:fate-demux-flush-%=%) $(@:fate-demux-flush-%=%)
+$(FATE_DEMUX_FLUSH:fate-demux-flush-%=fate-lavf-%): KEEP_FILES ?= 1
+FATE_LIBAVFORMAT-$(CONFIG_FFMPEG) += $(FATE_DEMUX_FLUSH)
+
 FATE_LIBAVFORMAT += fate-demux-probe
 fate-demux-probe: libavformat/tests/demux_probe$(EXESUF)
 fate-demux-probe: CMD = run libavformat/tests/demux_probe$(EXESUF)
