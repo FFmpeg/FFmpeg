@@ -1,0 +1,11 @@
+cedc19884bcd96bc8a81f1b39d8e49b9 *tests/data/fate/prores-aw-trc-smpte428.mov
+101914 tests/data/fate/prores-aw-trc-smpte428.mov
+#tb 0: 1/12800
+#media_type 0: video
+#codec_id 0: prores
+#dimensions 0: 352x288
+#sar 0: 0/1
+0,          0,          0,      512,   101203, 0xfa0ed403
+color_space=bt709
+color_primaries=smpte432
+color_transfer=smpte428

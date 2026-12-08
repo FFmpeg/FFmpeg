@@ -1,0 +1,11 @@
+c64bf746c0ffd94c330dd52b90121dde *tests/data/fate/prores-aw-gama.mov
+101926 tests/data/fate/prores-aw-gama.mov
+#tb 0: 1/12800
+#media_type 0: video
+#codec_id 0: prores
+#dimensions 0: 352x288
+#sar 0: 0/1
+0,          0,          0,      512,   101203, 0xd393d3e9
+color_space=bt709
+color_primaries=bt709
+color_transfer=bt470bg

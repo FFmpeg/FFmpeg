@@ -1,0 +1,11 @@
+d4798a68f0578130c140be73e7b50ea3 *tests/data/fate/prores-ks-trc-smpte240m.mov
+77871 tests/data/fate/prores-ks-trc-smpte240m.mov
+#tb 0: 1/12800
+#media_type 0: video
+#codec_id 0: prores
+#dimensions 0: 352x288
+#sar 0: 0/1
+0,          0,          0,      512,    77160, 0x2508a418
+color_space=bt709
+color_primaries=smpte432
+color_transfer=smpte240m

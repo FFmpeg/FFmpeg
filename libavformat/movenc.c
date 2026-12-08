@@ -50,6 +50,7 @@
 
 #include "libavcodec/internal.h"
 #include "libavcodec/opus/tab.h"
+#include "libavcodec/proresdata.h"
 #include "libavcodec/put_bits.h"
 #include "libavcodec/vc1_common.h"
 #include "libavcodec/raw.h"
@@ -2810,44 +2811,6 @@ static int mov_write_gama_tag(AVFormatContext *s, AVIOContext *pb, MOVTrack *tra
     return 0;
 }
 
-/* Write values that are not ISO/IEC 23091-2 code points as unspecified.
- * For nclc, also convert the code points QuickTime reserves or deprecates. */
-static enum AVColorPrimaries mov_colr_primaries(enum AVColorPrimaries pri, int nclc)
-{
-    if (nclc && pri == AVCOL_PRI_SMPTE240M)
-        return AVCOL_PRI_SMPTE170M;
-    if (pri >= AVCOL_PRI_EXT_BASE || pri == AVCOL_PRI_RESERVED0 ||
-        pri == AVCOL_PRI_RESERVED || !av_color_primaries_name(pri))
-        return AVCOL_PRI_UNSPECIFIED;
-    return pri;
-}
-
-static enum AVColorTransferCharacteristic mov_colr_trc(enum AVColorTransferCharacteristic trc,
-                                                       int nclc)
-{
-    if (nclc && (trc == AVCOL_TRC_SMPTE170M || trc == AVCOL_TRC_BT2020_10 ||
-                 trc == AVCOL_TRC_BT2020_12))
-        return AVCOL_TRC_BT709;
-    // nclc signals these as unspecified, with the gamma in a gama atom
-    if (nclc && (trc == AVCOL_TRC_GAMMA22 || trc == AVCOL_TRC_GAMMA28))
-        return AVCOL_TRC_UNSPECIFIED;
-    if (trc >= AVCOL_TRC_EXT_BASE || trc == AVCOL_TRC_RESERVED0 ||
-        trc == AVCOL_TRC_RESERVED || !av_color_transfer_name(trc))
-        return AVCOL_TRC_UNSPECIFIED;
-    return trc;
-}
-
-static enum AVColorSpace mov_colr_matrix(enum AVColorSpace matrix, int nclc)
-{
-    if (nclc && matrix == AVCOL_SPC_BT470BG)
-        return AVCOL_SPC_SMPTE170M;
-    // nclc reserves 0, so it cannot signal RGB
-    if ((nclc && matrix == AVCOL_SPC_RGB) ||
-        matrix == AVCOL_SPC_RESERVED || !av_color_space_name(matrix))
-        return AVCOL_SPC_UNSPECIFIED;
-    return matrix;
-}
-
 static const char *color_name(const char *name)
 {
     return name ? name : "reserved";
@@ -2902,9 +2865,14 @@ static int mov_write_colr_tag(AVFormatContext *s, AVIOContext *pb,
     if (track->mode == MODE_MOV || track->mode == MODE_MP4) {
         int nclc = track->mode == MODE_MOV;
 
-        primaries = mov_colr_primaries(track->par->color_primaries, nclc);
-        trc       = mov_colr_trc(track->par->color_trc, nclc);
-        matrix    = mov_colr_matrix(track->par->color_space, nclc);
+        if (nclc) {
+            ff_mov_csp_translate(&primaries, &trc, &matrix, 0);
+        } else {
+            primaries = ff_csp_color_code(primaries, 0);
+            trc       = ff_csp_color_code(trc, 0);
+            /* Matrix 0 signals RGB in nclx; nclc reserves it. */
+            matrix    = ff_csp_color_code(matrix, 1);
+        }
 
         if (!track->colr_warned) {
             const char *type = nclc ? "nclc" : "nclx";

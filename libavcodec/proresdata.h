@@ -37,12 +37,34 @@ extern const uint8_t ff_prores_level_to_cb[10];
 
 #define FIRST_DC_CB 0xB8 // rice_order = 5, exp_golomb_order = 6, switch_bits = 0
 
-/**
- * Map color properties to the codes a frame header can carry (SMPTE RDD 36),
- * substituting an equivalent code or unspecified for the others.
- */
-int ff_prores_color_primaries(enum AVColorPrimaries color_primaries);
-int ff_prores_color_trc(enum AVColorTransferCharacteristic color_trc);
-int ff_prores_colorspace(enum AVColorSpace colorspace);
+/* Keep unfamiliar byte-sized codes for forward compatibility. */
+static inline int ff_csp_color_code(unsigned code, int allow_zero)
+{
+    return code < 256 && (code || allow_zero) ?
+           code : AVCOL_PRI_UNSPECIFIED;
+}
+
+static inline void ff_mov_csp_translate(enum AVColorPrimaries *primaries,
+                                       enum AVColorTransferCharacteristic *trc,
+                                       enum AVColorSpace *matrix, int allow_zero)
+{
+    if (ff_csp_color_code(*primaries, allow_zero) == AVCOL_PRI_UNSPECIFIED)
+        *primaries = AVCOL_PRI_UNSPECIFIED;
+    if (ff_csp_color_code(*trc, allow_zero) == AVCOL_TRC_UNSPECIFIED)
+        *trc = AVCOL_TRC_UNSPECIFIED;
+    if (ff_csp_color_code(*matrix, allow_zero) == AVCOL_SPC_UNSPECIFIED)
+        *matrix = AVCOL_SPC_UNSPECIFIED;
+
+    if (*primaries == AVCOL_PRI_SMPTE240M)
+        *primaries = AVCOL_PRI_SMPTE170M;
+    if (*trc == AVCOL_TRC_SMPTE170M || *trc == AVCOL_TRC_BT2020_10 ||
+        *trc == AVCOL_TRC_BT2020_12)
+        *trc = AVCOL_TRC_BT709;
+    /* MOV carries these curves in gama, with an unspecified legacy transfer. */
+    if (*trc == AVCOL_TRC_GAMMA22 || *trc == AVCOL_TRC_GAMMA28)
+        *trc = AVCOL_TRC_UNSPECIFIED;
+    if (*matrix == AVCOL_SPC_BT470BG)
+        *matrix = AVCOL_SPC_SMPTE170M;
+}
 
 #endif /* AVCODEC_PRORESDATA_H */

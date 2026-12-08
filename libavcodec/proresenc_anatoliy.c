@@ -694,6 +694,9 @@ static int prores_encode_frame(AVCodecContext *avctx, AVPacket *pkt,
                                const AVFrame *pict, int *got_packet)
 {
     ProresContext *ctx = avctx->priv_data;
+    enum AVColorPrimaries color_primaries = pict->color_primaries;
+    enum AVColorTransferCharacteristic color_trc = pict->color_trc;
+    enum AVColorSpace colorspace = pict->colorspace;
     int header_size = 148;
     uint8_t *buf;
     int compress_frame_size, pic_size, ret, is_top_field_first = 0;
@@ -733,9 +736,10 @@ static int prores_encode_frame(AVCodecContext *avctx, AVPacket *pkt,
     }
     *buf++ = frame_flags;
     *buf++ = 0; /* reserved */
-    *buf++ = ff_prores_color_primaries(pict->color_primaries);
-    *buf++ = ff_prores_color_trc(pict->color_trc);
-    *buf++ = ff_prores_colorspace(pict->colorspace);
+    ff_mov_csp_translate(&color_primaries, &color_trc, &colorspace, 1);
+    *buf++ = color_primaries;
+    *buf++ = color_trc;
+    *buf++ = colorspace;
     *buf++ = ctx->need_alpha ? 0x2 /* 16-bit alpha */ : 0;
     *buf++ = 0; /* reserved */
     *buf++ = 3; /* luma and chroma matrix present */

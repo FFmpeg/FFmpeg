@@ -1,0 +1,11 @@
+7b781461c595e9d5a02a0179d8667804 *tests/data/fate/prores-ks-trc-linear.mov
+77871 tests/data/fate/prores-ks-trc-linear.mov
+#tb 0: 1/12800
+#media_type 0: video
+#codec_id 0: prores
+#dimensions 0: 352x288
+#sar 0: 0/1
+0,          0,          0,      512,    77160, 0x5268a419
+color_space=bt709
+color_primaries=smpte432
+color_transfer=linear

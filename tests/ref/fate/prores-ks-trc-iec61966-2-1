@@ -1,0 +1,11 @@
+28aab71199e8b5220ec834294c97ac9f *tests/data/fate/prores-ks-trc-iec61966-2-1.mov
+77871 tests/data/fate/prores-ks-trc-iec61966-2-1.mov
+#tb 0: 1/12800
+#media_type 0: video
+#codec_id 0: prores
+#dimensions 0: 352x288
+#sar 0: 0/1
+0,          0,          0,      512,    77160, 0x3557a41e
+color_space=bt709
+color_primaries=smpte432
+color_transfer=iec61966-2-1
