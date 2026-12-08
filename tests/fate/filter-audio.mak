@@ -457,6 +457,15 @@ FATE_AFILTER-$(call ALLYES, LAVFI_INDEV SINE_FILTER ARESAMPLE_FILTER ASPLIT_FILT
 fate-filter-headphone-mono-hrir: CMD = framecrc -auto_conversion_filters -filter_complex "aevalsrc=0|eq(n\,0):d=0.02[in];aevalsrc=0|0:d=0.01[l];aevalsrc=0.5:d=0.01[r];[in][l][r]headphone=FL|FR:type=time"
 FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC ARESAMPLE HEADPHONE) += fate-filter-headphone-mono-hrir
 
+# Drive only the shorter HRIR: its first tap must be immediate and the
+# later tap from the preceding, longer HRIR must not contribute.
+FATE_FILTER_HEADPHONE_UNEQUAL = fate-filter-headphone-unequal-time fate-filter-headphone-unequal-freq
+fate-filter-headphone-unequal-time: TYPE = time
+fate-filter-headphone-unequal-freq: TYPE = freq
+fate-filter-headphone-unequal-freq: REF = $(SRC_PATH)/tests/ref/fate/filter-headphone-unequal-time
+$(FATE_FILTER_HEADPHONE_UNEQUAL): CMD = framecrc -auto_conversion_filters -filter_complex "aevalsrc=0|eq(n\,0):d=0.02[in];aevalsrc=eq(n\,300)/4|0:d=0.01[fl];aevalsrc=0|eq(n\,0)/2:d=0.001[fr];[in][fl][fr]headphone=FL|FR:gain=6:type=$(TYPE)"
+FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC ARESAMPLE HEADPHONE) += $(FATE_FILTER_HEADPHONE_UNEQUAL)
+
 fate-filter-crazychannels: tests/data/filtergraphs/crazychannels
 fate-filter-crazychannels: CMD = framecrc -auto_conversion_filters -/filter_complex $(TARGET_PATH)/tests/data/filtergraphs/crazychannels
 FATE_AFILTER-$(call FILTERFRAMECRC, ARESAMPLE SINE JOIN ATRIM CHANNELMAP CHANNELSPLIT, FILE_PROTOCOL) += fate-filter-crazychannels
