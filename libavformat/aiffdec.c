@@ -347,7 +347,7 @@ static int aiff_read_header(AVFormatContext *s)
             }
             break;
         case MKTAG('C','H','A','N'):
-            if ((ret = ff_mov_read_chan(s, pb, st, size)) < 0)
+            if ((ret = ff_mov_read_chan(s, pb, &st->codecpar->ch_layout, size, 0)) < 0)
                 return ret;
             break;
         case MKTAG('A','P','C','M'): /* XA ADPCM compressed sound chunk */

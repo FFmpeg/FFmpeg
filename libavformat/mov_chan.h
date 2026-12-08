@@ -156,12 +156,13 @@ int ff_mov_get_channel_layout_tag(const AVCodecParameters *par,
  *
  * @param s     AVFormatContext
  * @param pb    AVIOContext
- * @param st    The stream to set codec values for
+ * @param ch_layout The channel layout to update
  * @param size  Remaining size in the 'chan' tag
+ * @param max_descriptions Maximum complete description count, or 0 for legacy capping
  * @return      0 if ok, or negative AVERROR code on failure
  */
-int ff_mov_read_chan(AVFormatContext *s, AVIOContext *pb, AVStream *st,
-                     int64_t size);
+int ff_mov_read_chan(AVFormatContext *s, AVIOContext *pb, AVChannelLayout *ch_layout,
+                     int64_t size, unsigned max_descriptions);
 
 /**
  * Get ISO/IEC 23001-8 ChannelConfiguration from AVChannelLayout.

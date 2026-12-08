@@ -1443,7 +1443,22 @@ static int mov_read_chan(MOVContext *c, AVIOContext *pb, MOVAtom atom)
     /* skip version and flags */
     avio_skip(pb, 4);
 
-    ff_mov_read_chan(c->fc, pb, st, atom.size - 4);
+    if (st->codecpar->codec_id == AV_CODEC_ID_ALAC) {
+        AVChannelLayout layout = { 0 };
+        int ret;
+
+        /* The sample-entry channel count may be a placeholder. */
+        ret = ff_mov_read_chan(c->fc, pb, &layout, atom.size - 4, UINT8_MAX);
+        if (ret >= 0 && layout.order != AV_CHANNEL_ORDER_UNSPEC) {
+            av_channel_layout_uninit(&st->codecpar->ch_layout);
+            st->codecpar->ch_layout = layout;
+        } else {
+            av_channel_layout_uninit(&layout);
+        }
+        return 0;
+    }
+
+    ff_mov_read_chan(c->fc, pb, &st->codecpar->ch_layout, atom.size - 4, 0);
 
     return 0;
 }
@@ -3210,7 +3225,7 @@ static int mov_parse_stsd_audio(MOVContext *c, AVIOContext *pb,
 
     channel_count = avio_rb16(pb);
 
-    st->codecpar->ch_layout.order = AV_CHANNEL_ORDER_UNSPEC;
+    av_channel_layout_uninit(&st->codecpar->ch_layout);
     st->codecpar->ch_layout.nb_channels = channel_count;
     st->codecpar->bits_per_coded_sample = avio_rb16(pb); /* sample size */
     av_log(c->fc, AV_LOG_TRACE, "audio channels %d\n", channel_count);
@@ -3626,6 +3641,21 @@ static int mov_uncv_set_pix_fmt(AVFormatContext *fc, AVStream *st,
     return 0;
 }
 
+static void mov_finalize_stsd_alac(AVStream *st)
+{
+    AVCodecParameters *par = st->codecpar;
+
+    if (par->extradata_size >= 36) {
+        int channels = par->extradata[21];
+
+        if (channels && par->ch_layout.nb_channels != channels) {
+            av_channel_layout_uninit(&par->ch_layout);
+            par->ch_layout.nb_channels = channels;
+        }
+        par->sample_rate = AV_RB32(par->extradata + 32);
+    }
+}
+
 static int mov_finalize_stsd_codec(MOVContext *c, AVIOContext *pb,
                                    AVStream *st, MOVStreamContext *sc)
 {
@@ -3697,15 +3727,7 @@ static int mov_finalize_stsd_codec(MOVContext *c, AVIOContext *pb,
         st->codecpar->block_align = sc->bytes_per_frame;
         break;
     case AV_CODEC_ID_ALAC:
-        if (st->codecpar->extradata_size == 36) {
-            int channel_count = AV_RB8(st->codecpar->extradata + 21);
-            if (st->codecpar->ch_layout.nb_channels != channel_count) {
-                av_channel_layout_uninit(&st->codecpar->ch_layout);
-                st->codecpar->ch_layout.order = AV_CHANNEL_ORDER_UNSPEC;
-                st->codecpar->ch_layout.nb_channels = channel_count;
-            }
-            st->codecpar->sample_rate = AV_RB32(st->codecpar->extradata + 32);
-        }
+        mov_finalize_stsd_alac(st);
         break;
     case AV_CODEC_ID_AC3:
     case AV_CODEC_ID_EAC3:
@@ -3785,6 +3807,10 @@ static int mov_finalize_stsd_entry(MOVContext *c, AVStream *st)
              st->codecpar->codec_tag == MKTAG('d', 'v', 'h', '3')))
             st->codecpar->field_order = AV_FIELD_PROGRESSIVE;
         break;
+    case AV_CODEC_ID_ALAC:
+        /* RTP also calls the shared entry parser without the track finalizer. */
+        mov_finalize_stsd_alac(st);
+        break;
     default:
         break;
     }
@@ -3798,6 +3824,8 @@ int ff_mov_read_stsd_entries(MOVContext *c, AVIOContext *pb, int entries)
     MOVStreamContext *sc;
     int pseudo_stream_id;
     int gama_trc = -1;
+    uint64_t alac_mask = 0;
+    int alac_layout_mismatch = 0;
 
     av_assert0 (c->fc->nb_streams >= 1);
     st = c->fc->streams[c->fc->nb_streams-1];
@@ -3888,6 +3916,16 @@ int ff_mov_read_stsd_entries(MOVContext *c, AVIOContext *pb, int entries)
         if (ret < 0)
             return ret;
 
+        /* Retain speakers only when the ALAC descriptions agree. */
+        if (entries > 1 && st->codecpar->codec_id == AV_CODEC_ID_ALAC) {
+            uint64_t mask = av_channel_layout_subset(&st->codecpar->ch_layout, UINT64_MAX);
+
+            if (!pseudo_stream_id)
+                alac_mask = mask;
+            else if (mask != alac_mask)
+                alac_layout_mismatch = 1;
+        }
+
         if (sc->stsd_data && st->codecpar->extradata) {
             MOVSampleDescription *desc = &sc->stsd_data[pseudo_stream_id];
 
@@ -3897,6 +3935,13 @@ int ff_mov_read_stsd_entries(MOVContext *c, AVIOContext *pb, int entries)
             st->codecpar->extradata_size = 0;
         }
         sc->stsd_count++;
+    }
+
+    if (st->codecpar->codec_id == AV_CODEC_ID_ALAC && alac_layout_mismatch) {
+        int channels = st->codecpar->ch_layout.nb_channels;
+
+        av_channel_layout_uninit(&st->codecpar->ch_layout);
+        st->codecpar->ch_layout.nb_channels = channels;
     }
 
     // Only when every sample description has the same gamma,
@@ -13641,6 +13686,8 @@ static int mov_read_header(AVFormatContext *s)
                 if (err < 0)
                     return err;
                 memcpy(st->codecpar->extradata, desc->extradata, desc->extradata_size);
+                if (st->codecpar->codec_id == AV_CODEC_ID_ALAC)
+                    mov_finalize_stsd_alac(st);
             } else if (index) {
                 av_freep(&st->codecpar->extradata);
                 st->codecpar->extradata_size = 0;
