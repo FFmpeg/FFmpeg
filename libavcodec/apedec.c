@@ -79,6 +79,17 @@ enum APECompressionLevel {
 
 #define APE_FILTER_LEVELS 3
 
+/** Largest frame of the reference encoder, longer ones are only probed at c5000 */
+#define APE_MAX_PROBE_BLOCKS        (73728 * 16)
+/** Longest c5000 frame the reference decoder accepts */
+#define APE_MAX_PROBE_BLOCKS_INSANE 10000000
+/** Longest rest of a frame kept in frame_buf */
+#define APE_MAX_BUFFERED_BLOCKS     (73728 * 16)
+/** 64-bit filter rounding with the 32-bit predictor */
+#define APE_INTERIM_MIXED           2
+/** decode as without the CRC check, see predictor_stereo_3950_range() */
+#define APE_INTERIM_RANGE           3
+
 /** Filter orders depending on compression level */
 static const uint16_t ape_filter_orders[5][APE_FILTER_LEVELS] = {
     {  0,   0,    0 },
@@ -172,10 +183,10 @@ typedef struct APEContext {
 
     int32_t *decoded_buffer;
     int decoded_size;
+    int32_t *range_buffer;
+    int range_size;
+    int32_t *range_tmp[MAX_CHANNELS];        ///< 64-bit predictor output of the range check
     int32_t *decoded[MAX_CHANNELS];          ///< decoded data for each channel
-    int32_t *interim_buffer;
-    int interim_size;
-    int32_t *interim[MAX_CHANNELS];          ///< decoded data for each channel
     int blocks_per_loop;                     ///< maximum number of samples to decode for each call
 
     int16_t* filterbuf[APE_FILTER_LEVELS];   ///< filter memory
@@ -192,7 +203,19 @@ typedef struct APEContext {
     const uint8_t *ptr;                      ///< current position in frame data
 
     int error;
-    int interim_mode;
+    int interim_mode;                        ///< mode of the last CRC match: -1 none, 0 32-bit, 1 64-bit rounding
+    int cur_interim;                         ///< mode of this frame, -1 while undecided, or APE_INTERIM_RANGE
+    int range_mode;                          ///< mode the range check settled on, -1 while it has not
+    int range_start;                         ///< range_mode at the start of the frame
+    int call_mode;                           ///< arithmetic of the last call, -1 if it matches no mode
+    int diverged;                            ///< the two roundings differed in this call (1 filter, 2 predictor)
+    const uint8_t *frame_start;              ///< frame data after the block count and offset
+    uint32_t frame_blocks;                   ///< blocks in the current frame
+    uint32_t frame_pos;                      ///< blocks of this frame already decoded
+    int32_t *frame_buf[MAX_CHANNELS];        ///< rest of the frame after a CRC match
+    uint32_t frame_buf_blocks[MAX_CHANNELS]; ///< allocated size of frame_buf
+    uint32_t buf_start;                      ///< first block in frame_buf
+    int buffered;                            ///< the rest of the frame is in frame_buf
 
     void (*entropy_decode_mono)(struct APEContext *ctx, int blockstodecode);
     void (*entropy_decode_stereo)(struct APEContext *ctx, int blockstodecode);
@@ -201,7 +224,7 @@ typedef struct APEContext {
 } APEContext;
 
 static void ape_apply_filters(APEContext *ctx, int32_t *decoded0,
-                              int32_t *decoded1, int count, int interim);
+                              int32_t *decoded1, int count, int interim, int detect);
 
 static void entropy_decode_mono_0000(APEContext *ctx, int blockstodecode);
 static void entropy_decode_stereo_0000(APEContext *ctx, int blockstodecode);
@@ -229,7 +252,9 @@ static av_cold int ape_decode_close(AVCodecContext *avctx)
         av_freep(&s->filterbuf[i]);
 
     av_freep(&s->decoded_buffer);
-    av_freep(&s->interim_buffer);
+    av_freep(&s->range_buffer);
+    av_freep(&s->frame_buf[0]);
+    av_freep(&s->frame_buf[1]);
     av_freep(&s->data);
     s->decoded_size = s->data_size = 0;
 
@@ -264,6 +289,7 @@ static av_cold int ape_decode_init(AVCodecContext *avctx)
     case 24:
         avctx->sample_fmt = AV_SAMPLE_FMT_S32P;
         s->interim_mode = -1;
+        s->range_mode   = -1;
         break;
     default:
         avpriv_request_sample(avctx,
@@ -1143,7 +1169,7 @@ static void predictor_decode_stereo_3930(APEContext *ctx, int count)
     int32_t *decoded0 = ctx->decoded[0];
     int32_t *decoded1 = ctx->decoded[1];
 
-    ape_apply_filters(ctx, ctx->decoded[0], ctx->decoded[1], count, 0);
+    ape_apply_filters(ctx, ctx->decoded[0], ctx->decoded[1], count, 0, 0);
 
     while (count--) {
         /* Predictor Y */
@@ -1170,7 +1196,7 @@ static void predictor_decode_mono_3930(APEContext *ctx, int count)
     APEPredictor *p = &ctx->predictor;
     int32_t *decoded0 = ctx->decoded[0];
 
-    ape_apply_filters(ctx, ctx->decoded[0], NULL, count, 0);
+    ape_apply_filters(ctx, ctx->decoded[0], NULL, count, 0, 0);
 
     while (count--) {
         *decoded0 = predictor_update_3930(p, *decoded0, 0, YDELAYA);
@@ -1191,7 +1217,8 @@ static av_always_inline int predictor_update_filter(APEPredictor64 *p,
                                                     const int decoded, const int filter,
                                                     const int delayA,  const int delayB,
                                                     const int adaptA,  const int adaptB,
-                                                    int interim_mode)
+                                                    int interim_mode, int detect,
+                                                    int *diverged)
 {
     int64_t predictionA, predictionB;
     int32_t sign;
@@ -1220,11 +1247,20 @@ static av_always_inline int predictor_update_filter(APEPredictor64 *p,
                   p->buf[delayB - 4] * p->coeffsB[filter][4];
 
     if (interim_mode < 1) {
+        int64_t interim = 0;
+
+        if (detect)
+            interim = decoded + ((int64_t)((uint64_t)predictionA + (predictionB >> 1)) >> 10);
         predictionA = (int32_t)predictionA;
         predictionB = (int32_t)predictionB;
         p->lastA[filter] = (int32_t)(decoded + (unsigned)((int32_t)(predictionA + (predictionB >> 1)) >> 10));
+        if (detect)
+            *diverged |= p->lastA[filter] != interim;
     } else {
         p->lastA[filter] = decoded + ((int64_t)((uint64_t)predictionA + (predictionB >> 1)) >> 10);
+        if (detect)
+            *diverged |= p->lastA[filter] !=
+                         (int32_t)(decoded + (unsigned)((int32_t)((int32_t)predictionA + ((int64_t)(int32_t)predictionB >> 1)) >> 10));
     }
     p->filterA[filter] = p->lastA[filter] + ((int64_t)(p->filterA[filter] * 31ULL) >> 5);
 
@@ -1244,15 +1280,16 @@ static av_always_inline int predictor_update_filter(APEPredictor64 *p,
 
 static av_always_inline void predictor_stereo_3950_one(APEPredictor64 *p,
                                                        int32_t *decoded0, int32_t *decoded1,
-                                                       int interim_mode)
+                                                       int interim_mode, int detect,
+                                                       int *diverged)
 {
     /* Predictor Y */
     *decoded0 = predictor_update_filter(p, *decoded0, 0, YDELAYA, YDELAYB,
                                         YADAPTCOEFFSA, YADAPTCOEFFSB,
-                                        interim_mode);
+                                        interim_mode, detect, diverged);
     *decoded1 = predictor_update_filter(p, *decoded1, 1, XDELAYA, XDELAYB,
                                         XADAPTCOEFFSA, XADAPTCOEFFSB,
-                                        interim_mode);
+                                        interim_mode, detect, diverged);
 }
 
 static av_always_inline void predictor_3950_next(APEPredictor64 *p)
@@ -1275,26 +1312,31 @@ static av_always_inline int ape_out_of_range(int32_t left, int32_t right)
 }
 
 static av_always_inline void predictor_stereo_3950(APEContext *ctx, int count,
-                                                   int interim_mode)
+                                                   int interim_mode, int detect)
 {
     APEPredictor64 *p = &ctx->predictor64;
+    int diverged = 0;
 
     for (int i = 0; i < count; i++) {
         predictor_stereo_3950_one(p, &ctx->decoded[0][i], &ctx->decoded[1][i],
-                                  interim_mode);
+                                  interim_mode, detect, &diverged);
         predictor_3950_next(p);
     }
+    ctx->diverged |= diverged << 1;
 }
 
 /* one pass of the range check, returns the block that left the range or count */
 static av_always_inline int predictor_stereo_3950_pass(APEPredictor64 *p,
                                                       int32_t *decoded0, int32_t *decoded1,
-                                                      int count, int interim)
+                                                      int count, int interim, int *wide)
 {
     for (int i = 0; i < count; i++) {
         int32_t left;
 
-        predictor_stereo_3950_one(p, &decoded0[i], &decoded1[i], interim);
+        predictor_stereo_3950_one(p, &decoded0[i], &decoded1[i], interim, 0, NULL);
+        if (interim)
+            *wide |= (p->lastA[0] != (int32_t)p->lastA[0]) |
+                     (p->lastA[1] != (int32_t)p->lastA[1]);
         left = decoded1[i] - (unsigned)(decoded0[i] / 2);
         if (ape_out_of_range(left, left + (unsigned)decoded0[i]))
             return i;
@@ -1304,60 +1346,94 @@ static av_always_inline int predictor_stereo_3950_pass(APEPredictor64 *p,
 }
 
 /**
- * Stereo decode as without the CRC check, which sets interim_mode to 1 when the
+ * Stereo decode as without the CRC check, which sets range_mode to 1 when the
  * 32-bit predictor leaves the 24-bit range and to 0 when the 64-bit one does.
  */
-static void predictor_stereo_3950_range(APEContext *ctx, int count)
+static void predictor_stereo_3950_range(APEContext *ctx, int count, int detect)
 {
     APEPredictor64 *p_default = &ctx->predictor64;
     APEPredictor64 p_interim = *p_default;
+    int end0, end1, wide = 0;
 
     p_interim.buf = p_interim.historybuffer + (p_default->buf - p_default->historybuffer);
-    memcpy(ctx->interim[0], ctx->decoded[0], count * sizeof(*ctx->interim[0]));
-    memcpy(ctx->interim[1], ctx->decoded[1], count * sizeof(*ctx->interim[1]));
+    memcpy(ctx->range_tmp[0], ctx->decoded[0], count * sizeof(*ctx->range_tmp[0]));
+    memcpy(ctx->range_tmp[1], ctx->decoded[1], count * sizeof(*ctx->range_tmp[1]));
 
-    if (predictor_stereo_3950_pass(p_default, ctx->decoded[0], ctx->decoded[1],
-                                   count, 0) < count) {
-        ctx->interim_mode = 1;
-        av_log(ctx->avctx, AV_LOG_VERBOSE, "Interim mode: %d\n", ctx->interim_mode);
-    }
-    if (predictor_stereo_3950_pass(&p_interim, ctx->interim[0], ctx->interim[1],
-                                   count, 1) < count) {
-        ctx->interim_mode = 0;
-        av_log(ctx->avctx, AV_LOG_VERBOSE, "Interim mode: %d\n", ctx->interim_mode);
+    end0 = predictor_stereo_3950_pass(p_default, ctx->decoded[0], ctx->decoded[1],
+                                      count, 0, &wide);
+    if (end0 < count)
+        ctx->range_mode = 1;
+    end1 = predictor_stereo_3950_pass(&p_interim, ctx->range_tmp[0], ctx->range_tmp[1],
+                                      count, 1, &wide);
+    if (end1 < count)
+        ctx->range_mode = 0;
+
+    /* the outputs differ where the roundings first do, unless the 64-bit
+     * lastA is out of the int32 range */
+    if (detect) {
+        size_t size = FFMIN(FFMIN(end0, end1) + 1, count) * sizeof(*ctx->decoded[0]);
+
+        if (wide || memcmp(ctx->decoded[0], ctx->range_tmp[0], size) ||
+                    memcmp(ctx->decoded[1], ctx->range_tmp[1], size))
+            ctx->diverged |= 2;
     }
 
-    if (ctx->interim_mode > 0) {
-        memcpy(ctx->decoded[0], ctx->interim[0], count * sizeof(*ctx->decoded[0]));
-        memcpy(ctx->decoded[1], ctx->interim[1], count * sizeof(*ctx->decoded[1]));
+    if (ctx->range_mode > 0) {
+        memcpy(ctx->decoded[0], ctx->range_tmp[0], count * sizeof(*ctx->decoded[0]));
+        memcpy(ctx->decoded[1], ctx->range_tmp[1], count * sizeof(*ctx->decoded[1]));
         *p_default = p_interim;
         p_default->buf = p_default->historybuffer + (p_interim.buf - p_interim.historybuffer);
+        ctx->call_mode = 1;
+    } else {
+        /* a 32-bit pass cut short leaves the rest of the call unpredicted */
+        ctx->call_mode = end0 < count ? -1 : APE_INTERIM_MIXED;
     }
+}
+
+/* an undecided frame uses the last CRC match, or the range check before one */
+static int ape_call_mode(const APEContext *ctx)
+{
+    if (ctx->cur_interim >= 0)
+        return ctx->cur_interim;
+    return ctx->interim_mode >= 0 ? ctx->interim_mode : APE_INTERIM_RANGE;
 }
 
 static void predictor_decode_stereo_3950(APEContext *ctx, int count)
 {
-    /* keep the 64-bit rounding while the mode is undecided */
-    ape_apply_filters(ctx, ctx->decoded[0], ctx->decoded[1], count,
-                      ctx->interim_mode != 0);
+    int detect = ctx->cur_interim < 0;
+    int mode   = ape_call_mode(ctx);
 
-    if (ctx->interim_mode < 0)
-        predictor_stereo_3950_range(ctx, count);
-    else if (ctx->interim_mode)
-        predictor_stereo_3950(ctx, count, 1);
+    if (mode == APE_INTERIM_RANGE) {
+        if (ctx->range_mode < 0) {
+            ape_apply_filters(ctx, ctx->decoded[0], ctx->decoded[1], count, 1, detect);
+            predictor_stereo_3950_range(ctx, count, detect);
+            return;
+        }
+        mode = ctx->range_mode;
+    }
+    ctx->call_mode = mode;
+
+    ape_apply_filters(ctx, ctx->decoded[0], ctx->decoded[1], count,
+                      mode != 0, detect);
+
+    if (detect && mode == 1)
+        predictor_stereo_3950(ctx, count, 1, 1);
+    else if (detect)
+        predictor_stereo_3950(ctx, count, 0, 1);
+    else if (mode == 1)
+        predictor_stereo_3950(ctx, count, 1, 0);
     else
-        predictor_stereo_3950(ctx, count, 0);
+        predictor_stereo_3950(ctx, count, 0, 0);
 }
 
-static void predictor_decode_mono_3950(APEContext *ctx, int count)
+static av_always_inline void predictor_mono_3950(APEContext *ctx, int count,
+                                                 int interim, int detect)
 {
     APEPredictor64 *p = &ctx->predictor64;
     int32_t *decoded0 = ctx->decoded[0];
-    int32_t predictionA, currentA, A, sign;
-
-    /* 24-bit mono never decides the mode, so keep the 64-bit rounding */
-    ape_apply_filters(ctx, ctx->decoded[0], NULL, count,
-                      ctx->interim_mode != 0);
+    int64_t predictionA;
+    int32_t currentA, A, sign;
+    int diverged = 0;
 
     currentA = p->lastA[0];
 
@@ -1372,7 +1448,13 @@ static void predictor_decode_mono_3950(APEContext *ctx, int count)
                       p->buf[YDELAYA - 2] * p->coeffsA[0][2] +
                       p->buf[YDELAYA - 3] * p->coeffsA[0][3];
 
-        currentA = A + (uint64_t)(predictionA >> 10);
+        if (interim)
+            currentA = A + (uint64_t)(predictionA >> 10);
+        else
+            currentA = A + (uint64_t)((int32_t)predictionA >> 10);
+        if (detect)
+            diverged |= currentA != (int32_t)(interim ? A + (uint64_t)((int32_t)predictionA >> 10)
+                                                      : A + (uint64_t)(predictionA >> 10));
 
         p->buf[YADAPTCOEFFSA]     = APESIGN(p->buf[YDELAYA    ]);
         p->buf[YADAPTCOEFFSA - 1] = APESIGN(p->buf[YDELAYA - 1]);
@@ -1397,6 +1479,29 @@ static void predictor_decode_mono_3950(APEContext *ctx, int count)
     }
 
     p->lastA[0] = currentA;
+    ctx->diverged |= diverged << 1;
+}
+
+static void predictor_decode_mono_3950(APEContext *ctx, int count)
+{
+    int detect = ctx->cur_interim < 0;
+    int mode   = ape_call_mode(ctx);
+
+    /* mono has no range check and keeps the 32-bit predictor */
+    if (mode == APE_INTERIM_RANGE)
+        mode = ctx->range_mode ? APE_INTERIM_MIXED : 0;
+    ctx->call_mode = mode;
+
+    ape_apply_filters(ctx, ctx->decoded[0], NULL, count, mode != 0, detect);
+
+    if (detect && mode == 1)
+        predictor_mono_3950(ctx, count, 1, 1);
+    else if (detect)
+        predictor_mono_3950(ctx, count, 0, 1);
+    else if (mode == 1)
+        predictor_mono_3950(ctx, count, 1, 0);
+    else
+        predictor_mono_3950(ctx, count, 0, 0);
 }
 
 static void do_init_filter(APEFilter *f, int16_t *buf, int order)
@@ -1419,13 +1524,14 @@ static void init_filter(APEContext *ctx, APEFilter *f, int16_t *buf, int order)
 
 /**
  * @param interim round in 64 bits, the default wraps around in 32 bits
+ * @param detect  set ctx->diverged where the two roundings differ
  */
-static void do_apply_filter(APEContext *ctx, int version, APEFilter *f,
-                            int32_t *data, int count, int order, int fracbits,
-                            int interim)
+static av_always_inline void do_apply_filter(APEContext *ctx, int version, APEFilter *f,
+                                             int32_t *data, int count, int order,
+                                             int fracbits, int interim, int detect)
 {
     const int round = 1 << (fracbits - 1);
-    int res;
+    int res, diverged = 0;
     unsigned absres;
 
     while (count--) {
@@ -1434,6 +1540,8 @@ static void do_apply_filter(APEContext *ctx, int version, APEFilter *f,
                                                      f->delay - order,
                                                      f->adaptcoeffs - order,
                                                      order, APESIGN(*data));
+        if (detect)
+            diverged |= res > INT_MAX - round;
         if (interim)
             res = ((int64_t)res + round) >> fracbits;
         else
@@ -1485,21 +1593,37 @@ static void do_apply_filter(APEContext *ctx, int version, APEFilter *f,
             f->adaptcoeffs = f->historybuffer + order;
         }
     }
+    ctx->diverged |= diverged;
+}
+
+static av_always_inline void apply_filter_tmpl(APEContext *ctx, APEFilter *f,
+                                               int32_t *data0, int32_t *data1,
+                                               int count, int order, int fracbits,
+                                               int interim, int detect)
+{
+    do_apply_filter(ctx, ctx->fileversion, &f[0], data0, count, order,
+                    fracbits, interim, detect);
+    if (data1)
+        do_apply_filter(ctx, ctx->fileversion, &f[1], data1, count, order,
+                        fracbits, interim, detect);
 }
 
 static void apply_filter(APEContext *ctx, APEFilter *f,
                          int32_t *data0, int32_t *data1,
-                         int count, int order, int fracbits, int interim)
+                         int count, int order, int fracbits, int interim, int detect)
 {
-    do_apply_filter(ctx, ctx->fileversion, &f[0], data0, count, order,
-                    fracbits, interim);
-    if (data1)
-        do_apply_filter(ctx, ctx->fileversion, &f[1], data1, count, order,
-                        fracbits, interim);
+    if (detect && interim)
+        apply_filter_tmpl(ctx, f, data0, data1, count, order, fracbits, 1, 1);
+    else if (detect)
+        apply_filter_tmpl(ctx, f, data0, data1, count, order, fracbits, 0, 1);
+    else if (interim)
+        apply_filter_tmpl(ctx, f, data0, data1, count, order, fracbits, 1, 0);
+    else
+        apply_filter_tmpl(ctx, f, data0, data1, count, order, fracbits, 0, 0);
 }
 
 static void ape_apply_filters(APEContext *ctx, int32_t *decoded0,
-                              int32_t *decoded1, int count, int interim)
+                              int32_t *decoded1, int count, int interim, int detect)
 {
     int i;
 
@@ -1508,7 +1632,7 @@ static void ape_apply_filters(APEContext *ctx, int32_t *decoded0,
             break;
         apply_filter(ctx, ctx->filters[i], decoded0, decoded1, count,
                      ape_filter_orders[ctx->fset][i],
-                     ape_filter_fracbits[ctx->fset][i], interim);
+                     ape_filter_fracbits[ctx->fset][i], interim, detect);
     }
 }
 
@@ -1588,6 +1712,233 @@ static void ape_unpack(APEContext *ctx, int count)
         ape_unpack_stereo(ctx, count);
 }
 
+static int ape_restart_frame(APEContext *s)
+{
+    s->ptr = s->frame_start;
+    return init_frame_decoder(s);
+}
+
+static void ape_decode_blocks(APEContext *s, int count)
+{
+    memset(s->decoded[0], 0, count * sizeof(*s->decoded[0]));
+    memset(s->decoded[1], 0, count * sizeof(*s->decoded[1]));
+    ape_unpack(s, count);
+}
+
+static void ape_frame_crc(APEContext *s, uint32_t pos, int count, uint32_t *crc,
+                          uint32_t *in_range)
+{
+    const AVCRC *crc_tab = av_crc_get_table(AV_CRC_32_IEEE_LE);
+    uint8_t buf[256 * 3 * MAX_CHANNELS];
+    uint32_t end = *in_range;
+
+    for (int i = 0; i < count; i += 256) {
+        int n = FFMIN(count - i, 256);
+        uint8_t *p = buf;
+
+        for (int j = i; j < i + n; j++) {
+            for (int ch = 0; ch < s->channels; ch++) {
+                int32_t v = s->decoded[ch][j];
+
+                AV_WL24(p, v);
+                p += 3;
+                if ((v < -(1 << 23) || v >= (1 << 23)) && pos + j < end)
+                    end = pos + j;
+            }
+        }
+        *crc = av_crc(crc_tab, *crc, buf, p - buf);
+    }
+    *in_range = end;
+}
+
+/* double frame_buf as needed, up to the rest of the frame */
+static int ape_grow_frame_buf(APEContext *s, uint32_t blocks)
+{
+    for (int ch = 0; ch < s->channels; ch++) {
+        uint32_t size = s->frame_buf_blocks[ch];
+        int32_t *buf;
+
+        if (blocks <= size)
+            continue;
+        size = FFMIN(FFMAX(blocks, 2 * size), s->frame_blocks - s->frame_pos);
+        buf  = av_realloc_array(s->frame_buf[ch], size, sizeof(*buf));
+        if (!buf)
+            return 0;
+        s->frame_buf[ch]        = buf;
+        s->frame_buf_blocks[ch] = size;
+    }
+    return 1;
+}
+
+/**
+ * Check the current frame from block pos on, the first count blocks of which
+ * are in decoded, decoding the rest in batches and keeping the blocks from
+ * frame_pos on in frame_buf while *store is set.
+ * @param crc      CRC of the blocks before pos
+ * @param in_range blocks before the first one out of the 24-bit range or the
+ *                 first batch that fails to decode
+ * @return 1 if the frame CRC matches, 0 if not
+ */
+static int ape_check_rest(APEContext *s, uint32_t pos, int count, int batch,
+                          uint32_t *crc, int *store, uint32_t *in_range)
+{
+    for (;;) {
+        ape_frame_crc(s, pos, count, crc, in_range);
+        /* a matching mode reproduces the 24-bit input */
+        if (*in_range < s->frame_blocks)
+            return 0;
+        if (pos + count > s->frame_pos && *store &&
+            (*store = ape_grow_frame_buf(s, pos + count - s->frame_pos))) {
+            uint32_t skip = FFMAX(pos, s->frame_pos) - pos;
+
+            for (int ch = 0; ch < s->channels; ch++)
+                memcpy(s->frame_buf[ch] + (pos + skip - s->frame_pos), s->decoded[ch] + skip,
+                       (count - skip) * sizeof(*s->frame_buf[ch]));
+        }
+        pos += count;
+        if (pos == s->frame_blocks)
+            return !((~*crc >> 1) ^ s->CRC);
+        count = FFMIN(batch, s->frame_blocks - pos);
+        ape_decode_blocks(s, count);
+        if (s->error) {
+            *in_range = FFMIN(*in_range, pos);
+            return 0;
+        }
+    }
+}
+
+/* decode the frame again up to the end of this call in the given mode */
+static int ape_redecode(APEContext *s, int interim, int count, int batch)
+{
+    uint32_t crc_state = s->CRC_state;
+    int ret;
+
+    if ((ret = ape_restart_frame(s)) < 0)
+        return ret;
+    s->cur_interim = interim;
+    if (interim == APE_INTERIM_RANGE)
+        s->range_mode = s->range_start;
+    for (uint32_t pos = 0; pos < s->frame_pos; pos += batch)
+        ape_decode_blocks(s, FFMIN(batch, s->frame_pos - pos));
+    ape_decode_blocks(s, count);
+    s->CRC_state = crc_state;
+    return 0;
+}
+
+/**
+ * Find the range_mode the current frame ends with, in the decoder's call sizes
+ */
+static int ape_range_frame(APEContext *s, int batch)
+{
+    int ret;
+
+    if ((ret = ape_restart_frame(s)) < 0)
+        return ret;
+    s->cur_interim = APE_INTERIM_RANGE;
+    s->range_mode  = s->range_start;
+    for (uint32_t pos = 0; pos < s->frame_blocks && s->range_mode < 0; pos += batch) {
+        ape_decode_blocks(s, FFMIN(batch, s->frame_blocks - pos));
+        if (s->error)
+            break;
+    }
+    return 0;
+}
+
+/**
+ * Decode the whole current frame with the given arithmetic, see ape_check_rest().
+ * @param interim 0 for 32-bit arithmetic, 1 for 64-bit rounding
+ * @return 1 if the frame CRC matches, 0 if not, negative on error
+ */
+static int ape_check_frame(APEContext *s, int interim, int batch, int *store,
+                           uint32_t *in_range)
+{
+    uint32_t crc = UINT32_MAX;
+    int ret;
+
+    if ((ret = ape_restart_frame(s)) < 0)
+        return ret;
+    s->cur_interim = interim;
+    *in_range = s->frame_blocks;
+    return ape_check_rest(s, 0, 0, batch, &crc, store, in_range);
+}
+
+/**
+ * Find the mode whose frame CRC matches, trying the last matching one
+ * first, and keep the rest of the frame in frame_buf if it fits.
+ */
+static int ape_probe_interim(APEContext *s, int count, int batch)
+{
+    uint32_t crc_state = s->CRC_state, in_range[2] = { s->frame_blocks, s->frame_blocks };
+    int all   = !s->frame_pos && count == s->frame_blocks;
+    int mono  = s->channels == 1 || s->frameflags & APE_FRAMECODE_PSEUDO_STEREO;
+    /* stereo runs the range check until it settles, and with no match yet a
+     * call that ends the frame has run it already */
+    int range = !mono && s->range_mode < 0 &&
+                (s->interim_mode >= 0 || s->frame_pos + count < s->frame_blocks);
+    /* APE_INTERIM_MIXED equals mode 0 if no filter diverged and mode 1 if no
+     * predictor did */
+    int first = s->call_mode == APE_INTERIM_MIXED ? s->diverged & 1 :
+                s->call_mode >= 0 ? s->call_mode : s->interim_mode > 0;
+    int valid = s->call_mode == APE_INTERIM_MIXED ? s->diverged != 3 : s->call_mode >= 0;
+    int store = (!all || range) && s->frame_blocks - s->frame_pos <= APE_MAX_BUFFERED_BLOCKS;
+    int interim = first, ret;
+
+    if (!s->frame_pos && valid) {
+        /* this call decoded as the first mode, go on from it */
+        uint32_t crc = UINT32_MAX;
+
+        s->cur_interim = first;
+        ret = ape_check_rest(s, s->frame_pos, count, batch, &crc, &store, &in_range[first]);
+    } else if ((ret = ape_check_frame(s, first, batch, &store, &in_range[first])) < 0)
+        return ret;
+    if (range) {
+        int r = ape_range_frame(s, batch);
+        if (r < 0)
+            return r;
+    }
+    if (!ret) {
+        interim = !first;
+        if ((ret = ape_check_frame(s, interim, batch, &store, &in_range[interim])) < 0)
+            return ret;
+    }
+    s->CRC_state = crc_state;
+
+    if (ret) {
+        if (s->interim_mode != interim)
+            av_log(s->avctx, AV_LOG_VERBOSE, "Interim mode: %d\n", interim);
+        s->interim_mode = s->cur_interim = interim;
+        /* this call holds the whole frame, which the check left in decoded */
+        if (all && !range)
+            return 0;
+        /* if the rest is not in frame_buf, decode the matching mode again below */
+        if (store) {
+            s->buf_start = s->frame_pos;
+            s->buffered  = 1;
+            return 0;
+        }
+    } else {
+        /* use the mode in the 24-bit range longer if nothing matched yet or it
+         * lasts to the end, else or on a tie decode as without the CRC check */
+        interim = first;
+        if (in_range[!first] > in_range[first] &&
+            (s->interim_mode < 0 || in_range[!first] == s->frame_blocks))
+            interim = !first;
+        else if (in_range[0] == in_range[1] ||
+                 (s->interim_mode >= 0 && in_range[first] < s->frame_blocks))
+            interim = APE_INTERIM_RANGE;
+    }
+
+    return ape_redecode(s, interim, count, batch);
+}
+
+static int ape_leaves_range(const APEContext *s, int count)
+{
+    for (int i = 0; i < count; i++)
+        if (ape_out_of_range(s->decoded[0][i], s->decoded[1][i]))
+            return 1;
+    return 0;
+}
+
 static int ape_decode_frame(AVCodecContext *avctx, AVFrame *frame,
                             int *got_frame_ptr, AVPacket *avpkt)
 {
@@ -1597,7 +1948,7 @@ static int ape_decode_frame(AVCodecContext *avctx, AVFrame *frame,
     int16_t *sample16;
     int32_t *sample24;
     int i, ch, ret;
-    int blockstodecode;
+    int blockstodecode, max_probe_blocks, scratch_blocks;
     uint64_t decoded_buffer_size;
 
     /* this should never be negative, but bad things will happen if it is, so
@@ -1663,6 +2014,12 @@ static int ape_decode_frame(AVCodecContext *avctx, AVFrame *frame,
         }
 
         /* Initialize the frame decoder */
+        s->frame_start  = s->ptr;
+        s->frame_blocks = nblocks;
+        s->frame_pos    = 0;
+        s->buffered     = 0;
+        s->cur_interim  = s->bps == 24 ? -1 : 0;
+        s->range_start  = s->range_mode;
         if (init_frame_decoder(s) < 0) {
             av_log(avctx, AV_LOG_ERROR, "Error reading frame header\n");
             return AVERROR_INVALIDDATA;
@@ -1681,8 +2038,20 @@ static int ape_decode_frame(AVCodecContext *avctx, AVFrame *frame,
     if (s->fileversion < 3930)
         blockstodecode = s->samples;
 
+    max_probe_blocks = s->compression_level == COMPRESSION_LEVEL_INSANE ?
+                       APE_MAX_PROBE_BLOCKS_INSANE : APE_MAX_PROBE_BLOCKS;
+    /* skip the probe on frames over AVCodecContext.max_samples (the private
+     * max_samples option is blocks_per_loop) to bound the work of a call */
+    if (s->cur_interim < 0 && (s->frame_blocks > max_probe_blocks ||
+                               (int64_t)s->frame_blocks * s->channels > avctx->max_samples))
+        s->cur_interim = APE_INTERIM_RANGE;
+    /* a probe from a short last call still decodes in regular batches */
+    scratch_blocks = blockstodecode;
+    if (s->cur_interim < 0)
+        scratch_blocks = FFMAX(scratch_blocks, FFMIN(s->blocks_per_loop, s->frame_blocks));
+
     /* reallocate decoded sample buffer if needed */
-    decoded_buffer_size = 2LL * FFALIGN(blockstodecode, 8) * sizeof(*s->decoded_buffer);
+    decoded_buffer_size = 2LL * FFALIGN(scratch_blocks, 8) * sizeof(*s->decoded_buffer);
     av_assert0(decoded_buffer_size <= INT_MAX);
 
     /* get output buffer */
@@ -1697,22 +2066,39 @@ static int ape_decode_frame(AVCodecContext *avctx, AVFrame *frame,
         return AVERROR(ENOMEM);
     memset(s->decoded_buffer, 0, decoded_buffer_size);
     s->decoded[0] = s->decoded_buffer;
-    s->decoded[1] = s->decoded_buffer + FFALIGN(blockstodecode, 8);
-
-    if (s->interim_mode < 0) {
-        av_fast_malloc(&s->interim_buffer, &s->interim_size, decoded_buffer_size);
-        if (!s->interim_buffer)
+    s->decoded[1] = s->decoded_buffer + FFALIGN(scratch_blocks, 8);
+    if (s->channels == 2 && s->range_start < 0) {
+        av_fast_malloc(&s->range_buffer, &s->range_size, decoded_buffer_size);
+        if (!s->range_buffer)
             return AVERROR(ENOMEM);
-        memset(s->interim_buffer, 0, decoded_buffer_size);
-        s->interim[0] = s->interim_buffer;
-        s->interim[1] = s->interim_buffer + FFALIGN(blockstodecode, 8);
-    } else {
-        av_freep(&s->interim_buffer);
-        s->interim_size = 0;
-        memset(s->interim, 0, sizeof(s->interim));
+        s->range_tmp[0] = s->range_buffer;
+        s->range_tmp[1] = s->range_buffer + FFALIGN(scratch_blocks, 8);
     }
 
-    ape_unpack(s, blockstodecode);
+    if (!s->buffered) {
+        s->diverged = 0;
+        ape_unpack(s, blockstodecode);
+        /* calls after a match skip the range check, so run it on one that
+         * leaves the range without a probe */
+        if (s->cur_interim < 0 && s->interim_mode >= 0 && s->range_mode < 0 &&
+            s->channels == 2 && !(s->frameflags & APE_FRAMECODE_PSEUDO_STEREO) &&
+            !s->error && !s->diverged && ape_leaves_range(s, blockstodecode)) {
+            if ((ret = ape_redecode(s, APE_INTERIM_RANGE, blockstodecode, scratch_blocks)) < 0) {
+                s->samples = 0;
+                return ret;
+            }
+        }
+        if (s->cur_interim < 0 && s->diverged && !s->error) {
+            if ((ret = ape_probe_interim(s, blockstodecode, scratch_blocks)) < 0) {
+                s->samples = 0;
+                return ret;
+            }
+        }
+    }
+    if (s->buffered) {
+        for (ch = 0; ch < s->channels; ch++)
+            s->decoded[ch] = s->frame_buf[ch] + (s->frame_pos - s->buf_start);
+    }
 
     if (s->error) {
         s->samples=0;
@@ -1744,7 +2130,8 @@ static int ape_decode_frame(AVCodecContext *avctx, AVFrame *frame,
         break;
     }
 
-    s->samples -= blockstodecode;
+    s->samples   -= blockstodecode;
+    s->frame_pos += blockstodecode;
 
     if (avctx->err_recognition & AV_EF_CRCCHECK &&
         s->fileversion >= 3900) {
@@ -1787,12 +2174,13 @@ static av_cold void ape_flush(AVCodecContext *avctx)
 {
     APEContext *s = avctx->priv_data;
     s->samples= 0;
+    s->interim_mode = s->bps == 24 ? -1 : 0;
 }
 
 #define OFFSET(x) offsetof(APEContext, x)
 #define PAR (AV_OPT_FLAG_DECODING_PARAM | AV_OPT_FLAG_AUDIO_PARAM)
 static const AVOption options[] = {
-    { "max_samples", "maximum number of samples decoded per call",             OFFSET(blocks_per_loop), AV_OPT_TYPE_INT,   { .i64 = 4608 },    1,       INT_MAX, PAR, .unit = "max_samples" },
+    { "max_samples", "maximum number of samples returned per call for APE 3.93 and later (24-bit frames may be decoded whole to check the CRC)", OFFSET(blocks_per_loop), AV_OPT_TYPE_INT, { .i64 = 4608 }, 1, INT_MAX, PAR, .unit = "max_samples" },
     { "all",         "no maximum. decode all samples for each packet at once", 0,                       AV_OPT_TYPE_CONST, { .i64 = INT_MAX }, INT_MIN, INT_MAX, PAR, .unit = "max_samples" },
     { NULL},
 };
