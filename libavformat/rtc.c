@@ -152,7 +152,7 @@ static av_cold int dtls_initialize(RTCContext *rtc)
     ret = av_dict_set(&opts, "peer_fp", rtc->remote_fingerprint, 0);
     if (ret < 0)
         goto end;
-    ret = ffurl_open_whitelist(&rtc->dtls_uc, buf, AVIO_FLAG_READ_WRITE, &rtc->ctx->interrupt_callback,
+    ret = ffurl_open_whitelist(&rtc->dtls_uc, buf, AVIO_FLAG_READ_WRITE | AVIO_FLAG_NONBLOCK, &rtc->ctx->interrupt_callback,
         &opts, rtc->ctx->protocol_whitelist, rtc->ctx->protocol_blacklist, NULL);
     if (ret < 0) {
         av_log(rtc->ctx, AV_LOG_ERROR, "Failed to open DTLS url:%s\n", buf);
