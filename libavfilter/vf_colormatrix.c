@@ -249,13 +249,15 @@ static int process_slice_yuv444p(AVFilterContext *ctx, void *arg, int jobnr, int
     const int slice_end   = ff_slice_pos(height, jobnr + 1, nb_jobs);
     const int src_pitchY  = src->linesize[0];
     const int src_pitchUV = src->linesize[1];
+    const int src_pitchV  = src->linesize[2];
     const unsigned char *srcpU = src->data[1] + slice_start * src_pitchUV;
-    const unsigned char *srcpV = src->data[2] + slice_start * src_pitchUV;
+    const unsigned char *srcpV = src->data[2] + slice_start * src_pitchV;
     const unsigned char *srcpY = src->data[0] + slice_start * src_pitchY;
     const int dst_pitchY  = dst->linesize[0];
     const int dst_pitchUV = dst->linesize[1];
+    const int dst_pitchV  = dst->linesize[2];
     unsigned char *dstpU = dst->data[1] + slice_start * dst_pitchUV;
-    unsigned char *dstpV = dst->data[2] + slice_start * dst_pitchUV;
+    unsigned char *dstpV = dst->data[2] + slice_start * dst_pitchV;
     unsigned char *dstpY = dst->data[0] + slice_start * dst_pitchY;
     const int c2 = td->c2;
     const int c3 = td->c3;
@@ -277,9 +279,9 @@ static int process_slice_yuv444p(AVFilterContext *ctx, void *arg, int jobnr, int
         srcpY += src_pitchY;
         dstpY += dst_pitchY;
         srcpU += src_pitchUV;
-        srcpV += src_pitchUV;
+        srcpV += src_pitchV;
         dstpU += dst_pitchUV;
-        dstpV += dst_pitchUV;
+        dstpV += dst_pitchV;
     }
 
     return 0;
@@ -296,13 +298,15 @@ static int process_slice_yuv422p(AVFilterContext *ctx, void *arg, int jobnr, int
     const int slice_end   = ff_slice_pos(height, jobnr + 1, nb_jobs);
     const int src_pitchY  = src->linesize[0];
     const int src_pitchUV = src->linesize[1];
+    const int src_pitchV  = src->linesize[2];
     const unsigned char *srcpU = src->data[1] + slice_start * src_pitchUV;
-    const unsigned char *srcpV = src->data[2] + slice_start * src_pitchUV;
+    const unsigned char *srcpV = src->data[2] + slice_start * src_pitchV;
     const unsigned char *srcpY = src->data[0] + slice_start * src_pitchY;
     const int dst_pitchY  = dst->linesize[0];
     const int dst_pitchUV = dst->linesize[1];
+    const int dst_pitchV  = dst->linesize[2];
     unsigned char *dstpU = dst->data[1] + slice_start * dst_pitchUV;
-    unsigned char *dstpV = dst->data[2] + slice_start * dst_pitchUV;
+    unsigned char *dstpV = dst->data[2] + slice_start * dst_pitchV;
     unsigned char *dstpY = dst->data[0] + slice_start * dst_pitchY;
     const int c2 = td->c2;
     const int c3 = td->c3;
@@ -325,9 +329,9 @@ static int process_slice_yuv422p(AVFilterContext *ctx, void *arg, int jobnr, int
         srcpY += src_pitchY;
         dstpY += dst_pitchY;
         srcpU += src_pitchUV;
-        srcpV += src_pitchUV;
+        srcpV += src_pitchV;
         dstpU += dst_pitchUV;
-        dstpV += dst_pitchUV;
+        dstpV += dst_pitchV;
     }
 
     return 0;
@@ -344,13 +348,15 @@ static int process_slice_yuv420p(AVFilterContext *ctx, void *arg, int jobnr, int
     const int slice_end   = ff_slice_pos_grouped(height, jobnr + 1, nb_jobs, 1);
     const int src_pitchY  = src->linesize[0];
     const int src_pitchUV = src->linesize[1];
+    const int src_pitchV  = src->linesize[2];
     const int dst_pitchY  = dst->linesize[0];
     const int dst_pitchUV = dst->linesize[1];
+    const int dst_pitchV  = dst->linesize[2];
     const unsigned char *srcpY = src->data[0] + src_pitchY * slice_start;
     const unsigned char *srcpU = src->data[1] + src_pitchUV * (slice_start >> 1);
-    const unsigned char *srcpV = src->data[2] + src_pitchUV * (slice_start >> 1);
+    const unsigned char *srcpV = src->data[2] + src_pitchV * (slice_start >> 1);
     unsigned char *dstpU = dst->data[1] + dst_pitchUV * (slice_start >> 1);
-    unsigned char *dstpV = dst->data[2] + dst_pitchUV * (slice_start >> 1);
+    unsigned char *dstpV = dst->data[2] + dst_pitchV * (slice_start >> 1);
     unsigned char *dstpY = dst->data[0] + dst_pitchY * slice_start;
     const int c2 = td->c2;
     const int c3 = td->c3;
@@ -379,9 +385,9 @@ static int process_slice_yuv420p(AVFilterContext *ctx, void *arg, int jobnr, int
         srcpY += src_pitchY * 2;
         dstpY += dst_pitchY * 2;
         srcpU += src_pitchUV;
-        srcpV += src_pitchUV;
+        srcpV += src_pitchV;
         dstpU += dst_pitchUV;
-        dstpV += dst_pitchUV;
+        dstpV += dst_pitchV;
     }
 
     return 0;
