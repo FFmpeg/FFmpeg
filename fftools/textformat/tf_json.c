@@ -60,26 +60,12 @@ static av_cold int json_init(AVTextFormatContext *wctx)
 
 static const char *json_escape_str(AVBPrint *dst, const char *src, void *log_ctx)
 {
-    static const char json_escape[] = { '"', '\\', '\b', '\f', '\n', '\r', '\t', 0 };
-    static const char json_subst[]  = { '"', '\\',  'b',  'f',  'n',  'r',  't', 0 };
-    const char *p;
-
     if (!src) {
         av_log(log_ctx, AV_LOG_WARNING, "Cannot escape NULL string, returning NULL\n");
         return NULL;
     }
 
-    for (p = src; *p; p++) {
-        const char *s = strchr(json_escape, *p);
-        if (s) {
-            av_bprint_chars(dst, '\\', 1);
-            av_bprint_chars(dst, json_subst[s - json_escape], 1);
-        } else if ((unsigned char)*p < 32) {
-            av_bprintf(dst, "\\u00%02x", (unsigned char)*p);
-        } else {
-            av_bprint_chars(dst, *p, 1);
-        }
-    }
+    av_bprint_escape(dst, src, NULL, AV_ESCAPE_MODE_JSON, 0);
     return dst->str;
 }
 
