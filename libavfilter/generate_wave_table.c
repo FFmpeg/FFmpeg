@@ -38,12 +38,9 @@ void ff_generate_wave_table(enum WaveType wave_type,
             break;
         case WAVE_TRI:
             d = (double)point * 2 / table_size;
-            switch (4 * point / table_size) {
-            case 0: d = d + 0.5; break;
-            case 1:
-            case 2: d = 1.5 - d; break;
-            case 3: d = d - 1.5; break;
-            }
+            if      (d < 0.5) d = d + 0.5;
+            else if (d < 1.5) d = 1.5 - d;
+            else              d = d - 1.5;
             break;
         default:
             av_assert0(0);
