@@ -216,6 +216,9 @@ typedef struct APEContext {
     uint32_t frame_buf_blocks[MAX_CHANNELS]; ///< allocated size of frame_buf
     uint32_t buf_start;                      ///< first block in frame_buf
     int buffered;                            ///< the rest of the frame is in frame_buf
+    int track_crc;                           ///< frames left to keep pre_crc, plus one
+    uint32_t pre_crc;                        ///< CRC of the frame so far while undecided
+    uint32_t pre_range;                      ///< blocks before the first one out of the 24-bit range
 
     void (*entropy_decode_mono)(struct APEContext *ctx, int blockstodecode);
     void (*entropy_decode_stereo)(struct APEContext *ctx, int blockstodecode);
@@ -1883,11 +1886,12 @@ static int ape_probe_interim(APEContext *s, int count, int batch)
     int store = (!all || range) && s->frame_blocks - s->frame_pos <= APE_MAX_BUFFERED_BLOCKS;
     int interim = first, ret;
 
-    if (!s->frame_pos && valid) {
-        /* this call decoded as the first mode, go on from it */
-        uint32_t crc = UINT32_MAX;
+    if ((!s->frame_pos || s->track_crc) && valid) {
+        /* the frame so far decoded as the first mode, go on from it */
+        uint32_t crc = s->pre_crc;
 
-        s->cur_interim = first;
+        in_range[first] = s->pre_range;
+        s->cur_interim  = first;
         ret = ape_check_rest(s, s->frame_pos, count, batch, &crc, &store, &in_range[first]);
     } else if ((ret = ape_check_frame(s, first, batch, &store, &in_range[first])) < 0)
         return ret;
@@ -1902,6 +1906,9 @@ static int ape_probe_interim(APEContext *s, int count, int batch)
             return ret;
     }
     s->CRC_state = crc_state;
+
+    /* keep a running pre_crc in the next two frames */
+    s->track_crc = 3;
 
     if (ret) {
         if (s->interim_mode != interim)
@@ -2018,7 +2025,10 @@ static int ape_decode_frame(AVCodecContext *avctx, AVFrame *frame,
         s->frame_blocks = nblocks;
         s->frame_pos    = 0;
         s->buffered     = 0;
+        s->track_crc    = FFMAX(s->track_crc - 1, 0);
         s->cur_interim  = s->bps == 24 ? -1 : 0;
+        s->pre_crc      = UINT32_MAX;
+        s->pre_range    = nblocks;
         s->range_start  = s->range_mode;
         if (init_frame_decoder(s) < 0) {
             av_log(avctx, AV_LOG_ERROR, "Error reading frame header\n");
@@ -2088,10 +2098,17 @@ static int ape_decode_frame(AVCodecContext *avctx, AVFrame *frame,
                 return ret;
             }
         }
-        if (s->cur_interim < 0 && s->diverged && !s->error) {
-            if ((ret = ape_probe_interim(s, blockstodecode, scratch_blocks)) < 0) {
-                s->samples = 0;
-                return ret;
+        if (s->cur_interim < 0 && !s->error) {
+            if (s->diverged) {
+                if ((ret = ape_probe_interim(s, blockstodecode, scratch_blocks)) < 0) {
+                    s->samples = 0;
+                    return ret;
+                }
+            } else if (s->call_mode < 0) {
+                /* blocks the range check left unpredicted match no mode */
+                s->track_crc = 0;
+            } else if (s->track_crc && blockstodecode < s->samples) {
+                ape_frame_crc(s, s->frame_pos, blockstodecode, &s->pre_crc, &s->pre_range);
             }
         }
     }
@@ -2175,6 +2192,7 @@ static av_cold void ape_flush(AVCodecContext *avctx)
     APEContext *s = avctx->priv_data;
     s->samples= 0;
     s->interim_mode = s->bps == 24 ? -1 : 0;
+    s->track_crc    = 0;
 }
 
 #define OFFSET(x) offsetof(APEContext, x)
