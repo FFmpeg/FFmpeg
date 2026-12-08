@@ -446,7 +446,10 @@ static int config_output(AVFilterLink *outlink)
             if (tstr2) {
                 double initial_volume;
 
-                sscanf(tstr2, "%lf", &initial_volume);
+                if (sscanf(tstr2, "%lf", &initial_volume) != 1) {
+                    av_log(ctx, AV_LOG_ERROR, "invalid initial volume: %s\n", tstr2);
+                    return AVERROR(EINVAL);
+                }
                 initial_volume = pow(10.0, initial_volume / 20);
 
                 for (k = 0; k < outlink->ch_layout.nb_channels; k++) {
