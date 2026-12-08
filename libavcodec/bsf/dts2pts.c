@@ -429,12 +429,12 @@ static int hevc_init_nb_frame(AVBSFContext *ctx, int poc)
     if (!vps)
         return AVERROR_INVALIDDATA;
 
-    int latency = vps->vps_max_num_reorder_pics[0];
+    int64_t latency = vps->vps_max_num_reorder_pics[0];
     if (vps->vps_max_latency_increase_plus1[0])
         latency += vps->vps_max_latency_increase_plus1[0] - 1;
 
-    s->nb_frame = poc - latency;
-    av_log(ctx, AV_LOG_DEBUG, "Latency %d, poc %d, nb_frame %d\n",
+    s->nb_frame = FFMAX(poc - latency, INT_MIN);
+    av_log(ctx, AV_LOG_DEBUG, "Latency %"PRId64", poc %d, nb_frame %d\n",
            latency, poc, s->nb_frame);
 
     return 0;
