@@ -467,6 +467,8 @@ static int check_ir(AVFilterLink *link, int selir)
         av_log(ctx, AV_LOG_ERROR, "Too big number of coefficients: %d > %d.\n", nb_taps, max_nb_taps);
         return AVERROR(EINVAL);
     }
+    if (nb_taps && av_samples_get_buffer_size(NULL, link->ch_layout.nb_channels, nb_taps, link->format, 0) < 0)
+        return AVERROR(ENOMEM);
 
     if (ff_inlink_check_available_samples(link, nb_taps + 1) == 1)
         s->eof_coeffs[selir] = 1;
