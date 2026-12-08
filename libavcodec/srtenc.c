@@ -233,6 +233,8 @@ static int encode_frame(AVCodecContext *avctx,
     int i;
 
     av_bprint_init_for_buffer(&s->buffer, buf, bufsize);
+    /* the alignment is that of the cue: the rectangles of one event share it */
+    s->alignment_applied = 0;
 
     for (i=0; i<sub->num_rects; i++) {
         const char *ass = sub->rects[i]->ass;
@@ -245,7 +247,6 @@ static int encode_frame(AVCodecContext *avctx,
         dialog = ff_ass_split_dialog(s->ass_ctx, ass);
         if (!dialog)
             return AVERROR(ENOMEM);
-        s->alignment_applied = 0;
         if (avctx->codec_id == AV_CODEC_ID_SUBRIP)
             srt_style_apply(s, dialog->style);
         ff_ass_split_override_codes(cb, s, dialog->text);
