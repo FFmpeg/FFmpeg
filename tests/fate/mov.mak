@@ -357,24 +357,61 @@ fate-mov-mp4-fragmented-ttml-dfxp: CMD = transcode srt $(TARGET_SAMPLES)/sub/Sub
   "" "" "data"
 
 define FATE_MOV_CENC_TEST
-FATE_MOV_FFMPEG_SAMPLES-$(call REMUX, MP4 $(4), MOV_DEMUXER $(2)_PARSER EXTRACT_EXTRADATA_BSF) += fate-mov-$(1)-cenc
-fate-mov-$(1)-cenc: CMD = transcode $(3) $(TARGET_SAMPLES)/$(5) mp4 \
-    "-c:v copy -encryption_scheme cenc-aes-ctr -encryption_key 00112233445566778899aabbccddeeff -encryption_kid 00112233445566778899aabbccddeeff" \
+FATE_MOV_FFMPEG_SAMPLES-$(call REMUX, MP4 $(4), MOV_DEMUXER $(2)_PARSER EXTRACT_EXTRADATA_BSF) += fate-mov-$(1)-$(6)
+fate-mov-$(1)-$(6): CMD = transcode $(3) $(TARGET_SAMPLES)/$(5) mp4 \
+    "-c:v copy -encryption_scheme $(7) -encryption_key 00112233445566778899aabbccddeeff -encryption_kid 00112233445566778899aabbccddeeff" \
     "-c:v copy" "" "" "-decryption_key 00112233445566778899aabbccddeeff"
 endef
 
-$(eval $(call FATE_MOV_CENC_TEST,av1,AV1,ivf,IVF,av1/non_uniform_tiling.ivf))
-$(eval $(call FATE_MOV_CENC_TEST,h264,H264,h264,H264,h264-conformance/CAMACI3_Sony_C.jsv))
-$(eval $(call FATE_MOV_CENC_TEST,h264_iso,H264,matroska,MATROSKA,h264/dts_5frames.mkv))
-$(eval $(call FATE_MOV_CENC_TEST,hevc,HEVC,hevc,HEVC,hevc-conformance/ipcm_A_NEC_3.bit))
-$(eval $(call FATE_MOV_CENC_TEST,hevc_iso,HEVC,mov,MOV,hevc/extradata-reload-multi-stsd.mov))
+$(eval $(call FATE_MOV_CENC_TEST,av1,AV1,ivf,IVF,av1/non_uniform_tiling.ivf,cenc,cenc-aes-ctr))
+$(eval $(call FATE_MOV_CENC_TEST,h264,H264,h264,H264,h264-conformance/CAMACI3_Sony_C.jsv,cenc,cenc-aes-ctr))
+$(eval $(call FATE_MOV_CENC_TEST,h264_iso,H264,matroska,MATROSKA,h264/dts_5frames.mkv,cenc,cenc-aes-ctr))
+$(eval $(call FATE_MOV_CENC_TEST,hevc,HEVC,hevc,HEVC,hevc-conformance/ipcm_A_NEC_3.bit,cenc,cenc-aes-ctr))
+$(eval $(call FATE_MOV_CENC_TEST,hevc_iso,HEVC,mov,MOV,hevc/extradata-reload-multi-stsd.mov,cenc,cenc-aes-ctr))
+$(eval $(call FATE_MOV_CENC_TEST,vp9,VP9,matroska,MATROSKA,vp9-test-vectors/vp90-2-segmentation-sf-akiyo.webm,cenc,cenc-aes-ctr))
+$(eval $(call FATE_MOV_CENC_TEST,av1,AV1,ivf,IVF,av1/non_uniform_tiling.ivf,cbcs,cenc-aes-cbc))
+$(eval $(call FATE_MOV_CENC_TEST,h264,H264,h264,H264,h264-conformance/CAMACI3_Sony_C.jsv,cbcs,cenc-aes-cbc))
+$(eval $(call FATE_MOV_CENC_TEST,h264_iso,H264,matroska,MATROSKA,h264/dts_5frames.mkv,cbcs,cenc-aes-cbc))
+$(eval $(call FATE_MOV_CENC_TEST,hevc,HEVC,hevc,HEVC,hevc-conformance/ipcm_A_NEC_3.bit,cbcs,cenc-aes-cbc))
+$(eval $(call FATE_MOV_CENC_TEST,hevc_iso,HEVC,mov,MOV,hevc/extradata-reload-multi-stsd.mov,cbcs,cenc-aes-cbc))
+$(eval $(call FATE_MOV_CENC_TEST,vp9,VP9,matroska,MATROSKA,vp9-test-vectors/vp90-2-segmentation-sf-akiyo.webm,cbcs,cenc-aes-cbc))
+
+# Check the ciphertext as well as decryption for a slice header with an
+# emulation-prevention byte.
+FATE_MOV_FFMPEG_SAMPLES-$(call REMUX, MP4 H264, MOV_DEMUXER H264_PARSER EXTRACT_EXTRADATA_BSF) += fate-mov-h264-cbcs-escaped-header
+fate-mov-h264-cbcs-escaped-header: CMD = transcode h264 $(TARGET_SAMPLES)/h264-conformance/BASQP1_Sony_C.jsv mp4 \
+  "-c:v copy -encryption_scheme cenc-aes-cbc -encryption_key 00112233445566778899aabbccddeeff -encryption_kid 00112233445566778899aabbccddeeff" \
+  "-c:v copy" "" "" "-decryption_key 00112233445566778899aabbccddeeff"
+
+# Data partition H264 encryption
+FATE_MOV_FFMPEG_SAMPLES-$(call REMUX, MP4 H264, MOV_DEMUXER H264_PARSER EXTRACT_EXTRADATA_BSF) += fate-mov-h264-cbcs-data-partition
+fate-mov-h264-cbcs-data-partition: CMD = transcode h264 $(TARGET_SAMPLES)/h264/data_partitioning.h264 mp4 \
+  "-c:v copy -encryption_scheme cenc-aes-cbc -encryption_key 00112233445566778899aabbccddeeff -encryption_kid 00112233445566778899aabbccddeeff" \
+  "-c:v copy" "" "" "-decryption_key 00112233445566778899aabbccddeeff"
 
 # Standalone AV1 tile groups containing more than one tile.
-$(eval $(call FATE_MOV_CENC_TEST,av1-multitile,AV1,ivf,IVF,av1-test-vectors/av1-1-b8-22-svc-L2T1.ivf))
-FATE_MOV_FFMPEG_SAMPLES-$(call REMUX, MP4 IVF, MOV_DEMUXER AV1_PARSER EXTRACT_EXTRADATA_BSF) += fate-mov-av1-multitile-cbcs
-fate-mov-av1-multitile-cbcs: CMD = transcode ivf $(TARGET_SAMPLES)/av1-test-vectors/av1-1-b8-22-svc-L2T1.ivf mp4 \
-    "-c:v copy -encryption_scheme cenc-aes-cbc -encryption_key 00112233445566778899aabbccddeeff -encryption_kid 00112233445566778899aabbccddeeff -encryption_iv ffeeddccbbaa99887766554433221100" \
+define FATE_MOV_CENC_AV1_TEST
+FATE_MOV_FFMPEG_SAMPLES-$(call REMUX, MP4 IVF, MOV_DEMUXER AV1_PARSER EXTRACT_EXTRADATA_BSF) += fate-mov-av1-multitile-$(1)
+fate-mov-av1-multitile-$(1): CMD = transcode ivf $(TARGET_SAMPLES)/av1-test-vectors/av1-1-b8-22-svc-L2T1.ivf mp4 \
+    "-c:v copy -encryption_scheme $(2) -encryption_key 00112233445566778899aabbccddeeff -encryption_kid 00112233445566778899aabbccddeeff -encryption_iv ffeeddccbbaa99887766554433221100" \
     "-c:v copy" "" "" "-decryption_key 00112233445566778899aabbccddeeff"
+endef
+
+$(eval $(call FATE_MOV_CENC_AV1_TEST,cenc,cenc-aes-ctr))
+$(eval $(call FATE_MOV_CENC_AV1_TEST,cbcs,cenc-aes-cbc))
+
+# Keep the encryption records for samples described by either moov.
+define FATE_MOV_CENC_FRAGMENT_TEST
+FATE_MOV_FFMPEG_SAMPLES-$(call REMUX, MP4 IVF, MOV_DEMUXER AV1_PARSER EXTRACT_EXTRADATA_BSF) += fate-mov-av1-$(1)-$(2)
+fate-mov-av1-$(1)-$(2): CMD = transcode ivf $(TARGET_SAMPLES)/av1/non_uniform_tiling.ivf mp4 \
+  "-c:v copy -frag_duration 50000 $(4) -encryption_scheme $(3) -encryption_key 00112233445566778899aabbccddeeff -encryption_kid 00112233445566778899aabbccddeeff" \
+  "-c:v copy" "" "" "-decryption_key 00112233445566778899aabbccddeeff"
+endef
+
+$(eval $(call FATE_MOV_CENC_FRAGMENT_TEST,cenc,initial-moov,cenc-aes-ctr))
+$(eval $(call FATE_MOV_CENC_FRAGMENT_TEST,cbcs,initial-moov,cenc-aes-cbc))
+$(eval $(call FATE_MOV_CENC_FRAGMENT_TEST,cenc,hybrid,cenc-aes-ctr,-movflags +hybrid_fragmented+delay_moov))
+$(eval $(call FATE_MOV_CENC_FRAGMENT_TEST,cbcs,hybrid,cenc-aes-cbc,-movflags +hybrid_fragmented+delay_moov))
 
 # Interleave two encrypted tracks in each moof after normalizing omit_tfhd_offset.
 FATE_MOV_FFMPEG_SAMPLES-$(call REMUX, MP4 MOV, AAC_DECODER) += fate-mov-aac-cenc-frag-2tracks

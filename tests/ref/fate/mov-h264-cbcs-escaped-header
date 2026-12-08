@@ -1,0 +1,12 @@
+a43cf246467239bbf5908ae6dddc2c95 *tests/data/fate/mov-h264-cbcs-escaped-header.mp4
+16549 tests/data/fate/mov-h264-cbcs-escaped-header.mp4
+#extradata 0:       25, 0x75eb088f
+#tb 0: 1/1200000
+#media_type 0: video
+#codec_id 0: h264
+#dimensions 0: 176x144
+#sar 0: 0/1
+0,          0,          0,    48000,     3794, 0xe499e6fc
+0,      48000,      48000,    48000,     3739, 0xa988eb6b
+0,      96000,      96000,    48000,     3784, 0x3638eb53
+0,     144000,     144000,    48000,     3809, 0xc4d20818

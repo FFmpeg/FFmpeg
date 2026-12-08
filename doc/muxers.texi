@@ -446,11 +446,14 @@ set the media encryption key in hexadecimal format
 @item encryption_kid @var{kid}
 set the media encryption key identifier in hexadecimal format
 
+@item encryption_iv @var{encryption_iv}
+Set the media constant encryption IV in hexadecimal format (16 bytes). This is
+only supported with @samp{cenc-aes-cbc} encryption scheme. Setting it otherwise is no-op.
+
 @item encryption_scheme @var{scheme}
-configure the encryption scheme, allowed values are @samp{none}, and
-@samp{cenc-aes-ctr}
-The QuickTime @samp{mov} muxer does not support @samp{cenc-aes-ctr}.
-The @samp{hybrid_fragmented} flag is also incompatible with @samp{cenc-aes-ctr}.
+configure the encryption scheme, allowed values are @samp{none},
+@samp{cenc-aes-ctr} and @samp{cenc-aes-cbc}
+The QuickTime @samp{mov} muxer does not support @samp{cenc-aes-ctr} nor @samp{cenc-aes-cbc}.
 
 @item frag_duration @var{duration}
 Create fragments that are @var{duration} microseconds long.
