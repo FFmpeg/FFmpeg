@@ -265,7 +265,7 @@ static int read_pakt_chunk(AVFormatContext *s, int64_t size)
     CafContext *caf   = s->priv_data;
     int64_t pos = 0, ccount, num_packets;
     unsigned priming;
-    int i;
+    int i, nb_frames = caf->frames_per_packet;
     int ret;
 
     ccount = avio_tell(pb);
@@ -314,12 +314,20 @@ static int read_pakt_chunk(AVFormatContext *s, int64_t size)
             if (ret < 0)
                 return ret;
             pos += caf->bytes_per_packet ? caf->bytes_per_packet : ff_mp4_read_descr_len(pb);
-            st->duration += caf->frames_per_packet ? caf->frames_per_packet : ff_mp4_read_descr_len(pb);
+            nb_frames = caf->frames_per_packet ? caf->frames_per_packet : ff_mp4_read_descr_len(pb);
+            st->duration += nb_frames;
         }
     }
-    st->duration -= caf->remainder;
-    if (st->duration < 0)
+    if (st->duration < caf->remainder)
         return AVERROR_INVALIDDATA;
+    /* remainder frames are discarded from the last packet, so they cannot
+     * exceed the last packet's frame count; ignore impossible values rather
+     * than rejecting files with bad muxer accounting */
+    if (caf->remainder > nb_frames) {
+        av_log(s, AV_LOG_WARNING, "Ignoring remainder larger than the last packet\n");
+        caf->remainder = 0;
+    }
+    st->duration -= caf->remainder;
 
     if (avio_tell(pb) - ccount > size || size > INT64_MAX - ccount) {
         av_log(s, AV_LOG_ERROR, "error reading packet table\n");
