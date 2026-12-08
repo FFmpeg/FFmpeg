@@ -299,7 +299,8 @@ typedef struct H266RawVPS {
     uint8_t  vps_sublayer_cpb_params_present_flag;
     uint16_t vps_num_ols_timing_hrd_params_minus1;
     uint8_t  vps_hrd_max_tid[VVC_MAX_TOTAL_NUM_OLSS];
-    H266RawOlsTimingHrdParameters vps_ols_timing_hrd_parameters;
+    H266RawOlsTimingHrdParameters *vps_ols_timing_hrd_parameters;
+    AVBufferRef                   *vps_ols_timing_hrd_parameters_ref;
     uint8_t  vps_ols_timing_hrd_idx[VVC_MAX_TOTAL_NUM_OLSS];
 
     uint8_t  vps_extension_flag;

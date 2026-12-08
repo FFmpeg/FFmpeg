@@ -768,8 +768,9 @@ static CodedBitstreamUnitTypeDescriptor cbs_h266_unit_types[] = {
         .content_type      = CBS_CONTENT_TYPE_INTERNAL_REFS,
         .content_size      = sizeof(H266RawVPS),
         .type.ref          = {
-            .nb_offsets = 2,
+            .nb_offsets = 3,
             .offsets    = { offsetof(H266RawVPS, vps_profile_tier_level),
+                            offsetof(H266RawVPS, vps_ols_timing_hrd_parameters),
                             offsetof(H266RawVPS, extension_data.data) }
         },
     },

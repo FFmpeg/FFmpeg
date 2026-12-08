@@ -1007,6 +1007,9 @@ static int FUNC(vps) (CodedBitstreamContext *ctx, RWContext *rw,
                 infer(vps_sublayer_cpb_params_present_flag, 0);
             ue(vps_num_ols_timing_hrd_params_minus1, 0,
                num_multi_layer_olss - 1);
+            allocate(current->vps_ols_timing_hrd_parameters,
+                     (current->vps_num_ols_timing_hrd_params_minus1 + 1) *
+                     sizeof(*current->vps_ols_timing_hrd_parameters));
             for (i = 0; i <= current->vps_num_ols_timing_hrd_params_minus1; i++) {
                 uint8_t first_sublayer;
                 if (!current->vps_default_ptl_dpb_hrd_max_tid_flag)
@@ -1018,8 +1021,8 @@ static int FUNC(vps) (CodedBitstreamContext *ctx, RWContext *rw,
                 first_sublayer = current->vps_sublayer_cpb_params_present_flag ?
                                  0 : current->vps_hrd_max_tid[i];
                 CHECK(FUNC(ols_timing_hrd_parameters)
-                      (ctx, rw, &current->vps_ols_timing_hrd_parameters,
-                       first_sublayer, current->vps_max_sublayers_minus1,
+                      (ctx, rw, &current->vps_ols_timing_hrd_parameters[i],
+                       first_sublayer, current->vps_hrd_max_tid[i],
                        &current->vps_general_timing_hrd_parameters));
 
             }

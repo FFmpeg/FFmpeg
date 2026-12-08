@@ -88,7 +88,7 @@ enum {
       // unit type descriptor.
       CBS_MAX_LIST_UNIT_TYPES = 3,
       // Maximum number of reference buffer offsets in any one unit.
-      CBS_MAX_REF_OFFSETS = 2,
+      CBS_MAX_REF_OFFSETS = 3,
       // Special value used in a unit type descriptor to indicate that it
       // applies to a large range of types rather than a set of discrete
       // values.
