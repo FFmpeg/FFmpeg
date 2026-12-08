@@ -2742,6 +2742,25 @@ static void er_add_slice(H264SliceContext *sl,
     }
 }
 
+/* End before the released MB when this slice decoded any MBs so a later slice
+ * starting there cannot clear ER_MB_ERROR; on a first-MB failure there is no
+ * prior prefix, so still report that MB to preserve ER's error state. */
+static void er_add_slice_error(H264SliceContext *sl)
+{
+    int end_x = sl->mb_x - (sl->mb_x != sl->resync_mb_x ||
+                            sl->mb_y != sl->resync_mb_y);
+    er_add_slice(sl, sl->resync_mb_x, sl->resync_mb_y,
+                 end_x, sl->mb_y, ER_MB_ERROR);
+}
+
+static void reset_mb_slice_table(const H264Context *h, const H264SliceContext *sl)
+{
+    const int mb_xy = sl->mb_x + sl->mb_y * h->mb_stride;
+    h->slice_table[mb_xy] = 0xFFFF;
+    if (FRAME_MBAFF(h))
+        h->slice_table[mb_xy + h->mb_stride] = 0xFFFF;
+}
+
 static int decode_slice(struct AVCodecContext *avctx, void *arg)
 {
     H264SliceContext *sl = arg;
@@ -2750,6 +2769,7 @@ static int decode_slice(struct AVCodecContext *avctx, void *arg)
     int orig_deblock = sl->deblocking_filter;
     int ret;
 
+    sl->overread_final_mb = 0;
     sl->linesize   = h->cur_pic_ptr->f->linesize[0];
     sl->uvlinesize = h->cur_pic_ptr->f->linesize[1];
 
@@ -2827,6 +2847,8 @@ static int decode_slice(struct AVCodecContext *avctx, void *arg)
 
             if ((h->workaround_bugs & FF_BUG_TRUNCATED) &&
                 sl->cabac.bytestream > sl->cabac.bytestream_end + 2) {
+                if (ret < 0)
+                    reset_mb_slice_table(h, sl);
                 er_add_slice(sl, sl->resync_mb_x, sl->resync_mb_y, sl->mb_x - 1,
                              sl->mb_y, ER_MB_END);
                 if (sl->mb_x >= lf_x_start)
@@ -2840,8 +2862,8 @@ static int decode_slice(struct AVCodecContext *avctx, void *arg)
                        "error while decoding MB %d %d, bytestream %td\n",
                        sl->mb_x, sl->mb_y,
                        sl->cabac.bytestream_end - sl->cabac.bytestream);
-                er_add_slice(sl, sl->resync_mb_x, sl->resync_mb_y, sl->mb_x,
-                             sl->mb_y, ER_MB_ERROR);
+                reset_mb_slice_table(h, sl);
+                er_add_slice_error(sl);
                 return AVERROR_INVALIDDATA;
             }
 
@@ -2905,9 +2927,22 @@ static int decode_slice(struct AVCodecContext *avctx, void *arg)
             if (ret < 0) {
                 av_log(h->avctx, AV_LOG_ERROR,
                        "error while decoding MB %d %d\n", sl->mb_x, sl->mb_y);
-                er_add_slice(sl, sl->resync_mb_x, sl->resync_mb_y, sl->mb_x,
-                             sl->mb_y, ER_MB_ERROR);
+                reset_mb_slice_table(h, sl);
+                er_add_slice_error(sl);
                 return ret;
+            }
+
+            if (get_bits_left(&sl->gb) < 0 && sl->mb_skip_run <= 0) {
+                ff_tlog(h->avctx, "slice end %d %d\n",
+                        get_bits_count(&sl->gb), sl->gb.size_in_bits);
+                reset_mb_slice_table(h, sl);
+                er_add_slice_error(sl);
+                if (sl->mb_x > lf_x_start)
+                    loop_filter(h, sl, lf_x_start, sl->mb_x);
+                sl->deblocking_filter = orig_deblock;
+                sl->overread_final_mb = sl->mb_x == h->mb_width - 1 &&
+                                        sl->mb_y + 1 + FIELD_OR_MBAFF_PICTURE(h) >= h->mb_height;
+                return AVERROR_INVALIDDATA;
             }
 
             if (++sl->mb_x >= h->mb_width) {
@@ -2939,23 +2974,16 @@ static int decode_slice(struct AVCodecContext *avctx, void *arg)
                 }
             }
 
-            if (get_bits_left(&sl->gb) <= 0 && sl->mb_skip_run <= 0) {
+            if (get_bits_left(&sl->gb) == 0 && sl->mb_skip_run <= 0) {
                 ff_tlog(h->avctx, "slice end %d %d\n",
                         get_bits_count(&sl->gb), sl->gb.size_in_bits);
 
-                if (get_bits_left(&sl->gb) == 0) {
-                    er_add_slice(sl, sl->resync_mb_x, sl->resync_mb_y,
-                                 sl->mb_x - 1, sl->mb_y, ER_MB_END);
-                    if (sl->mb_x > lf_x_start)
-                        loop_filter(h, sl, lf_x_start, sl->mb_x);
+                er_add_slice(sl, sl->resync_mb_x, sl->resync_mb_y,
+                             sl->mb_x - 1, sl->mb_y, ER_MB_END);
+                if (sl->mb_x > lf_x_start)
+                    loop_filter(h, sl, lf_x_start, sl->mb_x);
 
-                    goto finish;
-                } else {
-                    er_add_slice(sl, sl->resync_mb_x, sl->resync_mb_y, sl->mb_x,
-                                 sl->mb_y, ER_MB_ERROR);
-
-                    return AVERROR_INVALIDDATA;
-                }
+                goto finish;
             }
         }
     }
@@ -2997,8 +3025,6 @@ int ff_h264_execute_decode_slices(H264Context *h)
 
         ret = decode_slice(avctx, &h->slice_ctx[0]);
         h->mb_y = FFMAX(h->mb_y, h->slice_ctx[0].mb_y);
-        if (ret < 0)
-            goto finish;
     } else {
         av_assert0(context_count > 0);
         for (i = 0; i < context_count; i++) {
@@ -3045,6 +3071,9 @@ int ff_h264_execute_decode_slices(H264Context *h)
             }
         }
     }
+
+    if (h->slice_ctx[context_count - 1].overread_final_mb)
+        h->mb_y = h->mb_height;
 
 finish:
     h->nb_slice_ctx_queued = 0;

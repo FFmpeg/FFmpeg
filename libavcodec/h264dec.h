@@ -239,6 +239,7 @@ typedef struct H264SliceContext {
 
     int mb_x, mb_y;
     int mb_xy;
+    int overread_final_mb; ///< field complete for chunk output, not for filtering
     int resync_mb_x;
     int resync_mb_y;
     unsigned int first_mb_addr;
