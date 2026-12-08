@@ -4290,8 +4290,24 @@ static int hevc_frame_start(HEVCContext *s, HEVCLayerContext *l,
     if (l == &s->layers[0])
         s->finish_setup_nal_idx = find_finish_setup_nal(s);
 
-    if (nal_idx >= s->finish_setup_nal_idx)
+    if (nal_idx >= s->finish_setup_nal_idx &&
+        (s->avctx->active_thread_type & FF_THREAD_FRAME)) {
+        for (unsigned i = nal_idx + 1; i < s->pkt.nb_nals; i++) {
+            GetBitContext gb;
+
+            if (s->pkt.nals[i].type != HEVC_NAL_SEI_PREFIX)
+                continue;
+            gb = s->pkt.nals[i].gb;
+            ret = ff_hevc_decode_nal_sei(&gb, s->avctx, &s->sei, &s->ps,
+                                         HEVC_NAL_SEI_PREFIX);
+            s->late_sei_error = skip_invalid_nal(s, HEVC_NAL_SEI_PREFIX, ret);
+            if (s->late_sei_error < 0) {
+                s->late_sei_error_nal_idx = i;
+                break;
+            }
+        }
         ff_thread_finish_setup(s->avctx);
+    }
 
     return 0;
 
@@ -4550,6 +4566,14 @@ static int decode_nal_unit(HEVCContext *s, unsigned nal_idx)
             goto fail;
         break;
     case HEVC_NAL_SEI_PREFIX:
+        if (!ff_thread_can_start_frame(s->avctx)) {
+            if (nal_idx == s->late_sei_error_nal_idx) {
+                ret = s->late_sei_error;
+                goto fail;
+            }
+            break;
+        }
+        av_fallthrough;
     case HEVC_NAL_SEI_SUFFIX:
         ret = ff_hevc_decode_nal_sei(&gb, s->avctx, &s->sei, &s->ps, s->nal_unit_type);
         if (ret < 0)
@@ -4642,6 +4666,7 @@ static int decode_nal_units(HEVCContext *s, const uint8_t *buf, int length)
     int flags = (H2645_FLAG_IS_NALFF * !!s->is_nalff) | H2645_FLAG_SMALL_PADDING;
 
     s->cur_frame = s->collocated_ref = NULL;
+    s->late_sei_error_nal_idx = UINT_MAX;
     s->last_eos = s->eos;
     s->eos = 0;
     s->slice_initialized = 0;

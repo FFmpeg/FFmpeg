@@ -614,6 +614,9 @@ typedef struct HEVCContext {
     // ff_thread_finish_setup()
     unsigned finish_setup_nal_idx;
 
+    int late_sei_error;
+    unsigned late_sei_error_nal_idx;
+
     int is_nalff;           ///< this flag is != 0 if bitstream is encapsulated
                             ///< as a format defined in 14496-15
     int apply_defdispwin;
