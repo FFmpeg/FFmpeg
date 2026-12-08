@@ -586,9 +586,16 @@ static int read_seek(AVFormatContext *s, int stream_index,
 
     if (caf->frames_per_packet > 0 && caf->bytes_per_packet > 0) {
         /* calculate new byte position based on target frame position */
-        pos = caf->bytes_per_packet * (timestamp / caf->frames_per_packet);
-        if (caf->data_size > 0)
-            pos = FFMIN(pos, caf->data_size);
+        int64_t limit = caf->data_size >= 0 ? caf->data_size : INT64_MAX;
+
+        packet_cnt = timestamp / caf->frames_per_packet;
+        if (packet_cnt > limit / caf->bytes_per_packet) {
+            if (caf->data_size < 0)
+                return -1;
+            pos = limit;
+        } else {
+            pos = packet_cnt * caf->bytes_per_packet;
+        }
         packet_cnt = pos / caf->bytes_per_packet;
         frame_cnt  = caf->frames_per_packet * packet_cnt - st->codecpar->initial_padding;
     } else if (sti->nb_index_entries) {
@@ -601,6 +608,8 @@ static int read_seek(AVFormatContext *s, int stream_index,
         return -1;
     }
 
+    if (pos > INT64_MAX - caf->data_start)
+        return -1;
     if (avio_seek(s->pb, pos + caf->data_start, SEEK_SET) < 0)
         return -1;
 
