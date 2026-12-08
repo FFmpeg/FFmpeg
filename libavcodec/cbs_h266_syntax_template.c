@@ -2310,6 +2310,12 @@ static int FUNC(pps) (CodedBitstreamContext *ctx, RWContext *rw,
         CHECK(FUNC(extension_data) (ctx, rw, &current->extension_data));
 
     CHECK(FUNC(rbsp_trailing_bits) (ctx, rw));
+
+    if (h266->ph &&
+        h266->ph->ph_pic_parameter_set_id == current->pps_pic_parameter_set_id) {
+        av_refstruct_unref(&h266->ph_ref);
+        h266->ph = NULL;
+    }
     return 0;
 }
 
