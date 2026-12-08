@@ -107,7 +107,7 @@ typedef struct DTS2PTSContext {
 // AVTreeNode callbacks
 static int cmp_insert(const void *key, const void *node)
 {
-    int ret = ((const DTS2PTSNode *)key)->poc - ((const DTS2PTSNode *)node)->poc;
+    int ret = FFDIFFSIGN(((const DTS2PTSNode *)key)->poc, ((const DTS2PTSNode *)node)->poc);
     if (!ret)
         ret = ((const DTS2PTSNode *)key)->gop - ((const DTS2PTSNode *)node)->gop;
     return ret;
