@@ -331,7 +331,7 @@ static int encode_block(WMACodecContext *s, float (*src_coefs)[BLOCK_MAX_SIZE],
                 n      = nb_coefs[ch];
                 for (i = 0; i < n; i++) {
                     double t = *coefs++ / (exponents[i] * mult);
-                    if (t < -32768 || t > 32767)
+                    if (!(t >= -32768 && t <= 32767))
                         return -1;
 
                     coefs1[i] = lrint(t);
