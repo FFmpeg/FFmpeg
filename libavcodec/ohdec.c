@@ -320,7 +320,7 @@ static void oh_decode_on_output(OH_AVCodec *codec, uint32_t index,
     AVCodecContext *avctx = userdata;
     OHCodecDecContext *s = avctx->priv_data;
     OHBufferQueueItem item = {
-        index, buffer,
+        index, buffer, s->width, s->height, s->stride, s->slice_height, s->pix_fmt,
     };
 
     ff_mutex_lock(&s->output_mutex);
@@ -456,8 +456,8 @@ static int oh_decode_wrap_hw_buffer(AVCodecContext *avctx, AVFrame *frame,
 {
     OHCodecDecContext *s = avctx->priv_data;
 
-    frame->width = s->width;
-    frame->height = s->height;
+    frame->width = output->width;
+    frame->height = output->height;
     int ret = ff_decode_frame_props(avctx, frame);
     if (ret < 0)
         return ret;
@@ -492,9 +492,9 @@ static int oh_decode_wrap_sw_buffer(AVCodecContext *avctx, AVFrame *frame,
 {
     OHCodecDecContext *s = avctx->priv_data;
 
-    frame->format = avctx->pix_fmt;
-    frame->width = s->width;
-    frame->height = s->height;
+    frame->format = ff_oh_pix_to_ff_pix(output->pix_fmt);
+    frame->width = output->width;
+    frame->height = output->height;
     int ret = ff_get_buffer(avctx, frame, 0);
     if (ret < 0)
         return ret;
@@ -511,10 +511,10 @@ static int oh_decode_wrap_sw_buffer(AVCodecContext *avctx, AVFrame *frame,
     uint8_t *src[4] = {0};
     int src_linesizes[4] = {0};
 
-    ret = av_image_fill_linesizes(src_linesizes, frame->format, s->stride);
+    ret = av_image_fill_linesizes(src_linesizes, frame->format, output->stride);
     if (ret < 0)
         return ret;
-    ret = av_image_fill_pointers(src, frame->format, s->slice_height, p,
+    ret = av_image_fill_pointers(src, frame->format, output->slice_height, p,
                                  src_linesizes);
     if (ret < 0)
         return ret;
@@ -564,6 +564,12 @@ static int oh_decode_output_frame(AVCodecContext *avctx, AVFrame *frame,
         if (!s->got_stream_info)
             return AVERROR_EXTERNAL;
     }
+
+    if (!output->stride)
+        *output = (OHBufferQueueItem) {
+            output->index, output->buffer,
+            s->width, s->height, s->stride, s->slice_height, s->pix_fmt,
+        };
 
     if (s->output_to_window)
         return oh_decode_wrap_hw_buffer(avctx, frame, output, &attr);

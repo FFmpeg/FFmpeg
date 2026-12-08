@@ -33,6 +33,11 @@
 typedef struct OHBufferQueueItem {
     uint32_t index;
     OH_AVBuffer *buffer;
+    int width;
+    int height;
+    int stride;
+    int slice_height;
+    OH_AVPixelFormat pix_fmt;
 } OHBufferQueueItem;
 
 int ff_oh_err_to_ff_err(OH_AVErrCode err);
