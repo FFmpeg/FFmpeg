@@ -7457,7 +7457,7 @@ enabled libvo_amrwbenc    && { check_pkg_config libvo_amrwbenc vo-amrwbenc vo-am
 enabled libvorbis         && require_pkg_config libvorbis vorbis vorbis/codec.h vorbis_info_init &&
                              require_pkg_config libvorbisenc vorbisenc vorbis/vorbisenc.h vorbis_encode_init
 
-enabled whisper           && require_pkg_config whisper "whisper >= 1.7.5" whisper.h whisper_init_from_file_with_params
+enabled whisper           && require_pkg_config whisper "whisper >= 1.7.6" whisper.h whisper_init_from_file_with_params
 
 enabled libvpx            && {
     enabled libvpx_vp8_decoder && {

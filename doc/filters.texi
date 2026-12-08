@@ -7739,7 +7739,7 @@ raising it by +5 dB causes clipping for 6 samples, etc.
 
 It runs automatic speech recognition using the OpenAI's Whisper model.
 
-It requires the whisper.cpp library (https://github.com/ggml-org/whisper.cpp)
+It requires the whisper.cpp library 1.7.6 or later (https://github.com/ggml-org/whisper.cpp)
 as a prerequisite. After installing the library it can be enabled using:
 @code{./configure --enable-whisper}.
 
