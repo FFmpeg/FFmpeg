@@ -23,7 +23,15 @@
 
 #include "libavcodec/bsf_internal.h"
 
+static const AVBitStreamFilterPad null_filterpad[1] = {
+    {
+        .name = "default",
+    }
+};
+
 const FFBitStreamFilter ff_null_bsf = {
     .p.name         = "null",
     .filter         = ff_bsf_get_packet_ref,
+    BSFILTER_INPUTS(null_filterpad),
+    BSFILTER_OUTPUTS(null_filterpad),
 };
