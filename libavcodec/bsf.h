@@ -624,7 +624,7 @@ int av_bsf_source_parameters_set(AVBitStreamFilterContext *ctx, const AVCodecPar
  *
  * @param buffer_src  pointer to a source filter context
  * @param packet      a packet, or NULL to mark EOF
- * @param flags       a combination of AV_BSF_FLAG_*
+ * @param flags       a combination of AV_BSF_SOURCE_FLAG_*
  * @return            >= 0 in case of success, a negative AVERROR code
  *                    in case of failure
  */
