@@ -76,6 +76,7 @@ typedef struct MediaCodecEncContext {
     uint8_t *extradata;
     int extradata_size;
     int eof_sent;
+    ssize_t kept_input_index;
     int flush_error;
 
     AVFrame *frame;
@@ -222,32 +223,40 @@ static int mediacodec_init_bsf(AVCodecContext *avctx)
     return ret;
 }
 
-static void copy_frame_to_buffer(AVCodecContext *avctx, const AVFrame *frame,
-                                 uint8_t *dst, size_t size)
+static int copy_frame_to_buffer(AVCodecContext *avctx, const AVFrame *frame,
+                                uint8_t *dst, size_t size)
 {
     MediaCodecEncContext *s = avctx->priv_data;
+    size_t luma_size = (size_t)s->width * s->height;
+    size_t dst_offset[3] = { 0, luma_size, luma_size + luma_size / 4 };
     uint8_t *dst_data[4] = {};
     int dst_linesize[4] = {};
+    int nb_planes;
 
     if (avctx->pix_fmt == AV_PIX_FMT_YUV420P) {
-        dst_data[0] = dst;
-        dst_data[1] = dst + s->width * s->height;
-        dst_data[2] = dst_data[1] + s->width * s->height / 4;
-
         dst_linesize[0] = s->width;
         dst_linesize[1] = dst_linesize[2] = s->width / 2;
+        nb_planes = 3;
     } else if (avctx->pix_fmt == AV_PIX_FMT_NV12) {
-        dst_data[0] = dst;
-        dst_data[1] = dst + s->width * s->height;
-
         dst_linesize[0] = s->width;
         dst_linesize[1] = s->width;
+        nb_planes = 2;
     } else {
         av_assert0(0);
     }
 
+    if (!dst || dst_offset[nb_planes - 1] + (size_t)dst_linesize[nb_planes - 1] *
+                AV_CEIL_RSHIFT(avctx->height, 1) > size) {
+        av_log(avctx, AV_LOG_ERROR, "Input buffer of %zu bytes is too small\n", size);
+        return AVERROR_BUFFER_TOO_SMALL;
+    }
+    for (int i = 0; i < nb_planes; i++)
+        dst_data[i] = dst + dst_offset[i];
+
     av_image_copy2(dst_data, dst_linesize, frame->data, frame->linesize,
                    avctx->pix_fmt, avctx->width, avctx->height);
+
+    return 0;
 }
 
 
@@ -409,6 +418,7 @@ static av_cold int mediacodec_init(AVCodecContext *avctx)
     if (ret < 0)
         return ret;
 
+    s->kept_input_index = -1;
     if (s->use_ndk_codec < 0)
         s->use_ndk_codec = !av_jni_get_java_vm(avctx);
 
@@ -818,9 +828,14 @@ static int mediacodec_send(AVCodecContext *avctx,
         return 0;
     }
 
-    ret = mediacodec_get_input_index(avctx, &index);
-    if (ret < 0)
-        return ret;
+    if (s->kept_input_index >= 0) {
+        index = s->kept_input_index;
+        s->kept_input_index = -1;
+    } else {
+        ret = mediacodec_get_input_index(avctx, &index);
+        if (ret < 0)
+            return ret;
+    }
 
     if (ff_AMediaCodec_infoTryAgainLater(codec, index))
         return AVERROR(EAGAIN);
@@ -832,7 +847,11 @@ static int mediacodec_send(AVCodecContext *avctx,
 
     if (frame) {
         input_buf = ff_AMediaCodec_getInputBuffer(codec, index, &input_size);
-        copy_frame_to_buffer(avctx, frame, input_buf, input_size);
+        ret = copy_frame_to_buffer(avctx, frame, input_buf, input_size);
+        if (ret < 0) {
+            s->kept_input_index = index;
+            return ret;
+        }
 
         pts = av_rescale_q(frame->pts, avctx->time_base, AV_TIME_BASE_Q);
         ff_dts_gen_record_pts(&s->dts_gen, frame->pts);
@@ -992,6 +1011,7 @@ static int mediacodec_generate_extradata(AVCodecContext *avctx)
 bailout:
     if (s->eof_sent) {
         s->eof_sent = 0;
+        s->kept_input_index = -1;
         ff_AMediaCodec_flush(s->codec);
         ff_dts_gen_reset(&s->dts_gen);
     }
@@ -1039,6 +1059,7 @@ static av_cold void mediacodec_flush(AVCodecContext *avctx)
     }
 
     s->eof_sent = 0;
+    s->kept_input_index = -1;
 
     if (!s->async_mode)
         return;
