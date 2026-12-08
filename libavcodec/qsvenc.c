@@ -1961,7 +1961,7 @@ static int qsvenc_fill_padding_area(AVFrame *frame, int new_w, int new_h)
 
                 av_memcpy_backptr(line_ptr,
                                   max_step[plane],
-                                  new_w - frame->width);
+                                  dwidth - swidth);
             }
         }
 
