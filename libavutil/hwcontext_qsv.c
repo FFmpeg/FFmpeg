@@ -1830,6 +1830,7 @@ static int qsv_transfer_data_from(AVHWFramesContext *ctx, AVFrame *dst,
     AVFrame *tmp_frame = &s->realigned_download_frame;
     AVFrame *dst_frame;
     int realigned = 0;
+    int tmp_width = FFALIGN(FFMAX(ctx->width, dst->width), 16);
 
     ret = qsv_internal_session_check_init(ctx, 0);
     if (ret < 0)
@@ -1841,12 +1842,12 @@ static int qsv_transfer_data_from(AVHWFramesContext *ctx, AVFrame *dst,
     if (dst->height & 15 || dst->linesize[0] & 15) {
         realigned = 1;
         if (tmp_frame->format != dst->format ||
-            tmp_frame->width  != FFALIGN(dst->linesize[0], 16) ||
+            tmp_frame->width  != tmp_width ||
             tmp_frame->height != FFALIGN(dst->height, 16)) {
             av_frame_unref(tmp_frame);
 
             tmp_frame->format = dst->format;
-            tmp_frame->width  = FFALIGN(dst->linesize[0], 16);
+            tmp_frame->width  = tmp_width;
             tmp_frame->height = FFALIGN(dst->height, 16);
             ret = av_frame_get_buffer(tmp_frame, 0);
             if (ret < 0)
@@ -1890,7 +1891,7 @@ static int qsv_transfer_data_from(AVHWFramesContext *ctx, AVFrame *dst,
         tmp_frame->width  = dst->width;
         tmp_frame->height = dst->height;
         ret = av_frame_copy(dst, tmp_frame);
-        tmp_frame->width  = FFALIGN(dst->linesize[0], 16);
+        tmp_frame->width  = tmp_width;
         tmp_frame->height = FFALIGN(dst->height, 16);
         if (ret < 0)
             return ret;
