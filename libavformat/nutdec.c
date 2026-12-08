@@ -107,6 +107,36 @@ static int get_packetheader(NUTContext *nut, AVIOContext *bc,
     return size;
 }
 
+/**
+ * Look for a startcode from the current position.
+ * @param state the last bytes read, for continuing a scan stopped by an error
+ * @param stop_on_error return after a failed read instead of letting avio_feof() retry
+ */
+static uint64_t scan_startcode(AVIOContext *bc, uint64_t *state, int stop_on_error)
+{
+    while (!avio_feof(bc)) {
+        int c = avio_r8(bc);
+        if (bc->eof_reached) { // nothing was read
+            if (stop_on_error)
+                break;
+            continue;
+        }
+        *state = (*state << 8) | c;
+        if ((*state >> 56) != 'N')
+            continue;
+        switch (*state) {
+        case MAIN_STARTCODE:
+        case STREAM_STARTCODE:
+        case SYNCPOINT_STARTCODE:
+        case INFO_STARTCODE:
+        case INDEX_STARTCODE:
+            return *state;
+        }
+    }
+
+    return 0;
+}
+
 static uint64_t find_any_startcode(AVIOContext *bc, int64_t pos)
 {
     uint64_t state = 0;
@@ -115,21 +145,8 @@ static uint64_t find_any_startcode(AVIOContext *bc, int64_t pos)
         /* Note, this may fail if the stream is not seekable, but that should
          * not matter, as in this case we simply start where we currently are */
         avio_seek(bc, pos, SEEK_SET);
-    while (!avio_feof(bc)) {
-        state = (state << 8) | avio_r8(bc);
-        if ((state >> 56) != 'N')
-            continue;
-        switch (state) {
-        case MAIN_STARTCODE:
-        case STREAM_STARTCODE:
-        case SYNCPOINT_STARTCODE:
-        case INFO_STARTCODE:
-        case INDEX_STARTCODE:
-            return state;
-        }
-    }
 
-    return 0;
+    return scan_startcode(bc, &state, 0);
 }
 
 /**
@@ -869,6 +886,7 @@ static int nut_read_header(AVFormatContext *s)
         avio_seek(bc, orig_pos, SEEK_SET);
     }
     av_assert0(nut->next_startcode == SYNCPOINT_STARTCODE);
+    nut->read_pos = avio_tell(bc);
 
     ff_metadata_conv_ctx(s, NULL, ff_nut_metadata_conv);
 
@@ -1152,6 +1170,29 @@ static int nut_read_packet(AVFormatContext *s, AVPacket *pkt)
     int i, frame_code = 0, ret, skip;
     int64_t ts, back_ptr;
 
+    if (nut->resync_pending) {
+        uint64_t startcode;
+        int64_t syncpoint_pos;
+        /* Only a syncpoint restores the timestamps after a discontinuity. */
+        do {
+            startcode = scan_startcode(bc, &nut->resync_state, 1);
+        } while (startcode && startcode != SYNCPOINT_STARTCODE);
+        if (!startcode) {
+            nut->read_pos = avio_tell(bc);
+            return bc->error ? bc->error : AVERROR_EOF;
+        }
+        /* Preserve the packet sequence at the first syncpoint or after a
+         * byte seek directly to a syncpoint. */
+        syncpoint_pos = avio_tell(bc) - 8;
+        skip = syncpoint_pos != ffformatcontext(s)->data_offset &&
+               syncpoint_pos != nut->last_syncpoint_pos;
+        for (i = 0; i < s->nb_streams; i++)
+            nut->stream[i].skip_until_key_frame = skip;
+        nut->next_startcode = startcode;
+        nut->resync_pending = 0;
+    }
+
+    nut->read_pos = -1;
     for (;;) {
         int64_t pos  = avio_tell(bc);
         uint64_t tmp = nut->next_startcode;
@@ -1161,8 +1202,10 @@ static int nut_read_packet(AVFormatContext *s, AVPacket *pkt)
             pos -= 8;
         } else {
             frame_code = avio_r8(bc);
-            if (avio_feof(bc))
+            if (avio_feof(bc)) {
+                nut->read_pos = pos;
                 return AVERROR_EOF;
+            }
             if (frame_code == 'N') {
                 tmp = frame_code;
                 for (i = 1; i < 8; i++)
@@ -1187,9 +1230,11 @@ static int nut_read_packet(AVFormatContext *s, AVPacket *pkt)
             av_fallthrough;
         case 0:
             ret = decode_frame(nut, pkt, frame_code);
-            if (ret == 0)
+            if (ret == 0) {
+                if (!bc->eof_reached) // the frame is complete
+                    nut->read_pos = avio_tell(bc);
                 return 0;
-            else if (ret == 1) // OK but discard packet
+            } else if (ret == 1) // OK but discard packet
                 break;
             av_fallthrough;
         default:
@@ -1263,6 +1308,7 @@ static int read_seek(AVFormatContext *s, int stream_index,
         av_log(s, AV_LOG_DEBUG, "%"PRIu64"-%"PRIu64" %"PRId64"-%"PRId64"\n",
                next_node[0]->pos, next_node[1]->pos, next_node[0]->ts,
                next_node[1]->ts);
+        nut->read_pos = -1;
         pos = ff_gen_search(s, -1, dummy.ts, next_node[0]->pos,
                             next_node[1]->pos, next_node[1]->pos,
                             next_node[0]->ts, next_node[1]->ts,
@@ -1291,8 +1337,12 @@ static int read_seek(AVFormatContext *s, int stream_index,
         pos2 = sp->back_ptr - 15;
     }
     av_log(s, AV_LOG_DEBUG, "SEEKTO: %"PRId64"\n", pos2);
+    nut->read_pos = -1;
     pos = find_startcode(s->pb, SYNCPOINT_STARTCODE, pos2);
-    avio_seek(s->pb, pos, SEEK_SET);
+    if (avio_seek(s->pb, pos, SEEK_SET) >= 0) {
+        nut->next_startcode = 0;
+        nut->read_pos = pos;
+    }
     nut->last_syncpoint_pos = pos;
     av_log(s, AV_LOG_DEBUG, "SP: %"PRId64"\n", pos);
     if (pos2 > pos || pos2 + 15 < pos)
@@ -1301,6 +1351,27 @@ static int read_seek(AVFormatContext *s, int stream_index,
         nut->stream[i].skip_until_key_frame = 1;
 
     nut->last_resync_pos = 0;
+    nut->resync_pending  = 0;
+
+    return 0;
+}
+
+static int nut_read_flush(AVFormatContext *s)
+{
+    NUTContext *nut = s->priv_data;
+
+    /* without a discontinuity reading can continue as it is */
+    if (avio_tell(s->pb) == nut->read_pos)
+        return 0;
+
+    /* s->pb is at the new position: forget the startcode and syncpoint seen
+     * before it and let the next read_packet() resynchronize from there */
+    nut->next_startcode     = 0;
+    nut->last_syncpoint_pos = avio_tell(s->pb);
+    nut->last_resync_pos    = 0;
+    nut->read_pos           = -1;
+    nut->resync_pending     = 1;
+    nut->resync_state       = 0;
 
     return 0;
 }
@@ -1312,10 +1383,11 @@ const FFInputFormat ff_nut_demuxer = {
     .p.extensions   = "nut",
     .p.codec_tag    = ff_nut_codec_tags,
     .priv_data_size = sizeof(NUTContext),
-    .flags_internal = FF_INFMT_FLAG_INIT_CLEANUP,
+    .flags_internal = FF_INFMT_FLAG_INIT_CLEANUP | FF_INFMT_FLAG_READ_FLUSH,
     .read_probe     = nut_probe,
     .read_header    = nut_read_header,
     .read_packet    = nut_read_packet,
     .read_close     = nut_read_close,
     .read_seek      = read_seek,
+    .read_flush     = nut_read_flush,
 };

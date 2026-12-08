@@ -2623,7 +2623,12 @@ int avformat_seek_file(AVFormatContext *s, int stream_index, int64_t min_ts, int
  * Discard all internally buffered data. This can be useful when dealing with
  * discontinuities in the byte stream. Generally works only with formats that
  * can resync. This includes headerless formats like MPEG-TS/TS but should also
- * work with NUT, Ogg and in a limited way AVI for example.
+ * work with NUT, Ogg and in a limited way AVI for example. Ogg and NUT keep
+ * their demuxer-private read state if the position of s->pb has not changed
+ * since the last read, including after a seek to that same position; generic
+ * packet queues and stream parser state are still flushed. After a
+ * discontinuity, NUT may skip metadata updates before it reaches the next
+ * syncpoint.
  *
  * The set of streams, the detected duration, stream parameters and codecs do
  * not change when calling this function. If you want a complete reset, it's
