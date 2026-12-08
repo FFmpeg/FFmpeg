@@ -283,7 +283,7 @@ static void mediacodec_buffer_release(void *opaque, uint8_t *data)
 
     if (!released && (ctx->delay_flush || buffer->serial == atomic_load(&ctx->serial))) {
         atomic_fetch_sub(&ctx->hw_buffer_count, 1);
-        av_log(ctx->avctx, AV_LOG_DEBUG,
+        av_log(ctx->codec, AV_LOG_DEBUG,
                "Releasing output buffer %zd (%p) ts=%"PRId64" on free() [%d pending]\n",
                buffer->index, buffer, buffer->pts, atomic_load(&ctx->hw_buffer_count));
         ff_AMediaCodec_releaseOutputBuffer(ctx->codec, buffer->index, 0);
@@ -846,7 +846,6 @@ int ff_mediacodec_dec_init(AVCodecContext *avctx, MediaCodecDecContext *s,
     int ret;
     int status;
 
-    s->avctx = avctx;
     atomic_init(&s->refcount, 1);
     atomic_init(&s->hw_buffer_count, 0);
     atomic_init(&s->serial, 1);
