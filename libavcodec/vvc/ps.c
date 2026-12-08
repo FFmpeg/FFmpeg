@@ -26,6 +26,7 @@
 #include "libavcodec/cbs_h266.h"
 #include "libavcodec/decode.h"
 #include "libavcodec/h2645data.h"
+#include "libavutil/imgutils.h"
 #include "libavutil/mem.h"
 #include "libavutil/pixdesc.h"
 #include "libavutil/refstruct.h"
@@ -758,6 +759,12 @@ static int decode_ps(VVCParamSets *ps, AVCodecContext *c, const SliceContext *sc
 
     if (!rsps)
         return AVERROR_INVALIDDATA;
+
+    ret = av_image_check_size2(rpps->pps_pic_width_in_luma_samples,
+                               rpps->pps_pic_height_in_luma_samples,
+                               c->max_pixels, AV_PIX_FMT_NONE, 0, c);
+    if (ret < 0)
+        return ret;
 
     ret = decode_sps(ps, c, rsps, is_clvss);
     if (ret < 0)
