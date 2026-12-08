@@ -481,10 +481,10 @@ static int hevc_queue_frame(AVBSFContext *ctx, AVPacket *pkt, int poc, bool *que
     }
 
     if (poc < s->nb_frame && hevc->gop == s->gop) {
-        int dec = s->nb_frame - poc;
+        int64_t dec = (int64_t)s->nb_frame - poc;
         DTS2PTSCollect c = { s->gop, NULL, NULL };
 
-        s->nb_frame -= dec;
+        s->nb_frame = poc;
 
         // Crafted streams can exceed any DPB-based estimate of the node count,
         // so chain the matching nodes through their next pointers instead of
