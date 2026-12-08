@@ -137,7 +137,7 @@ static int vaapi_encode_mpeg2_write_sequence_header(AVCodecContext *avctx,
     err = vaapi_encode_mpeg2_write_fragment(avctx, data, data_len, frag);
 fail:
     ff_cbs_fragment_reset(frag);
-    return 0;
+    return err;
 }
 
 static int vaapi_encode_mpeg2_write_picture_header(AVCodecContext *avctx,
@@ -161,7 +161,7 @@ static int vaapi_encode_mpeg2_write_picture_header(AVCodecContext *avctx,
     err = vaapi_encode_mpeg2_write_fragment(avctx, data, data_len, frag);
 fail:
     ff_cbs_fragment_reset(frag);
-    return 0;
+    return err;
 }
 
 static int vaapi_encode_mpeg2_init_sequence_params(AVCodecContext *avctx)
