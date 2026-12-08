@@ -316,6 +316,7 @@ enum AVEscapeMode {
     AV_ESCAPE_MODE_BACKSLASH, ///< Use backslash escaping.
     AV_ESCAPE_MODE_QUOTE,     ///< Use single-quote escaping.
     AV_ESCAPE_MODE_XML,       ///< Use XML non-markup character data escaping.
+    AV_ESCAPE_MODE_JSON,      ///< Use JSON string escaping, without the enclosing quotes. special_chars and flags are ignored.
 };
 
 /**

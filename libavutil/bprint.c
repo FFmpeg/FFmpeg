@@ -309,6 +309,23 @@ XML_DEFAULT_HANDLING:
         }
         break;
 
+    case AV_ESCAPE_MODE_JSON:
+        for (; *src; src++) {
+            static const char json_escape[] = { '"', '\\', '\b', '\f', '\n', '\r', '\t', 0 };
+            static const char json_subst[]  = { '"', '\\',  'b',  'f',  'n',  'r',  't', 0 };
+            const char *s = strchr(json_escape, *src);
+
+            if (s) {
+                av_bprint_chars(dstbuf, '\\', 1);
+                av_bprint_chars(dstbuf, json_subst[s - json_escape], 1);
+            } else if ((unsigned char)*src < 32) {
+                av_bprintf(dstbuf, "\\u00%02x", (unsigned char)*src);
+            } else {
+                av_bprint_chars(dstbuf, *src, 1);
+            }
+        }
+        break;
+
     /* case AV_ESCAPE_MODE_BACKSLASH or unknown mode */
     default:
         /* \-escape characters */
