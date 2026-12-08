@@ -92,6 +92,14 @@ static int v4l2_try_start(AVCodecContext *avctx)
         }
     }
 
+    if (V4L2_TYPE_IS_MULTIPLANAR(capture->type)) {
+        capture->width  = FFMIN(capture->width,  capture->format.fmt.pix_mp.width);
+        capture->height = FFMIN(capture->height, capture->format.fmt.pix_mp.height);
+    } else {
+        capture->width  = FFMIN(capture->width,  capture->format.fmt.pix.width);
+        capture->height = FFMIN(capture->height, capture->format.fmt.pix.height);
+    }
+
     /* 5. start the capture process */
     ret = ff_v4l2_context_set_status(capture, VIDIOC_STREAMON);
     if (ret) {
