@@ -285,6 +285,10 @@ static int vdpau_av1_decode_slice(AVCodecContext *avctx,
     int bitstream_len = 0;
 
     nb_slices = frame_header->tile_cols * frame_header->tile_rows;
+    if (nb_slices > FF_ARRAY_ELEMS(info->tile_info) / 2) {
+        av_log(avctx, AV_LOG_ERROR, "Too many tiles\n");
+        return AVERROR(ENOSYS);
+    }
     /* Shortcut if all tiles are in the same buffer*/
     if (nb_slices == s->tg_end - s->tg_start + 1) {
         for (int i = 0; i < nb_slices; ++i) {
