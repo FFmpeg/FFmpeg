@@ -428,7 +428,7 @@ static QSVFrame *submit_frame(QSVVPPContext *s, AVFilterLink *inlink, AVFrame *p
         qsv_frame->surface = *(mfxFrameSurface1 *)qsv_frame->frame->data[3];
     } else {
         /* make a copy if the input is not padded as libmfx requires */
-        if (picref->height & 31 || picref->linesize[0] & 31) {
+        if (picref->height & 31 || picref->linesize[0] & 31 || picref->linesize[0] < 0) {
             qsv_frame->frame = ff_get_video_buffer(inlink,
                                                    FFALIGN(inlink->w, 32),
                                                    FFALIGN(inlink->h, 32));
@@ -506,6 +506,12 @@ static QSVFrame *query_frame(QSVVPPContext *s, AVFilterLink *outlink, const AVFr
         out_frame->frame = ff_get_video_buffer(outlink,
                                                FFALIGN(outlink->w, 128),
                                                FFALIGN(outlink->h, 64));
+        if (out_frame->frame && out_frame->frame->linesize[0] < 0) {
+            av_frame_free(&out_frame->frame);
+            out_frame->frame = ff_default_get_video_buffer(outlink,
+                                                           FFALIGN(outlink->w, 128),
+                                                           FFALIGN(outlink->h, 64));
+        }
         if (!out_frame->frame)
             return NULL;
 
