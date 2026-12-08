@@ -1254,6 +1254,8 @@ static int draw_background(AVFilterContext *ctx)
 
     if ((s->f = ff_get_video_buffer(outlink, outlink->w, outlink->h)) == NULL)
         return AVERROR(ENOMEM);
+    for (int y = 0; y < outlink->h; y++)
+        memset(s->f->data[0] + y * s->f->linesize[0], 0, outlink->w * 8);
     pixels = (uint16_t *)s->f->data[0];
 
     tongue_outline(pixels, s->f->linesize[0] / 2, w, h, 65535, s->cie);
