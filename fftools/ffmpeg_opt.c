@@ -878,10 +878,14 @@ int assert_file_overwrite(const char *filename)
              InputFile *file = input_files[i];
              if (file->ctx->iformat->flags & AVFMT_NOFILE)
                  continue;
-             if (!strcmp(filename, file->ctx->url)) {
-                 av_log(NULL, AV_LOG_FATAL, "Output %s same as Input #%d - exiting\n", filename, i);
-                 av_log(NULL, AV_LOG_WARNING, "FFmpeg cannot edit existing files in-place.\n");
-                 return AVERROR(EINVAL);
+             if (!av_strcasecmp(filename, file->ctx->url)) {
+                 if (strcmp(filename, file->ctx->url) && avio_check(filename, 0) < 0)
+                     continue;
+                 else {
+                     av_log(NULL, AV_LOG_FATAL, "Output %s appears to be same as Input #%d - exiting\n", filename, i);
+                     av_log(NULL, AV_LOG_FATAL, "FFmpeg cannot edit existing files in-place. Specify a different output filename.\n");
+                     return AVERROR(EINVAL);
+                 }
              }
         }
     }
