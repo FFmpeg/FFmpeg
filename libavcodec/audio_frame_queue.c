@@ -122,7 +122,19 @@ int ff_af_queue_remove(AudioFrameQueue *afq, int nb_samples, AVPacket *pkt)
     }
     if (pkt) {
         int discard_padding = frame_size - removed_samples;
+        AVRational sample_tb = { 1, afq->avctx->sample_rate };
+
         pkt->duration = ff_samples_to_time_base(afq->avctx, removed_samples);
+        /* On a coarser clock, the queued PTS may already have lost its
+         * sample phase. Keep the nominal duration in that case. */
+        if (av_cmp_q(afq->avctx->time_base, sample_tb) <= 0 &&
+            pkt->pts != AV_NOPTS_VALUE && out_pts != AV_NOPTS_VALUE &&
+            out_pts <= INT64_MAX - removed_samples) {
+            int64_t end = ff_samples_to_time_base(afq->avctx, out_pts + removed_samples);
+
+            if (end != AV_NOPTS_VALUE)
+                pkt->duration = end - pkt->pts;
+        }
         if (afq->output_delay > 0 || discard_padding > 0) {
             uint8_t *side_data =
                 av_packet_new_side_data(pkt, AV_PKT_DATA_SKIP_SAMPLES, 10);
