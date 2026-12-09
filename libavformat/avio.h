@@ -695,7 +695,7 @@ int avio_open2(AVIOContext **s, const char *url, int flags,
 
 /**
  * Close the resource accessed by the AVIOContext s and free it.
- * This function can only be used if s was opened by avio_open().
+ * This function can only be used if s was opened by avio_open() or avio_open2().
  *
  * The internal buffer is automatically flushed before closing the
  * resource.
@@ -708,7 +708,7 @@ int avio_close(AVIOContext *s);
 /**
  * Close the resource accessed by the AVIOContext *s, free it
  * and set the pointer pointing to it to NULL.
- * This function can only be used if s was opened by avio_open().
+ * This function can only be used if s was opened by avio_open() or avio_open2().
  *
  * The internal buffer is automatically flushed before closing the
  * resource.
