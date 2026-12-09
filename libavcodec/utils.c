@@ -34,12 +34,15 @@
 #include "libavutil/imgutils.h"
 #include "libavutil/pixfmt.h"
 #include "libavutil/timecode_internal.h"
+#include "adpcm_data.h"
 #include "avcodec.h"
 #include "codec.h"
 #include "codec_desc.h"
 #include "codec_internal.h"
 #include "codec_par.h"
 #include "decode.h"
+#include "g729.h"
+#include "gsm.h"
 #include "hwconfig.h"
 #include "libavutil/refstruct.h"
 #include "thread.h"
@@ -577,6 +580,12 @@ int av_get_bits_per_sample(enum AVCodecID codec_id)
     }
 }
 
+/* Duration of whole blocks, or 0 when it does not fit in an int. */
+static int blocks_duration(int blocks, int samples)
+{
+    return blocks <= INT_MAX / samples ? blocks * samples : 0;
+}
+
 static int get_audio_frame_duration(enum AVCodecID id, int sr, int ch, int ba,
                                     uint32_t tag, int bits_per_coded_sample, int64_t bitrate,
                                     uint8_t * extradata, int frame_size, int frame_bytes)
@@ -591,16 +600,30 @@ static int get_audio_frame_duration(enum AVCodecID id, int sr, int ch, int ba,
 
     /* codecs with a fixed packet duration */
     switch (id) {
+    case AV_CODEC_ID_G729:
+    case AV_CODEC_ID_ACELP_KELVIN: {
+        /* As in g729dec, only the 8 kbit/s format can group frames. */
+        int64_t block = (G729_8K_BLOCK_SIZE + (id == AV_CODEC_ID_ACELP_KELVIN)) * (int64_t)ch;
+        if (block > 0 && frame_bytes > 0 && !(frame_bytes % block))
+            return blocks_duration(frame_bytes / block, 2 * SUBFRAME_SIZE);
+        break;
+    }
+    case AV_CODEC_ID_GSM:
+        return blocks_duration(FFMAX(1, frame_bytes / GSM_BLOCK_SIZE), GSM_FRAME_SIZE);
+    case AV_CODEC_ID_GSM_MS:
+        return blocks_duration(ba > 0 ? framecount : FFMAX(1, frame_bytes / GSM_MS_BLOCK_SIZE),
+                               2 * GSM_FRAME_SIZE);
     case AV_CODEC_ID_ADPCM_ADX:    return   32;
-    case AV_CODEC_ID_ADPCM_IMA_QT: return   64;
+    case AV_CODEC_ID_ADPCM_IMA_QT:
+        if (frame_bytes <= 0)
+            return 64;
+        return ch > 0 && !(frame_bytes % (34LL * ch)) ? blocks_duration(frame_bytes / (34LL * ch), 64) : 0;
     case AV_CODEC_ID_ADPCM_EA_XAS: return  128;
     case AV_CODEC_ID_AMR_NB:
     case AV_CODEC_ID_EVRC:
-    case AV_CODEC_ID_GSM:
     case AV_CODEC_ID_QCELP:
     case AV_CODEC_ID_RA_288:       return  160;
-    case AV_CODEC_ID_AMR_WB:
-    case AV_CODEC_ID_GSM_MS:       return  320;
+    case AV_CODEC_ID_AMR_WB:       return  320;
     case AV_CODEC_ID_MP1:          return  384;
     case AV_CODEC_ID_ATRAC1:       return  512;
     case AV_CODEC_ID_ATRAC9:
@@ -642,8 +665,8 @@ static int get_audio_frame_duration(enum AVCodecID id, int sr, int ch, int ba,
             }
         } else if (id == AV_CODEC_ID_ILBC) {
             switch (ba) {
-            case 38: return 160;
-            case 50: return 240;
+            case 38: return frame_bytes % ba ? 0 : blocks_duration(framecount, 160);
+            case 50: return frame_bytes % ba ? 0 : blocks_duration(framecount, 240);
             }
         }
     }
@@ -738,7 +761,7 @@ static int get_audio_frame_duration(enum AVCodecID id, int sr, int ch, int ba,
 
             if (ba > 0) {
                 /* calc from frame_bytes, channels, and block_align */
-                int blocks = frame_bytes / ba;
+                int blocks = frame_bytes / ba, rem = frame_bytes % ba;
                 int64_t tmp = 0;
                 switch (id) {
                 case AV_CODEC_ID_ADPCM_IMA_XBOX:
@@ -746,11 +769,18 @@ static int get_audio_frame_duration(enum AVCodecID id, int sr, int ch, int ba,
                         return 0;
                     tmp = blocks * ((ba - 4 * ch) / (bps * ch) * 8);
                     break;
-                case AV_CODEC_ID_ADPCM_IMA_WAV:
-                    if (bps < 2 || bps > 5)
+                case AV_CODEC_ID_ADPCM_IMA_WAV: {
+                    int64_t group_size;
+                    int group_samples;
+                    if (bps < 2 || bps > 5 || ba < 4LL * ch)
                         return 0;
-                    tmp = blocks * (1LL + (ba - 4 * ch) / (bps * ch) * 8LL);
+                    group_size = (int64_t)ff_adpcm_ima_block_sizes[bps - 2] * ch;
+                    group_samples = ff_adpcm_ima_block_samples[bps - 2];
+                    tmp = blocks * (1 + (ba - 4LL * ch) / group_size * group_samples);
+                    if (rem >= 4LL * ch)
+                        tmp += 1 + (rem - 4LL * ch) / group_size * group_samples;
                     break;
+                }
                 case AV_CODEC_ID_ADPCM_IMA_DK3:
                     tmp = blocks * (((ba - 16LL) * 2 / 3 * 4) / ch);
                     break;
@@ -761,7 +791,11 @@ static int get_audio_frame_duration(enum AVCodecID id, int sr, int ch, int ba,
                     tmp = blocks * ((ba - 4LL * ch) * 2 / ch);
                     break;
                 case AV_CODEC_ID_ADPCM_MS:
+                    if (ba < 7 * ch)
+                        return 0;
                     tmp = blocks * (2 + (ba - 7LL * ch) * 2LL / ch);
+                    if (rem >= 7LL * ch)
+                        tmp += 2 + (rem - 7LL * ch) * 2 / ch;
                     break;
                 case AV_CODEC_ID_ADPCM_MTAF:
                     tmp = blocks * (ba - 16LL) * 2 / ch;
