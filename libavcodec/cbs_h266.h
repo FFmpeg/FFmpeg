@@ -859,6 +859,7 @@ typedef struct H266RawSlice {
     size_t       data_size;
     int          data_bit_start;
 
+    H266RawVPS           *vps;     ///< RefStruct reference to referred-to VPS
     H266RawSPS           *sps;     ///< RefStruct reference to referred-to SPS
     H266RawPPS           *pps;     ///< RefStruct reference to referred-to PPS
     H266RawPictureHeader *ph;
@@ -877,6 +878,7 @@ typedef struct CodedBitstreamH266Context {
     // All currently available parameter sets.  These are updated when
     // any parameter set NAL unit is read/written with this context.
     H266RawVPS  *vps[VVC_MAX_VPS_COUNT]; ///< RefStruct references
+    AVBufferRef *vps_rbsp[VVC_MAX_VPS_COUNT];
     H266RawSPS  *sps[VVC_MAX_SPS_COUNT]; ///< RefStruct references
     H266RawPPS  *pps[VVC_MAX_PPS_COUNT]; ///< RefStruct references
     H266RawPictureHeader *ph;

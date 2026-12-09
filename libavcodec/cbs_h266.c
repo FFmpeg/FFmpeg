@@ -372,6 +372,40 @@ static int cbs_h266_replace_ ## ps_var(CodedBitstreamContext *ctx, \
 cbs_h266_replace_ps(VPS, vps, vps_video_parameter_set_id)
 cbs_h266_replace_ps(PPS, pps, pps_pic_parameter_set_id)
 
+static int cbs_h266_cache_vps(CodedBitstreamContext *ctx, CodedBitstreamUnit *unit, int read)
+{
+    CodedBitstreamH266Context *h266 = ctx->priv_data;
+    const H266RawVPS *vps = unit->content;
+    const unsigned id    = vps->vps_video_parameter_set_id;
+    AVBufferRef *rbsp    = NULL;
+    int err;
+
+    if (read) {
+        const AVBufferRef *cached = h266->vps_rbsp[id];
+        const uint8_t *data       = unit->data + 2;
+        const size_t size         = unit->data_size - 2;
+
+        if (cached && cached->size == size && !memcmp(cached->data, data, size))
+            return 0;
+
+        rbsp = av_buffer_alloc(size);
+        if (!rbsp)
+            return AVERROR(ENOMEM);
+        memcpy(rbsp->data, data, size);
+    }
+
+    err = cbs_h266_replace_vps(ctx, unit);
+    if (err < 0) {
+        av_buffer_unref(&rbsp);
+        return err;
+    }
+
+    av_buffer_unref(&h266->vps_rbsp[id]);
+    h266->vps_rbsp[id] = rbsp;
+
+    return 0;
+}
+
 static int cbs_h266_replace_sps(CodedBitstreamContext *ctx,
                                 CodedBitstreamUnit *unit)
 {
@@ -448,7 +482,7 @@ static int cbs_h266_read_nal_unit(CodedBitstreamContext *ctx,
             if (err < 0)
                 return err;
 
-            err = cbs_h266_replace_vps(ctx, unit);
+            err = cbs_h266_cache_vps(ctx, unit, 1);
             if (err < 0)
                 return err;
         }
@@ -536,6 +570,12 @@ static int cbs_h266_read_nal_unit(CodedBitstreamContext *ctx,
             slice->ph     = h266->ph;
             slice->pps    = av_refstruct_ref(h266->pps[slice->ph->ph_pic_parameter_set_id]);
             slice->sps    = av_refstruct_ref(h266->sps[slice->pps->pps_seq_parameter_set_id]);
+            if (slice->sps->sps_video_parameter_set_id) {
+                H266RawVPS *vps = h266->vps[slice->sps->sps_video_parameter_set_id];
+
+                if (vps)
+                    slice->vps = av_refstruct_ref(vps);
+            }
 
             slice->header_size = pos / 8;
             slice->data_size = len - pos / 8;
@@ -605,7 +645,7 @@ static int cbs_h266_write_nal_unit(CodedBitstreamContext *ctx,
             if (err < 0)
                 return err;
 
-            err = cbs_h266_replace_vps(ctx, unit);
+            err = cbs_h266_cache_vps(ctx, unit, 0);
             if (err < 0)
                 return err;
         }
@@ -725,8 +765,10 @@ static av_cold void cbs_h266_flush(CodedBitstreamContext *ctx)
 {
     CodedBitstreamH266Context *h266 = ctx->priv_data;
 
-    for (int i = 0; i < FF_ARRAY_ELEMS(h266->vps); i++)
+    for (int i = 0; i < FF_ARRAY_ELEMS(h266->vps); i++) {
         av_refstruct_unref(&h266->vps[i]);
+        av_buffer_unref(&h266->vps_rbsp[i]);
+    }
     for (int i = 0; i < FF_ARRAY_ELEMS(h266->sps); i++)
         av_refstruct_unref(&h266->sps[i]);
     for (int i = 0; i < FF_ARRAY_ELEMS(h266->pps); i++)
@@ -747,6 +789,7 @@ static void cbs_h266_free_slice(AVRefStructOpaque unused, void *content)
 {
     H266RawSlice *slice = content;
     av_buffer_unref(&slice->data_ref);
+    av_refstruct_unref(&slice->vps);
     av_refstruct_unref(&slice->sps);
     av_refstruct_unref(&slice->pps);
     av_refstruct_unref(&slice->ph_ref);
