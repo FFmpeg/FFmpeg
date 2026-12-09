@@ -499,7 +499,7 @@ static int read_packet(AVFormatContext *s, AVPacket *pkt)
         return AVERROR_EOF;
 
     /* don't read past end of data chunk */
-    if (caf->data_size > 0) {
+    if (caf->data_size >= 0) {
         left = (caf->data_start + caf->data_size) - avio_tell(pb);
         if (!left)
             return AVERROR_EOF;
