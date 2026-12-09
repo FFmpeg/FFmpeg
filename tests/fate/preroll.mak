@@ -212,6 +212,10 @@ fate-theora-ogg-seek-between-ticks: CMD = run libavformat/tests/seek$(EXESUF) $(
 FATE_PREROLL_SEEK-$(call DEMDEC, OGG, VORBIS) += fate-preroll-vorbis-ogg-seek-primer
 fate-preroll-vorbis-ogg-seek-primer: CMD = run libavformat/tests/seek$(EXESUF) $(TARGET_SAMPLES)/ogg-vorbis/tos.ogg -seekforw 1012500 -seekmin 0 -seekmax 1012500 -frames 1 -duration 0 $(PREROLL_OPT)
 
+# The target page starts with the tail of a packet from the previous page.
+FATE_PREROLL_SEEK-$(call DEMDEC, OGG, VORBIS) += fate-preroll-vorbis-ogg-seek-continued
+fate-preroll-vorbis-ogg-seek-continued: CMD = run libavformat/tests/seek$(EXESUF) $(TARGET_SAMPLES)/vorbis/1.0-test_small.ogg -stream_id 0 -seekmin 24896 -seekforw 24896 -seekmax 24896 -frames 1 -duration 0
+
 # The first packet of the target page is a short block after a long one: its
 # duration depends on the page before.
 FATE_PREROLL_SEEK-$(call DEMDEC, OGG, VORBIS) += fate-preroll-vorbis-ogg-seek-short-block

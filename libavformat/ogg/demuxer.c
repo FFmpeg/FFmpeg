@@ -541,6 +541,8 @@ static int ogg_read_page(AVFormatContext *s, int *sid, int probing)
         os->sync_pos = os->page_pos;
     }
 
+    os->first_seg = os->segp;
+
     /* This function is always called with sid != NULL */
     *sid = idx;
     ogg->read_pos = avio_tell(bc);
@@ -627,8 +629,8 @@ static int ogg_packet(AVFormatContext *s, int *sid, int *dstart, int *dsize,
     ogg->curidx    = idx;
     os->incomplete = 0;
 
-    // the packet started at the first segment of the page it completes on
-    os->page_start = segp == 0;
+    // the packet starts at the first usable segment of this page
+    os->page_start = segp == os->first_seg;
 
     if (os->header) {
         if ((ret = os->codec->header(s, idx)) < 0) {

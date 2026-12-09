@@ -88,6 +88,7 @@ struct ogg_stream {
     const struct ogg_codec *codec;
     int header;
     int nsegs, segp;
+    int first_seg; ///< first segment not discarded after a seek
     uint8_t segments[255];
     int incomplete; ///< whether we're expecting a continuation in the next page
     int page_start; ///< current packet is the first one starting in the page
