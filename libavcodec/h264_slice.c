@@ -2822,9 +2822,13 @@ static int decode_slice(struct AVCodecContext *avctx, void *arg)
             if (h->slice_table[sl->mb_x + sl->mb_y * h->mb_stride] != 0xFFFF) {
                 av_log(h->avctx, AV_LOG_ERROR, "Slice overlaps with previous at %d\n",
                        sl->mb_x + sl->mb_y * h->mb_width);
-                if (sl->mb_x != sl->resync_mb_x || sl->mb_y != sl->resync_mb_y)
+                if (sl->mb_x != sl->resync_mb_x || sl->mb_y != sl->resync_mb_y) {
                     er_add_slice(sl, sl->resync_mb_x, sl->resync_mb_y,
                                  sl->mb_x - 1, sl->mb_y, ER_MB_ERROR);
+                    if (sl->mb_x > lf_x_start)
+                        loop_filter(h, sl, lf_x_start, sl->mb_x);
+                }
+                sl->deblocking_filter = orig_deblock;
                 return AVERROR_INVALIDDATA;
             }
 
@@ -2903,9 +2907,13 @@ static int decode_slice(struct AVCodecContext *avctx, void *arg)
             if (h->slice_table[sl->mb_x + sl->mb_y * h->mb_stride] != 0xFFFF) {
                 av_log(h->avctx, AV_LOG_ERROR, "Slice overlaps with previous at %d\n",
                        sl->mb_x + sl->mb_y * h->mb_width);
-                if (sl->mb_x != sl->resync_mb_x || sl->mb_y != sl->resync_mb_y)
+                if (sl->mb_x != sl->resync_mb_x || sl->mb_y != sl->resync_mb_y) {
                     er_add_slice(sl, sl->resync_mb_x, sl->resync_mb_y,
                                  sl->mb_x - 1, sl->mb_y, ER_MB_ERROR);
+                    if (sl->mb_x > lf_x_start)
+                        loop_filter(h, sl, lf_x_start, sl->mb_x);
+                }
+                sl->deblocking_filter = orig_deblock;
                 return AVERROR_INVALIDDATA;
             }
 
