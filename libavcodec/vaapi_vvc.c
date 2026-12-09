@@ -85,7 +85,7 @@ static int vaapi_vvc_start_frame(AVCodecContext          *avctx,
                                  av_unused uint32_t       size)
 {
     const VVCContext                    *h = avctx->priv_data;
-    VVCFrameContext                    *fc = &h->fcs[(h->nb_frames + h->nb_fcs) % h->nb_fcs];
+    VVCFrameContext                    *fc = ff_vvc_get_frame_context(h->layer, h->layer->nb_frames);
     const H266RawSPS                  *sps = fc->ps.sps->r;
     const H266RawPPS                  *pps = fc->ps.pps->r;
     const H266RawPictureHeader         *ph = fc->ps.ph.r;
@@ -463,7 +463,7 @@ fail:
 
 static uint8_t get_ref_pic_index(const VVCContext *h, const VVCFrame *frame)
 {
-    VVCFrameContext             *fc = &h->fcs[(h->nb_frames + h->nb_fcs) % h->nb_fcs];
+    VVCFrameContext             *fc = ff_vvc_get_frame_context(h->layer, h->layer->nb_frames);
     VAAPIDecodePictureVVC      *pic = fc->ref->hwaccel_picture_private;
     VAPictureParameterBufferVVC *pp = (VAPictureParameterBufferVVC *)&pic->pic_param;
     uint8_t i;
@@ -511,7 +511,7 @@ static int vaapi_vvc_decode_slice(AVCodecContext *avctx,
                                    uint32_t       size)
 {
     const VVCContext                    *h = avctx->priv_data;
-    VVCFrameContext                    *fc = &h->fcs[(h->nb_frames + h->nb_fcs) % h->nb_fcs];
+    VVCFrameContext                    *fc = ff_vvc_get_frame_context(h->layer, h->layer->nb_frames);
     const SliceContext                 *sc = fc->slices[fc->nb_slices];
     const H266RawPPS                  *pps = fc->ps.pps->r;
     const H266RawPictureHeader         *ph = fc->ps.ph.r;
@@ -625,7 +625,7 @@ static int vaapi_vvc_end_frame(AVCodecContext *avctx)
 {
 
     const VVCContext        *h = avctx->priv_data;
-    VVCFrameContext        *fc = &h->fcs[(h->nb_frames + h->nb_fcs) % h->nb_fcs];
+    VVCFrameContext        *fc = ff_vvc_get_frame_context(h->layer, h->layer->nb_frames);
     VAAPIDecodePictureVVC *pic = fc->ref->hwaccel_picture_private;
     int ret;
 

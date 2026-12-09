@@ -88,6 +88,7 @@ typedef struct VVCFrame {
 
     int poc;
     int layer_id;
+    uint64_t pic_latency_count;
 
     //for RPR
     VVCWindow scaling_win;                      ///< pps_scaling_win_left_offset * SubWithC,  pps_scaling_win_right_offset  * SubWithC,
@@ -222,24 +223,20 @@ typedef struct VVCFrameContext {
     } tab;
 } VVCFrameContext;
 
-typedef struct VVCContext {
-    struct AVCodecContext *avctx;
+typedef struct VVCLayerContext {
+    VVCFrameContext *fcs;
+    int nb_fcs;
 
-    CodedBitstreamContext *cbc;
-    CodedBitstreamFragment current_frame;
+    uint64_t nb_frames;     ///< processed frames
+    int nb_delayed;         ///< delayed frames
 
-    VVCParamSets ps;
-
-    int temporal_id;        ///< temporal_id_plus1 - 1
     int poc_tid0;
 
-    int eos;                ///< current packet contains an EOS/EOB NAL
-    int last_eos;           ///< last packet contains an EOS/EOB NAL
+    int eos;                ///< an EOS/EOB NAL follows the last picture of the layer
+    int last_eos;           ///< the current picture follows an EOS/EOB NAL
 
-    enum VVCNALUnitType vcl_unit_type;
     int no_output_before_recovery_flag; ///< NoOutputBeforeRecoveryFlag
-    int gdr_recovery_point_poc;         ///< recoveryPointPocVal
-    int film_grain_warning_shown;
+    int64_t gdr_recovery_point_poc;     ///< recoveryPointPocVal
 
     /**
      * Sequence counters for decoded and output frames, so that old
@@ -248,18 +245,61 @@ typedef struct VVCContext {
     uint16_t seq_decode;
     uint16_t seq_output;
 
+    // Bit field of SPS IDs used in the current CVS
+    uint16_t sps_id_used;
+} VVCLayerContext;
+
+VVCFrameContext *ff_vvc_get_frame_context(VVCLayerContext *layer, uint64_t index);
+
+typedef struct VVCContext {
+    const struct AVClass *class;
+    struct AVCodecContext *avctx;
+
+    CodedBitstreamContext *cbc;
+    CodedBitstreamFragment current_frame;
+    int next_nal;                                   ///< first NAL unit of the next PU, or 0 if a new packet is needed
+    int pu_start;                                   ///< first NAL unit of the current PU
+    int pu_end;                                     ///< end of the current PU
+
+    VVCParamSets ps;
+
+    int temporal_id;                                ///< temporal_id_plus1 - 1
+
+    enum VVCNALUnitType vcl_unit_type;              ///< NAL unit type of the current picture
+    int film_grain_warning_shown;
+
     struct FFExecutor *executor;
+    int frame_delay;                                ///< number of frame contexts of a single-layer bitstream
 
-    VVCFrameContext *fcs;
-    int nb_fcs;
+    VVCLayerContext *layers[VVC_MAX_LAYERS];        ///< indexed by nuh_layer_id
+    VVCLayerContext *layer;                         ///< layer of the current picture
 
-    uint64_t nb_frames;     ///< processed frames
-    int nb_delayed;         ///< delayed frames
+    VVCFrame *au_refs[VVC_MAX_LAYERS];              ///< pictures decoded in the current AU, by nuh_layer_id
+    H266AUContext au;
+    uint64_t au_eos;                                ///< layers awaiting a CLVSS picture
 
+    const H266RawVPS *vps;                          ///< RefStruct reference
+    int initial_ols;                                ///< configured target, including extradata OPI
+    int initial_htid;                               ///< Htid from extradata, or -1
+    int opi_changed;
+    int htid_from_opi;                              ///< Htid was explicitly signalled in an OPI
+    int ols;                                        ///< TargetOlsIdx
+    int htid;                                       ///< Htid
+    uint64_t decode_layers;                         ///< layers to decode, by nuh_layer_id
+    uint64_t output_layers;                         ///< layers to output, by nuh_layer_id
+    uint8_t num_sublayers_in_layer[VVC_MAX_LAYERS]; ///< NumSubLayersInLayerInOLS[TargetOlsIdx][], by nuh_layer_id
     int multilayer;                                 ///< the selected OLS includes more than one layer
     int format_multilayer;                          ///< multilayer mode at the last successful get_format()
 
+    uint64_t max_latency;                           ///< MaxLatencyPictures[Htid], or UINT64_MAX
+    unsigned max_reorder;                           ///< dpb_max_num_reorder_pics[] of the target OLS
+    unsigned max_dpb;                               ///< dpb_max_dec_pic_buffering_minus1[] + 1 of the target OLS
+    struct AVContainerFifo *output_fifo;
+
     H274HashContext *hash_ctx;
-}  VVCContext ;
+
+    int target_ols;
+    int output_layer;
+} VVCContext;
 
 #endif /* AVCODEC_VVC_DEC_H */

@@ -107,6 +107,31 @@ with 8, 10, 12, 14 or 16 bits per sample.
 On supported devices, VAAPI can decode 8-bit and 10-bit 4:2:0 video
 conforming to the Main 10 profile.
 
+The decoder supports multilayer bitstreams. It decodes the layers of the
+target output layer set (OLS) and outputs the pictures of its output layers,
+the pictures of an access unit in ascending @code{nuh_layer_id} order. Each
+frame of a multilayer bitstream carries its @code{nuh_layer_id} in the
+@code{vvc_layer_id} frame metadata entry.
+
+An output layer set that requires decoding multiple layers is decoded
+in software.
+
+@subsection Options
+
+@table @option
+@item target_ols
+Index of the target OLS. The default of -1 follows the operating point
+information (OPI) NAL unit when it specifies an OLS. Otherwise, in the
+first access unit, select the OLS with the most layers. Among those with
+the most layers, prefer the one with the most output layers, then the
+lowest index.
+
+@item output_layer
+Output only the layer with this @code{nuh_layer_id}, which must be an output
+layer of the target OLS. The layers it depends on are still decoded. The
+default of -1 outputs all output layers of the target OLS.
+@end table
+
 @section rawvideo
 
 Raw video decoder.

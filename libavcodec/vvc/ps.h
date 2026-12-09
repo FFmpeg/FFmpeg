@@ -31,7 +31,7 @@
 #define IS_IRAP(s) (IS_IDR(s) || IS_CRA(s))
 #define IS_GDR(s)  ((s)->vcl_unit_type == VVC_GDR_NUT)
 #define IS_CVSS(s) (IS_IRAP(s)|| IS_GDR(s))
-#define IS_CLVSS(s) (IS_CVSS(s) && s->no_output_before_recovery_flag)
+#define IS_CLVSS(s) (IS_IDR(s) || (IS_CVSS(s) && (s)->layer->last_eos))
 #define IS_RASL(s) ((s)->vcl_unit_type == VVC_RASL_NUT)
 #define IS_RADL(s) ((s)->vcl_unit_type == VVC_RADL_NUT)
 
@@ -39,9 +39,8 @@
 #define IS_P(rsh) ((rsh)->sh_slice_type == VVC_SLICE_TYPE_P)
 #define IS_B(rsh) ((rsh)->sh_slice_type == VVC_SLICE_TYPE_B)
 
-#define INV_POC INT_MIN
-#define GDR_IS_RECOVERED(s)  (s->gdr_recovery_point_poc == INV_POC)
-#define GDR_SET_RECOVERED(s) (s->gdr_recovery_point_poc =  INV_POC)
+#define GDR_IS_RECOVERED(s)  ((s)->layer->gdr_recovery_point_poc == INT64_MIN)
+#define GDR_SET_RECOVERED(s) ((s)->layer->gdr_recovery_point_poc = INT64_MIN)
 
 #define LMCS_MAX_BIT_DEPTH  16
 #define LMCS_MAX_LUT_SIZE   (1 << LMCS_MAX_BIT_DEPTH)
@@ -221,9 +220,6 @@ typedef struct VVCParamSets {
     const VVCALF            *alf_list[VVC_MAX_ALF_COUNT];       ///< RefStruct reference
     const H266RawAPS        *lmcs_list[VVC_MAX_LMCS_COUNT];     ///< RefStruct reference
     const VVCScalingList    *scaling_list[VVC_MAX_SL_COUNT];    ///< RefStruct reference
-
-    // Bit field of SPS IDs used in the current CVS
-    uint16_t                 sps_id_used;
 } VVCParamSets;
 
 typedef struct VVCFrameParamSets {

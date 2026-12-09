@@ -36,17 +36,18 @@ VVC_SAMPLES_444_10BIT =   \
     CROP_B_4              \
     ACT_A_3               \
 
-# not tested:
-# OPI_B_3 (Inter layer ref support needed)
-# VPS_A_3 (Inter layer ref support needed)
+VVC_SAMPLES_MULTILAYER =  \
+    OPI_B_3               \
+    VPS_A_3               \
 
-FATE_VVC_VARS := 8BIT 10BIT 422_10BIT 444_10BIT
+FATE_VVC_VARS := 8BIT 10BIT 422_10BIT 444_10BIT MULTILAYER
 $(foreach VAR,$(FATE_VVC_VARS), $(eval VVC_TESTS_$(VAR) := $(addprefix fate-vvc-conformance-, $(VVC_SAMPLES_$(VAR)))))
 
 $(VVC_TESTS_8BIT): SCALE_OPTS := -pix_fmt yuv420p
 $(VVC_TESTS_10BIT): SCALE_OPTS := -pix_fmt yuv420p10le -vf scale
 $(VVC_TESTS_422_10BIT): SCALE_OPTS := -pix_fmt yuv422p10le -vf scale
 $(VVC_TESTS_444_10BIT): SCALE_OPTS := -pix_fmt yuv444p10le -vf scale
+$(VVC_TESTS_MULTILAYER): SCALE_OPTS := -pix_fmt yuv420p10le -vf scale -noautoscale
 fate-vvc-conformance-%: CMD = framecrc -c:v vvc -i $(TARGET_SAMPLES)/vvc-conformance/$(subst fate-vvc-conformance-,,$(@)).bit $(SCALE_OPTS)
 fate-vvc-16bit-mc: CMD = framecrc -c:v vvc -i $(TARGET_SAMPLES)/vvc/vvc-16bit-mc-rpc.vvc -pix_fmt yuv420p16le -vf scale -noautoscale
 fate-vvc-16bit-lmcs: CMD = framecrc -c:v vvc -i $(TARGET_SAMPLES)/vvc/vvc-16bit-lmcs.vvc -pix_fmt yuv420p16le -vf scale
@@ -65,6 +66,7 @@ FATE_VVC-$(call FRAMECRC, VVC, VVC, VVC_PARSER SCALE_FILTER) +=                 
                                                     $(VVC_TESTS_10BIT)            \
                                                     $(VVC_TESTS_422_10BIT)        \
                                                     $(VVC_TESTS_444_10BIT)        \
+                                                    $(VVC_TESTS_MULTILAYER)       \
                                                     fate-vvc-16bit-mc             \
                                                     fate-vvc-16bit-lmcs            \
                                                     fate-vvc-frames-with-ltr      \

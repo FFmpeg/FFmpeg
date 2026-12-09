@@ -154,7 +154,7 @@ typedef struct H266RawExtensionData {
 typedef struct H266DpbParameters {
     uint8_t dpb_max_dec_pic_buffering_minus1[VVC_MAX_SUBLAYERS];
     uint8_t dpb_max_num_reorder_pics[VVC_MAX_SUBLAYERS];
-    uint8_t dpb_max_latency_increase_plus1[VVC_MAX_SUBLAYERS];
+    uint32_t dpb_max_latency_increase_plus1[VVC_MAX_SUBLAYERS];
 } H266DpbParameters;
 
 typedef struct H266RefPicListStruct {

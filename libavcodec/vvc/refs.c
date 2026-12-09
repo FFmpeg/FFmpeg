@@ -146,13 +146,15 @@ static VVCFrame *alloc_frame(VVCContext *s, VVCFrameContext *fc)
         frame->pps      = av_refstruct_ref_c(fc->ps.pps);
         frame->layer_id = fc->layer_id;
 
+        const int nb_rpl_elems = s->pu_end - s->pu_start;
         size_t rpl_size;
-        if (av_size_mult(s->current_frame.nb_units, sizeof(RefPicListTab), &rpl_size) < 0)
+
+        if (av_size_mult(nb_rpl_elems, sizeof(RefPicListTab), &rpl_size) < 0)
             goto fail;
         frame->rpl = av_refstruct_allocz(rpl_size);
         if (!frame->rpl)
             goto fail;
-        frame->nb_rpl_elems = s->current_frame.nb_units;
+        frame->nb_rpl_elems = nb_rpl_elems;
 
         frame->tab_dmvr_mvf = av_refstruct_pool_get(fc->tab_dmvr_mvf_pool);
         if (!frame->tab_dmvr_mvf)
@@ -210,10 +212,12 @@ static void set_pict_type(AVFrame *frame, const VVCContext *s, const VVCFrameCon
     if (fc->ps.ph.r->ph_inter_slice_allowed_flag) {
         // At this point, fc->slices is not fully initialized; we need to inspect the CBS directly.
         const CodedBitstreamFragment *current = &s->current_frame;
-        for (int i = 0; i < current->nb_units && !has_b; i++) {
+        for (int i = s->pu_start; i < s->pu_end && !has_b; i++) {
             const CodedBitstreamUnit *unit = current->units + i;
             if (unit->content_ref && unit->type <= VVC_RSV_IRAP_11) {
                 const H266RawSliceHeader *rsh = unit->content_ref;
+                if (rsh->nal_unit_header.nuh_layer_id != fc->layer_id)
+                    continue;
                 has_inter |= !IS_I(rsh);
                 has_b     |= IS_B(rsh);
             }
@@ -237,7 +241,7 @@ int ff_vvc_set_new_ref(VVCContext *s, VVCFrameContext *fc, AVFrame **frame)
     for (int i = 0; i < FF_ARRAY_ELEMS(fc->DPB); i++) {
         VVCFrame *frame = &fc->DPB[i];
 
-        if (frame->frame->buf[0] && frame->sequence == s->seq_decode &&
+        if (frame->frame->buf[0] && frame->sequence == s->layer->seq_decode &&
             frame->poc == poc) {
             av_log(s->avctx, AV_LOG_ERROR, "Duplicate POC in a sequence: %d.\n", poc);
             return AVERROR_INVALIDDATA;
@@ -252,22 +256,40 @@ int ff_vvc_set_new_ref(VVCContext *s, VVCFrameContext *fc, AVFrame **frame)
     *frame = ref->frame;
     fc->ref = ref;
 
-    if (s->no_output_before_recovery_flag && (IS_RASL(s) || !GDR_IS_RECOVERED(s)))
+    if (s->layer->no_output_before_recovery_flag && (IS_RASL(s) || !GDR_IS_RECOVERED(s)))
         ref->flags = VVC_FRAME_FLAG_SHORT_REF;
-    else if (ph->r->ph_pic_output_flag)
+    else if (ph->r->ph_pic_output_flag &&
+             (s->output_layers & (UINT64_C(1) << fc->layer_id)))
         ref->flags = VVC_FRAME_FLAG_OUTPUT | VVC_FRAME_FLAG_SHORT_REF;
 
-    if (!ph->r->ph_non_ref_pic_flag)
+    if (s->multilayer || !ph->r->ph_non_ref_pic_flag)
         ref->flags |= VVC_FRAME_FLAG_SHORT_REF;
 
+    if (s->multilayer)
+        ref->pic_latency_count = 0;
+
+    if (s->vps && s->vps->vps_max_layers_minus1 && (ref->flags & VVC_FRAME_FLAG_OUTPUT)) {
+        int ret = av_dict_set_int(&ref->frame->metadata, "vvc_layer_id", fc->layer_id, 0);
+        if (ret < 0)
+            return ret;
+    }
+
     ref->poc      = poc;
-    ref->sequence = s->seq_decode;
+    ref->sequence = s->layer->seq_decode;
     ref->frame->crop_left   = fc->ps.pps->r->pps_conf_win_left_offset << fc->ps.sps->hshift[CHROMA];
     ref->frame->crop_right  = fc->ps.pps->r->pps_conf_win_right_offset << fc->ps.sps->hshift[CHROMA];
     ref->frame->crop_top    = fc->ps.pps->r->pps_conf_win_top_offset << fc->ps.sps->vshift[CHROMA];
     ref->frame->crop_bottom = fc->ps.pps->r->pps_conf_win_bottom_offset << fc->ps.sps->vshift[CHROMA];
 
     return 0;
+}
+
+static int sps_dpb_tid(const VVCContext *s, const VVCSPS *sps)
+{
+    if (sps->r->sps_sublayer_dpb_params_flag)
+        return FFMIN(s->htid, sps->r->sps_max_sublayers_minus1);
+
+    return sps->r->sps_max_sublayers_minus1;
 }
 
 int ff_vvc_output_frame(VVCContext *s, VVCFrameContext *fc, AVFrame *out, const int no_output_of_prior_pics_flag, int flush)
@@ -282,7 +304,7 @@ int ff_vvc_output_frame(VVCContext *s, VVCFrameContext *fc, AVFrame *out, const 
             for (int i = 0; i < FF_ARRAY_ELEMS(fc->DPB); i++) {
                 VVCFrame *frame = &fc->DPB[i];
                 if (!(frame->flags & VVC_FRAME_FLAG_BUMPING) && frame->poc != fc->ps.ph.poc &&
-                        frame->sequence == s->seq_output) {
+                        frame->sequence == s->layer->seq_output) {
                     ff_vvc_unref_frame(fc, frame, VVC_FRAME_FLAG_OUTPUT);
                 }
             }
@@ -291,7 +313,7 @@ int ff_vvc_output_frame(VVCContext *s, VVCFrameContext *fc, AVFrame *out, const 
         for (int i = 0; i < FF_ARRAY_ELEMS(fc->DPB); i++) {
             VVCFrame *frame = &fc->DPB[i];
             if ((frame->flags & VVC_FRAME_FLAG_OUTPUT) &&
-                frame->sequence == s->seq_output) {
+                frame->sequence == s->layer->seq_output) {
                 nb_output++;
                 if (frame->poc < min_poc || nb_output == 1) {
                     min_poc = frame->poc;
@@ -301,8 +323,8 @@ int ff_vvc_output_frame(VVCContext *s, VVCFrameContext *fc, AVFrame *out, const 
         }
 
         /* wait for more frames before output */
-        if (!flush && s->seq_output == s->seq_decode && sps &&
-            nb_output <= sps->r->sps_dpb_params.dpb_max_num_reorder_pics[sps->r->sps_max_sublayers_minus1])
+        if (!flush && s->layer->seq_output == s->layer->seq_decode && sps &&
+            nb_output <= sps->r->sps_dpb_params.dpb_max_num_reorder_pics[sps_dpb_tid(s, sps)])
             return 0;
 
         if (nb_output) {
@@ -329,8 +351,8 @@ int ff_vvc_output_frame(VVCContext *s, VVCFrameContext *fc, AVFrame *out, const 
             return 1;
         }
 
-        if (s->seq_output != s->seq_decode)
-            s->seq_output = (s->seq_output + 1) & 0xff;
+        if (s->layer->seq_output != s->layer->seq_decode)
+            s->layer->seq_output = (s->layer->seq_output + 1) & 0xff;
         else
             break;
     } while (1);
@@ -347,17 +369,17 @@ void ff_vvc_bump_frame(VVCContext *s, VVCFrameContext *fc)
     for (int i = 0; i < FF_ARRAY_ELEMS(fc->DPB); i++) {
         VVCFrame *frame = &fc->DPB[i];
         if ((frame->flags) &&
-            frame->sequence == s->seq_output &&
+            frame->sequence == s->layer->seq_output &&
             frame->poc != poc) {
             dpb++;
         }
     }
 
-    if (sps && dpb >= sps->r->sps_dpb_params.dpb_max_dec_pic_buffering_minus1[sps->r->sps_max_sublayers_minus1] + 1) {
+    if (sps && dpb >= sps->r->sps_dpb_params.dpb_max_dec_pic_buffering_minus1[sps_dpb_tid(s, sps)] + 1) {
         for (int i = 0; i < FF_ARRAY_ELEMS(fc->DPB); i++) {
             VVCFrame *frame = &fc->DPB[i];
             if ((frame->flags) &&
-                frame->sequence == s->seq_output &&
+                frame->sequence == s->layer->seq_output &&
                 frame->poc != poc) {
                 if (frame->flags == VVC_FRAME_FLAG_OUTPUT && frame->poc < min_poc) {
                     min_poc = frame->poc;
@@ -368,7 +390,7 @@ void ff_vvc_bump_frame(VVCContext *s, VVCFrameContext *fc)
         for (int i = 0; i < FF_ARRAY_ELEMS(fc->DPB); i++) {
             VVCFrame *frame = &fc->DPB[i];
             if (frame->flags & VVC_FRAME_FLAG_OUTPUT &&
-                frame->sequence == s->seq_output &&
+                frame->sequence == s->layer->seq_output &&
                 frame->poc <= min_poc) {
                 frame->flags |= VVC_FRAME_FLAG_BUMPING;
             }
@@ -390,7 +412,7 @@ static VVCFrame *find_ref_idx(VVCContext *s, VVCFrameContext *fc, int poc, uint8
         if (ref == fc->ref)
             continue;
 
-        if (ref->frame->buf[0] && ref->sequence == s->seq_decode) {
+        if (ref->frame->buf[0] && ref->sequence == s->layer->seq_decode) {
             if ((ref->poc & mask) == poc)
                 return ref;
         }
@@ -430,7 +452,7 @@ static VVCFrame *generate_missing_ref(VVCContext *s, VVCFrameContext *fc, int po
     }
 
     frame->poc      = poc;
-    frame->sequence = s->seq_decode;
+    frame->sequence = s->layer->seq_decode;
     frame->flags    = VVC_FRAME_FLAG_CORRUPT;
 
     ff_vvc_report_frame_finished(frame);
@@ -444,7 +466,7 @@ static int check_candidate_ref(const VVCFrame *frame, const VVCRefPic *refp)
 {
     const VVCFrame *ref = refp->ref;
 
-    if (ref->sps != frame->sps)
+    if (ref->sps != frame->sps && ref->layer_id == frame->layer_id)
         return 0;
 
     if (refp->is_scaled) {
@@ -495,7 +517,7 @@ static int add_candidate_ref(VVCContext *s, VVCFrameContext *fc, RefPicList *lis
 
     if (!IS_CVSS(s)) {
         const bool ref_corrupt = !ref || (ref->flags & VVC_FRAME_FLAG_CORRUPT);
-        const bool recovering  = s->no_output_before_recovery_flag &&
+        const bool recovering  = s->layer->no_output_before_recovery_flag &&
             (IS_RASL(s) || !GDR_IS_RECOVERED(s));
 
         if (ref_corrupt && !recovering) {
@@ -519,6 +541,28 @@ static int add_candidate_ref(VVCContext *s, VVCFrameContext *fc, RefPicList *lis
     list->nb_refs++;
     mark_ref(ref, ref_flag);
     return 0;
+}
+
+static VVCFrame *find_inter_layer_ref(const VVCContext *s,
+                                      const VVCFrameContext *fc, int ilrp_idx)
+{
+    const H266RawVPS *vps = s->vps;
+    int layer_idx = 0;
+
+    if (!vps)
+        return NULL;
+
+    while (layer_idx <= vps->vps_max_layers_minus1 &&
+           vps->vps_layer_id[layer_idx] != fc->layer_id)
+        layer_idx++;
+    if (layer_idx > vps->vps_max_layers_minus1)
+        return NULL;
+
+    for (int i = 0; i < layer_idx; i++) {
+        if (vps->vps_direct_ref_layer_flag[layer_idx][i] && !ilrp_idx--)
+            return s->au_refs[vps->vps_layer_id[i]];
+    }
+    return NULL;
 }
 
 static int init_slice_rpl(const VVCFrameContext *fc, SliceContext *sc)
@@ -604,10 +648,23 @@ int ff_vvc_slice_rpl(VVCContext *s, VVCFrameContext *fc, SliceContext *sc)
                 if (ret < 0)
                     return ret;
             } else {
-                // OPI_B_3.bit and VPS_A_3.bit should cover this
-                avpriv_report_missing_feature(fc->log_ctx, "Inter layer ref");
-                ret = AVERROR_PATCHWELCOME;
-                return ret;
+                VVCFrame *ref = find_inter_layer_ref(s, fc, rpls->ilrp_idx[i]);
+
+                if (!ref || ref->poc != ph->poc) {
+                    if (i < rsh->num_ref_idx_active[lx]) {
+                        av_log(fc->log_ctx, AV_LOG_ERROR, "Missing inter-layer reference for POC %d.\n",
+                               ph->poc);
+                        return AVERROR_INVALIDDATA;
+                    }
+                    rpl->refs[rpl->nb_refs++] = (VVCRefPic) { .poc = ph->poc, .is_lt = 1 };
+                    continue;
+                }
+                if (ref->sps->pix_fmt != sps->pix_fmt)
+                    return AVERROR_INVALIDDATA;
+                ret = set_ref_pic(fc, &rpl->refs[rpl->nb_refs], ref, ph->poc, 1);
+                if (ret < 0)
+                    return ret;
+                rpl->nb_refs++;
             }
         }
         if (rsh->num_ref_idx_active[lx] > rpl->nb_refs)
@@ -616,7 +673,7 @@ int ff_vvc_slice_rpl(VVCContext *s, VVCFrameContext *fc, SliceContext *sc)
             (!rsh->sh_collocated_from_l0_flag) == lx &&
             rsh->sh_collocated_ref_idx < rpl->nb_refs) {
             const VVCRefPic *refp = rpl->refs + rsh->sh_collocated_ref_idx;
-            if (refp->is_scaled || refp->ref->sps->ctb_log2_size_y != sps->ctb_log2_size_y)
+            if (!refp->ref || refp->is_scaled || refp->ref->sps->ctb_log2_size_y != sps->ctb_log2_size_y)
                 return AVERROR_INVALIDDATA;
             fc->ref->collocated_ref = refp->ref;
         }
