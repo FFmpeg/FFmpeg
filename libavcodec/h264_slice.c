@@ -2144,17 +2144,19 @@ static int h264_slice_init(H264Context *h, H264SliceContext *sl,
                              (sl->ref_list[j][i].reference & 3);
     }
 
-    if (sl->slice_type_nos == AV_PICTURE_TYPE_I) {
-        h->cur_pic_ptr->gray = 0;
-        h->intra_seen = 1;
-    } else {
-        int gray = 0;
-        for (j = 0; j < sl->list_count; j++) {
-            for (i = 0; i < sl->ref_count[j]; i++) {
-                gray |= sl->ref_list[j][i].parent->gray;
+    if (!h->setup_finished) {
+        if (sl->slice_type_nos == AV_PICTURE_TYPE_I) {
+            h->cur_pic_ptr->gray = 0;
+            h->intra_seen = 1;
+        } else {
+            int gray = 0;
+            for (j = 0; j < sl->list_count; j++) {
+                for (i = 0; i < sl->ref_count[j]; i++) {
+                    gray |= sl->ref_list[j][i].parent->gray;
+                }
             }
+            h->cur_pic_ptr->gray = gray;
         }
-        h->cur_pic_ptr->gray = gray;
     }
 
     if (h->avctx->debug & FF_DEBUG_PICT_INFO) {
