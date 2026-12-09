@@ -1535,7 +1535,8 @@ int ff_inlink_check_available_frame(AVFilterLink *link)
 int ff_inlink_queued_samples(AVFilterLink *link)
 {
     FilterLinkInternal * const li = ff_link_internal(link);
-    return ff_framequeue_queued_samples(&li->fifo);
+    const uint64_t queued_samples = ff_framequeue_queued_samples(&li->fifo);
+    return FFMIN(queued_samples, INT_MAX);
 }
 
 int ff_inlink_check_available_samples(AVFilterLink *link, unsigned min)
