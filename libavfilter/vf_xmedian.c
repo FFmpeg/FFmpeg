@@ -55,6 +55,8 @@ typedef struct XMedianContext {
     int *linesize;
 
     AVFrame **frames;
+    uint8_t disabled[255]; ///< timeline state of each frame in frames, tmedian only
+    int prev_bypassed;     ///< the previous tmedian output was its unmodified center frame
     FFFrameSync fs;
 
     int (*median_frames)(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs);
@@ -402,31 +404,48 @@ static int tmedian_filter_frame(AVFilterLink *inlink, AVFrame *in)
     XMedianContext *s = ctx->priv;
     ThreadData td;
     AVFrame *out;
+    int ret;
 
     update_index(s);
 
     if (s->nb_frames < s->nb_inputs) {
         s->frames[s->nb_frames] = in;
+        s->disabled[s->nb_frames] = ctx->is_disabled;
         s->nb_frames++;
         if (s->nb_frames < s->nb_inputs)
             return 0;
     } else {
         av_frame_free(&s->frames[0]);
         memmove(&s->frames[0], &s->frames[1], sizeof(*s->frames) * (s->nb_inputs - 1));
+        memmove(&s->disabled[0], &s->disabled[1], sizeof(*s->disabled) * (s->nb_inputs - 1));
         s->frames[s->nb_inputs - 1] = in;
+        s->disabled[s->nb_inputs - 1] = ctx->is_disabled;
     }
 
-    if (ctx->is_disabled) {
-        out = av_frame_clone(s->frames[0]);
+    /* is_disabled was evaluated for the newest frame, not for the center one */
+    if (s->disabled[s->radius]) {
+        out = av_frame_clone(s->frames[s->radius]);
         if (!out)
             return AVERROR(ENOMEM);
+        /* The hint is relative to the previous input, which is only the
+         * previous output if that was passed through as well. */
+        if (!s->prev_bypassed)
+            av_frame_remove_side_data(out, AV_FRAME_DATA_VIDEO_HINT);
+        s->prev_bypassed = 1;
         return ff_filter_frame(outlink, out);
     }
 
     out = ff_get_video_buffer(outlink, outlink->w, outlink->h);
     if (!out)
         return AVERROR(ENOMEM);
-    out->pts = s->frames[0]->pts;
+    ret = av_frame_copy_props(out, s->frames[s->radius]);
+    if (ret < 0) {
+        av_frame_free(&out);
+        return ret;
+    }
+    /* the median can change pixels the hint marks as unchanged */
+    av_frame_remove_side_data(out, AV_FRAME_DATA_VIDEO_HINT);
+    s->prev_bypassed = 0;
 
     td.out = out;
     td.in = s->frames;

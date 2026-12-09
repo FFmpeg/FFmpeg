@@ -712,6 +712,10 @@ FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT SPLIT DCTDNOIZ HSTACK CROP) +
 FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_TELECINE_FILTER) += fate-filter-telecine
 fate-filter-telecine: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf telecine
 
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 TMEDIAN) += fate-filter-tmedian fate-filter-tmedian-enable
+fate-filter-tmedian:        CMD = framecrc -lavfi testsrc2=d=1:r=10,tmedian=radius=2
+fate-filter-tmedian-enable: CMD = framecrc -lavfi "testsrc2=d=1:r=10,tmedian=radius=2:enable=gte(t\,0.65)"
+
 # tpad needs a valid EOF timestamp from a movie without frames
 FATE_FILTER-$(call FILTERFRAMECRC, MOVIE COLOR TPAD, LAVFI_INDEV WRAPPED_AVFRAME_DECODER) += fate-filter-movie-empty
 fate-filter-movie-empty: CMD = framecrc -lavfi movie=filename=color=d=0:f=lavfi,tpad=stop_duration=0.08:color=gray
@@ -2298,11 +2302,12 @@ fate-filter-xmedian-even-%: FMT = $(call FATE_TARGET_WORD,5)
 fate-filter-xmedian-even-%: IN = $(call FATE_TSRC2,$(call FATE_NE,$(FMT)),46x34,0.6),split=4[a][b0][c0][d0];[b0]hflip[b];[c0]vflip,negate[c];[d0]vflip[d]
 fate-filter-xmedian-even-%: CMD = framecrc -lavfi "$(IN);[a][b][c][d]xmedian=inputs=4,$(XMEDIAN_OUT);$(IN);[c][a][d][b]xmedian=inputs=4,$(XMEDIAN_OUT)"
 
-# equal to xmedian on three copies that start one frame apart
+# equal to xmedian on three copies that start one frame apart, delayed to the
+# timestamp of the center frame
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT SPLIT TRIM SETPTS XMEDIAN TMEDIAN) += $(addprefix fate-filter-tmedian-, yuv420p gbrp10le)
 fate-filter-tmedian-%: FMT = $(call FATE_TARGET_WORD,4)
 fate-filter-tmedian-%: IN = $(call FATE_TSRC2,$(call FATE_NE,$(FMT)),46x34,1.4)
-fate-filter-tmedian-%: CMD = framecrc -lavfi "$(IN),tmedian=radius=1:planes=5,$(XMEDIAN_OUT);$(IN),split=3[a0][b0][c0];[a0]trim=end_frame=5[a];[b0]trim=start_frame=1:end_frame=6,setpts=PTS-STARTPTS[b];[c0]trim=start_frame=2,setpts=PTS-STARTPTS[c];[a][b][c]xmedian=planes=5,$(XMEDIAN_OUT)"
+fate-filter-tmedian-%: CMD = framecrc -lavfi "$(IN),tmedian=radius=1:planes=5,$(XMEDIAN_OUT);$(IN),split=3[a0][b0][c0];[a0]trim=end_frame=5[a];[b0]trim=start_frame=1:end_frame=6,setpts=PTS-STARTPTS[b];[c0]trim=start_frame=2,setpts=PTS-STARTPTS[c];[a][b][c]xmedian=planes=5,setpts=PTS+1,$(XMEDIAN_OUT)"
 
 # equal to crop when nothing is scaled
 ZOOMPAN_IN = $(call FATE_TSRC2,$(FMT),64x48,1)
