@@ -2605,6 +2605,10 @@ static int dash_read_packet(AVFormatContext *s, AVPacket *pkt)
     while (!ff_check_interrupt(c->interrupt_callback) && !ret) {
         ret = av_read_frame(cur->ctx, pkt);
         if (ret >= 0) {
+            if (pkt->stream_index >= cur->nb_assoc_stream) {
+                av_packet_unref(pkt);
+                continue;
+            }
             /* If we got a packet, return it */
             AVRational tb = cur->ctx->streams[pkt->stream_index]->time_base;
             int64_t ts = pkt->pts != AV_NOPTS_VALUE ? pkt->pts : pkt->dts;
