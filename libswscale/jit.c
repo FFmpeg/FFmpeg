@@ -114,21 +114,18 @@ void ff_sws_jit_free(void *ptr, size_t size)
 
 #else
 
-#include "libavutil/mem.h"
-
 void *ff_sws_jit_alloc(size_t size)
 {
-    return av_malloc(size);
+    return NULL;
 }
 
 int ff_sws_jit_protect(void *ptr, size_t size)
 {
-    return 0;
+    return AVERROR(ENOSYS);
 }
 
 void ff_sws_jit_free(void *ptr, size_t size)
 {
-    av_free(ptr);
 }
 
 #endif
