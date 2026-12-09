@@ -413,6 +413,13 @@ $(eval $(call FATE_MOV_CENC_FRAGMENT_TEST,cbcs,initial-moov,cenc-aes-cbc))
 $(eval $(call FATE_MOV_CENC_FRAGMENT_TEST,cenc,hybrid,cenc-aes-ctr,-movflags +hybrid_fragmented+delay_moov))
 $(eval $(call FATE_MOV_CENC_FRAGMENT_TEST,cbcs,hybrid,cenc-aes-cbc,-movflags +hybrid_fragmented+delay_moov))
 
+# A buffered initial moov must produce the same absolute saio offset as in
+# fate-mov-av1-cbcs-initial-moov, even if senc alone suffices for readback.
+FATE_MOV_FFMPEG_SAMPLES-$(call ALLYES, MP4_MUXER IVF_DEMUXER AV1_PARSER EXTRACT_EXTRADATA_BSF FILE_PROTOCOL MD5_PROTOCOL) += fate-mov-av1-cbcs-pipe-initial-moov
+fate-mov-av1-cbcs-pipe-initial-moov: CMD = md5pipe -fflags +bitexact -f ivf -i $(TARGET_SAMPLES)/av1/non_uniform_tiling.ivf \
+    -map 0:v -c:v copy -fflags +bitexact -frag_duration 50000 -encryption_scheme cenc-aes-cbc \
+    -encryption_key 00112233445566778899aabbccddeeff -encryption_kid 00112233445566778899aabbccddeeff -f mp4
+
 # Interleave two encrypted tracks in each moof after normalizing omit_tfhd_offset.
 FATE_MOV_FFMPEG_SAMPLES-$(call REMUX, MP4 MOV, AAC_DECODER) += fate-mov-aac-cenc-frag-2tracks
 fate-mov-aac-cenc-frag-2tracks: CMD = transcode mp4 $(TARGET_SAMPLES)/aac/al04_44.mp4 mp4 \
