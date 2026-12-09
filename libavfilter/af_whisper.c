@@ -71,6 +71,8 @@ typedef struct WhisperContext {
 
     int eof;
     int64_t next_pts;
+    AVBPrint frame_text;
+    float frame_text_duration;
 
     AVIOContext *avio_context;
     int index;
@@ -97,6 +99,8 @@ static int init(AVFilterContext *ctx)
 
     static AVOnce init_static_once = AV_ONCE_INIT;
     ff_thread_once(&init_static_once, ggml_backend_load_all);
+
+    av_bprint_init(&wctx->frame_text, 0, AV_BPRINT_SIZE_UNLIMITED);
 
     whisper_log_set(cb_log, ctx);
 
@@ -204,6 +208,7 @@ static void uninit(AVFilterContext *ctx)
 
     av_freep(&wctx->audio_buffer);
     av_freep(&wctx->locked_language);
+    av_bprint_finalize(&wctx->frame_text, NULL);
 
     if (wctx->avio_context)
         avio_closep(&wctx->avio_context);
@@ -349,8 +354,10 @@ static void run_transcription(AVFilterContext *ctx, AVFrame *frame, int samples)
 
     AVDictionary **metadata = &frame->metadata;
     if (metadata && segments_text) {
-        av_dict_set(metadata, "lavfi.whisper.text", segments_text, 0);
-        char *duration_text = av_asprintf("%f", duration);
+        av_bprintf(&wctx->frame_text, wctx->frame_text.len ? " %s" : "%s", segments_text);
+        wctx->frame_text_duration += duration;
+        av_dict_set(metadata, "lavfi.whisper.text", wctx->frame_text.str, 0);
+        char *duration_text = av_asprintf("%f", wctx->frame_text_duration);
         av_dict_set(metadata, "lavfi.whisper.duration", duration_text, AV_DICT_DONT_STRDUP_VAL);
     }
     av_freep(&segments_text);
@@ -421,6 +428,8 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *frame)
     wctx->next_pts = frame->pts + av_rescale_q(samples, (AVRational) {
                                                1, inlink->sample_rate}
                                                , inlink->time_base);
+    av_bprint_clear(&wctx->frame_text);
+    wctx->frame_text_duration = 0;
     return ff_filter_frame(outlink, frame);
 }
 
@@ -447,6 +456,8 @@ static int push_last_frame(AVFilterLink *outlink)
 
     run_transcription(ctx, frame, wctx->audio_buffer_fill_size);
 
+    av_bprint_clear(&wctx->frame_text);
+    wctx->frame_text_duration = 0;
     return ff_filter_frame(outlink, frame);
 }
 
