@@ -1200,6 +1200,23 @@ static int decode_audio_specific_config_gb(AACDecContext *ac,
         return AVERROR(ENOSYS);
     }
 
+    /* Start the new filterbank with its initial overlap and window shape. */
+    if (ac && m4ac_bak.frame_length_short != m4ac->frame_length_short &&
+        m4ac->object_type == AOT_ER_AAC_LD) {
+        for (int type = 0; type < 4; type++) {
+            for (int id = 0; id < MAX_ELEM_ID; id++) {
+                ChannelElement *che = ac->che[type][id];
+
+                if (!che)
+                    continue;
+                for (int ch = 0; ch < 2; ch++) {
+                    memset(che->ch[ch].saved, 0, sizeof(che->ch[ch].saved));
+                    che->ch[ch].ics.use_kb_window[0] = 0;
+                }
+            }
+        }
+    }
+
     ff_dlog(avctx,
             "AOT %d chan config %d sampling index %d (%d) SBR %d PS %d\n",
             m4ac->object_type, m4ac->chan_config, m4ac->sampling_index,

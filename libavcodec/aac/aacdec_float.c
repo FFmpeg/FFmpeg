@@ -46,6 +46,7 @@
 
 DECLARE_ALIGNED(32, static float, sine_96)[96];
 DECLARE_ALIGNED(32, static float, sine_120)[120];
+DECLARE_ALIGNED(32, static float, sine_480)[480];
 DECLARE_ALIGNED(32, static float, sine_768)[768];
 DECLARE_ALIGNED(32, static float, sine_960)[960];
 DECLARE_ALIGNED(32, static float, aac_kbd_long_960)[960];
@@ -65,6 +66,7 @@ static void init_tables_float_fn(void)
 
     ff_sine_window_init(sine_960, 960);
     ff_sine_window_init(sine_120, 120);
+    ff_sine_window_init(sine_480, 480);
     ff_init_ff_sine_windows(9);
 
     ff_aac_sbr_init();

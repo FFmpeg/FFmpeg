@@ -551,22 +551,34 @@ static void AAC_RENAME(imdct_and_windowing_ld)(AACDecContext *ac, SingleChannelE
     INTFLOAT *out   = sce->AAC_RENAME(output);
     INTFLOAT *saved = sce->AAC_RENAME(saved);
     INTFLOAT *buf   = ac->AAC_RENAME(buf_mdct);
+    const int short_frame = ac->oc[1].m4ac.frame_length_short;
+    const int n = short_frame ? 480 : 512;
 
     // imdct
-    ac->mdct512_fn(ac->mdct512, buf, in, sizeof(INTFLOAT));
+    if (short_frame)
+        ac->mdct480_fn(ac->mdct480, buf, in, sizeof(INTFLOAT));
+    else
+        ac->mdct512_fn(ac->mdct512, buf, in, sizeof(INTFLOAT));
 
     // window overlapping
     if (ics->use_kb_window[1]) {
         // AAC LD uses a low overlap sine window instead of a KBD window
-        memcpy(out, saved, 192 * sizeof(*out));
-        ac->fdsp->vector_fmul_window(out + 192, saved + 192, buf, AAC_RENAME2(sine_128), 64);
-        memcpy(                     out + 320, buf + 64, 192 * sizeof(*out));
+        const int half_overlap = n / 8;
+        const int flat = n / 2 - half_overlap;
+        const INTFLOAT *window = short_frame ? AAC_RENAME(sine_120) : AAC_RENAME2(sine_128);
+
+        /* The fixed-point window requires an aligned destination. */
+        ac->fdsp->vector_fmul_window(out, saved + flat, buf, window, half_overlap);
+        memcpy(out + flat, out, 2 * half_overlap * sizeof(*out));
+        memcpy(out, saved, flat * sizeof(*out));
+        memcpy(out + flat + 2 * half_overlap, buf + half_overlap, flat * sizeof(*out));
     } else {
-        ac->fdsp->vector_fmul_window(out, saved, buf, AAC_RENAME2(sine_512), 256);
+        const INTFLOAT *window = short_frame ? AAC_RENAME(sine_480) : AAC_RENAME2(sine_512);
+        ac->fdsp->vector_fmul_window(out, saved, buf, window, n / 2);
     }
 
     // buffer update
-    memcpy(saved, buf + 256, 256 * sizeof(*saved));
+    memcpy(saved, buf + n / 2, n / 2 * sizeof(*saved));
 }
 
 static void AAC_RENAME(imdct_and_windowing_eld)(AACDecContext *ac, SingleChannelElement *sce)
