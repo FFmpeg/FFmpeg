@@ -32,6 +32,8 @@ fate-lossless-monkeysaudio-24bit-mono: CMD = md5 -i $(TARGET_SAMPLES)/lossless-a
 
 fate-lossless-monkeysaudio-24bit-interim-mono: CMD = md5 -xerror -err_detect crccheck+explode -max_samples 7 -i $(TARGET_SAMPLES)/lossless-audio/24bit-interim-mono-fast.ape -f s32le -af aresample
 
+fate-lossless-monkeysaudio-24bit-interim-mono-continuation: CMD = md5 -xerror -err_detect crccheck+explode -i $(TARGET_SAMPLES)/lossless-audio/24bit-interim-mono-continuation.ape -f s32le -af aresample
+
 fate-lossless-monkeysaudio-24bit-interim: CMD = md5 -i $(TARGET_SAMPLES)/lossless-audio/24bit-interim-stereo.ape -f s32le -af aresample
 
 fate-lossless-monkeysaudio-24bit-interim-max-samples-7: CMD = md5 -xerror -err_detect crccheck+explode -max_samples 7 -i $(TARGET_SAMPLES)/lossless-audio/24bit-interim-stereo.ape -f s32le -af aresample
@@ -53,6 +55,7 @@ FATE_APE += $(if $(call FILTERDEMDECENCMUX, ARESAMPLE, APE, APE, PCM_S32LE, PCM_
                                                                                    fate-lossless-monkeysaudio-24bit-max-samples \
                                                                                    fate-lossless-monkeysaudio-24bit-mono \
                                                                                    fate-lossless-monkeysaudio-24bit-interim-mono \
+                                                                                   fate-lossless-monkeysaudio-24bit-interim-mono-continuation \
                                                                                    fate-lossless-monkeysaudio-24bit-interim \
                                                                                    fate-lossless-monkeysaudio-24bit-interim-max-samples-7 \
                                                                                    fate-lossless-monkeysaudio-24bit-interim-max-samples-1000)
