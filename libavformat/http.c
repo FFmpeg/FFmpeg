@@ -1977,6 +1977,11 @@ static int http_buf_read_compressed(URLContext *h, uint8_t *buf, int size)
     if (ret != Z_OK && ret != Z_STREAM_END)
         av_log(h, AV_LOG_WARNING, "inflate return value: %d, %s\n",
                ret, s->inflate_stream.msg);
+    if (ret == Z_STREAM_END ? s->inflate_stream.avail_in : ret != Z_OK) {
+        s->willclose = 1;
+        if (s->inflate_stream.avail_out == size)
+            return ret == Z_STREAM_END ? AVERROR_EOF : AVERROR_INVALIDDATA;
+    }
 
     return size - s->inflate_stream.avail_out;
 }
