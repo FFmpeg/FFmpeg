@@ -2565,6 +2565,7 @@ SYSTEM_FUNCS="
     usleep
     UTGetOSTypeFromString
     VirtualAlloc
+    VirtualAllocFromApp
 "
 
 SYSTEM_LIBRARIES="
@@ -7013,7 +7014,6 @@ check_func_headers windows.h SetConsoleTextAttribute
 check_func_headers windows.h SetConsoleCtrlHandler
 check_func_headers windows.h SetDllDirectory
 check_func_headers windows.h Sleep
-check_func_headers windows.h VirtualAlloc
 check_func_headers glob.h glob
 
 if enabled xlib; then
@@ -7709,6 +7709,12 @@ test_cpp <<EOF && enable uwp
 #error no family set
 #endif
 EOF
+
+if enabled uwp; then
+    check_func_headers windows.h VirtualAllocFromApp
+else
+    check_func_headers windows.h VirtualAlloc
+fi
 
 mediafoundation_extralibs="-lmfuuid -lole32 -lstrmiids"
 
