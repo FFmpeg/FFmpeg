@@ -905,8 +905,8 @@ static int try_seek(AVFormatContext *avf, int stream,
     int64_t t0 = cat->cur_file->start_time - cat->cur_file->file_inpoint;
 
     ts -= t0;
-    min_ts = min_ts == INT64_MIN ? INT64_MIN : min_ts - t0;
-    max_ts = max_ts == INT64_MAX ? INT64_MAX : max_ts - t0;
+    min_ts = min_ts == INT64_MIN || (t0 > 0 && min_ts < INT64_MIN + t0) ? INT64_MIN : min_ts - t0;
+    max_ts = max_ts == INT64_MAX || (t0 < 0 && max_ts > INT64_MAX + t0) ? INT64_MAX : max_ts - t0;
     if (stream >= 0) {
         if (stream >= cat->avf->nb_streams)
             return AVERROR(EIO);
