@@ -43,15 +43,13 @@ fate-wmavoice: $(FATE_WMAVOICE-yes)
 
 FATE_WMA_ENCODE-$(call ENCDEC, WMAV1, ASF, ARESAMPLE_FILTER PIPE_PROTOCOL) += fate-wmav1-encode
 fate-wmav1-encode: CMD = enc_dec_pcm asf wav s16le $(subst $(SAMPLES),$(TARGET_SAMPLES),$(REF)) -c:a wmav1 -b:a 128k
-fate-wmav1-encode: CMP_SHIFT = 8192
-fate-wmav1-encode: CMP_TARGET = 299.99
-fate-wmav1-encode: SIZE_TOLERANCE = 4632
+fate-wmav1-encode: CMP_TARGET = 290.90
+fate-wmav1-encode: SIZE_TOLERANCE = 11752
 
 FATE_WMA_ENCODE-$(call ENCDEC, WMAV2, ASF, ARESAMPLE_FILTER PIPE_PROTOCOL) += fate-wmav2-encode
 fate-wmav2-encode: CMD = enc_dec_pcm asf wav s16le $(subst $(SAMPLES),$(TARGET_SAMPLES),$(REF)) -c:a wmav2 -b:a 128k
-fate-wmav2-encode: CMP_SHIFT = 8192
-fate-wmav2-encode: CMP_TARGET = 267.92
-fate-wmav2-encode: SIZE_TOLERANCE = 4632
+fate-wmav2-encode: CMP_TARGET = 257.94
+fate-wmav2-encode: SIZE_TOLERANCE = 11752
 
 $(FATE_WMA_ENCODE-yes): CMP = stddev
 $(FATE_WMA_ENCODE-yes): REF = $(SAMPLES)/audio-reference/luckynight_2ch_44kHz_s16.wav

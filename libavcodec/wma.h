@@ -26,6 +26,7 @@
 #include "libavutil/mem_internal.h"
 #include "libavutil/tx.h"
 
+#include "audio_frame_queue.h"
 #include "avcodec.h"
 #include "get_bits.h"
 #include "put_bits.h"
@@ -137,6 +138,16 @@ typedef struct WMACodecContext {
     AVFloatDSPContext *fdsp;
 
     int eof_done; /* decode flag to output remaining samples after EOF */
+
+    AudioFrameQueue afq; /* encoder */
+    AVFrame *encode_frame;
+    int encode_error;    /* encoder: terminal error after advancing the window */
+    struct {
+        void        *opaque;
+        AVBufferRef *ref;
+        int64_t      pts, duration;
+        uint8_t      trim[10];
+    } props[3];          /* encoder: properties of the input, two frames ahead */
 
 #ifdef TRACE
     int frame_count;

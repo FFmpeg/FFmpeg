@@ -32,6 +32,71 @@
 #include "libavutil/avassert.h"
 
 
+static av_cold int encode_close(AVCodecContext *avctx)
+{
+    WMACodecContext *s = avctx->priv_data;
+
+    av_frame_free(&s->encode_frame);
+    ff_af_queue_close(&s->afq);
+    for (int i = 0; i < FF_ARRAY_ELEMS(s->props); i++)
+        av_buffer_unref(&s->props[i].ref);
+    return ff_wma_end(avctx);
+}
+
+/* Content packets carry the properties of the input frame two frames earlier. */
+static int set_packet_props(AVCodecContext *avctx, AVPacket *avpkt,
+                            const AVFrame *frame, int priming)
+{
+    WMACodecContext *s = avctx->priv_data;
+    int ret;
+
+    if (frame) {
+        const AVFrameSideData *sd = av_frame_get_side_data(frame, AV_FRAME_DATA_SKIP_SAMPLES);
+
+        s->props[2].pts      = frame->pts;
+        s->props[2].duration = frame->duration;
+        if (sd && sd->size >= sizeof(s->props[2].trim))
+            memcpy(s->props[2].trim, sd->data, sizeof(s->props[2].trim));
+        if (avctx->flags & AV_CODEC_FLAG_COPY_OPAQUE) {
+            if ((ret = av_buffer_replace(&s->props[2].ref, frame->opaque_ref)) < 0)
+                return ret;
+            s->props[2].opaque = frame->opaque;
+        }
+    }
+
+    if (priming) {
+        int64_t pts = s->props[priming / s->frame_len].pts;
+        int64_t delay = ff_samples_to_time_base(avctx, priming);
+
+        avpkt->pts = pts == AV_NOPTS_VALUE ? pts : av_sat_sub64(pts, delay);
+        avpkt->duration = delay - ff_samples_to_time_base(avctx, priming - s->frame_len);
+    } else {
+        const uint8_t *trim = s->props[0].trim;
+        uint32_t discard = AV_RL32(trim + 4);
+
+        if (AV_RL32(trim) || discard) {
+            uint8_t *sd = av_packet_get_side_data(avpkt, AV_PKT_DATA_SKIP_SAMPLES, NULL);
+            uint32_t padding;
+
+            if (!sd && !(sd = av_packet_new_side_data(avpkt, AV_PKT_DATA_SKIP_SAMPLES, 10)))
+                return AVERROR(ENOMEM);
+            padding = AV_RL32(sd + 4);
+            memcpy(sd, trim, sizeof(s->props[0].trim));
+            AV_WL32(sd + 4, FFMIN((uint64_t)padding + discard, UINT32_MAX));
+            if (!discard)
+                sd[9] = 0;
+        }
+        avpkt->pts = s->props[0].pts;
+        if (s->props[0].duration)
+            avpkt->duration = s->props[0].duration;
+        avpkt->opaque     = s->props[0].opaque;
+        avpkt->opaque_ref = s->props[0].ref;
+    }
+    memmove(s->props, s->props + 1, 2 * sizeof(*s->props));
+    memset(s->props + 2, 0, sizeof(*s->props));
+    return 0;
+}
+
 static av_cold int encode_init(AVCodecContext *avctx)
 {
     WMACodecContext *s = avctx->priv_data;
@@ -104,7 +169,13 @@ static av_cold int encode_init(AVCodecContext *avctx)
                          (avctx->sample_rate * 8);
     block_align        = FFMIN(block_align, MAX_CODED_SUPERFRAME_SIZE);
     avctx->block_align = block_align;
-    avctx->frame_size = avctx->initial_padding = s->frame_len;
+    /* decoders discard two frames: the input is delayed by one frame */
+    avctx->frame_size      = s->frame_len;
+    avctx->initial_padding = 2 * s->frame_len;
+    ff_af_queue_init(avctx, &s->afq);
+    s->encode_frame = av_frame_alloc();
+    if (!s->encode_frame)
+        return AVERROR(ENOMEM);
 
     return 0;
 }
@@ -112,8 +183,8 @@ static av_cold int encode_init(AVCodecContext *avctx)
 static int apply_window_and_mdct(AVCodecContext *avctx, const AVFrame *frame)
 {
     WMACodecContext *s = avctx->priv_data;
-    const float *const *audio = (const float *const *) frame->extended_data;
-    int len            = frame->nb_samples;
+    const float *const *audio = frame ? (const float *const *) frame->extended_data : NULL;
+    int len            = frame ? frame->nb_samples : 0;
     int window_index   = s->frame_len_bits - s->block_len_bits;
     AVTXContext *mdct  = s->mdct_ctx[window_index];
     av_tx_fn mdct_fn   = s->mdct_fn[window_index];
@@ -123,11 +194,14 @@ static int apply_window_and_mdct(AVCodecContext *avctx, const AVFrame *frame)
     float n            = 2.0 * 32768.0 / window_len;
 
     for (ch = 0; ch < avctx->ch_layout.nb_channels; ch++) {
-        memcpy(s->output, s->frame_out[ch], window_len * sizeof(*s->output));
-        s->fdsp->vector_fmul_scalar(s->frame_out[ch], audio[ch], n, len);
-        s->fdsp->vector_fmul_reverse(&s->output[window_len], s->frame_out[ch],
-                                    win, len);
-        s->fdsp->vector_fmul(s->frame_out[ch], s->frame_out[ch], win, len);
+        float *prev = s->frame_out[ch], *next = prev + window_len;
+
+        memcpy(s->output, prev, window_len * sizeof(*s->output));
+        s->fdsp->vector_fmul_reverse(&s->output[window_len], next, win, window_len);
+        s->fdsp->vector_fmul(prev, next, win, window_len);
+        for (int i = 0; i < len; i++)
+            next[i] = audio[ch][i] * n;
+        memset(next + len, 0, (window_len - len) * sizeof(*next));
         mdct_fn(mdct, s->coefs[ch], s->output, sizeof(float));
         if (!isfinite(s->coefs[ch][0])) {
             av_log(avctx, AV_LOG_ERROR, "Input contains NaN/+-Inf\n");
@@ -376,10 +450,31 @@ static int encode_frame(WMACodecContext *s, float (*src_coefs)[BLOCK_MAX_SIZE],
 }
 
 static int encode_superframe(AVCodecContext *avctx, AVPacket *avpkt,
-                             const AVFrame *frame, int *got_packet_ptr)
+                             const AVFrame *frame)
 {
     WMACodecContext *s = avctx->priv_data;
-    int total_gain, ret, error;
+    AVPacket scratch = { 0 };
+    int total_gain, ret, error, priming;
+
+    if (s->encode_error)
+        return s->encode_error;
+    if (!frame && (!s->afq.frame_alloc || !s->afq.remaining_samples))
+        return AVERROR_EOF;
+
+    /* Gain search can exceed block_align. Reserve the final packet before
+     * advancing the window so an allocation failure leaves it intact. */
+    if ((ret = ff_alloc_packet(avctx, &scratch, 2 * MAX_CODED_SUPERFRAME_SIZE)) < 0)
+        return ret;
+    if ((ret = ff_get_encode_buffer(avctx, avpkt, avctx->block_align, 0)) < 0)
+        return ret;
+
+    if (frame) {
+        /* Count all input samples here. Caller trim belongs to the output packet. */
+        AVFrame timing = { .pts = frame->pts, .nb_samples = frame->nb_samples };
+
+        if ((ret = ff_af_queue_add(&s->afq, &timing)) < 0)
+            return ret;
+    }
 
     s->block_len_bits = s->frame_len_bits; // required by non variable block len
     s->block_len      = 1 << s->block_len_bits;
@@ -387,7 +482,7 @@ static int encode_superframe(AVCodecContext *avctx, AVPacket *avpkt,
     ret = apply_window_and_mdct(avctx, frame);
 
     if (ret < 0)
-        return ret;
+        return s->encode_error = ret;
 
     if (s->ms_stereo) {
         float a, b;
@@ -400,22 +495,19 @@ static int encode_superframe(AVCodecContext *avctx, AVPacket *avpkt,
         }
     }
 
-    if ((ret = ff_alloc_packet(avctx, avpkt, 2 * MAX_CODED_SUPERFRAME_SIZE)) < 0)
-        return ret;
-
     total_gain = 128;
     for (int i = 64; i; i >>= 1) {
-        error = encode_frame(s, s->coefs, avpkt->data, avpkt->size,
+        error = encode_frame(s, s->coefs, scratch.data, scratch.size,
                                  total_gain - i);
         if (error <= 0)
             total_gain -= i;
     }
 
     while(total_gain <= 128 && error > 0)
-        error = encode_frame(s, s->coefs, avpkt->data, avpkt->size, total_gain++);
+        error = encode_frame(s, s->coefs, scratch.data, scratch.size, total_gain++);
     if (error > 0) {
         av_log(avctx, AV_LOG_ERROR, "Invalid input data or requested bitrate too low, cannot encode\n");
-        return AVERROR(EINVAL);
+        return s->encode_error = AVERROR(EINVAL);
     }
     av_assert0((put_bits_count(&s->pb) & 7) == 0);
     int pad = avctx->block_align - put_bytes_count(&s->pb, 0);
@@ -426,12 +518,26 @@ static int encode_superframe(AVCodecContext *avctx, AVPacket *avpkt,
     flush_put_bits(&s->pb);
     av_assert0(put_bytes_output(&s->pb) == avctx->block_align);
 
-    if (frame->pts != AV_NOPTS_VALUE)
-        avpkt->pts = frame->pts - ff_samples_to_time_base(avctx, avctx->initial_padding);
+    priming = s->afq.output_delay;
+    if ((ret = ff_af_queue_remove(&s->afq, s->frame_len, avpkt)) < 0 ||
+        (ret = set_packet_props(avctx, avpkt, frame, priming)) < 0)
+        return s->encode_error = ret;
 
-    avpkt->size     = avctx->block_align;
-    *got_packet_ptr = 1;
+    memcpy(avpkt->data, scratch.data, avpkt->size);
+    avpkt->dts = avpkt->pts;
     return 0;
+}
+
+static int encode_receive_packet(AVCodecContext *avctx, AVPacket *avpkt)
+{
+    WMACodecContext *s = avctx->priv_data;
+    int ret = ff_encode_get_frame(avctx, s->encode_frame);
+
+    if (ret < 0 && ret != AVERROR_EOF)
+        return ret;
+    ret = encode_superframe(avctx, avpkt, ret < 0 ? NULL : s->encode_frame);
+    av_frame_unref(s->encode_frame);
+    return ret;
 }
 
 #if CONFIG_WMAV1_ENCODER
@@ -440,11 +546,13 @@ const FFCodec ff_wmav1_encoder = {
     CODEC_LONG_NAME("Windows Media Audio 1"),
     .p.type         = AVMEDIA_TYPE_AUDIO,
     .p.id           = AV_CODEC_ID_WMAV1,
-    .p.capabilities = AV_CODEC_CAP_DR1 | AV_CODEC_CAP_ENCODER_REORDERED_OPAQUE,
+    .p.capabilities = AV_CODEC_CAP_DR1 | AV_CODEC_CAP_DELAY |
+                      AV_CODEC_CAP_SMALL_LAST_FRAME |
+                      AV_CODEC_CAP_ENCODER_REORDERED_OPAQUE,
     .priv_data_size = sizeof(WMACodecContext),
     .init           = encode_init,
-    FF_CODEC_ENCODE_CB(encode_superframe),
-    .close          = ff_wma_end,
+    FF_CODEC_RECEIVE_PACKET_CB(encode_receive_packet),
+    .close          = encode_close,
     CODEC_SAMPLEFMTS(AV_SAMPLE_FMT_FLTP),
     .caps_internal  = FF_CODEC_CAP_INIT_CLEANUP,
 };
@@ -455,11 +563,13 @@ const FFCodec ff_wmav2_encoder = {
     CODEC_LONG_NAME("Windows Media Audio 2"),
     .p.type         = AVMEDIA_TYPE_AUDIO,
     .p.id           = AV_CODEC_ID_WMAV2,
-    .p.capabilities = AV_CODEC_CAP_DR1 | AV_CODEC_CAP_ENCODER_REORDERED_OPAQUE,
+    .p.capabilities = AV_CODEC_CAP_DR1 | AV_CODEC_CAP_DELAY |
+                      AV_CODEC_CAP_SMALL_LAST_FRAME |
+                      AV_CODEC_CAP_ENCODER_REORDERED_OPAQUE,
     .priv_data_size = sizeof(WMACodecContext),
     .init           = encode_init,
-    FF_CODEC_ENCODE_CB(encode_superframe),
-    .close          = ff_wma_end,
+    FF_CODEC_RECEIVE_PACKET_CB(encode_receive_packet),
+    .close          = encode_close,
     CODEC_SAMPLEFMTS(AV_SAMPLE_FMT_FLTP),
     .caps_internal  = FF_CODEC_CAP_INIT_CLEANUP,
 };
