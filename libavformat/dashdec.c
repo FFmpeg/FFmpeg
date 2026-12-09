@@ -751,7 +751,7 @@ static int resolve_content_path(AVFormatContext *s, const char *url, int *max_ur
         xmlFree(text);
     }
 
-    updated = add_url_size(&tmp_max_url_size, url_len);
+    updated = add_url_size(&tmp_max_url_size, url_len + 1);
     if (updated < 0)
         goto end;
     path = av_mallocz(tmp_max_url_size + 2);
