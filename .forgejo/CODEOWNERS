@@ -162,8 +162,10 @@ libavformat/mccdec.* @programmerjake
 libavformat/mccenc.* @programmerjake
 libavformat/mlv.* @pross
 libavformat/mm.* @pross
+libavformat/mov.* @bcoudurier
 libavformat/msp.* @pross
 libavformat/mv.* @pross
+libavformat/mxf.* @bcoudurier
 libavformat/ogg.* @toots
 libavformat/pp_bnk.* @zane
 libavformat/rm.* @pross
