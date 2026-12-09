@@ -65,35 +65,40 @@ static av_always_inline ptrdiff_t emulated_edge_stride(int width, int pixel_shif
     return FFMIN(PADDED_EDGE_STRIDE(width), EDGE_EMU_BUFFER_STRIDE) << pixel_shift;
 }
 
-static void emulated_edge_no_wrap(const VVCLocalContext *lc, uint8_t *dst,
-    const uint8_t **src, ptrdiff_t *src_stride,
-    int x_off, int y_off, const int block_w, const int block_h,
-    const int extra_before, const int extra_after,
-    const VVCRect *subpic, const VVCRect *sb, const int dmvr_clip)
+static av_noinline void emulated_edge_pad(const VVCLocalContext *lc, uint8_t *dst,
+    const uint8_t **src, ptrdiff_t *src_stride, int x, int y,
+    int block_w, int block_h, int before, int after, int width, int height)
 {
     const VVCFrameContext *fc = lc->fc;
-    const int extra           = extra_before + extra_after;
+    const int ps              = fc->ps.sps->pixel_shift;
+    const int extra           = before + after;
+    const int w               = block_w + extra;
+    const ptrdiff_t stride    = emulated_edge_stride(w, ps);
+    const int offset          = before * *src_stride + (before << ps);
+    const int buf_offset      = before * stride + (before << ps);
+
+    fc->vdsp.emulated_edge_mc(dst, *src - offset, stride, *src_stride,
+        w, block_h + extra, x - before, y - before, width, height);
+
+    *src = dst + buf_offset;
+    *src_stride = stride;
+}
+
+static av_always_inline void emulated_edge_no_wrap(const VVCLocalContext *lc, uint8_t *dst,
+    const uint8_t **src, ptrdiff_t *src_stride,
+    int x_off, int y_off, int block_w, int block_h, int extra_before, int extra_after,
+    const VVCRect *subpic, const VVCRect *sb, int dmvr_clip)
+{
+    const int ps = lc->fc->ps.sps->pixel_shift;
     int pic_width, pic_height;
 
-    *src  += y_off * *src_stride + (x_off * (1 << fc->ps.sps->pixel_shift));
-
+    *src += y_off * *src_stride + x_off * (1 << ps);
     clip_to_subpic(&x_off, &y_off, &pic_width, &pic_height, subpic, sb, dmvr_clip);
-
     if (dmvr_clip || x_off < extra_before || y_off < extra_before ||
         x_off >= pic_width - block_w - extra_after ||
-        y_off >= pic_height - block_h - extra_after) {
-        const int ps                    = fc->ps.sps->pixel_shift;
-        const ptrdiff_t edge_emu_stride = emulated_edge_stride(block_w + extra, ps);
-        const int offset                = extra_before * *src_stride     + (extra_before << ps);
-        const int buf_offset            = extra_before * edge_emu_stride + (extra_before << ps);
-
-        fc->vdsp.emulated_edge_mc(dst, *src - offset, edge_emu_stride, *src_stride,
-            block_w + extra, block_h + extra, x_off - extra_before, y_off - extra_before,
-            pic_width, pic_height);
-
-        *src = dst + buf_offset;
-        *src_stride = edge_emu_stride;
-    }
+        y_off >= pic_height - block_h - extra_after)
+        emulated_edge_pad(lc, dst, src, src_stride, x_off, y_off, block_w, block_h,
+            extra_before, extra_after, pic_width, pic_height);
 }
 
 static void emulated_half(const VVCLocalContext *lc, uint8_t *dst, const ptrdiff_t dst_stride,
@@ -123,7 +128,7 @@ static void sb_wrap(VVCRect *sb, const int wrap)
     sb_set_lr(sb, sb->l + wrap, sb->r + wrap);
 }
 
-static void emulated_edge(const VVCLocalContext *lc, uint8_t *dst,
+static void emulated_edge_full(const VVCLocalContext *lc, uint8_t *dst,
     const uint8_t **src, ptrdiff_t *src_stride, const VVCFrame *src_frame,
     int x_sb, int y_sb, int x_off, int y_off, int block_w, int block_h, const int wrap_enabled,
     const int is_chroma, const int extra_before, const int extra_after)
@@ -192,6 +197,24 @@ static void emulated_edge(const VVCLocalContext *lc, uint8_t *dst,
     *src_stride = dst_stride;
 }
 
+static av_always_inline void emulated_edge(const VVCLocalContext *lc, uint8_t *dst,
+    const uint8_t **src, ptrdiff_t *src_stride, const VVCFrame *src_frame,
+    int x_sb, int y_sb, int x_off, int y_off,
+    int block_w, int block_h, int wrap_enabled, int is_chroma,
+    int extra_before, int extra_after)
+{
+    if (wrap_enabled || x_sb != x_off || y_sb != y_off) {
+        emulated_edge_full(lc, dst, src, src_stride, src_frame,
+            x_sb, y_sb, x_off, y_off, block_w, block_h, wrap_enabled,
+            is_chroma, extra_before, extra_after);
+    } else {
+        VVCRect subpic;
+        subpic_get_rect(&subpic, src_frame, lc->sc->sh.r->curr_subpic_idx, is_chroma);
+        emulated_edge_no_wrap(lc, dst, src, src_stride, x_off, y_off, block_w, block_h,
+            extra_before, extra_after, &subpic, NULL, 0);
+    }
+}
+
 #define MC_EMULATED_EDGE(dst, src, src_stride, x_off, y_off)                                                                    \
     emulated_edge(lc, dst, src, src_stride, ref, x_off, y_off, x_off, y_off, block_w, block_h, wrap_enabled, is_chroma,         \
         is_chroma ? CHROMA_EXTRA_BEFORE : LUMA_EXTRA_BEFORE, is_chroma ? CHROMA_EXTRA_AFTER : LUMA_EXTRA_AFTER)
@@ -214,7 +237,7 @@ static av_always_inline const uint8_t *affine_src(VVCLocalContext *lc,
     if (!wrap_enabled && x >= bounds->l && y >= bounds->t && x < bounds->r && y < bounds->b)
         return src + y * *stride + x * (1 << fc->ps.sps->pixel_shift);
 
-    emulated_edge(lc, lc->pred.edge_emu_buffer, &src, stride, ref,
+    emulated_edge_full(lc, lc->pred.edge_emu_buffer, &src, stride, ref,
         x, y, x, y, w, h, wrap_enabled, is_chroma,
         is_chroma ? CHROMA_EXTRA_BEFORE : LUMA_EXTRA_BEFORE,
         is_chroma ? CHROMA_EXTRA_AFTER  : LUMA_EXTRA_AFTER);
