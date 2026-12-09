@@ -946,7 +946,7 @@ static int real_seek(AVFormatContext *avf, int stream,
             left  = mid;
     }
 
-    if (cat->cur_file != &cat->files[left]) {
+    if (cat->cur_file != &cat->files[left] || !cur_avf) {
         if ((ret = open_file(avf, left)) < 0)
             return ret;
     } else {
