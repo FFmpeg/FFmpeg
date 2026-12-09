@@ -286,8 +286,18 @@ int ff_mov_cbcs_set_extradata(AVFormatContext* s, MOVMuxCencContext* ctx, enum A
     ctx->codec_id = par->codec_id;
     if (codec_type == AVMEDIA_TYPE_VIDEO) {
         switch (ctx->codec_id) {
-            case AV_CODEC_ID_H264:
-            case AV_CODEC_ID_HEVC:
+            case AV_CODEC_ID_H264: {
+                CodedBitstreamH264Context* priv_h264 = ctx->cbc->priv_data;
+                ctx->h2645_context = &priv_h264->common;
+                ret = ff_lavf_cbs_read_extradata(ctx->cbc, &ctx->temporal_unit, par);
+                break;
+            }
+            case AV_CODEC_ID_HEVC: {
+                CodedBitstreamH265Context* priv_h265 = ctx->cbc->priv_data;
+                ctx->h2645_context = &priv_h265->common;
+                ret = ff_lavf_cbs_read_extradata(ctx->cbc, &ctx->temporal_unit, par);
+                break;
+            }
             case AV_CODEC_ID_AV1:
                 ret = ff_lavf_cbs_read_extradata(ctx->cbc, &ctx->temporal_unit, par);
                 break;
@@ -364,10 +374,10 @@ static int get_tiles_info(MOVMuxCencContext *ctx, const AV1RawTileGroup *tile_gr
 }
 
 static int mov_cenc_write_units(AVFormatContext *s, MOVMuxCencContext* ctx, AVIOContext *pb,
-                                      const uint8_t *buf_in, int size)
+                                      AVPacket *avpkt)
 {
     int ret = 0;
-    const uint8_t* cur_pos = buf_in;
+    const uint8_t* cur_pos = avpkt->data;
     int initial_header_size = 0;
     int slice_header_size;
     int unit_size;
@@ -377,8 +387,19 @@ static int mov_cenc_write_units(AVFormatContext *s, MOVMuxCencContext* ctx, AVIO
     int remaining_clear_bytes = 0;
 
     CodedBitstreamFragment *td = &ctx->temporal_unit;
+    if (av_packet_get_side_data(avpkt, AV_PKT_DATA_NEW_EXTRADATA, NULL)) {
+        if (ctx->codec_id == AV_CODEC_ID_H264 || ctx->codec_id == AV_CODEC_ID_HEVC) {
+            ctx->h2645_context->mp4 = 0;
+            ctx->h2645_context->nal_length_size = 0;
+        }
+        ff_lavf_cbs_fragment_reset(td);
+        ret = ff_lavf_cbs_read_packet_side_data(ctx->cbc, td, avpkt);
+        if (ret) {
+            return ret;
+        }
+    }
     ff_lavf_cbs_fragment_reset(td);
-    ret = ff_lavf_cbs_read(ctx->cbc, td, NULL, buf_in, size);
+    ret = ff_lavf_cbs_read_packet(ctx->cbc, td, avpkt);
     if (ret) {
         return ret;
     }
@@ -389,13 +410,9 @@ static int mov_cenc_write_units(AVFormatContext *s, MOVMuxCencContext* ctx, AVIO
     }
 
     if (ctx->codec_id == AV_CODEC_ID_H264) {
-        CodedBitstreamH264Context* priv = ctx->cbc->priv_data;
-        ctx->h2645_context = &priv->common;
         ctx->dp_attached_to = -1;
         initial_header_size = 1;
     } else if (ctx->codec_id == AV_CODEC_ID_HEVC){
-        CodedBitstreamH265Context* priv = ctx->cbc->priv_data;
-        ctx->h2645_context = &priv->common;
         initial_header_size = 2;
     }
 
@@ -651,9 +668,10 @@ static int mov_cenc_write_units(AVFormatContext *s, MOVMuxCencContext* ctx, AVIO
 }
 
 int ff_mov_cenc_avc_parse_nal_units(AVFormatContext* s, MOVMuxCencContext* ctx, AVIOContext *pb,
-                                 const uint8_t *buf_in, int size)
+                                 AVPacket *avpkt)
 {
-    const uint8_t *p = buf_in;
+    const uint8_t *p = avpkt->data;
+    int size = avpkt->size;
     const uint8_t *end = p + size;
     const uint8_t *nal_start, *nal_end;
     int ret;
@@ -664,7 +682,7 @@ int ff_mov_cenc_avc_parse_nal_units(AVFormatContext* s, MOVMuxCencContext* ctx, 
     }
 
     if (ctx->aes_cbc) {
-        size = mov_cenc_write_units(s, ctx, pb, buf_in, size);
+        size = mov_cenc_write_units(s, ctx, pb, avpkt);
         if (size < 0) {
             return size;
         }
@@ -703,11 +721,13 @@ int ff_mov_cenc_avc_parse_nal_units(AVFormatContext* s, MOVMuxCencContext* ctx, 
 }
 
 int ff_mov_cenc_write_units(AVFormatContext *s, MOVMuxCencContext* ctx,
-    int nal_length_size, AVIOContext *pb, const uint8_t *buf_in, int size)
+    int nal_length_size, AVIOContext *pb, AVPacket *avpkt)
 {
     int nalsize;
     int ret;
     int j;
+    const uint8_t *buf_in = avpkt->data;
+    int size = avpkt->size;
 
     ret = mov_cenc_start_packet(ctx);
     if (ret) {
@@ -715,7 +735,7 @@ int ff_mov_cenc_write_units(AVFormatContext *s, MOVMuxCencContext* ctx,
     }
 
     if (ctx->aes_cbc || ctx->codec_id == AV_CODEC_ID_AV1 || ctx->codec_id == AV_CODEC_ID_VP9) {
-        size = mov_cenc_write_units(s, ctx, pb, buf_in, size);
+        size = mov_cenc_write_units(s, ctx, pb, avpkt);
         if (size < 0) {
             return size;
         }

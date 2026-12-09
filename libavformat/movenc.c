@@ -7895,7 +7895,8 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
             avio_write(pb, reformatted_data, size);
         } else {
             if (trk->cenc.aes_ctr || trk->cenc.aes_cbc) {
-                size = ff_mov_cenc_avc_parse_nal_units(s, &trk->cenc, pb, pkt->data, size);
+                av_assert0(size == pkt->size);
+                size = ff_mov_cenc_avc_parse_nal_units(s, &trk->cenc, pb, pkt);
                 if (size < 0) {
                     ret = size;
                     goto err;
@@ -7916,7 +7917,8 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
             avio_write(pb, reformatted_data, size);
         } else {
             if (trk->cenc.aes_ctr || trk->cenc.aes_cbc) {
-                size = ff_mov_cenc_avc_parse_nal_units(s, &trk->cenc, pb, pkt->data, size);
+                av_assert0(size == pkt->size);
+                size = ff_mov_cenc_avc_parse_nal_units(s, &trk->cenc, pb, pkt);
                 if (size < 0) {
                     ret = size;
                     goto err;
@@ -7947,7 +7949,8 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
             avio_write(pb, reformatted_data, size);
         } else {
             if (trk->cenc.aes_ctr) {
-                size = ff_mov_cenc_avc_parse_nal_units(s, &trk->cenc, pb, pkt->data, size);
+                av_assert0(size == pkt->size);
+                size = ff_mov_cenc_avc_parse_nal_units(s, &trk->cenc, pb, pkt);
                 if (size < 0) {
                     ret = size;
                     goto err;
@@ -8013,22 +8016,24 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
             int extradata_size = trk->extradata_size[trk->last_stsd_index];
             if (par->codec_id == AV_CODEC_ID_H264 && extradata_size > 4) {
                 int nal_size_length = (extradata[4] & 0x3) + 1;
-                ret = ff_mov_cenc_write_units(s, &trk->cenc, nal_size_length, pb, pkt->data, size);
+                av_assert0(size == pkt->size);
+                ret = ff_mov_cenc_write_units(s, &trk->cenc, nal_size_length, pb, pkt);
             } else if(par->codec_id == AV_CODEC_ID_HEVC && extradata_size > 21) {
                 int nal_size_length = (extradata[21] & 0x3) + 1;
-                ret = ff_mov_cenc_write_units(s, &trk->cenc, nal_size_length, pb, pkt->data, size);
+                av_assert0(size == pkt->size);
+                ret = ff_mov_cenc_write_units(s, &trk->cenc, nal_size_length, pb, pkt);
             } else if(par->codec_id == AV_CODEC_ID_VVC) {
                 ret = AVERROR_PATCHWELCOME;
             } else if(par->codec_id == AV_CODEC_ID_AV1) {
                 av_assert0(size == pkt->size);
-                ret = ff_mov_cenc_write_units(s, &trk->cenc, 0, pb, pkt->data, size);
+                ret = ff_mov_cenc_write_units(s, &trk->cenc, 0, pb, pkt);
                 if (ret > 0) {
                     size = ret;
                     ret = 0;
                 }
             } else if(par->codec_id == AV_CODEC_ID_VP9) {
                 av_assert0(size == pkt->size);
-                ret = ff_mov_cenc_write_units(s, &trk->cenc, 0, pb, pkt->data, size);
+                ret = ff_mov_cenc_write_units(s, &trk->cenc, 0, pb, pkt);
                 if (ret > 0) {
                     size = ret;
                     ret = 0;

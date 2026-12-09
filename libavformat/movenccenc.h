@@ -129,7 +129,7 @@ int ff_mov_cenc_write_packet(MOVMuxCencContext* ctx, AVIOContext *pb, const uint
 /**
  * Parse AVC NAL units from annex B format, the nal size and type are written in the clear while the body is encrypted
  */
-int ff_mov_cenc_avc_parse_nal_units(AVFormatContext* s, MOVMuxCencContext* ctx, AVIOContext *pb, const uint8_t *buf_in, int size);
+int ff_mov_cenc_avc_parse_nal_units(AVFormatContext* s, MOVMuxCencContext* ctx, AVIOContext *pb, AVPacket *avpkt);
 
 /**
  * Write units that are in MP4 format.
@@ -138,7 +138,7 @@ int ff_mov_cenc_avc_parse_nal_units(AVFormatContext* s, MOVMuxCencContext* ctx, 
  * For VP9, the uncompressed header are written in the clear while the remaining data is encrypted.
  */
 int ff_mov_cenc_write_units(AVFormatContext *s, MOVMuxCencContext* ctx, int nal_length_size,
-    AVIOContext *pb, const uint8_t *buf_in, int size);
+    AVIOContext *pb, AVPacket *avpkt);
 
 /**
  * Clear subsample data. To be called for fragmented output.
