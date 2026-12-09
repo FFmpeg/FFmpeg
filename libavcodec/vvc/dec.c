@@ -899,7 +899,7 @@ static int slice_start(SliceContext *sc, VVCContext *s, VVCFrameContext *fc,
     return 0;
 }
 
-static enum AVPixelFormat get_format(AVCodecContext *avctx, const VVCSPS *sps)
+static enum AVPixelFormat get_hw_format(AVCodecContext *avctx, const VVCSPS *sps)
 {
 #define HWACCEL_MAX CONFIG_VVC_VAAPI_HWACCEL
 
@@ -924,20 +924,31 @@ static enum AVPixelFormat get_format(AVCodecContext *avctx, const VVCSPS *sps)
     return ff_get_format(avctx, pix_fmts);
 }
 
+static enum AVPixelFormat get_format(VVCContext *s, const VVCSPS *sps)
+{
+    if (s->multilayer) {
+        const enum AVPixelFormat pix_fmts[] = { sps->pix_fmt, AV_PIX_FMT_NONE };
+        return ff_get_format(s->avctx, pix_fmts);
+    }
+
+    return get_hw_format(s->avctx, sps);
+}
+
 static int export_frame_params(VVCContext *s, const VVCFrameContext *fc)
 {
     AVCodecContext *c = s->avctx;
     const VVCSPS *sps = fc->ps.sps;
     const VVCPPS *pps = fc->ps.pps;
 
-    // Reset the format if pix_fmt/w/h change.
-    if (c->sw_pix_fmt != sps->pix_fmt || c->coded_width != pps->width || c->coded_height != pps->height) {
+    if (c->sw_pix_fmt != sps->pix_fmt || c->coded_width != pps->width ||
+        c->coded_height != pps->height || s->format_multilayer != s->multilayer) {
         c->coded_width  = pps->width;
         c->coded_height = pps->height;
         c->sw_pix_fmt   = sps->pix_fmt;
-        c->pix_fmt      = get_format(c, sps);
+        c->pix_fmt      = get_format(s, sps);
         if (c->pix_fmt < 0)
             return AVERROR_INVALIDDATA;
+        s->format_multilayer = s->multilayer;
     }
 
     c->width  = pps->width  - ((pps->r->pps_conf_win_left_offset + pps->r->pps_conf_win_right_offset) << sps->hshift[CHROMA]);

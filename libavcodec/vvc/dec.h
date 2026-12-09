@@ -256,6 +256,9 @@ typedef struct VVCContext {
     uint64_t nb_frames;     ///< processed frames
     int nb_delayed;         ///< delayed frames
 
+    int multilayer;                                 ///< the selected OLS includes more than one layer
+    int format_multilayer;                          ///< multilayer mode at the last successful get_format()
+
     H274HashContext *hash_ctx;
 }  VVCContext ;
 
