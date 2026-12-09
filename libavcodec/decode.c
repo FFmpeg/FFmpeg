@@ -373,7 +373,7 @@ static int discard_samples(AVCodecContext *avctx, AVFrame *frame, int64_t *disca
             return AVERROR(EAGAIN);
         } else {
             av_samples_copy(frame->extended_data, frame->extended_data, 0, avci->skip_samples,
-                            frame->nb_samples - avci->skip_samples, avctx->ch_layout.nb_channels, frame->format);
+                            frame->nb_samples - avci->skip_samples, frame->ch_layout.nb_channels, frame->format);
             if (avctx->pkt_timebase.num && frame->sample_rate) {
                 int64_t diff_ts = av_rescale_q(avci->skip_samples,
                                                (AVRational){1, frame->sample_rate},
