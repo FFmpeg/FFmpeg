@@ -257,7 +257,7 @@ static void run_transcription(AVFilterContext *ctx, AVFrame *frame, int samples)
             text++;
         char *text_cleaned = av_strireplace(text, "[BLANK_AUDIO]", "");
 
-        if (av_strnlen(text_cleaned, 1) == 0) {
+        if (!text_cleaned || av_strnlen(text_cleaned, 1) == 0) {
             av_freep(&text_cleaned);
             continue;
         }
