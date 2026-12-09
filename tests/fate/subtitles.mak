@@ -353,6 +353,9 @@ fate-sub-aribcaption-ruby-text: CMP = diff
 FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-rollup-after-rcl-rdc
 fate-sub-scc-rollup-after-rcl-rdc: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-rollup-after-rcl-rdc.scc
 
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-cr-outside-rollup
+fate-sub-scc-cr-outside-rollup: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-cr-outside-rollup.scc
+
 FATE_SUBTITLES-$(call ENCMUX, ASS, ASS) += $(FATE_SUBTITLES_ASS-yes)
 FATE_SUBTITLES += $(FATE_SUBTITLES-yes)
 FATE_SUBTITLES := $(if $(CONFIG_PIPE_PROTOCOL), $(FATE_SUBTITLES))

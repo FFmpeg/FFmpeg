@@ -1148,8 +1148,10 @@ static int process_cc608(CCaptionSubContext *ctx, uint8_t hi, uint8_t lo)
             ret = handle_edm(ctx);
             break;
         case 0x2d:
-            /* carriage return */
+            /* carriage return: it does nothing outside roll-up (47 CFR 15.119(f)(2)(i), (f)(3)(i)) */
             ff_dlog(ctx->logctx, "carriage return\n");
+            if (ctx->mode != CCMODE_ROLLUP)
+                break;
             if (!ctx->real_time)
                 ret = capture_screen(ctx);
             roll_up(ctx);
