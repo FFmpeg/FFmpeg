@@ -2400,6 +2400,8 @@ done:
 
 static int64_t http_seek(URLContext *h, int64_t off, int whence)
 {
+    if (h->flags & AVIO_FLAG_WRITE)
+        return AVERROR(ENOSYS);
     return http_seek_internal(h, off, whence, 0);
 }
 
