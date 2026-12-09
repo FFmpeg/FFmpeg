@@ -488,6 +488,7 @@ typedef struct AACDecDSP {
                                        SingleChannelElement *target,
                                        ChannelElement *cce, int index);
 
+    void (*window_overlap)(AACDecContext *ac, SingleChannelElement *sce, int fl960);
     void (*imdct_and_windowing)(AACDecContext *ac, SingleChannelElement *sce);
     void (*imdct_and_windowing_768)(AACDecContext *ac, SingleChannelElement *sce);
     void (*imdct_and_windowing_960)(AACDecContext *ac, SingleChannelElement *sce);
@@ -575,6 +576,24 @@ struct AACDecContext {
      */
     int force_dmono_mode;///< 0->not dmono, 1->use first channel, 2->use second channel
     int dmono_mode;      ///< 0->not dmono, 1->use first channel, 2->use second channel
+    /** @} */
+
+    /** @name SBR delay compensation
+     * @{
+     */
+    AVFrame *held;       ///< last access unit, missing its last held_delay samples
+    AVFrame *swap;
+    AVCodecContext *sbr_probe; ///< reusable setup for ambiguous configuration notifications
+    AVBufferRef *pending_config; ///< unresolved ASC received without audio
+    int held_delay;
+    int held_consumed;   ///< byte count to report when returning a completed non-SBR unit
+    int fill_skip;      ///< encoder priming signalled by a fill element
+    int held_fill_skip; ///< encoder priming of the held access unit
+    int held_dmono;      ///< dual-mono selection of the held access unit
+    int frame_delay;     ///< SBR delay of the access unit being decoded
+    int frame_dmono;     ///< dual-mono selection of the access unit being decoded
+    int adts_chan_config; ///< channel configuration of the last ADTS header
+    int started;         ///< output or a flush happened
     /** @} */
 
     enum AACOutputChannelOrder output_channel_order;

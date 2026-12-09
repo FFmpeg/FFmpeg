@@ -88,9 +88,7 @@ static int latm_decode_audio_specific_config(struct LATMContext *latmctx,
     if (asclen == 0)
       asclen = bits_consumed;
 
-    if (!latmctx->initialized ||
-        ac->oc[1].m4ac.sample_rate != m4ac->sample_rate ||
-        ac->oc[1].m4ac.chan_config != m4ac->chan_config) {
+    if (!latmctx->initialized || aac_config_changed(ac, &oc)) {
 
         if (latmctx->initialized) {
             av_log(avctx, AV_LOG_INFO, "audio config changed (sample_rate=%d, chan_config=%d)\n",
@@ -260,6 +258,9 @@ static int latm_decode_frame(AVCodecContext *avctx, AVFrame *out,
     int                 muxlength, err;
     GetBitContext       gb;
 
+    if (latmctx->aac_ctx.held_consumed || !avpkt->size)
+        return output_held(&latmctx->aac_ctx, out, got_frame_ptr);
+
     if ((err = init_get_bits8(&gb, avpkt->data, avpkt->size)) < 0)
         return err;
 
@@ -280,6 +281,8 @@ static int latm_decode_frame(AVCodecContext *avctx, AVFrame *out,
             *got_frame_ptr = 0;
             return avpkt->size;
         } else {
+            if ((err = drain_held(&latmctx->aac_ctx, out, 1)) < 0)
+                return err;
             push_output_configuration(&latmctx->aac_ctx);
             if ((err = decode_audio_specific_config(
                     &latmctx->aac_ctx, avctx, &latmctx->aac_ctx.oc[1],
@@ -298,21 +301,12 @@ static int latm_decode_frame(AVCodecContext *avctx, AVFrame *out,
         return AVERROR_INVALIDDATA;
     }
 
-    switch (latmctx->aac_ctx.oc[1].m4ac.object_type) {
-    case AOT_ER_AAC_LC:
-    case AOT_ER_AAC_LTP:
-    case AOT_ER_AAC_LD:
-    case AOT_ER_AAC_ELD:
-        err = aac_decode_er_frame(avctx, out, got_frame_ptr, &gb);
-        break;
-    default:
-        err = aac_decode_frame_int(avctx, out, got_frame_ptr, &gb, avpkt);
-    }
+    err = aac_decode_frame_int(avctx, out, got_frame_ptr, &gb);
     latmctx->aac_ctx.frame = NULL;
     if (err < 0)
         return err;
-
-    return muxlength;
+    return output_access_unit(&latmctx->aac_ctx, out, got_frame_ptr, muxlength,
+                              avpkt->dts);
 }
 
 static av_cold int latm_decode_init(AVCodecContext *avctx)
@@ -341,8 +335,9 @@ const FFCodec ff_aac_latm_decoder = {
     .close           = decode_close,
     FF_CODEC_DECODE_CB(latm_decode_frame),
     CODEC_SAMPLEFMTS(AV_SAMPLE_FMT_FLTP),
-    .p.capabilities  = AV_CODEC_CAP_CHANNEL_CONF | AV_CODEC_CAP_DR1,
-    .caps_internal   = FF_CODEC_CAP_INIT_CLEANUP,
+    .p.capabilities  = AV_CODEC_CAP_CHANNEL_CONF | AV_CODEC_CAP_DR1 | AV_CODEC_CAP_DELAY,
+    .caps_internal   = FF_CODEC_CAP_INIT_CLEANUP | FF_CODEC_CAP_FRAME_RATE_SKIP |
+                       FF_CODEC_CAP_SETS_PKT_DTS,
     CODEC_CH_LAYOUTS_ARRAY(ff_aac_ch_layout),
     .flush = flush,
     .p.profiles      = NULL_IF_CONFIG_SMALL(ff_aac_profiles),

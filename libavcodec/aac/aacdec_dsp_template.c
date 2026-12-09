@@ -319,6 +319,37 @@ static void AAC_RENAME(update_ltp)(AACDecContext *ac, SingleChannelElement *sce)
            1024 * sizeof(*sce->AAC_RENAME(ltp_state)));
 }
 
+/* Render the overlap of a silent core unit without advancing the real core
+ * filterbank. buf_mdct holds the (zero) transform output of the silent unit. */
+static void AAC_RENAME(window_overlap)(AACDecContext *ac, SingleChannelElement *sce,
+                                       int fl960)
+{
+    const int kbd = sce->ics.use_kb_window[0];
+    const INTFLOAT *win;
+    const INTFLOAT *saved = sce->AAC_RENAME(saved);
+    INTFLOAT *out = sce->AAC_RENAME(output);
+    int half = fl960 ? 480 : 512;
+    int offset = 0;
+
+    if (sce->ics.window_sequence[0] == EIGHT_SHORT_SEQUENCE ||
+        sce->ics.window_sequence[0] == LONG_START_SEQUENCE) {
+        offset = half - half / 8;
+        half /= 8;
+        win = fl960 ? (kbd ? AAC_RENAME(aac_kbd_short_120) : AAC_RENAME(sine_120))
+                    : (kbd ? AAC_RENAME2(aac_kbd_short_128) : AAC_RENAME2(sine_128));
+    } else {
+        win = fl960 ? (kbd ? AAC_RENAME(aac_kbd_long_960) : AAC_RENAME(sine_960))
+                    : (kbd ? AAC_RENAME2(aac_kbd_long_1024) : AAC_RENAME2(sine_1024));
+    }
+    ac->fdsp->vector_fmul_window(out, saved + offset, ac->AAC_RENAME(buf_mdct), win, half);
+    if (offset) {
+        /* Window into the aligned start; offset need not be 32-byte aligned. */
+        memcpy(out + offset, out, 2 * half * sizeof(*out));
+        memcpy(out, saved, offset * sizeof(*out));
+        memset(out + offset + 2 * half, 0, offset * sizeof(*out));
+    }
+}
+
 /**
  * Conduct IMDCT and windowing.
  */
@@ -674,6 +705,7 @@ static av_cold void AAC_RENAME(aac_dsp_init)(AACDecDSP *aac_dsp)
 
     SET(apply_prediction);
 
+    SET(window_overlap);
     SET(imdct_and_windowing);
     SET(imdct_and_windowing_768);
     SET(imdct_and_windowing_960);

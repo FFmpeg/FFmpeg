@@ -58,6 +58,12 @@ FATE_AAC += fate-aac-al_sbr_ps_06_ur
 fate-aac-al_sbr_ps_06_ur: CMD = pcm -i $(TARGET_SAMPLES)/aac/al_sbr_ps_06_new.mp4
 fate-aac-al_sbr_ps_06_ur: REF = $(SAMPLES)/aac/al_sbr_ps_06_ur.s16
 
+# The references end with the last frame, without the samples that the SBR
+# delay holds back and draining returns.
+fate-aac-al_sbr_hq_cm_48_2 fate-aac-al_sbr_ps_04_ur fate-aac-al_sbr_ps_06_ur: SIZE_TOLERANCE = 3848
+fate-aac-al_sbr_hq_cm_48_5.1: SIZE_TOLERANCE = 11544
+fate-aac-al_sbr_hq_sr_48_2_fsaac48: SIZE_TOLERANCE = 1924
+
 FATE_AAC += fate-aac-ap05_48
 fate-aac-ap05_48: CMD = pcm -i $(TARGET_SAMPLES)/aac/ap05_48.mp4
 fate-aac-ap05_48: REF = $(SAMPLES)/aac/ap05_48.s16
@@ -166,6 +172,9 @@ fate-aac-fixed-al_sbr_hq_cm_48_5.1: REF = $(SAMPLES)/aac/al_sbr_hq_cm_48_5.1_reo
 FATE_AAC_FIXED += fate-aac-fixed-al_sbr_hq_sr_48_2_fsaac48
 fate-aac-fixed-al_sbr_hq_sr_48_2_fsaac48: CMD = pcm -c aac_fixed -i $(TARGET_SAMPLES)/aac/al_sbr_sr_48_2_fsaac48.mp4
 fate-aac-fixed-al_sbr_hq_sr_48_2_fsaac48: REF = $(SAMPLES)/aac/al_sbr_hq_sr_48_2_fsaac48.s16
+fate-aac-fixed-al_sbr_hq_cm_48_2: SIZE_TOLERANCE = 3848
+fate-aac-fixed-al_sbr_hq_cm_48_5.1: SIZE_TOLERANCE = 11544
+fate-aac-fixed-al_sbr_hq_sr_48_2_fsaac48: SIZE_TOLERANCE = 1924
 
 #FATE_AAC_FIXED += fate-aac-fixed-al_sbr_ps_06_ur
 #fate-aac-fixed-al_sbr_ps_06_ur: CMD = pcm -c aac_fixed-i $(TARGET_SAMPLES)/aac/al_sbr_ps_06_new.mp4
@@ -191,6 +200,7 @@ fate-aac-fixed-er_eld2000np_48_ep0: SIZE_TOLERANCE = 128
 
 fate-aac-ct%: CMD = pcm -i $(TARGET_SAMPLES)/aac/CT_DecoderCheck/$(@:fate-aac-ct-%=%)
 fate-aac-ct%: REF = $(SAMPLES)/aac/CT_DecoderCheck/aacPlusv2.wav
+fate-aac-ct%: SIZE_TOLERANCE = 3848
 
 FATE_AAC_CT_RAW = fate-aac-ct-sbr_i-ps_i.aac
 
@@ -315,6 +325,7 @@ fate-aac-encode-strict-rate: CMD = ffmpeg -auto_conversion_filters -f lavfi -i "
 FATE_AAC_LATM += fate-aac-latm_000000001180bc60
 fate-aac-latm_000000001180bc60: CMD = pcm -i $(TARGET_SAMPLES)/aac/latm_000000001180bc60.mpg
 fate-aac-latm_000000001180bc60: REF = $(SAMPLES)/aac/latm_000000001180bc60.s16
+fate-aac-latm_000000001180bc60: SIZE_TOLERANCE = 3848
 
 FATE_AAC_LATM += fate-aac-latm_stereo_to_51
 fate-aac-latm_stereo_to_51: CMD = pcm -i $(TARGET_SAMPLES)/aac/latm_stereo_to_51.ts -channel_layout 5.1
@@ -363,11 +374,19 @@ FATE_AAC_PREROLL-$(call DEMDEC, MOV, AAC) += fate-aac-seek-landing-sbr \
 fate-aac-seek-landing-sbr: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -seek_flags preroll -read_intervals 10.3%+\#3 -show_entries packet=pts,dts,duration -print_format compact $(TARGET_SAMPLES)/aac/al_sbr_cm_48_2.mp4
 fate-aac-seek-landing-frame-length-short: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -seek_flags preroll -read_intervals 3.3%+\#3 -show_entries packet=pts,dts,duration -print_format compact $(TARGET_SAMPLES)/aac/al04sf_48.mp4
 
-FATE_SAMPLES_FFPROBE += $(FATE_AAC_PREROLL-yes)
+# Count the samples independently of the PCM reference tolerance.
+FATE_AAC_LATM_PROBE-$(call DEMDEC, MPEGTS, AAC_LATM, FFPROBE) += fate-aac-latm-sbr-drain
+fate-aac-latm-sbr-drain: CMD = probeframes -select_streams a:0 -show_entries frame=nb_samples -of csv=p=0 $(TARGET_SAMPLES)/aac/latm_000000001180bc60.mpg | awk "{ n += \$$1 } END { print n }"
+
+# The FAAC priming marker must skip the incoming LC unit, not the held HE unit.
+FATE_AAC_ADTS_PROBE-$(call DEMDEC, AAC, AAC, FFPROBE AAC_PARSER CONCAT_PROTOCOL) += fate-aac-adts-splice-faac
+fate-aac-adts-splice-faac: CMD = probeframes -select_streams a:0 -show_entries frame=pts,nb_samples -of csv=p=0 "concat:$(TARGET_SAMPLES)/audiomatch/tones_afconvert_44100_stereo_aac_he.adts|$(TARGET_SAMPLES)/audiomatch/tones_faac_44100_stereo_aac_lc.adts" | awk -F, "\$$1 >= 57671680 && \$$1 <= 60948480"
+
+FATE_SAMPLES_FFPROBE += $(FATE_AAC_PREROLL-yes) $(FATE_AAC_LATM_PROBE-yes) $(FATE_AAC_ADTS_PROBE-yes)
 
 FATE_SAMPLES_FFMPEG += $(FATE_AAC_ALL) $(FATE_AAC_FRAMECRC-yes) $(FATE_AAC_ENCODE-yes) $(FATE_AAC_BSF-yes) $(FATE_AAC_PARSER-yes)
 FATE_SAMPLES_FFMPEG_FFPROBE += $(FATE_AAC_ENCODE_FFPROBE-yes)
 FATE_FFMPEG_FFPROBE += $(FATE_AAC_ENCODE_LAVFI-yes)
 
-fate-aac: $(FATE_AAC_ALL) $(FATE_AAC_PREROLL-yes) $(FATE_AAC_FRAMECRC-yes) $(FATE_AAC_ENCODE-yes) $(FATE_AAC_ENCODE_FFPROBE-yes) $(FATE_AAC_ENCODE_LAVFI-yes) $(FATE_AAC_BSF-yes) $(FATE_AAC_PARSER-yes)
-fate-aac-latm: $(FATE_AAC_LATM-yes)
+fate-aac: $(FATE_AAC_ALL) $(FATE_AAC_PREROLL-yes) $(FATE_AAC_LATM_PROBE-yes) $(FATE_AAC_ADTS_PROBE-yes) $(FATE_AAC_FRAMECRC-yes) $(FATE_AAC_ENCODE-yes) $(FATE_AAC_ENCODE_FFPROBE-yes) $(FATE_AAC_ENCODE_LAVFI-yes) $(FATE_AAC_BSF-yes) $(FATE_AAC_PARSER-yes)
+fate-aac-latm: $(FATE_AAC_LATM-yes) $(FATE_AAC_LATM_PROBE-yes)
