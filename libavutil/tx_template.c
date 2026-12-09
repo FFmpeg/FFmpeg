@@ -194,10 +194,10 @@ static av_always_inline void fft3(TXComplex *out, TXComplex *in,
     mtmp[1] = (int64_t)tab[ 9] * tmp[1].im;
     mtmp[2] = (int64_t)tab[10] * tmp[2].re;
     mtmp[3] = (int64_t)tab[10] * tmp[2].im;
-    out[1*stride].re = tmp[0].re - (mtmp[2] + mtmp[0] + 0x40000000 >> 31);
-    out[1*stride].im = tmp[0].im - (mtmp[3] - mtmp[1] + 0x40000000 >> 31);
-    out[2*stride].re = tmp[0].re - (mtmp[2] - mtmp[0] + 0x40000000 >> 31);
-    out[2*stride].im = tmp[0].im - (mtmp[3] + mtmp[1] + 0x40000000 >> 31);
+    out[1*stride].re = tmp[0].re - ((mtmp[2] - mtmp[0] + 0x40000000) >> 31);
+    out[1*stride].im = tmp[0].im - ((mtmp[3] + mtmp[1] + 0x40000000) >> 31);
+    out[2*stride].re = tmp[0].re - ((mtmp[2] + mtmp[0] + 0x40000000) >> 31);
+    out[2*stride].im = tmp[0].im - ((mtmp[3] - mtmp[1] + 0x40000000) >> 31);
 #else
     out[0*stride].re = tmp[0].re + tmp[2].re;
     out[0*stride].im = tmp[0].im + tmp[2].im;
