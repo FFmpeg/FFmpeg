@@ -9431,6 +9431,11 @@ static int mov_init(AVFormatContext *s)
         } else if (use_cbcs) {
             mov->encryption_scheme = MOV_ENC_CENC_AES_CBC;
 
+            if (mov->mode != MODE_MP4) {
+                av_log(s, AV_LOG_ERROR, "CBCS encryption is only compatible with MP4\n");
+                return AVERROR(EINVAL);
+            }
+
             if (mov->flags & FF_MOV_FLAG_RTP_HINT) {
                 av_log(s, AV_LOG_ERROR, "CBCS encryption is incompatible with RTP hint tracks\n");
                 return AVERROR(EINVAL);
@@ -9743,7 +9748,9 @@ static int mov_init(AVFormatContext *s)
                 return AVERROR(ENOSYS);
             }
             if ((track->par->codec_type != AVMEDIA_TYPE_AUDIO &&
-                 track->par->codec_type != AVMEDIA_TYPE_VIDEO)) {
+                 track->par->codec_type != AVMEDIA_TYPE_VIDEO) ||
+                 (track->par->codec_type == AVMEDIA_TYPE_AUDIO &&
+                    track->par->codec_id >= AV_CODEC_ID_PCM_S16LE && track->par->codec_id <= AV_CODEC_ID_PCM_F64LE)) {
                 av_log(s, AV_LOG_ERROR, "CBCS encryption is unsupported for %s tracks\n",
                        avcodec_get_name(track->par->codec_id));
                 return AVERROR(ENOSYS);
