@@ -88,6 +88,8 @@
  * encoders do.
  */
 #define FF_CODEC_CAP_EOF_FLUSH              (1 << 10)
+/** Skip side data uses the output frame's sample rate, even for delayed frames. */
+#define FF_CODEC_CAP_FRAME_RATE_SKIP        (1 << 11)
 
 /**
  * FFCodec.codec_tags termination value

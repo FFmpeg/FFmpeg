@@ -332,10 +332,12 @@ static int discard_samples(AVCodecContext *avctx, AVFrame *frame, int64_t *disca
     side = av_frame_get_side_data(frame, AV_FRAME_DATA_SKIP_SAMPLES);
     if (side && side->size >= 10) {
         int skip_samples = AV_RL32(side->data);
+        int skip_rate = ffcodec(avctx->codec)->caps_internal & FF_CODEC_CAP_FRAME_RATE_SKIP ?
+                        frame->sample_rate : avctx->sample_rate;
         if (skip_samples)
-            avci->skip_samples = av_rescale(skip_samples, frame->sample_rate, avctx->sample_rate);
+            avci->skip_samples = av_rescale(skip_samples, frame->sample_rate, skip_rate);
         avci->skip_samples = FFMAX(0, avci->skip_samples);
-        discard_padding = av_rescale(AV_RL32(side->data + 4), frame->sample_rate, avctx->sample_rate);
+        discard_padding = av_rescale(AV_RL32(side->data + 4), frame->sample_rate, skip_rate);
         av_log(avctx, AV_LOG_DEBUG, "skip %d / discard %d samples due to side data\n",
                avci->skip_samples, (int)discard_padding);
         skip_reason = AV_RL8(side->data + 8);
