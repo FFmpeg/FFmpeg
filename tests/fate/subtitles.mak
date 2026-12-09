@@ -488,6 +488,9 @@ fate-sub-scc-cr-outside-rollup: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc
 FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-pac-background
 fate-sub-scc-pac-background: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-pac-background.scc
 
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-italics-colour
+fate-sub-scc-italics-colour: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-italics-colour.scc
+
 FATE_SUBTITLES-$(call ENCMUX, ASS, ASS) += $(FATE_SUBTITLES_ASS-yes)
 FATE_SUBTITLES += $(FATE_SUBTITLES-yes)
 FATE_SUBTITLES := $(if $(CONFIG_PIPE_PROTOCOL), $(FATE_SUBTITLES))

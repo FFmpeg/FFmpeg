@@ -898,7 +898,9 @@ static void handle_textattr(CCaptionSubContext *ctx, uint8_t hi, uint8_t lo)
         return;
 
     /* mid-row code: colour or italics, underline, and it ends flashing */
-    ctx->cursor_color = pac2_attribs[i][0];
+    /* the italics codes (14, 15) keep the colour: they must follow the colour assignment (15.119(h)(1)(ii)) */
+    if (i < 14)
+        ctx->cursor_color = pac2_attribs[i][0];
     ctx->cursor_font = pac2_attribs[i][1];
     ctx->cursor_attr &= ~CC_ATTR_FLASH;
     write_attribute_cell(ctx, 0);
