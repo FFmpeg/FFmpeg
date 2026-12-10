@@ -6123,7 +6123,7 @@ static int mov_fit_sample_table(MOVContext *c, AVStream *st)
     // rate may come from a sample description the packets do not use. A
     // single duration of 1 selects the chunk demuxing of mov_build_index().
     if (fit.samples <= 0 || !sc->stts_count || sc->ctts_count || sc->iamf ||
-        sc->stsd_count != 1 ||
+        sc->stsd_count != 1 || sc->tts_count ||
         sti->need_parsing == AVSTREAM_PARSE_FULL ||
         sti->need_parsing == AVSTREAM_PARSE_FULL_RAW ||
         (sc->stts_count == 1 && sc->stts_data[0].duration == 1))
