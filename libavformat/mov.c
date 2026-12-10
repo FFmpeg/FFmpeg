@@ -2461,8 +2461,17 @@ static int mov_read_colr(MOVContext *c, AVIOContext *pb, MOVAtom atom)
             c->heif_icc_profile_items++;
         }
         ret = ffio_read_size(pb, icc_profile, atom.size - 4);
-        if (ret < 0)
+        if (ret < 0) {
+            if (st) {
+                av_packet_side_data_remove(st->codecpar->coded_side_data,
+                                           &st->codecpar->nb_coded_side_data,
+                                           AV_PKT_DATA_ICC_PROFILE);
+            } else {
+                av_freep(&item->icc_profile);
+                item->icc_profile_size = 0;
+            }
             return ret;
+        }
         if (st)
             ((MOVStreamContext *)st->priv_data)->stsd_colr_trc = 1;
     } else if (st) {
