@@ -5335,7 +5335,8 @@ static int build_open_gop_key_points(AVStream *st)
     uint32_t cra_index;
     MOVStreamContext *sc = st->priv_data;
 
-    if (st->codecpar->codec_id != AV_CODEC_ID_HEVC || !sc->sync_group_count)
+    if (st->codecpar->codec_id != AV_CODEC_ID_HEVC || !sc->sync_group_count ||
+        sc->tts_count)
         return 0;
 
     /* The following HEVC NAL type reveal the use of open GOP sync points
