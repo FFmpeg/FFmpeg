@@ -937,7 +937,8 @@ redo:
     for (i = 0; i < rt->nb_rtsp_streams; i++) {
         rtsp_st = rt->rtsp_streams[i];
         if (id >= rtsp_st->interleaved_min &&
-            id <= rtsp_st->interleaved_max)
+            id <= rtsp_st->interleaved_max &&
+            (rtsp_st->transport_priv || rt->transport == RTSP_TRANSPORT_RAW))
             goto found;
     }
     goto redo;
