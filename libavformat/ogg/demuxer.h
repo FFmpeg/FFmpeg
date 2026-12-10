@@ -89,6 +89,7 @@ struct ogg_stream {
     int page_end;   ///< current packet is the last one completed in the page
     int keyframe_seek;
     int got_start;
+    int at_start;   ///< no packet was timed yet since a read that began at the start of the stream
     int got_data;   ///< 1 if the stream got some data (non-initial packets), 0 otherwise
     int nb_header; ///< set to the number of parsed headers
     int start_trimming; ///< set the number of packets to drop from the start
@@ -119,6 +120,24 @@ struct ogg {
     struct ogg_state *state;
     int seek_probe;                     ///< set while a seek reads packets
 };
+
+/**
+ * Set the start time of a stream that has none. Only the first packet timed
+ * since a read that began at the start of the stream sets it: a page reached
+ * by a seek is not the start.
+ *
+ * @return 1 if the start time was set
+ */
+static inline int ogg_set_start_time(AVFormatContext *s, int idx, int64_t start)
+{
+    struct ogg *ogg = s->priv_data;
+
+    if (!ogg->streams[idx].at_start ||
+        s->streams[idx]->start_time != AV_NOPTS_VALUE)
+        return 0;
+    s->streams[idx]->start_time = start;
+    return 1;
+}
 
 #define OGG_FLAG_CONT 1
 #define OGG_FLAG_BOS  2

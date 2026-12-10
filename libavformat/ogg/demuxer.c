@@ -179,9 +179,9 @@ static int ogg_reset(AVFormatContext *s)
         os->segp       = 0;
         os->incomplete = 0;
         os->got_data = 0;
-        if (start_pos <= ffformatcontext(s)->data_offset) {
+        os->at_start = start_pos <= ffformatcontext(s)->data_offset;
+        if (os->at_start)
             os->lastpts = 0;
-        }
         os->start_trimming = 0;
         os->end_trimming = 0;
         av_freep(&os->new_metadata);
@@ -243,6 +243,7 @@ static int ogg_replace_stream(AVFormatContext *s, uint32_t serial, char *magic, 
     os->serial  = serial;
     os->lastpts = 0;
     os->lastdts = 0;
+    os->at_start = 1;
     os->flags   = 0;
     os->start_trimming = 0;
     os->end_trimming = 0;
@@ -275,6 +276,7 @@ static int ogg_new_stream(AVFormatContext *s, uint32_t serial)
     os->bufsize       = DECODER_BUFFER_SIZE;
     os->buf           = av_malloc(os->bufsize + AV_INPUT_BUFFER_PADDING_SIZE);
     os->header        = -1;
+    os->at_start      = 1;
     os->start_granule = OGG_NOGRANULE_VALUE;
     if (!os->buf)
         return AVERROR(ENOMEM);
@@ -625,6 +627,8 @@ static int ogg_packet(AVFormatContext *s, int *sid, int *dstart, int *dsize,
                 return ret;
             }
         }
+        if (os->lastpts != AV_NOPTS_VALUE)
+            os->at_start = 0;
 
         if (!ret) {
             if (sid)

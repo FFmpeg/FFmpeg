@@ -452,8 +452,7 @@ static int vorbis_packet(AVFormatContext *s, int idx)
             priv->start_trim = trim;
             os->lastpts =
             os->lastdts = first_pts;
-            if (s->streams[idx]->start_time == AV_NOPTS_VALUE)
-                s->streams[idx]->start_time = 0;
+            ogg_set_start_time(s, idx, 0);
             /* The packets of this page are indexed before zero, and the
              * primer may start on an earlier page. */
             if (!priv->initial_link_started)
@@ -461,11 +460,9 @@ static int vorbis_packet(AVFormatContext *s, int idx)
                                    AVINDEX_KEYFRAME);
         } else {
             if (os->lastpts != AV_NOPTS_VALUE) {
-                if (s->streams[idx]->start_time == AV_NOPTS_VALUE) {
-                    s->streams[idx]->start_time = os->lastpts;
-                    if (s->streams[idx]->duration != AV_NOPTS_VALUE)
-                        s->streams[idx]->duration -= s->streams[idx]->start_time;
-                }
+                if (ogg_set_start_time(s, idx, os->lastpts) &&
+                    s->streams[idx]->duration != AV_NOPTS_VALUE)
+                    s->streams[idx]->duration -= s->streams[idx]->start_time;
                 os->lastpts -= priv->ts_offset;
             }
             if (os->lastdts != AV_NOPTS_VALUE)
