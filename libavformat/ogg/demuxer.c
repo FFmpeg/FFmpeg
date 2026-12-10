@@ -934,6 +934,7 @@ static int64_t ogg_read_timestamp(AVFormatContext *s, int stream_index,
     avio_seek(bc, *pos_arg, SEEK_SET);
     ogg_reset(s);
 
+    ogg->seek_probe = 1;
     while (   avio_tell(bc) <= pos_limit
            && !ogg_packet(s, &i, &pstart, &psize, pos_arg)) {
         if (i == stream_index) {
@@ -959,6 +960,7 @@ static int64_t ogg_read_timestamp(AVFormatContext *s, int stream_index,
         if (pts != AV_NOPTS_VALUE)
             break;
     }
+    ogg->seek_probe = 0;
     ogg_reset(s);
     return pts;
 }

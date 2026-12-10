@@ -19,6 +19,7 @@
  */
 
 #include <stdlib.h>
+#include "config_components.h"
 #include "libavutil/mem.h"
 #include "libavcodec/avcodec.h"
 #include "libavcodec/bytestream.h"
@@ -83,6 +84,68 @@ flac_header (AVFormatContext * s, int idx)
     return 1;
 }
 
+/**
+ * Time the first complete frame of the page from its ending granule.
+ * Frame numbers alone do not account for a nonzero Ogg granule origin.
+ */
+static int flac_frame_timestamp(AVFormatContext *s, int idx)
+{
+    struct ogg *ogg = s->priv_data;
+    struct ogg_stream *os = ogg->streams + idx;
+    const uint8_t *frame = os->buf + os->pstart;
+    AVCodecParserContext *parser;
+    AVCodecContext *avctx;
+    int64_t duration = 0;
+    int frame_size = os->psize;
+    int seg = os->segp;
+    int ret = 0;
+
+    if (!CONFIG_FLAC_PARSER || !ogg->seek_probe ||
+        os->lastpts != AV_NOPTS_VALUE ||
+        os->granule > INT64_MAX)
+        return 0;
+
+    parser = av_parser_init(AV_CODEC_ID_FLAC);
+    avctx = avcodec_alloc_context3(NULL);
+    if (!parser || !avctx) {
+        ret = AVERROR(ENOMEM);
+        goto end;
+    }
+    parser->flags = PARSER_FLAG_COMPLETE_FRAMES;
+    avctx->codec_id = AV_CODEC_ID_FLAC;
+    for (;;) {
+        uint8_t *out;
+        int out_size;
+
+        if (frame_size < 2)
+            goto end;
+        parser->duration = 0;
+        av_parser_parse2(parser, avctx, &out, &out_size, frame, frame_size,
+                         AV_NOPTS_VALUE, AV_NOPTS_VALUE, -1);
+        if (parser->duration <= 0)
+            goto end;
+        duration += parser->duration;
+        frame += frame_size;
+        frame_size = 0;
+        for (; seg < os->nsegs; seg++) {
+            const int lace = os->segments[seg];
+
+            frame_size += lace;
+            if (lace < 255)
+                break;
+        }
+        if (seg == os->nsegs)
+            break;
+        seg++;
+    }
+    if (os->granule >= duration)
+        os->lastpts = os->lastdts = os->granule - duration;
+end:
+    av_parser_close(parser);
+    avcodec_free_context(&avctx);
+    return ret;
+}
+
 static int
 flac_packet (AVFormatContext * s, int idx)
 {
@@ -118,7 +181,7 @@ flac_packet (AVFormatContext * s, int idx)
         return 1;
     }
 
-    return 0;
+    return flac_frame_timestamp(s, idx);
 }
 
 static int
