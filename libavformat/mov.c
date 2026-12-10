@@ -9878,8 +9878,12 @@ static int mov_read_hvce(MOVContext *c, AVIOContext *pb, MOVAtom atom)
         return AVERROR(ENOMEM);
 
     ret = ffio_read_size(pb, sd->data, atom.size);
-    if (ret < 0)
+    if (ret < 0) {
+        av_packet_side_data_remove(st->codecpar->coded_side_data,
+                                   &st->codecpar->nb_coded_side_data,
+                                   AV_PKT_DATA_HEVC_CONF);
         return ret;
+    }
 
     return 0;
 }
