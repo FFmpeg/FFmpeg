@@ -1,0 +1,3 @@
+testsrc2=s=64x48:r=5:d=0.4,scale=flags=accurate_rnd+bitexact,format=rgb48,
+curves=master='0/0 0.3/0.5 1/1':r='0/0.1 0.6/0.4 1/1':g='0/0 1/0.8':interp=pchip,
+scale

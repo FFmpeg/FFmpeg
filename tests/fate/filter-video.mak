@@ -677,6 +677,15 @@ FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT NEGATE XCORRELATE) += f
 # negate only the first secondary frame so the two differ
 fate-filter-xcorrelate-yuv420p: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p)[a];$(call FATE_TSRC2,yuv420p,8x8),negate=enable=not(n)[b];[a][b]xcorrelate"
 
+FATE_CURVES_PRESETS = color_negative darker
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT CURVES) += $(addprefix fate-filter-curves-preset-, $(FATE_CURVES_PRESETS))
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT CURVES, FILE_PROTOCOL) += fate-filter-curves-natural-gbrp9le fate-filter-curves-pchip-rgb48le
+fate-filter-curves-preset-%: CMD = framecrc -lavfi "$(call FATE_TSRC2,gbrp),curves=preset=$(call FATE_TARGET_WORD,5),scale"
+fate-filter-curves-natural-gbrp9le: tests/data/filtergraphs/curves-natural
+fate-filter-curves-natural-gbrp9le: CMD = framecrc -/lavfi $(TARGET_PATH)/tests/data/filtergraphs/curves-natural -pix_fmt gbrp9le
+fate-filter-curves-pchip-rgb48le: tests/data/filtergraphs/curves-pchip
+fate-filter-curves-pchip-rgb48le: CMD = framecrc -/lavfi $(TARGET_PATH)/tests/data/filtergraphs/curves-pchip -pix_fmt rgb48le
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FPS DECIMATE) += fate-filter-decimate
 fate-filter-decimate: CMD = framecrc -lavfi testsrc2=r=24:d=10,fps=60,decimate=5,decimate=4,decimate=3 -pix_fmt yuv420p
 
