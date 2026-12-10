@@ -428,6 +428,18 @@ static int mov_cenc_write_units(AVFormatContext *s, MOVMuxCencContext* ctx, AVIO
         if (ctx->codec_id == AV_CODEC_ID_AV1 || ctx->codec_id == AV_CODEC_ID_VP9) {
             cur_pos = unit->data;
         } else {
+            if (ctx->filter_ps && ctx->codec_id == AV_CODEC_ID_HEVC) {
+                switch (unit->type) {
+                    case HEVC_NAL_PPS:
+                    case HEVC_NAL_SPS:
+                    case HEVC_NAL_VPS:
+                        if (ctx->filter_ps) {
+                            cur_pos += unit_size;
+                            continue;
+                        }
+                        break;
+                }
+            }
             int nal_length_size = ctx->h2645_context->nal_length_size;
             H2645NAL nal = ctx->h2645_context->read_packet.nals[i];
             unit_size = nal.raw_size;
@@ -578,7 +590,7 @@ static int mov_cenc_write_units(AVFormatContext *s, MOVMuxCencContext* ctx, AVIO
             is_vcl = 1;
         }
 
-        if (is_vcl) {
+        if (is_vcl == 1) {
             switch (ctx->codec_id) {
                 case AV_CODEC_ID_H264:
                 case AV_CODEC_ID_HEVC: {
@@ -668,7 +680,7 @@ static int mov_cenc_write_units(AVFormatContext *s, MOVMuxCencContext* ctx, AVIO
 }
 
 int ff_mov_cenc_avc_parse_nal_units(AVFormatContext* s, MOVMuxCencContext* ctx, AVIOContext *pb,
-                                 AVPacket *avpkt)
+                                 AVPacket *avpkt, int filter_ps)
 {
     const uint8_t *p = avpkt->data;
     int size = avpkt->size;
@@ -681,6 +693,7 @@ int ff_mov_cenc_avc_parse_nal_units(AVFormatContext* s, MOVMuxCencContext* ctx, 
         return ret;
     }
 
+    ctx->filter_ps = filter_ps;
     if (ctx->aes_cbc) {
         size = mov_cenc_write_units(s, ctx, pb, avpkt);
         if (size < 0) {
@@ -734,6 +747,7 @@ int ff_mov_cenc_write_units(AVFormatContext *s, MOVMuxCencContext* ctx,
         return ret;
     }
 
+    ctx->filter_ps = 0;
     if (ctx->aes_cbc || ctx->codec_id == AV_CODEC_ID_AV1 || ctx->codec_id == AV_CODEC_ID_VP9) {
         size = mov_cenc_write_units(s, ctx, pb, avpkt);
         if (size < 0) {

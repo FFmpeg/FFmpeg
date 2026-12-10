@@ -86,6 +86,7 @@ typedef struct {
     unsigned slice_id;
     uint8_t separate_colour_plane_flag;
     uint8_t redundant_pic_cnt_present_flag;
+    int filter_ps;
 
     /* AV1 specific */
     TileGroupInfo *tile_group_info;
@@ -129,7 +130,7 @@ int ff_mov_cenc_write_packet(MOVMuxCencContext* ctx, AVIOContext *pb, const uint
 /**
  * Parse AVC NAL units from annex B format, the nal size and type are written in the clear while the body is encrypted
  */
-int ff_mov_cenc_avc_parse_nal_units(AVFormatContext* s, MOVMuxCencContext* ctx, AVIOContext *pb, AVPacket *avpkt);
+int ff_mov_cenc_avc_parse_nal_units(AVFormatContext* s, MOVMuxCencContext* ctx, AVIOContext *pb, AVPacket *avpkt, int filter_ps);
 
 /**
  * Write units that are in MP4 format.
