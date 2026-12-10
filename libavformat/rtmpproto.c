@@ -532,8 +532,11 @@ static int read_connect(URLContext *s, RTMPContext *rt)
         return AVERROR_INVALIDDATA;
     }
     ret = ff_amf_read_number(&gbc, &seqnum);
-    if (ret)
+    if (ret) {
         av_log(s, AV_LOG_WARNING, "SeqNum not found\n");
+        ff_rtmp_packet_destroy(&pkt);
+        return ret;
+    }
     /* Here one could parse an AMF Object with data as flashVers and others. */
     ret = ff_amf_get_field_value(gbc.buffer,
                                  gbc.buffer + bytestream2_get_bytes_left(&gbc),
