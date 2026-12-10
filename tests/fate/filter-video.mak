@@ -709,6 +709,9 @@ FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT NEGATE DEFLICKER) += $(
 $(FATE_DEFLICKER): FMT = $(call FATE_TARGET_WORD,5)
 $(FATE_DEFLICKER): CMD = framecrc -lavfi "$(call FATE_TSRC2,$(call FATE_NE,$(FMT)),,1.2),negate=components=y:enable=not(mod(n\,3)),deflicker=s=4:m=$(call FATE_TARGET_WORD,4),scale" -frames:v 5 -pix_fmt $(FMT)
 
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT SETPTS DEJUDDER) += fate-filter-dejudder
+fate-filter-dejudder: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p,,1,12),setpts=N+floor(N/4),dejudder"
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FPS DECIMATE) += fate-filter-decimate
 fate-filter-decimate: CMD = framecrc -lavfi testsrc2=r=24:d=10,fps=60,decimate=5,decimate=4,decimate=3 -pix_fmt yuv420p
 
