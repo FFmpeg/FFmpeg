@@ -1321,15 +1321,15 @@ static int rtmp_handshake(URLContext *s, RTMPContext *rt)
     }
 
     if ((ret = ffurl_read_complete(rt->stream, serverdata,
-                                   RTMP_HANDSHAKE_PACKET_SIZE + 1)) < 0) {
+                                   RTMP_HANDSHAKE_PACKET_SIZE + 1)) != RTMP_HANDSHAKE_PACKET_SIZE + 1) {
         av_log(s, AV_LOG_ERROR, "Cannot read RTMP handshake response\n");
-        return ret;
+        return ret < 0 ? ret : AVERROR(EIO);
     }
 
     if ((ret = ffurl_read_complete(rt->stream, clientdata,
-                                   RTMP_HANDSHAKE_PACKET_SIZE)) < 0) {
+                                   RTMP_HANDSHAKE_PACKET_SIZE)) != RTMP_HANDSHAKE_PACKET_SIZE) {
         av_log(s, AV_LOG_ERROR, "Cannot read RTMP handshake response\n");
-        return ret;
+        return ret < 0 ? ret : AVERROR(EIO);
     }
 
     av_log(s, AV_LOG_DEBUG, "Type answer %d\n", serverdata[0]);
