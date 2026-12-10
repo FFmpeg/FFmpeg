@@ -159,8 +159,8 @@ static int get_http_header_data(MMSHContext *mmsh)
                         mms->asf_header_size = len;
                         av_log(NULL, AV_LOG_TRACE, "Header len changed from %d to %d\n",
                                 mms->asf_header_size, len);
-                        av_freep(&mms->asf_header);
                     }
+                    av_freep(&mms->asf_header);
                 }
                 mms->asf_header = av_mallocz(len);
                 if (!mms->asf_header) {
