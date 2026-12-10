@@ -160,9 +160,11 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *in)
 
     /* update frames queue(s) */
     if (FF_INLINK_IDX(inlink) == INPUT_MAIN) {
+        av_frame_free(&dm->queue[dm->fid].frame);
         dm->queue[dm->fid].frame = in;
         dm->got_frame[INPUT_MAIN] = 1;
     } else {
+        av_frame_free(&dm->clean_src[dm->fid]);
         dm->clean_src[dm->fid] = in;
         dm->got_frame[INPUT_CLEANSRC] = 1;
     }
