@@ -1076,13 +1076,9 @@ static int mov_read_iacb(MOVContext *c, AVIOContext *pb, MOVAtom atom)
         return AVERROR(ENOMEM);
     iamf = &sc->iamf->iamf;
 
-    ret = ff_alloc_extradata(st->codecpar, descriptors_size);
+    ret = ff_get_extradata(c->fc, st->codecpar, pb, descriptors_size);
     if (ret < 0)
         return ret;
-
-    ret = avio_read(pb, st->codecpar->extradata, descriptors_size);
-    if (ret != descriptors_size)
-        return ret < 0 ? ret : AVERROR_INVALIDDATA;
 
     ffio_init_read_context(&b, st->codecpar->extradata, descriptors_size);
     descriptor_pb = &b.pub;
