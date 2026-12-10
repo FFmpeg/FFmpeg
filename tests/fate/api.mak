@@ -29,6 +29,15 @@ fate-api-qtrle-palette: $(APITESTSDIR)/api-qtrle-palette-test$(EXESUF)
 fate-api-qtrle-palette: CMD = run $(APITESTSDIR)/api-qtrle-palette-test$(EXESUF)
 fate-api-qtrle-palette: CMP = null
 
+FATE_API_LIBAVCODEC-$(CONFIG_ILBC_DECODER) += fate-api-ilbc
+fate-api-ilbc: $(APITESTSDIR)/api-skip-samples-test$(EXESUF)
+fate-api-ilbc: CMD = run $(APITESTSDIR)/api-skip-samples-test$(EXESUF) ilbc
+
+FATE_API_LIBAVCODEC-$(CONFIG_LIBILBC_DECODER) += fate-api-libilbc
+fate-api-libilbc: $(APITESTSDIR)/api-skip-samples-test$(EXESUF)
+fate-api-libilbc: CMD = run $(APITESTSDIR)/api-skip-samples-test$(EXESUF) libilbc
+fate-api-libilbc: REF = $(SRC_PATH)/tests/ref/fate/api-ilbc
+
 FATE_API_LIBAVCODEC-$(CONFIG_MOVTEXT_ENCODER) += fate-api-movtext
 fate-api-movtext: $(APITESTSDIR)/api-movtext-test$(EXESUF)
 fate-api-movtext: CMD = run $(APITESTSDIR)/api-movtext-test$(EXESUF)

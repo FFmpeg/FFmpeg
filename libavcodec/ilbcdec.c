@@ -1300,11 +1300,15 @@ static int ilbc_decode_frame(AVCodecContext *avctx, AVFrame *frame,
                              int *got_frame_ptr, AVPacket *avpkt)
 {
     ILBCContext *s     = avctx->priv_data;
+    int block_size = s->mode == 20 ? 38 : 50;
     int mode = s->mode, ret;
     int16_t *plc_data = &s->plc_residual[LPC_FILTERORDER];
 
+    if (avpkt->size < block_size)
+        return AVERROR_INVALIDDATA;
+
     memset(&s->frame, 0, sizeof(ILBCFrame));
-    ret = unpack_frame(s, avpkt->data, avpkt->size);
+    ret = unpack_frame(s, avpkt->data, block_size);
     if (ret < 0)
         return ret;
     if (ret)
@@ -1383,10 +1387,12 @@ static int ilbc_decode_frame(AVCodecContext *avctx, AVFrame *frame,
     hp_output((int16_t *)frame->data[0], hp_out_coeffs,
               s->hpimemy, s->hpimemx, s->block_samples);
 
+    if (s->prevPLI)
+        frame->decode_error_flags |= FF_DECODE_ERROR_CONCEALMENT_ACTIVE;
 
     *got_frame_ptr = 1;
 
-    return avpkt->size;
+    return block_size;
 }
 
 static void ilbc_decode_reset(AVCodecContext *avctx)

@@ -1,0 +1,6 @@
+adler 6fdec35b
+ilbc 3 blocks skip 10 discard 20: 450 samples
+adler 6eaeb2bc
+ilbc 7 blocks skip 960 discard 0: 160 samples
+adler 6eaeb2bc
+ilbc 7 blocks skip 960 discard 0 (live after flush): 160 samples

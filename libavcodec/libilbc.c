@@ -90,9 +90,10 @@ static av_cold int ilbc_decode_init(AVCodecContext *avctx)
 static int ilbc_decode_frame(AVCodecContext *avctx, AVFrame *frame,
                              int *got_frame_ptr, AVPacket *avpkt)
 {
-    const uint8_t *buf = avpkt->data;
     int buf_size       = avpkt->size;
     ILBCDecContext *s  = avctx->priv_data;
+    const uint16_t *in = (const uint16_t *)avpkt->data;
+    int16_t *samples;
     int ret;
 
     if (s->decoder.no_of_bytes > buf_size) {
@@ -108,12 +109,32 @@ static int ilbc_decode_frame(AVCodecContext *avctx, AVFrame *frame,
     frame->nb_samples = s->decoder.blockl;
     if ((ret = ff_get_buffer(avctx, frame, 0)) < 0)
         return ret;
+    samples = (int16_t *)frame->data[0];
 
-    WebRtcIlbcfix_DecodeImpl((int16_t *) frame->data[0], (const uint16_t *) buf, &s->decoder, 1);
+#if LIBILBC_VERSION_MAJOR >= 3
+    if (WebRtcIlbcfix_DecodeImpl(samples, in, &s->decoder, 1) < 0) {
+        /* libilbc reset its history without producing samples. */
+        av_log(avctx, AV_LOG_WARNING, "Concealing invalid iLBC block\n");
+        if (WebRtcIlbcfix_DecodeImpl(samples, in, &s->decoder, 0) < 0)
+            return AVERROR_INVALIDDATA;
+        frame->decode_error_flags |= FF_DECODE_ERROR_INVALID_BITSTREAM;
+    }
+#else
+    WebRtcIlbcfix_DecodeImpl(samples, in, &s->decoder, 1);
+#endif
+    if (s->decoder.prevPLI)
+        frame->decode_error_flags |= FF_DECODE_ERROR_CONCEALMENT_ACTIVE;
 
     *got_frame_ptr = 1;
 
     return s->decoder.no_of_bytes;
+}
+
+static void ilbc_decode_flush(AVCodecContext *avctx)
+{
+    ILBCDecContext *s = avctx->priv_data;
+
+    WebRtcIlbcfix_InitDecode(&s->decoder, s->decoder.mode, s->enhance);
 }
 
 const FFCodec ff_libilbc_decoder = {
@@ -124,6 +145,7 @@ const FFCodec ff_libilbc_decoder = {
     .caps_internal  = FF_CODEC_CAP_NOT_INIT_THREADSAFE,
     .priv_data_size = sizeof(ILBCDecContext),
     .init           = ilbc_decode_init,
+    .flush          = ilbc_decode_flush,
     FF_CODEC_DECODE_CB(ilbc_decode_frame),
     .p.capabilities = AV_CODEC_CAP_DR1 | AV_CODEC_CAP_CHANNEL_CONF,
     .p.priv_class   = &ilbc_dec_class,
