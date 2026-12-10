@@ -6370,8 +6370,10 @@ static int mov_read_keys(MOVContext *c, AVIOContext *pb, MOVAtom atom)
         if (!c->meta_keys[i])
             return AVERROR(ENOMEM);
         int ret = ffio_read_size(pb, c->meta_keys[i], key_size);
-        if (ret < 0)
+        if (ret < 0) {
+            av_freep(&c->meta_keys[i]);
             return ret;
+        }
         c->meta_keys[i][key_size] = 0;
     }
 
