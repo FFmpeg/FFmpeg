@@ -689,6 +689,10 @@ fate-filter-curves-pchip-rgb48le: CMD = framecrc -/lavfi $(TARGET_PATH)/tests/da
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT DBLUR) += fate-filter-dblur-yuv420p10le
 fate-filter-dblur-yuv420p10le: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p10),dblur=angle=30:radius=3,scale" -pix_fmt yuv420p10le
 
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT DEBAND) += $(addprefix fate-filter-deband-coupled-, yuv444p16le gbrap)
+fate-filter-deband-coupled-%: FMT = $(call FATE_TARGET_WORD,5)
+fate-filter-deband-coupled-%: CMD = framecrc -lavfi "$(call FATE_TSRC2,$(call FATE_NE,$(FMT))),deband=1thr=0.2:2thr=0.2:3thr=0.2:coupling=1:range=-6:d=-1,scale" -pix_fmt $(FMT)
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FPS DECIMATE) += fate-filter-decimate
 fate-filter-decimate: CMD = framecrc -lavfi testsrc2=r=24:d=10,fps=60,decimate=5,decimate=4,decimate=3 -pix_fmt yuv420p
 
