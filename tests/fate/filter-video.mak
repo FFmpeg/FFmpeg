@@ -686,6 +686,9 @@ fate-filter-curves-natural-gbrp9le: CMD = framecrc -/lavfi $(TARGET_PATH)/tests/
 fate-filter-curves-pchip-rgb48le: tests/data/filtergraphs/curves-pchip
 fate-filter-curves-pchip-rgb48le: CMD = framecrc -/lavfi $(TARGET_PATH)/tests/data/filtergraphs/curves-pchip -pix_fmt rgb48le
 
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT DBLUR) += fate-filter-dblur-yuv420p10le
+fate-filter-dblur-yuv420p10le: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p10),dblur=angle=30:radius=3,scale" -pix_fmt yuv420p10le
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FPS DECIMATE) += fate-filter-decimate
 fate-filter-decimate: CMD = framecrc -lavfi testsrc2=r=24:d=10,fps=60,decimate=5,decimate=4,decimate=3 -pix_fmt yuv420p
 
