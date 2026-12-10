@@ -285,7 +285,13 @@ static int activate(AVFilterContext *ctx)
     } else if (dm->eof == ((1 << INPUT_MAIN) | (dm->ppsrc << INPUT_CLEANSRC))) {
         ff_outlink_set_status(ctx->outputs[0], AVERROR_EOF, dm->last_pts);
         return 0;
-    } else if (!(dm->eof & (1 << INPUT_MAIN)) && ff_inlink_acknowledge_status(ctx->inputs[INPUT_MAIN], &status, &pts)) {
+    } else if ((!dm->got_frame[INPUT_MAIN] && ff_inlink_queued_frames(ctx->inputs[INPUT_MAIN]) > 0) ||
+        (dm->ppsrc && !dm->got_frame[INPUT_CLEANSRC] &&
+         ff_inlink_queued_frames(ctx->inputs[INPUT_CLEANSRC]) > 0)) {
+        ff_filter_set_ready(ctx, 100);
+        return 0;
+    } else if (!dm->got_frame[INPUT_MAIN] && !(dm->eof & (1 << INPUT_MAIN)) &&
+               ff_inlink_acknowledge_status(ctx->inputs[INPUT_MAIN], &status, &pts)) {
         if (status == AVERROR_EOF) { // flushing
             dm->eof |= 1 << INPUT_MAIN;
             if (dm->ppsrc)
@@ -294,7 +300,8 @@ static int activate(AVFilterContext *ctx)
             ff_outlink_set_status(ctx->outputs[0], AVERROR_EOF, dm->last_pts);
             return 0;
         }
-    } else if (dm->ppsrc && !(dm->eof & (1 << INPUT_CLEANSRC)) && ff_inlink_acknowledge_status(ctx->inputs[INPUT_CLEANSRC], &status, &pts)) {
+    } else if (dm->ppsrc && !dm->got_frame[INPUT_CLEANSRC] && !(dm->eof & (1 << INPUT_CLEANSRC)) &&
+               ff_inlink_acknowledge_status(ctx->inputs[INPUT_CLEANSRC], &status, &pts)) {
         if (status == AVERROR_EOF) { // flushing
             dm->eof |= 1 << INPUT_CLEANSRC;
             filter_frame(ctx->inputs[INPUT_MAIN], NULL);
@@ -304,10 +311,7 @@ static int activate(AVFilterContext *ctx)
         }
     }
 
-    if (ff_inlink_queued_frames(ctx->inputs[INPUT_MAIN]) > 0 && (!dm->ppsrc ||
-        (dm->ppsrc && ff_inlink_queued_frames(ctx->inputs[INPUT_CLEANSRC]) > 0))) {
-        ff_filter_set_ready(ctx, 100);
-    } else if (ff_outlink_frame_wanted(ctx->outputs[0])) {
+    if (ff_outlink_frame_wanted(ctx->outputs[0])) {
         if (dm->got_frame[INPUT_MAIN] == 0)
             ff_inlink_request_frame(ctx->inputs[INPUT_MAIN]);
         if (dm->ppsrc && (dm->got_frame[INPUT_CLEANSRC] == 0))

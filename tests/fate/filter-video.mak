@@ -755,6 +755,9 @@ fate-filter-hysteresis-planes: CMD = framecrc -lavfi "$(SRC)[a];$(SRC),hflip[b];
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FPS DECIMATE) += fate-filter-decimate
 fate-filter-decimate: CMD = framecrc -lavfi testsrc2=r=24:d=10,fps=60,decimate=5,decimate=4,decimate=3 -pix_fmt yuv420p
 
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT FPS NEGATE DECIMATE) += fate-filter-decimate-ppsrc-fps
+fate-filter-decimate-ppsrc-fps: CMD = framecrc -lavfi "testsrc2=s=160x120:r=10:d=0.3,format=yuv420p,fps=30[a];testsrc2=s=160x120:r=30:d=0.3,format=yuv420p,negate[b];[a][b]decimate=cycle=3:ppsrc=1"
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT NEGATE DECIMATE) += fate-filter-decimate-ppsrc-short
 fate-filter-decimate-ppsrc-short: CMD = framecrc -lavfi "testsrc2=s=160x120:r=30:d=0.5,format=yuv420p[a];testsrc2=s=160x120:r=30:d=0.3,format=yuv420p,negate[b];[a][b]decimate=cycle=3:ppsrc=1"
 
