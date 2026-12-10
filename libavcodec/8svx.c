@@ -152,7 +152,10 @@ static int eightsvx_decode_frame(AVCodecContext *avctx, AVFrame *frame,
 
     *got_frame_ptr = 1;
 
-    return ((avctx->frame_num == 0) * hdr_size + buf_size) * channels;
+    /* The last chunk also consumes an odd trailing byte. */
+    if (esc->data_idx == esc->data_size)
+        return avpkt->size;
+    return (buf_size + (esc->data_idx == buf_size ? hdr_size : 0)) * channels;
 }
 
 static av_cold int eightsvx_decode_init(AVCodecContext *avctx)
