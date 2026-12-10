@@ -12979,8 +12979,8 @@ static int mov_parse_heif_layered_video_auxl_gmap(AVFormatContext *s,
         av_exif_get_entry(s, &entry->value.ifd, 0x30, 0, &maker48);
     }
     if ((!maker33 && !maker48) ||
-        (maker33 && maker33->type != AV_TIFF_SRATIONAL) ||
-        (maker48 && maker48->type != AV_TIFF_SRATIONAL))
+        (maker33 && (maker33->type != AV_TIFF_SRATIONAL || !maker33->count)) ||
+        (maker48 && (maker48->type != AV_TIFF_SRATIONAL || !maker48->count)))
         return 0;
 
     if (maker33)
