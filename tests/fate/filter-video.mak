@@ -519,8 +519,8 @@ FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 CHROMASHIFT) += fate-filter-chromash
 fate-filter-chromashift-smear: CMD = framecrc -lavfi testsrc2=r=5:d=1,chromashift=cbh=-1:cbv=1:crh=2:crv=-2:edge=smear -pix_fmt yuv420p
 fate-filter-chromashift-wrap:  CMD = framecrc -lavfi testsrc2=r=5:d=1,chromashift=cbh=-1:cbv=1:crh=2:crv=-2:edge=wrap  -pix_fmt yuv420p
 
-# $(call FATE_TSRC2,pix_fmt[,size[,duration]]): testsrc2 converted to pix_fmt, two frames by default
-FATE_TSRC2 = testsrc2=s=$(or $(2),64x48):r=5:d=$(or $(3),0.4),scale=flags=accurate_rnd+bitexact,format=$(1)
+# $(call FATE_TSRC2,pix_fmt[,size[,duration[,rate]]]): testsrc2 converted to pix_fmt, two frames by default
+FATE_TSRC2 = testsrc2=s=$(or $(2),64x48):r=$(or $(4),5):d=$(or $(3),0.4),scale=flags=accurate_rnd+bitexact,format=$(1)
 FATE_TARGET_WORD = $(word $(1),$(subst -, ,$(@)))
 # native-endian name of a pix_fmt written with le, for filters that only take native formats
 FATE_NE = $(patsubst %le,%,$(1))
@@ -696,6 +696,9 @@ fate-filter-deband-coupled-%: CMD = framecrc -lavfi "$(call FATE_TSRC2,$(call FA
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT DEBLOCK) += fate-filter-deblock-strong-yuv444p16le fate-filter-deblock-weak-yuv420p
 fate-filter-deblock-%: FMT = $(call FATE_TARGET_WORD,5)
 fate-filter-deblock-%: CMD = framecrc -lavfi "$(call FATE_TSRC2,$(call FATE_NE,$(FMT))),deblock=filter=$(call FATE_TARGET_WORD,4):alpha=0.3:beta=0.2:gamma=0.2$(if $(filter strong,$(call FATE_TARGET_WORD,4)),:delta=0.2),scale" -pix_fmt $(FMT)
+
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 TESTSRC SCALE FORMAT DECIMATE) += fate-filter-decimate-ppsrc
+fate-filter-decimate-ppsrc: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p,,0.3,30)[a];testsrc=s=64x48:r=30:d=0.3,scale=flags=accurate_rnd+bitexact,format=yuv420p[b];[a][b]decimate=cycle=3:ppsrc=1"
 
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FPS DECIMATE) += fate-filter-decimate
 fate-filter-decimate: CMD = framecrc -lavfi testsrc2=r=24:d=10,fps=60,decimate=5,decimate=4,decimate=3 -pix_fmt yuv420p
