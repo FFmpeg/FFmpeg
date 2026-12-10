@@ -263,6 +263,7 @@ static int qdm2_parse_packet(AVFormatContext *s, PayloadContext *qdm,
                 av_log(s, AV_LOG_WARNING,
                        "Out of sequence config - dropping queue\n");
                 qdm->n_pkts = 0;
+                qdm->cache  = 0;
                 memset(qdm->len, 0, sizeof(qdm->len));
             }
 
