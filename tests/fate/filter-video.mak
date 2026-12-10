@@ -700,6 +700,10 @@ fate-filter-deblock-%: CMD = framecrc -lavfi "$(call FATE_TSRC2,$(call FATE_NE,$
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 TESTSRC SCALE FORMAT DECIMATE) += fate-filter-decimate-ppsrc
 fate-filter-decimate-ppsrc: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p,,0.3,30)[a];testsrc=s=64x48:r=30:d=0.3,scale=flags=accurate_rnd+bitexact,format=yuv420p[b];[a][b]decimate=cycle=3:ppsrc=1"
 
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT NEGATE DEDOT) += fate-filter-dedot
+# chroma that alternates between frames is what the rainbows mode removes
+fate-filter-dedot: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p,,1.2),negate=components=u+v:enable=mod(n\,2),dedot=lt=0.3:ct=0.3"
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FPS DECIMATE) += fate-filter-decimate
 fate-filter-decimate: CMD = framecrc -lavfi testsrc2=r=24:d=10,fps=60,decimate=5,decimate=4,decimate=3 -pix_fmt yuv420p
 
