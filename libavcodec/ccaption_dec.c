@@ -269,9 +269,17 @@ typedef struct CCaptionSubContext {
     uint8_t cursor_charset;
     AVBPrint buffer;
     int capture_error;      /* a capture ran out of memory: reported to the caller of decode() */
+    int64_t last_dur;       /* how long the last captions lasted, to estimate that of the one the stream ends with; 0 if unknown */
     int buffer_changed;
     int rollup;
+    int rollup_shown;       /* the displayed memory holds a roll-up caption */
+    uint8_t rollup_row;     /* base row and column of the roll-up while another style is selected */
+    uint8_t rollup_col;
+    uint8_t rollup_color;   /* and the attributes the roll-up had */
+    uint8_t rollup_font;
+    uint8_t rollup_bg;
     enum cc_mode mode;
+    enum cc_mode mode_before_text;  /* mode to go on with when Text Mode ends with a roll-up command */
     int64_t buffer_time[2];
     int screen_touched;
     int64_t last_real_time;
@@ -282,6 +290,7 @@ typedef struct CCaptionSubContext {
     int show_now;           /* real-time mode: show the screen in this packet whatever the latency */
     int64_t last_pts;       /* time of the last packet that had one */
     int dirty;              /* the displayed screen changed since it was last captured */
+    int64_t now;            /* time of the packet being decoded */
     int margin;             /* the last character was written in the last column, the cursor stayed there (C.13) */
     int margin_prev;        /* the same, before the pair being processed */
     int readorder;
@@ -296,6 +305,7 @@ static av_cold int init_decoder(AVCodecContext *avctx)
     av_bprint_init(&ctx->buffer, 0, AV_BPRINT_SIZE_UNLIMITED);
     /* taking by default roll up to 2 */
     ctx->mode = CCMODE_ROLLUP;
+    ctx->mode_before_text = CCMODE_ROLLUP;
     ctx->bg_color = CCCOL_BLACK;
     ctx->rollup = 2;
     ctx->cursor_row = 10;
@@ -329,6 +339,13 @@ static av_cold void flush_decoder(AVCodecContext *avctx)
     ctx->prev_cmd[1] = 0;
     ctx->mode = CCMODE_ROLLUP;
     ctx->rollup = 2;
+    ctx->rollup_shown = 0;
+    ctx->rollup_row = 0;
+    ctx->rollup_col = 0;
+    ctx->rollup_color = CCCOL_WHITE;
+    ctx->rollup_font = CCFONT_REGULAR;
+    ctx->rollup_bg = CCCOL_BLACK;
+    ctx->mode_before_text = CCMODE_ROLLUP;
     ctx->cursor_row = 10;
     ctx->cursor_column = 0;
     ctx->cursor_font = 0;
@@ -339,6 +356,7 @@ static av_cold void flush_decoder(AVCodecContext *avctx)
     ctx->margin = 0;
     ctx->margin_prev = 0;
     ctx->active_screen = 0;
+    ctx->last_dur = 0;
     ctx->last_real_time = 0;
     ctx->show_now = 0;
     ctx->last_pts = AV_NOPTS_VALUE;
@@ -353,6 +371,9 @@ static av_cold void flush_decoder(AVCodecContext *avctx)
 /* Cell of a row that no character was written to (the space left by an indent,
  * a tab offset or a backspace): not displayed, not even as a box. */
 #define CC_GAP 0x01
+
+/* shortest caption that sets the estimate for the one the stream ends with */
+#define CC_MIN_DURATION_US 500000
 
 static void clear_row(struct Screen *screen, int row, int from)
 {
@@ -490,16 +511,21 @@ static void roll_up(CCaptionSubContext *ctx)
         UNSET_FLAG(screen->row_used, i);
     }
 
-    for (i = 0; i < keep_lines && screen->row_used; i++) {
-        const int i_row = ctx->cursor_row - keep_lines + i + 1;
+    /* the rows move up one, except the top one that rolls off; the base row is left empty */
+    for (i = 0; i < keep_lines - 1; i++) {
+        const int dst = ctx->cursor_row - keep_lines + 1 + i;
+        const int src = dst + 1;
 
-        memcpy(screen->characters[i_row], screen->characters[i_row+1], SCREEN_COLUMNS);
-        memcpy(screen->colors[i_row], screen->colors[i_row+1], SCREEN_COLUMNS);
-        memcpy(screen->bgs[i_row], screen->bgs[i_row+1], SCREEN_COLUMNS);
-        memcpy(screen->fonts[i_row], screen->fonts[i_row+1], SCREEN_COLUMNS);
-        memcpy(screen->charsets[i_row], screen->charsets[i_row+1], SCREEN_COLUMNS);
-        if (CHECK_FLAG(screen->row_used, i_row + 1))
-            SET_FLAG(screen->row_used, i_row);
+        if (CHECK_FLAG(screen->row_used, src)) {
+            memcpy(screen->characters[dst], screen->characters[src], SCREEN_COLUMNS);
+            memcpy(screen->colors[dst], screen->colors[src], SCREEN_COLUMNS);
+            memcpy(screen->bgs[dst], screen->bgs[src], SCREEN_COLUMNS);
+            memcpy(screen->fonts[dst], screen->fonts[src], SCREEN_COLUMNS);
+            memcpy(screen->charsets[dst], screen->charsets[src], SCREEN_COLUMNS);
+            SET_FLAG(screen->row_used, dst);
+        } else {
+            UNSET_FLAG(screen->row_used, dst);
+        }
     }
 
     UNSET_FLAG(screen->row_used, ctx->cursor_row);
@@ -725,6 +751,134 @@ static void rollup_first_write(CCaptionSubContext *ctx, const struct Screen *scr
         display_will_change(ctx);
 }
 
+/* Move the displayed roll-up block to a new base row (R07); depth wins over base row (R08). */
+static void set_rollup_base(CCaptionSubContext *ctx, int base)
+{
+    struct Screen *screen = ctx->screen + ctx->active_screen;
+    int top = ctx->cursor_row - ctx->rollup + 1;
+    int i, n = ctx->rollup;
+    uint8_t chars[SCREEN_ROWS][5][SCREEN_COLUMNS + 1];
+    int16_t used = 0;
+
+    if (base == ctx->cursor_row)
+        return;
+
+    if (screen->row_used) {
+        display_will_change(ctx);
+        for (i = 0; i < n; i++) {
+            int r = top + i;
+            if (r < 0 || r >= SCREEN_ROWS)
+                continue;
+            memcpy(chars[i][0], screen->characters[r], SCREEN_COLUMNS + 1);
+            memcpy(chars[i][1], screen->charsets[r],   SCREEN_COLUMNS + 1);
+            memcpy(chars[i][2], screen->colors[r],     SCREEN_COLUMNS + 1);
+            memcpy(chars[i][3], screen->bgs[r],        SCREEN_COLUMNS + 1);
+            memcpy(chars[i][4], screen->fonts[r],      SCREEN_COLUMNS + 1);
+            if (CHECK_FLAG(screen->row_used, r))
+                SET_FLAG(used, i);
+        }
+        screen->row_used = 0;
+        for (i = 0; i < n; i++) {
+            int r = base - n + 1 + i;
+            if (r < 0 || r >= SCREEN_ROWS || !CHECK_FLAG(used, i))
+                continue;
+            memcpy(screen->characters[r], chars[i][0], SCREEN_COLUMNS + 1);
+            memcpy(screen->charsets[r],   chars[i][1], SCREEN_COLUMNS + 1);
+            memcpy(screen->colors[r],     chars[i][2], SCREEN_COLUMNS + 1);
+            memcpy(screen->bgs[r],        chars[i][3], SCREEN_COLUMNS + 1);
+            memcpy(screen->fonts[r],      chars[i][4], SCREEN_COLUMNS + 1);
+            SET_FLAG(screen->row_used, r);
+        }
+    }
+    ctx->cursor_row = base;
+}
+
+/* Is anything of the screen displayed? Allocated rows are not enough: a row of
+ * transparent spaces, or one that was erased, shows nothing. */
+static int screen_visible(const struct Screen *screen)
+{
+    int i;
+
+    for (i = 0; i < SCREEN_ROWS; i++)
+        if (row_visible(screen, i))
+            return 1;
+    return 0;
+}
+
+/* Resume Caption Loading and Resume Direct Captioning leave the displayed memory alone: a roll-up
+ * on display goes on after them, where it was (47 CFR 15.119(f)(1)(x)). Remember where. */
+static void leave_rollup(CCaptionSubContext *ctx)
+{
+    if (ctx->mode == CCMODE_ROLLUP) {
+        ctx->rollup_shown = 1;      /* also when the stream began in roll-up, without an RU command */
+        ctx->rollup_row = ctx->cursor_row;
+        ctx->rollup_col = ctx->cursor_column;
+        ctx->rollup_color = ctx->cursor_color;
+        ctx->rollup_font = ctx->cursor_font;
+        ctx->rollup_bg = ctx->bg_color;
+    }
+}
+
+/* Roll-Up Captions, 2 to 4 rows (CTA-608-E C.10, C.15) */
+static void handle_roll_up_command(CCaptionSubContext *ctx, int depth)
+{
+    struct Screen *screen = ctx->screen + ctx->active_screen;
+    int i;
+
+    /* Text Mode does not erase the caption memories: a roll-up that was displayed goes on */
+    if (ctx->mode == CCMODE_TEXT && ctx->mode_before_text == CCMODE_ROLLUP)
+        ctx->mode = CCMODE_ROLLUP;
+
+    /* a roll-up that is displayed survives a visit to pop-on loading or paint-on: of the other styles
+     * only the captions are erased when roll-up is selected (47 CFR 15.119(f)(1)(x)); it goes on where
+     * it was, with the attributes it had */
+    if (ctx->mode != CCMODE_ROLLUP && ctx->rollup_shown && screen_visible(screen)) {
+        ctx->mode = CCMODE_ROLLUP;
+        ctx->cursor_row = ctx->rollup_row;
+        ctx->cursor_column = ctx->rollup_col;
+        ctx->cursor_color = ctx->rollup_color;
+        ctx->cursor_font = ctx->rollup_font;
+        ctx->bg_color = ctx->rollup_bg;
+    }
+
+    if (ctx->mode != CCMODE_ROLLUP) {
+        /* entering roll-up erases both memories; the base row defaults to 15 */
+        if (screen->row_used || (ctx->real_time && !ctx->display_empty)) {
+            display_will_change(ctx);
+            if (ctx->real_time)
+                ctx->show_now = 1;      /* the whole display changes: shown at once, not after the latency */
+        }
+        ctx->screen[0].row_used = 0;
+        ctx->screen[1].row_used = 0;
+        ctx->cursor_row = SCREEN_ROWS - 1;
+        ctx->cursor_column = 0;
+        ctx->cursor_color = CCCOL_WHITE;
+        ctx->cursor_font = CCFONT_REGULAR;
+        ctx->bg_color = CCCOL_BLACK;
+    } else {
+        ctx->screen[!ctx->active_screen].row_used = 0;
+        if (!screen_visible(screen)) {
+            /* nothing displayed: the default base row applies again */
+            ctx->cursor_row = SCREEN_ROWS - 1;
+            ctx->cursor_column = 0;
+            ctx->cursor_color = CCCOL_WHITE;
+            ctx->cursor_font = CCFONT_REGULAR;
+            ctx->bg_color = CCCOL_BLACK;
+        } else if (depth < ctx->rollup) {
+            display_will_change(ctx);
+            for (i = 0; i <= ctx->cursor_row - depth; i++)
+                UNSET_FLAG(screen->row_used, i);
+        } else if (depth > ctx->cursor_row + 1) {
+            /* the base row cannot be above row 'depth': the rows on screen go down with it (C.4) */
+            set_rollup_base(ctx, depth - 1);
+        }
+    }
+    ctx->rollup = depth;
+    ctx->cursor_row = FFMAX(ctx->cursor_row, depth - 1);
+    ctx->mode = CCMODE_ROLLUP;
+    ctx->rollup_shown = 1;
+}
+
 static void handle_pac(CCaptionSubContext *ctx, uint8_t hi, uint8_t lo)
 {
     static const int8_t row_map[] = {
@@ -740,7 +894,11 @@ static void handle_pac(CCaptionSubContext *ctx, uint8_t hi, uint8_t lo)
 
     lo &= 0x1f;
 
-    ctx->cursor_row = row_map[index] - 1;
+    if (ctx->mode == CCMODE_ROLLUP) {
+        set_rollup_base(ctx, FFMAX(row_map[index], ctx->rollup) - 1);
+    } else {
+        ctx->cursor_row = row_map[index] - 1;
+    }
     ctx->cursor_color =  pac2_attribs[lo][0];
     ctx->cursor_font = pac2_attribs[lo][1];
     ctx->cursor_charset = CCSET_BASIC_AMERICAN;
@@ -779,6 +937,7 @@ static int handle_eoc(CCaptionSubContext *ctx)
         ret = capture_screen(ctx);
 
     ctx->active_screen = !ctx->active_screen;
+    ctx->rollup_shown = 0;
     ctx->bg_color = CCCOL_BLACK;
     ctx->cursor_column = 0;
     ctx->dirty = 1;
@@ -808,6 +967,8 @@ static void handle_backspace(CCaptionSubContext *ctx)
             clear_row(screen, row, col);
             while (col > 0 && screen->characters[row][col - 1] == CC_GAP)
                 clear_row(screen, row, --col);     /* no transparent tail */
+            if (!col)
+                UNSET_FLAG(screen->row_used, row);  /* nothing left on the row */
         }
     }
 }
@@ -833,13 +994,23 @@ static void handle_delete_end_of_row(CCaptionSubContext *ctx)
 {
     struct Screen *screen = get_writing_screen(ctx);
 
-    if (ctx->cursor_column < SCREEN_COLUMNS)
-        clear_row(screen, ctx->cursor_row, ctx->cursor_column);
+    int col = ctx->cursor_column;
+
+    if (col < SCREEN_COLUMNS) {
+        clear_row(screen, ctx->cursor_row, col);
+        while (col > 0 && screen->characters[ctx->cursor_row][col - 1] == CC_GAP)
+            clear_row(screen, ctx->cursor_row, --col);     /* no transparent tail */
+        if (!col)
+            UNSET_FLAG(screen->row_used, ctx->cursor_row);  /* nothing left on the row (C.5) */
+    }
 }
 
 static void handle_char(CCaptionSubContext *ctx, char hi, char lo)
 {
     struct Screen *screen = get_writing_screen(ctx);
+
+    if (ctx->mode == CCMODE_PAINTON)
+        ctx->rollup_shown = 0;      /* what is painted on the display is no roll-up any more */
 
     /* Text painted straight onto the displayed memory changes the display: emit the state shown
      * until now, so that each painted state starts when its characters arrive. Roll-up text is
@@ -936,6 +1107,7 @@ static int process_cc608(CCaptionSubContext *ctx, uint8_t hi, uint8_t lo)
         switch (lo) {
         case 0x20:
             /* resume caption loading */
+            leave_rollup(ctx);
             ctx->mode = CCMODE_POPON;
             break;
         case 0x21:
@@ -954,17 +1126,21 @@ static int process_cc608(CCaptionSubContext *ctx, uint8_t hi, uint8_t lo)
         case 0x25:
         case 0x26:
         case 0x27:
-            ctx->rollup = lo - 0x23;
-            ctx->mode = CCMODE_ROLLUP;
+            handle_roll_up_command(ctx, lo - 0x23);
             break;
         case 0x29:
             /* resume direct captioning */
+            leave_rollup(ctx);
             ctx->mode = CCMODE_PAINTON;
             break;
         case 0x2a:
             /* text restart */
         case 0x2b:
             /* resume text display */
+            if (ctx->mode != CCMODE_TEXT) {
+                leave_rollup(ctx);
+                ctx->mode_before_text = ctx->mode;
+            }
             ctx->mode = CCMODE_TEXT;
             break;
         case 0x2c:
@@ -1057,6 +1233,7 @@ static int decode(AVCodecContext *avctx, AVSubtitle *sub,
     int i;
     unsigned nb_rect_allocated = 0;
 
+    ctx->now = in_time;
     ctx->capture_error = 0;     /* an error of an earlier call was reported then */
     if (in_time != AV_NOPTS_VALUE)
         ctx->last_pts = in_time;
@@ -1117,6 +1294,10 @@ static int decode(AVCodecContext *avctx, AVSubtitle *sub,
             /* several changes in one packet: the states in between lasted no time and are not shown */
             if (end_time <= start_time)
                 continue;
+            /* the states that last an instant (text typed after a carriage return) say nothing
+             * about how long a caption stays */
+            if (end_time - start_time >= CC_MIN_DURATION_US)
+                ctx->last_dur = end_time - start_time;
             sub->pts = start_time;
             sub->end_display_time = av_rescale_q(end_time - start_time,
                                                  AV_TIME_BASE_Q, ms_tb);
@@ -1137,8 +1318,11 @@ static int decode(AVCodecContext *avctx, AVSubtitle *sub,
             if (ret < 0)
                 return ret;
             sub->pts = ctx->buffer_time[1];
-            sub->end_display_time = av_rescale_q(ctx->buffer_time[1] - ctx->buffer_time[0],
-                                                 AV_TIME_BASE_Q, ms_tb);
+            if (ctx->last_dur)
+                sub->end_display_time = av_rescale_q(ctx->last_dur, AV_TIME_BASE_Q, ms_tb);
+            else
+                sub->end_display_time = av_rescale_q(ctx->buffer_time[1] - ctx->buffer_time[0],
+                                                     AV_TIME_BASE_Q, ms_tb);
             if (sub->end_display_time == 0)
                 sub->end_display_time = ctx->buffer.len * 20;
             /* once only, however often the decoder is drained */

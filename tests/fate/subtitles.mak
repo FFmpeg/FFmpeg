@@ -207,6 +207,45 @@ fate-sub-scc-redundant-backspace: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-s
 FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-enm
 fate-sub-scc-enm: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-enm.scc
 
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-rollup-cr-text-pac
+fate-sub-scc-rollup-cr-text-pac: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-rollup-cr-text-pac.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-rollup-pacs2
+fate-sub-scc-rollup-pacs2: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-rollup-pacs2.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-rollup-cr-depth
+fate-sub-scc-rollup-cr-depth: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-rollup-cr-depth.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-rollup-from-popon
+fate-sub-scc-rollup-from-popon: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-rollup-from-popon.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-rollup-base-depth
+fate-sub-scc-rollup-base-depth: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-rollup-base-depth.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-rollup-transparent-row
+fate-sub-scc-rollup-transparent-row: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-rollup-transparent-row.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-rollup
+fate-sub-scc-rollup: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-rollup.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-rollup-realtime
+fate-sub-scc-rollup-realtime: CMD = fmtstdout ass -real_time 1 -real_time_latency_msec 0 -i $(SRC_PATH)/tests/sub-scc-rollup.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-rollup-erased
+fate-sub-scc-rollup-erased: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-rollup-erased.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-rollup-deepen
+fate-sub-scc-rollup-deepen: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-rollup-deepen.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-rollup-relocate
+fate-sub-scc-rollup-relocate: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-rollup-relocate.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-rollup-pacs
+fate-sub-scc-rollup-pacs: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-rollup-pacs.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-rollup-der
+fate-sub-scc-rollup-der: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-rollup-der.scc
+
 
 FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-erase-noop
 fate-sub-scc-erase-noop: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-erase-noop.scc
@@ -216,6 +255,36 @@ fate-sub-scc-erase-noop-gap: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-er
 
 FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-textmode-enm
 fate-sub-scc-textmode-enm: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-textmode-enm.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-textmode-rollup
+fate-sub-scc-textmode-rollup: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-textmode-rollup.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-textmode-return
+fate-sub-scc-textmode-return: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-textmode-return.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-realtime-rollup-erase
+fate-sub-scc-realtime-rollup-erase: CMD = fmtstdout ass -real_time 1 -i $(SRC_PATH)/tests/sub-scc-realtime-rollup-erase.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-realtime-rollup-der
+fate-sub-scc-realtime-rollup-der: CMD = fmtstdout ass -real_time 1 -i $(SRC_PATH)/tests/sub-scc-realtime-rollup-der.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-roll-switch-already-empty
+fate-sub-scc-roll-switch-already-empty: CMD = fmtstdout ass -real_time 1 -i $(SRC_PATH)/tests/sub-scc-roll-switch-already-empty.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-rollup-resume-attrs
+fate-sub-scc-rollup-resume-attrs: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-rollup-resume-attrs.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-rollup-rcl-eoc-ru
+fate-sub-scc-rollup-rcl-eoc-ru: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-rollup-rcl-eoc-ru.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-rollup-rcl-pac-ru
+fate-sub-scc-rollup-rcl-pac-ru: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-rollup-rcl-pac-ru.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-rollup-rcl-edm-ru
+fate-sub-scc-rollup-rcl-edm-ru: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-rollup-rcl-edm-ru.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER SRT_ENCODER SRT_MUXER) += fate-sub-scc-rollup-default-resume
+fate-sub-scc-rollup-default-resume: CMD = fmtstdout srt -i $(SRC_PATH)/tests/sub-scc-rollup-default-resume.scc
 
 FATE_SUBTITLES-$(call DEMMUX, SCC, SCC) += fate-sub-scc-remux
 fate-sub-scc-remux: CMD = fmtstdout scc -i $(TARGET_SAMPLES)/sub/witch.scc -ss 4:00 -map 0 -c copy
@@ -280,6 +349,9 @@ fate-sub-aribcaption-ruby-bitmap fate-sub-aribcaption-ruby-ass fate-sub-aribcapt
 FATE_SUBTITLES_PROBE-$(call DEMDEC, MPEGTS, LIBARIBCAPTION) += fate-sub-aribcaption-ruby-text
 fate-sub-aribcaption-ruby-text: CMD = probeframes -sub_type text $(TARGET_SAMPLES)/sub/aribcaption_ruby.ts
 fate-sub-aribcaption-ruby-text: CMP = diff
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-rollup-after-rcl-rdc
+fate-sub-scc-rollup-after-rcl-rdc: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-rollup-after-rcl-rdc.scc
 
 FATE_SUBTITLES-$(call ENCMUX, ASS, ASS) += $(FATE_SUBTITLES_ASS-yes)
 FATE_SUBTITLES += $(FATE_SUBTITLES-yes)
