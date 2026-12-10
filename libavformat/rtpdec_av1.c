@@ -272,6 +272,16 @@ static int av1_handle_packet(AVFormatContext *ctx, PayloadContext *data,
             needs_size_field = 0;
         } else {
             needs_size_field = 1;
+            /* TODO we cannot handle the edge case where last element is a
+             * fragment of exactly one byte AND the header has the extension
+             * flag set. Note that it would be more efficient to not send a
+             * fragment of one byte and instead drop the size field of the
+             * prior element */
+            if (obu_size == 1 && (obu_hdr & AV1F_OBU_EXTENSION_FLAG)) {
+                av_log(ctx, AV_LOG_ERROR, "AV1 OBU too short for extension byte (0x%02x)\n",
+                       obu_hdr);
+                return AVERROR_INVALIDDATA;
+            }
             // (re)calculate number of LEB bytes needed (if it was implicit, there were no LEBs)
             output_size += calc_leb_size(obu_size - (1 + ((obu_hdr & AV1F_OBU_EXTENSION_FLAG) ? 1 : 0)));
         }
@@ -305,16 +315,6 @@ static int av1_handle_packet(AVFormatContext *ctx, PayloadContext *data,
 
             // copy extension byte, if available
             if (obu_hdr & AV1F_OBU_EXTENSION_FLAG) {
-                /* TODO we cannot handle the edge case where last element is a
-                 * fragment of exactly one byte AND the header has the extension
-                 * flag set. Note that it would be more efficient to not send a
-                 * fragment of one byte and instead drop the size field of the
-                 * prior element */
-                if (!obu_payload_size) {
-                    av_log(ctx, AV_LOG_ERROR, "AV1 OBU too short for extension byte (0x%02x)\n",
-                           obu_hdr);
-                    return AVERROR_INVALIDDATA;
-                }
                 pkt->data[pktpos++] = *buf_ptr++;
                 data->frag_header_size = 2;
                 obu_payload_size--;
