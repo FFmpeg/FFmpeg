@@ -703,19 +703,54 @@ ffmpeg -sub_type bitmap -i src.m2t -filter_complex "[0:v][0:s]overlay" -vcodec h
 
 CEA-608 closed caption decoder (@code{cc_dec}). It decodes the line 21 captions
 carried in ATSC A/53 @code{cc_data} (for example the @code{+subcc} stream of
-the @code{movie} source, or the output of the SCC demuxer) into ASS events.
+the @code{movie} source, or the output of the SCC demuxer) into ASS events: one
+event for each caption row, placed with @code{\pos}. Flashing, background and
+foreground attributes are mapped to ASS override tags.
 
 Each of the two fields carries two data channels. A caption is decoded when it
 is addressed to the selected field and data channel (CC1 and CC3 are channel 1
 of the first and second field, CC2 and CC4 channel 2).
 
+When 45 consecutive pairs of the selected field carry no valid data (a parity
+error, or the field's @code{cc_valid} cleared), the display is erased and stays
+off until 15 consecutive valid pairs have been received (CTA-608-E C.21). A
+packet is read as one @code{cc_data} structure, so where several were joined
+into one, a loss of data signalled in a later one is not detected.
+
+In the default mode a roll-up row is one event, from its first character to the
+next change. Use @option{real_time} to follow the text as it is typed.
+
 @subsection Options
 
 @table @option
+@item real_time
+Emit the captions as they are decoded instead of when they are complete, for
+display with a minimum delay. Default is @code{false}.
+
+@item real_time_latency_msec
+Minimum time between two periodic real-time updates, in milliseconds, while
+text is being typed or rolled. A command that changes the whole display (end of
+caption, erase display) is shown at once, and so is the update still waiting at
+the end of the stream. The range is 0 to 500. Default is @code{200}.
+
+@item data_field
+Select the field to decode: @code{first}, @code{second}, or @code{auto} (the
+default) to pick the field of the first @code{cc_data} triplet that appears. A
+stream that sends the two fields alternately may start with the second one:
+select the field explicitly in that case.
+
 @item data_channel
 Select the data channel of the field to decode, 1 (CC1 or CC3, the default) or
 2 (CC2 or CC4). Data addressed to the other channel is ignored, so a stream
 that only carries CC2 or CC4 needs this option.
+
+The @code{subtitles} filter opens its own decoder with the default options, so
+it cannot burn in such a stream directly. Decode it to a subtitle file first and
+burn that in:
+@example
+ffmpeg -data_channel 2 -i in.scc out.ass
+ffmpeg -i video.mp4 -vf subtitles=out.ass out.mp4
+@end example
 @end table
 
 @section dvbsub
