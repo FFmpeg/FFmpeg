@@ -133,6 +133,10 @@ static int sap_read_header(AVFormatContext *s)
 #define MIME "application/sdp"
         if (strcmp(&recvbuf[pos], MIME) == 0) {
             pos += strlen(MIME) + 1;
+            if (pos > ret) {
+                av_log(s, AV_LOG_WARNING, "Received too short packet\n");
+                continue;
+            }
         } else if (strncmp(&recvbuf[pos], "v=0\r\n", 5) == 0) {
             // Direct SDP without a mime type
         } else {
