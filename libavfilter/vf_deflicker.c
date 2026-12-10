@@ -298,7 +298,7 @@ static void get_pm_factor(AVFilterContext *ctx, float *f)
 static int comparef(const void *a, const void *b)
 {
     const float *aa = a, *bb = b;
-    return round(aa - bb);
+    return FFDIFFSIGN(*aa, *bb);
 }
 
 static void get_median_factor(AVFilterContext *ctx, float *f)
