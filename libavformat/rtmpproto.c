@@ -3196,10 +3196,10 @@ static int rtmp_write(URLContext *s, const uint8_t *buf, int size)
                                                 &rt->nb_prev_pkt[0], c)) <= 0)
              return ret;
 
-        if ((ret = rtmp_parse_result(s, rt, &rpkt)) < 0)
-            return ret;
-
+        ret = rtmp_parse_result(s, rt, &rpkt);
         ff_rtmp_packet_destroy(&rpkt);
+        if (ret < 0)
+            return ret;
     }
 
     return size;
