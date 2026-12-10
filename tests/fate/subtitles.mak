@@ -164,6 +164,16 @@ fate-sub-scc-margin-extended: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-m
 FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER SRT_ENCODER SRT_MUXER) += fate-sub-scc-margin-otherchan
 fate-sub-scc-margin-otherchan: CMD = fmtstdout srt -i $(SRC_PATH)/tests/sub-scc-margin-otherchan.scc
 
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-textmode
+fate-sub-scc-textmode: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-textmode.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-textmode-restart
+fate-sub-scc-textmode-restart: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-textmode-restart.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-textmode-eoc
+fate-sub-scc-textmode-eoc: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-textmode-eoc.scc
+
+
 FATE_SUBTITLES-$(call DEMMUX, SCC, SCC) += fate-sub-scc-remux
 fate-sub-scc-remux: CMD = fmtstdout scc -i $(TARGET_SAMPLES)/sub/witch.scc -ss 4:00 -map 0 -c copy
 

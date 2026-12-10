@@ -829,6 +829,14 @@ static int process_cc608(CCaptionSubContext *ctx, uint8_t hi, uint8_t lo)
     if (ctx->cur_channel != ctx->data_channel)
         return 0;
 
+    /* Text Mode data (characters, positioning, BS, DER, attributes) belongs to the text memory and
+     * does not touch the caption: only the commands that leave Text Mode, or that address the caption
+     * memories, are acted on (CTA-608-E 7.4). */
+    if (ctx->mode == CCMODE_TEXT &&
+        !((hi == 0x14 || hi == 0x15) &&
+          (lo == 0x20 || (lo >= 0x25 && lo <= 0x27) || lo == 0x29 || lo == 0x2c || lo == 0x2e || lo == 0x2f)))
+        return 0;
+
     /* the cursor stays on the last column after a character written there: what an extended
      * character or a code with an automatic backspace replaces is that character. Data of the
      * other data channel does not change it. */
@@ -862,6 +870,8 @@ static int process_cc608(CCaptionSubContext *ctx, uint8_t hi, uint8_t lo)
             /* resume direct captioning */
             ctx->mode = CCMODE_PAINTON;
             break;
+        case 0x2a:
+            /* text restart */
         case 0x2b:
             /* resume text display */
             ctx->mode = CCMODE_TEXT;
@@ -890,6 +900,9 @@ static int process_cc608(CCaptionSubContext *ctx, uint8_t hi, uint8_t lo)
         case 0x2f:
             /* end of caption */
             ff_dlog(ctx->logctx, "handle_eoc\n");
+            /* end of caption selects pop-on loading again, also from Text Mode (C.10) */
+            if (ctx->mode == CCMODE_TEXT)
+                ctx->mode = CCMODE_POPON;
             ret = handle_eoc(ctx);
             break;
         default:
