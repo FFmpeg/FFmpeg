@@ -1,12 +1,12 @@
-fc11a19ca3b8ee4ea7fbc2757b4a6494 *tests/data/fate/mov-h264-cbcs-data-partition.mp4
-28106 tests/data/fate/mov-h264-cbcs-data-partition.mp4
+eb7f295012e79a70865eda5603f0e1c2 *tests/data/fate/mov-h264-cbcs-data-partition.mp4
+28104 tests/data/fate/mov-h264-cbcs-data-partition.mp4
 #extradata 0:       23, 0x53da076e
 #tb 0: 1/1200000
 #media_type 0: video
 #codec_id 0: h264
 #dimensions 0: 176x144
 #sar 0: 0/1
-0,          0,          0,    48000,     2404, 0x4f0ec8c0
+0,          0,          0,    48000,     2402, 0x341fc8be
 0,      48000,      48000,    48000,     3083, 0x2be4afd9, F=0x0
 0,      96000,      96000,    48000,     2659, 0xe4c654f7, F=0x0
 0,     144000,     144000,    48000,     2835, 0xd206bf02, F=0x0

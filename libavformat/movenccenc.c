@@ -446,6 +446,9 @@ static int mov_cenc_write_units(AVFormatContext *s, MOVMuxCencContext* ctx, AVIO
             cur_pos = nal.raw_data - nal_length_size;
 
             if (nal_length_size == 0) {
+                while (unit_size > 0 && cur_pos[unit_size - 1] == 0) {
+                    --unit_size;
+                }
                 avio_wb32(pb, unit_size);
                 avio_write(pb, cur_pos, initial_header_size);
                 offset = 4 + initial_header_size;
@@ -658,7 +661,7 @@ static int mov_cenc_write_units(AVFormatContext *s, MOVMuxCencContext* ctx, AVIO
         }
     }
 
-    if (td->data_size - (cur_pos - td->data) > 0) {
+    if (ctx->codec_id == AV_CODEC_ID_VP9 && (td->data_size - (cur_pos - td->data) > 0)) {
         avio_write(pb, cur_pos, td->data_size - (cur_pos - td->data));
         written += td->data_size - (cur_pos - td->data);
         ret = auxiliary_info_add_subsample(ctx, remaining_clear_bytes + td->data_size - (cur_pos - td->data), 0);
