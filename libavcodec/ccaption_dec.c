@@ -421,6 +421,10 @@ static av_cold void flush_decoder(AVCodecContext *avctx)
     av_bprint_clear(&ctx->buffer);
 }
 
+/* The cell of a transparent space: U+00A0, which is what ASS \h stands for and which the text
+ * subtitle encoders pass on, unlike the escape. */
+#define NBSP "\xc2\xa0"
+
 /* Cell of a row that no character was written to (the space left by an indent,
  * a tab offset or a backspace): not displayed, not even as a box. */
 #define CC_GAP 0x01
@@ -528,7 +532,7 @@ static void write_char(CCaptionSubContext *ctx, struct Screen *screen, char ch)
         if (ch && ch != CC_GAP && (ctx->cursor_attr & CC_ATTR_FLASH))
             t_flash = flash_start(screen, ctx->cursor_row, col, ctx->now);
         /* C.7: what a spacing attribute code or a PAC governed takes the attributes of what overwrites it */
-        if (ch && row[col] && (attr[col] & CC_ATTR_MARK)) {
+        if (ch && ch != CC_GAP && row[col] && (attr[col] & CC_ATTR_MARK)) {
             int k;
             for (k = col + 1; k < SCREEN_COLUMNS && row[k] && !(attr[k] & CC_ATTR_MARK); k++) {
                 font[k] = ctx->cursor_font;
@@ -758,7 +762,12 @@ static int capture_screen(CCaptionSubContext *ctx)
                     if (prev_alpha != CC_BG_TRANSPARENT)
                         av_bprintf(buf, "{\\3a&HFF&}");
                     prev_alpha = CC_BG_TRANSPARENT;
-                    av_bprintf(buf, "\\h");
+                    /* nothing is drawn in the cell, not even an underline: the next cell restores it */
+                    if (prev_font == CCFONT_UNDERLINED || prev_font == CCFONT_UNDERLINED_ITALICS) {
+                        av_bprintf(buf, "{\\u0}");
+                        prev_font = prev_font == CCFONT_UNDERLINED ? CCFONT_REGULAR : CCFONT_ITALICS;
+                    }
+                    av_bprintf(buf, NBSP);
                     continue;
                 }
 
@@ -803,7 +812,7 @@ static int capture_screen(CCaptionSubContext *ctx)
                         av_bprintf(buf, "\xe2\x81\xa0");
                     seen_char = 1;
                 } else if (row[j] == ' ' && !seen_char) {
-                    av_bprintf(buf, "\\h");
+                    av_bprintf(buf, NBSP);
                 } else {
                     av_bprintf(buf, "%c", row[j]);
                     seen_char = 1;
@@ -1280,11 +1289,14 @@ static void paint_on_change(CCaptionSubContext *ctx)
 static void handle_char(CCaptionSubContext *ctx, char hi, char lo)
 {
     struct Screen *screen = get_writing_screen(ctx);
+    const int transparent_space = hi == 0x11 && lo == 0x39;
 
     /* Text painted straight onto the displayed memory changes the display: emit the state shown
      * until now, so that each painted state starts when its characters arrive. Roll-up text is
-     * emitted a line at a time, when the carriage return comes. */
-    paint_on_change(ctx);
+     * emitted a line at a time, when the carriage return comes. A transparent space paints
+     * nothing unless it covers a character: it leaves a roll-up that is displayed as it is. */
+    if (!transparent_space || erase_changes_row(ctx, ctx->cursor_column, ctx->cursor_column))
+        paint_on_change(ctx);
     rollup_first_write(ctx, screen, hi >= 0x20 || lo >= 0x20);
 
     touch_row(screen, ctx->cursor_row);
@@ -1310,7 +1322,10 @@ static void handle_char(CCaptionSubContext *ctx, char hi, char lo)
     }
 
     /* the second byte of a pair of characters is a character or null: other codes are not text */
-    if (lo >= 0x20) {
+    if (transparent_space) {
+        /* transparent space: a cell that shows the video, not a character (CTA-608-E table 49) */
+        write_char(ctx, screen, CC_GAP);
+    } else if (lo >= 0x20) {
         write_char(ctx, screen, lo);
     }
 

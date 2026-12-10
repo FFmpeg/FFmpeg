@@ -336,6 +336,27 @@ fate-sub-scc-attributes-overwrite: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-
 FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-attributes-der
 fate-sub-scc-attributes-der: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-attributes-der.scc
 
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-gap-bs
+fate-sub-scc-gap-bs: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-gap-bs.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-gap
+fate-sub-scc-gap: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-gap.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-gap-underline
+fate-sub-scc-gap-underline: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-gap-underline.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-gap-recolor
+fate-sub-scc-gap-recolor: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-gap-recolor.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-gap-overwrite-run
+fate-sub-scc-gap-overwrite-run: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-gap-overwrite-run.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER SRT_ENCODER SRT_MUXER) += fate-sub-scc-gap-srt
+fate-sub-scc-gap-srt: CMD = fmtstdout srt -i $(SRC_PATH)/tests/sub-scc-gap.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER SRT_ENCODER SRT_MUXER) += fate-sub-scc-gap-paint-on-rollup
+fate-sub-scc-gap-paint-on-rollup: CMD = fmtstdout srt -i $(SRC_PATH)/tests/sub-scc-gap-paint-on-rollup.scc
+
 
 FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-erase-noop
 fate-sub-scc-erase-noop: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-erase-noop.scc
@@ -490,6 +511,9 @@ fate-sub-scc-pac-background: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-pa
 
 FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-italics-colour
 fate-sub-scc-italics-colour: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-italics-colour.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER SRT_ENCODER SRT_MUXER) += fate-sub-scc-space-srt
+fate-sub-scc-space-srt: CMD = fmtstdout srt -i $(SRC_PATH)/tests/sub-scc-space-srt.scc
 
 FATE_SUBTITLES-$(call ENCMUX, ASS, ASS) += $(FATE_SUBTITLES_ASS-yes)
 FATE_SUBTITLES += $(FATE_SUBTITLES-yes)
