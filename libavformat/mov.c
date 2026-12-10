@@ -14185,7 +14185,7 @@ static int mov_read_packet(AVFormatContext *s, AVPacket *pkt)
     int i;
     mov->fc = s;
  retry:
-    if (s->pb->pos == 0) {
+    if (s->pb->pos == 0 && !s->pb->seek) {
 
         // Discard current fragment index
         if (mov->frag_index.allocated_size > 0) {
