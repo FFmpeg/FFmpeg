@@ -74,6 +74,7 @@ int main(int argc, char **argv)
     int seekfirst_stream = -1;
     int read_first = 0;
     int seek_frame = 0, seek_byte = 0;
+    int find_stream_info = 1;
 
     for(i=2; i<argc; i+=2){
         if (i + 1 == argc) {
@@ -95,6 +96,8 @@ int main(int argc, char **argv)
             has_seekfirst_max = 1;
         } else if(!strcmp(argv[i], "-stream_id")){
             seekfirst_stream = atoi(argv[i+1]);
+        } else if(!strcmp(argv[i], "-find_stream_info")){
+            find_stream_info = atoi(argv[i+1]);
         } else if(!strcmp(argv[i], "-readfirst")){
             read_first = atoi(argv[i+1]);
         } else if(!strcmp(argv[i], "-seekframe")){
@@ -134,10 +137,13 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    ret = avformat_find_stream_info(ic, NULL);
-    if (ret < 0) {
-        fprintf(stderr, "%s: could not find codec parameters\n", filename);
-        return 1;
+    if (find_stream_info) {
+        ret = avformat_find_stream_info(ic, NULL);
+        if (ret < 0) {
+            fprintf(stderr, "%s: could not find codec parameters\n", filename);
+            avformat_close_input(&ic);
+            return 1;
+        }
     }
 
     for (j = 0; j < read_first; j++) {
