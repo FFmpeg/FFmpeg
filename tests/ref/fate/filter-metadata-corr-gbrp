@@ -1,0 +1,2 @@
+pts=0|tag:lavfi.corr.corr.B=1.000000|tag:lavfi.corr.corr.R=-1.000000|tag:lavfi.corr.corr.G=1.000000|tag:lavfi.corr.corr_avg=0.333333
+pts=1|tag:lavfi.corr.corr.B=1.000000|tag:lavfi.corr.corr.R=-1.000000|tag:lavfi.corr.corr.G=1.000000|tag:lavfi.corr.corr_avg=0.333333

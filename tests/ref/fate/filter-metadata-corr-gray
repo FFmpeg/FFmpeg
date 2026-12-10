@@ -1,0 +1,2 @@
+pts=0|tag:lavfi.corr.corr.Y=0.500000|tag:lavfi.corr.corr_avg=0.500000
+pts=1|tag:lavfi.corr.corr.Y=-0.500000|tag:lavfi.corr.corr_avg=-0.500000

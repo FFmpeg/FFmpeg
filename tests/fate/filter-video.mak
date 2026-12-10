@@ -1180,6 +1180,15 @@ IDET_DEPS = FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER WEAVE_FI
 FATE_FILTER_FFPROBE-$(call ALLYES, $(IDET_DEPS)) += fate-filter-metadata-idet
 fate-filter-metadata-idet: CMD = run $(FILTER_METADATA_COMMAND) "testsrc2=s=720x288:r=50:d=0.4,weave[a];testsrc2=s=720x288:r=50:d=0.4,weave=bottom[b];testsrc2=s=720x576:r=25:d=0.4[c];[a][b][c]concat=n=3,format=yuv422p10le,crop=720:575:0:0,format=yuv422p10,idet"
 
+CORR_DEPS = FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER FORMAT_FILTER CORR_FILTER
+FATE_FILTER_FFPROBE-$(call ALLYES, $(CORR_DEPS) TESTSRC2_FILTER SCALE_FILTER NEGATE_FILTER) += $(addprefix fate-filter-metadata-corr-, gbrp yuv444p16)
+FATE_FILTER_FFPROBE-$(call ALLYES, $(CORR_DEPS) NULLSRC_FILTER GEQ_FILTER) += fate-filter-metadata-corr-gray
+fate-filter-metadata-corr-%: CMD = run $(FILTER_METADATA_COMMAND) "$(call FATE_TSRC2,$(call FATE_TARGET_WORD,5))[a];$(call FATE_TSRC2,$(call FATE_TARGET_WORD,5)),negate$(NEG)[b];[a][b]corr"
+fate-filter-metadata-corr-gbrp: NEG = =components=r
+# 2 then 6 of 8 rows flipped in the second input, for correlations of 0.5 and -0.5
+CORR_GRAY_SRC = nullsrc=s=8x8:r=5:d=0.4,format=gray
+fate-filter-metadata-corr-gray: CMD = run $(FILTER_METADATA_COMMAND) "$(CORR_GRAY_SRC),geq=lum=255*mod(X\,2)[a];$(CORR_GRAY_SRC),geq=lum=255*mod(X+lt(Y\,2+4*N)\,2)[b];[a][b]corr"
+
 FREEZEDETECT_DEPS = LAVFI_INDEV MPTESTSRC_FILTER SCALE_FILTER FREEZEDETECT_FILTER
 FATE_METADATA_FILTER-$(call ALLYES, $(FREEZEDETECT_DEPS)) += fate-filter-metadata-freezedetect
 fate-filter-metadata-freezedetect: CMD = run $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;mptestsrc=r=25:d=10:m=51,freezedetect"
