@@ -693,6 +693,10 @@ FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT DEBAND) += $(addprefix 
 fate-filter-deband-coupled-%: FMT = $(call FATE_TARGET_WORD,5)
 fate-filter-deband-coupled-%: CMD = framecrc -lavfi "$(call FATE_TSRC2,$(call FATE_NE,$(FMT))),deband=1thr=0.2:2thr=0.2:3thr=0.2:coupling=1:range=-6:d=-1,scale" -pix_fmt $(FMT)
 
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT DEBLOCK) += fate-filter-deblock-strong-yuv444p16le fate-filter-deblock-weak-yuv420p
+fate-filter-deblock-%: FMT = $(call FATE_TARGET_WORD,5)
+fate-filter-deblock-%: CMD = framecrc -lavfi "$(call FATE_TSRC2,$(call FATE_NE,$(FMT))),deblock=filter=$(call FATE_TARGET_WORD,4):alpha=0.3:beta=0.2:gamma=0.2$(if $(filter strong,$(call FATE_TARGET_WORD,4)),:delta=0.2),scale" -pix_fmt $(FMT)
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FPS DECIMATE) += fate-filter-decimate
 fate-filter-decimate: CMD = framecrc -lavfi testsrc2=r=24:d=10,fps=60,decimate=5,decimate=4,decimate=3 -pix_fmt yuv420p
 
