@@ -141,13 +141,15 @@ static int qt_rtp_parse_packet(AVFormatContext *s, PayloadContext *qt,
             case MKTAG16('s','d'): {
                 MOVStreamContext *msc;
                 void *priv_data = st->priv_data;
+                AVStream **streams = s->streams;
                 int nb_streams = s->nb_streams;
+                int max_streams = s->max_streams;
                 MOVContext *mc = av_mallocz(sizeof(*mc));
                 if (!mc)
                     return AVERROR(ENOMEM);
                 mc->fc = s;
                 mc->cur_item_id = -1;
-                mc->trak_index  = st->index;
+                mc->trak_index  = 0;
                 st->priv_data = msc = av_mallocz(sizeof(MOVStreamContext));
                 if (!msc) {
                     av_free(mc);
@@ -156,13 +158,16 @@ static int qt_rtp_parse_packet(AVFormatContext *s, PayloadContext *qt,
                 }
                 /* ff_mov_read_stsd_entries updates stream s->nb_streams-1,
                  * so set it temporarily to indicate which stream to update. */
-                s->nb_streams = st->index + 1;
+                s->streams     = &st;
+                s->nb_streams  = s->max_streams = 1;
                 ff_mov_read_stsd_entries(mc, pb, 1);
                 qt->bytes_per_frame = msc->bytes_per_frame;
                 av_free(msc);
                 av_free(mc);
                 st->priv_data = priv_data;
-                s->nb_streams = nb_streams;
+                s->streams     = streams;
+                s->nb_streams  = nb_streams;
+                s->max_streams = max_streams;
                 break;
             }
             default:
