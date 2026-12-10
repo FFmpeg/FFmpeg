@@ -211,7 +211,7 @@ static int asfrtp_parse_packet(AVFormatContext *s, PayloadContext *asf,
     if (!rt->asf_ctx)
         return -1;
 
-    if (len > 0) {
+    if (buf) {
         int off, out_len = 0;
 
         if (len < 4)
