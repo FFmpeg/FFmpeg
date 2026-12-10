@@ -44,7 +44,8 @@
 /* Native CELP codec at 12 kHz, 41-byte (328-bit) frames packed as a
  * continuous bitstream across 512-byte audio blocks. */
 #define DSS_GRUNDIG_FRAME_SIZE        41
-#define DSS_GRUNDIG_FRAME_BITS        328
+#define DSS_GRUNDIG_FRAME_BITS        (DSS_GRUNDIG_FRAME_SIZE * 8)
+#define DSS_GRUNDIG_NOISE_FRAME_SIZE  9
 #define DSS_GRUNDIG_SAMPLE_RATE       12000
 #define DSS_GRUNDIG_SAMPLES_PER_FRAME 288
 
@@ -843,7 +844,7 @@ static int dss_grundig_read_packet(AVFormatContext *s, AVPacket *pkt)
     DSSDemuxContext *ctx = s->priv_data;
     uint8_t word[2];
     int64_t pos;
-    int i, ret, bits = DSS_GRUNDIG_FRAME_BITS;
+    int i, ret, size = DSS_GRUNDIG_FRAME_SIZE;
 
     if (ctx->frames_left <= 0) {
         ret = dss_grundig_next_block(s);
@@ -855,23 +856,22 @@ static int dss_grundig_read_packet(AVFormatContext *s, AVPacket *pkt)
 
     if ((ret = av_new_packet(pkt, DSS_GRUNDIG_FRAME_SIZE)) < 0)
         return ret;
-    memset(pkt->data, 0, DSS_GRUNDIG_FRAME_SIZE);
-
-    for (i = 0; i < bits; i++) {
+    /* The block reader positions us on a byte boundary, including when
+     * it starts in the low half of a word read from the preceding block. */
+    for (i = 0; i < size; i++) {
         if (!ctx->grundig_bits) {
             if ((ret = dss_read_payload(s, word, 2)) < 0)
                 return ret;
             ctx->grundig_word = AV_RL16(word);
             ctx->grundig_bits = 16;
         }
-        ctx->grundig_bits--;
-        if ((ctx->grundig_word >> ctx->grundig_bits) & 1)
-            pkt->data[i >> 3] |= 0x80 >> (i & 7);
-        else if (!i && ctx->audio_codec == DSS_ACODEC_DSS_SP_VR)
-            bits = 72;
+        ctx->grundig_bits -= 8;
+        pkt->data[i] = ctx->grundig_word >> ctx->grundig_bits;
+        if (!i && !(pkt->data[0] & 0x80) && ctx->audio_codec == DSS_ACODEC_DSS_SP_VR)
+            size = DSS_GRUNDIG_NOISE_FRAME_SIZE;
     }
-    if (bits != DSS_GRUNDIG_FRAME_BITS)
-        av_shrink_packet(pkt, bits / 8);
+    if (size != DSS_GRUNDIG_FRAME_SIZE)
+        av_shrink_packet(pkt, size);
 
     ctx->frames_left--;
 
