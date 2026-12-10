@@ -1401,11 +1401,20 @@ static int ape_call_mode(const APEContext *ctx)
     return ctx->interim_mode >= 0 ? ctx->interim_mode : APE_INTERIM_RANGE;
 }
 
+/* the last call of a tracked frame with a longer prefix can run the range
+ * check, as no earlier call diverged or left the range */
+static int ape_check_range_in_last_call(const APEContext *s, int count)
+{
+    return s->track_crc && s->frame_pos > count && count == s->samples;
+}
+
 static void predictor_decode_stereo_3950(APEContext *ctx, int count)
 {
     int detect = ctx->cur_interim < 0;
     int mode   = ape_call_mode(ctx);
 
+    if (detect && ctx->range_mode < 0 && ape_check_range_in_last_call(ctx, count))
+        mode = APE_INTERIM_RANGE;
     if (mode == APE_INTERIM_RANGE) {
         if (ctx->range_mode < 0) {
             ape_apply_filters(ctx, ctx->decoded[0], ctx->decoded[1], count, 1, detect);
@@ -1874,9 +1883,9 @@ static int ape_probe_interim(APEContext *s, int count, int batch)
     uint32_t crc_state = s->CRC_state, in_range[2] = { s->frame_blocks, s->frame_blocks };
     int all   = !s->frame_pos && count == s->frame_blocks;
     int mono  = s->channels == 1 || s->frameflags & APE_FRAMECODE_PSEUDO_STEREO;
-    /* stereo runs the range check until it settles, and with no match yet a
-     * call that ends the frame has run it already */
-    int range = !mono && s->range_mode < 0 &&
+    /* stereo runs the range check until it settles, and a call that ends
+     * the frame may have run it already */
+    int range = !mono && s->range_mode < 0 && !ape_check_range_in_last_call(s, count) &&
                 (s->interim_mode >= 0 || s->frame_pos + count < s->frame_blocks);
     /* APE_INTERIM_MIXED equals mode 0 if no filter diverged and mode 1 if no
      * predictor did */
@@ -1884,7 +1893,14 @@ static int ape_probe_interim(APEContext *s, int count, int batch)
                 s->call_mode >= 0 ? s->call_mode : s->interim_mode > 0;
     int valid = s->call_mode == APE_INTERIM_MIXED ? s->diverged != 3 : s->call_mode >= 0;
     int store = (!all || range) && s->frame_blocks - s->frame_pos <= APE_MAX_BUFFERED_BLOCKS;
-    int interim = first, ret;
+    int interim, ret;
+
+    /* the range call may not have used the matched mode */
+    if (s->interim_mode >= 0 && first != s->interim_mode) {
+        valid = 0;
+        first = s->interim_mode;
+    }
+    interim = first;
 
     if ((!s->frame_pos || s->track_crc) && valid) {
         /* the frame so far decoded as the first mode, go on from it */
