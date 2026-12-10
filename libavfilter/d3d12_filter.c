@@ -554,6 +554,12 @@ void ff_d3d12_filter_add_frame_barriers(D3D12_RESOURCE_BARRIER *barriers, int *n
     ID3D12Resource *resource = frame->texture;
     D3D12_RESOURCE_DESC desc;
 
+    for (int i = 0; i < *nb_barriers; i++) {
+        if (barriers[i].Transition.pResource == resource &&
+            barriers[i].Transition.Subresource == frame->subresource_index)
+            return;
+    }
+
     resource->lpVtbl->GetDesc(resource, &desc);
 
     for (int p = 0; p < nb_planes; p++) {

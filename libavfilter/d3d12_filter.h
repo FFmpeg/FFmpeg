@@ -94,7 +94,8 @@ int ff_d3d12_filter_wait_fence(ID3D12Fence *fence, UINT64 target,
                                HANDLE fence_event, DWORD timeout_ms);
 
 /**
- * Append one transition barrier per plane of a D3D12 frame.
+ * Append one transition barrier per plane of a D3D12 frame, unless the
+ * frame is already in the list.
  */
 void ff_d3d12_filter_add_frame_barriers(D3D12_RESOURCE_BARRIER *barriers, int *nb_barriers,
                                         const AVD3D12VAFrame *frame, int nb_planes,
