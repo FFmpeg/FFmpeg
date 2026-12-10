@@ -382,57 +382,57 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *frame)
     int samples, frame_offset = 0;
 
     do {
-    int max_samples = wctx->audio_buffer_queue_size;
+        int max_samples = wctx->audio_buffer_queue_size;
 
-    if (frame->nb_samples > max_samples && wctx->audio_buffer_fill_size < max_samples)
-        max_samples -= wctx->audio_buffer_fill_size;
-    samples = FFMIN(frame->nb_samples - frame_offset, max_samples);
-    if (wctx->audio_buffer_fill_size + samples > wctx->audio_buffer_queue_size) {
-        run_transcription(ctx, frame, wctx->audio_buffer_fill_size);
-    }
-
-    if (!wctx->audio_buffer_fill_size)
-        wctx->audio_buffer_start_ms = av_sat_add64(av_rescale_q(frame->pts,
-                                                   (AVRational) {1000, 1},
-                                                   (AVRational) {inlink->time_base.den, inlink->time_base.num}),
-                                                   frame_offset * 1000LL / WHISPER_SAMPLE_RATE);
-    memcpy(wctx->audio_buffer + wctx->audio_buffer_fill_size, input_data, samples * sizeof(*wctx->audio_buffer));
-    wctx->audio_buffer_fill_size += samples;
-
-    if (wctx->ctx_vad
-        && (wctx->audio_buffer_fill_size - wctx->audio_buffer_vad_size) >=
-        av_rescale(wctx->vad_min_speech_duration + wctx->vad_min_silence_duration, WHISPER_SAMPLE_RATE, AV_TIME_BASE)) {
-        struct whisper_vad_segments *segments = whisper_vad_segments_from_samples(wctx->ctx_vad,
-                                                                                  wctx->vad_params,
-                                                                                  wctx->audio_buffer,
-                                                                                  wctx->audio_buffer_fill_size);
-        wctx->audio_buffer_vad_size = wctx->audio_buffer_fill_size;
-
-        if (!segments) {
-            av_log(ctx, AV_LOG_ERROR, "failed to detect VAD\n");
-        } else {
-            int n_segments = whisper_vad_segments_n_segments(segments);
-
-            if (n_segments > 0) {
-                const float start_ms = whisper_vad_segments_get_segment_t0(segments, 0) * 10.0;
-                const float end_ms = whisper_vad_segments_get_segment_t1(segments, n_segments - 1) * 10.0;
-                int end_pos = (int) (end_ms * WHISPER_SAMPLE_RATE / 1000);
-
-                if (end_pos <= wctx->audio_buffer_fill_size -
-                    av_rescale(wctx->vad_min_silence_duration, WHISPER_SAMPLE_RATE, AV_TIME_BASE)) {
-                    av_log(ctx, AV_LOG_INFO,
-                            "VAD detected %d segments, start: %.0f ms, end: %.0f ms (buffer: %d ms)\n",
-                            n_segments, start_ms, end_ms, 1000 * wctx->audio_buffer_fill_size / WHISPER_SAMPLE_RATE);
-                    run_transcription(ctx, frame, end_pos);
-                }
-            }
-
-            whisper_vad_free_segments(segments);
+        if (frame->nb_samples > max_samples && wctx->audio_buffer_fill_size < max_samples)
+            max_samples -= wctx->audio_buffer_fill_size;
+        samples = FFMIN(frame->nb_samples - frame_offset, max_samples);
+        if (wctx->audio_buffer_fill_size + samples > wctx->audio_buffer_queue_size) {
+            run_transcription(ctx, frame, wctx->audio_buffer_fill_size);
         }
-    } else if (wctx->audio_buffer_fill_size >= wctx->audio_buffer_queue_size)
-        run_transcription(ctx, frame, wctx->audio_buffer_fill_size);
-    input_data   += samples;
-    frame_offset += samples;
+
+        if (!wctx->audio_buffer_fill_size)
+            wctx->audio_buffer_start_ms = av_sat_add64(av_rescale_q(frame->pts,
+                                                       (AVRational) {1000, 1},
+                                                       (AVRational) {inlink->time_base.den, inlink->time_base.num}),
+                                                       frame_offset * 1000LL / WHISPER_SAMPLE_RATE);
+        memcpy(wctx->audio_buffer + wctx->audio_buffer_fill_size, input_data, samples * sizeof(*wctx->audio_buffer));
+        wctx->audio_buffer_fill_size += samples;
+
+        if (wctx->ctx_vad
+            && (wctx->audio_buffer_fill_size - wctx->audio_buffer_vad_size) >=
+            av_rescale(wctx->vad_min_speech_duration + wctx->vad_min_silence_duration, WHISPER_SAMPLE_RATE, AV_TIME_BASE)) {
+            struct whisper_vad_segments *segments = whisper_vad_segments_from_samples(wctx->ctx_vad,
+                                                                                      wctx->vad_params,
+                                                                                      wctx->audio_buffer,
+                                                                                      wctx->audio_buffer_fill_size);
+            wctx->audio_buffer_vad_size = wctx->audio_buffer_fill_size;
+
+            if (!segments) {
+                av_log(ctx, AV_LOG_ERROR, "failed to detect VAD\n");
+            } else {
+                int n_segments = whisper_vad_segments_n_segments(segments);
+
+                if (n_segments > 0) {
+                    const float start_ms = whisper_vad_segments_get_segment_t0(segments, 0) * 10.0;
+                    const float end_ms = whisper_vad_segments_get_segment_t1(segments, n_segments - 1) * 10.0;
+                    int end_pos = (int) (end_ms * WHISPER_SAMPLE_RATE / 1000);
+
+                    if (end_pos <= wctx->audio_buffer_fill_size -
+                        av_rescale(wctx->vad_min_silence_duration, WHISPER_SAMPLE_RATE, AV_TIME_BASE)) {
+                        av_log(ctx, AV_LOG_INFO,
+                                "VAD detected %d segments, start: %.0f ms, end: %.0f ms (buffer: %d ms)\n",
+                                n_segments, start_ms, end_ms, 1000 * wctx->audio_buffer_fill_size / WHISPER_SAMPLE_RATE);
+                        run_transcription(ctx, frame, end_pos);
+                    }
+                }
+
+                whisper_vad_free_segments(segments);
+            }
+        } else if (wctx->audio_buffer_fill_size >= wctx->audio_buffer_queue_size)
+            run_transcription(ctx, frame, wctx->audio_buffer_fill_size);
+        input_data   += samples;
+        frame_offset += samples;
     } while (frame_offset < frame->nb_samples);
 
     wctx->next_pts = frame->pts + av_rescale_q(frame->nb_samples, (AVRational) {
