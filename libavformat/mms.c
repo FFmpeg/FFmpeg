@@ -86,13 +86,14 @@ int ff_mms_asf_header_parser(MMSContext *mms)
         if (!memcmp(p, ff_asf_file_header, sizeof(ff_asf_guid))) {
             /* read packet size */
             if (end - p > sizeof(ff_asf_guid) * 2 + 68) {
-                mms->asf_packet_len = AV_RL32(p + sizeof(ff_asf_guid) * 2 + 64);
-                if (mms->asf_packet_len <= 0 || mms->asf_packet_len > sizeof(mms->in_buffer)) {
+                int asf_packet_len = AV_RL32(p + sizeof(ff_asf_guid) * 2 + 64);
+                if (asf_packet_len <= 0 || asf_packet_len > sizeof(mms->in_buffer)) {
                     av_log(mms->mms_hd, AV_LOG_ERROR,
                            "Corrupt stream (too large pkt_len %d)\n",
-                           mms->asf_packet_len);
+                           asf_packet_len);
                     return AVERROR_INVALIDDATA;
                 }
+                mms->asf_packet_len = asf_packet_len;
             }
         } else if (!memcmp(p, ff_asf_stream_header, sizeof(ff_asf_guid))) {
             if (end - p >= (sizeof(ff_asf_guid) * 3 + 26)) {
