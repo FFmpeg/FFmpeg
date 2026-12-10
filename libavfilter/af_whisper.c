@@ -403,7 +403,7 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *frame)
                         av_rescale(wctx->vad_min_silence_duration, WHISPER_SAMPLE_RATE, AV_TIME_BASE)) {
                         av_log(ctx, AV_LOG_INFO,
                                 "VAD detected %d segments, start: %.0f ms, end: %.0f ms (buffer: %d ms)\n",
-                                n_segments, start_ms, end_ms, 1000 * wctx->audio_buffer_fill_size / WHISPER_SAMPLE_RATE);
+                                n_segments, start_ms, end_ms, wctx->audio_buffer_fill_size / (WHISPER_SAMPLE_RATE / 1000));
                         run_transcription(ctx, frame, end_pos);
                     }
                 }
