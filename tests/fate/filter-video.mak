@@ -673,6 +673,10 @@ fate-filter-colorspace-range:      OPTS = range=pc:all=bt709:iall=bt709
 fate-filter-colorspace-yuv444p10le: OPTS = format=yuv444p10:all=bt709:iall=bt601-6-625
 fate-filter-colorspace-yuv444p10le: FMT = yuv444p10le
 
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT NEGATE XCORRELATE) += fate-filter-xcorrelate-yuv420p
+# negate only the first secondary frame so the two differ
+fate-filter-xcorrelate-yuv420p: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p)[a];$(call FATE_TSRC2,yuv420p,8x8),negate=enable=not(n)[b];[a][b]xcorrelate"
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FPS DECIMATE) += fate-filter-decimate
 fate-filter-decimate: CMD = framecrc -lavfi testsrc2=r=24:d=10,fps=60,decimate=5,decimate=4,decimate=3 -pix_fmt yuv420p
 
