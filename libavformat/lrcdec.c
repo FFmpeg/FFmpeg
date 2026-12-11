@@ -198,7 +198,7 @@ static int lrc_read_header(AVFormatContext *s)
             }
 
         } else {
-            AVPacket *sub;
+            AVPacket *sub, *line_sub = NULL;
             int64_t ts_start = AV_NOPTS_VALUE;
             int64_t ts_stroffset = 0;
             int64_t ts_stroffset_incr = 0;
@@ -208,10 +208,12 @@ static int lrc_read_header(AVFormatContext *s)
                                                &ts_start)) != 0) {
                 ts_start = av_clip64(ts_start, INT64_MIN/4, INT64_MAX/4);
                 ts_stroffset += ts_stroffset_incr;
-                sub = ff_subtitles_queue_insert(&lrc->q, line.str + ts_strlength,
-                                                line.len - ts_strlength, 0);
-                if (!sub)
+                sub = line_sub ? ff_subtitles_queue_insert(&lrc->q, NULL, 0, 0)
+                               : ff_subtitles_queue_insert(&lrc->q, line.str + ts_strlength,
+                                                           line.len - ts_strlength, 0);
+                if (!sub || line_sub && av_packet_ref(sub, line_sub) < 0)
                     goto err_nomem_out;
+                line_sub = sub;
                 sub->pos = pos;
                 sub->pts = ts_start - lrc->ts_offset;
                 sub->duration = -1;
