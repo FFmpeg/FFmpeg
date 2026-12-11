@@ -1064,7 +1064,7 @@ static int vobsub_read_seek(AVFormatContext *s, int stream_index,
     /* Rescale requested timestamps based on the first stream (timebase is the
      * same for all subtitles stream within a .idx/.sub). Rescaling is done just
      * like in avformat_seek_file(). */
-    if (stream_index == -1 && s->nb_streams != 1) {
+    if (stream_index == -1 && s->nb_streams > 1) {
         int i, ret = 0;
         AVRational time_base = s->streams[0]->time_base;
         ts = av_rescale_q(ts, AV_TIME_BASE_Q, time_base);
@@ -1083,7 +1083,7 @@ static int vobsub_read_seek(AVFormatContext *s, int stream_index,
         return ret;
     }
 
-    if (stream_index == -1) // only 1 stream
+    if (stream_index == -1) // at most 1 stream
         stream_index = 0;
     return ff_subtitles_queue_seek(&vobsub->q[stream_index], s, stream_index,
                                    min_ts, ts, max_ts, flags);
