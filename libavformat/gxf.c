@@ -23,6 +23,7 @@
 
 #include "libavutil/channel_layout.h"
 #include "libavutil/common.h"
+#include "libavutil/intreadwrite.h"
 #include "avformat.h"
 #include "demux.h"
 #include "internal.h"
@@ -465,6 +466,7 @@ static int64_t gxf_resync_media(AVFormatContext *s, uint64_t max_interval, int t
     int len;
     AVIOContext *pb = s->pb;
     GXFPktType type;
+    uint8_t media_header[6];
     tmp = avio_rb32(pb);
 start:
     while (tmp)
@@ -480,9 +482,10 @@ start:
             goto out;
         goto start;
     }
-    avio_r8(pb);
-    cur_track = avio_r8(pb);
-    cur_timestamp = avio_rb32(pb);
+    if (avio_read(pb, media_header, sizeof(media_header)) != sizeof(media_header))
+        goto out;
+    cur_track     = media_header[1];
+    cur_timestamp = AV_RB32(media_header + 2);
     last_found_pos = avio_tell(pb) - 16 - 6;
     if ((track >= 0 && track != cur_track) || (timestamp >= 0 && timestamp > cur_timestamp)) {
         if (avio_seek(pb, last_pos, SEEK_SET) >= 0)
