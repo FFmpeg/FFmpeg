@@ -1050,7 +1050,7 @@ static int vobsub_read_packet(AVFormatContext *s, AVPacket *pkt)
 
         n = avio_read(pb, pkt->data + (pkt->size - to_read), to_read);
         if (n < to_read)
-            pkt->size -= to_read - n;
+            av_shrink_packet(pkt, pkt->size - to_read + FFMAX(n, 0));
     } while (total_read < psize);
 
     return 0;
