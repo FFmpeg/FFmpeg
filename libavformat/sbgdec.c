@@ -946,7 +946,7 @@ static int expand_timestamps(void *log, struct sbg_script *s)
 
 static int expand_tseq(void *log, struct sbg_script *s, int *nb_ev_max,
                        int64_t max_events, int64_t t0,
-                       struct sbg_script_tseq *tseq)
+                       struct sbg_script_tseq *tseq, int depth)
 {
     int i, r;
     struct sbg_script_definition *def;
@@ -957,6 +957,10 @@ static int expand_tseq(void *log, struct sbg_script *s, int *nb_ev_max,
         av_log(log, AV_LOG_ERROR, "Recursion loop on \"%.*s\"\n",
                tseq->name_len, tseq->name);
         return AVERROR(EINVAL);
+    }
+    if (depth > 100) {
+        av_log(log, AV_LOG_ERROR, "Blocks nested too deeply\n");
+        return AVERROR_INVALIDDATA;
     }
     if (t0 + (uint64_t)tseq->ts.t != av_sat_add64(t0, tseq->ts.t))
         return AVERROR(EINVAL);
@@ -976,7 +980,7 @@ static int expand_tseq(void *log, struct sbg_script *s, int *nb_ev_max,
     if (def->type == 'B') {
         be = s->block_tseq + def->elements;
         for (i = 0; i < def->nb_elements; i++) {
-            r = expand_tseq(log, s, nb_ev_max, max_events, t0, &be[i]);
+            r = expand_tseq(log, s, nb_ev_max, max_events, t0, &be[i], depth + 1);
             if (r < 0)
                 return r;
         }
@@ -1006,7 +1010,7 @@ static int expand_script(void *log, struct sbg_script *s, int64_t max_events)
     if (r < 0)
         return r;
     for (i = 0; i < s->nb_tseq; i++) {
-        r = expand_tseq(log, s, &nb_events_max, max_events, 0, &s->tseq[i]);
+        r = expand_tseq(log, s, &nb_events_max, max_events, 0, &s->tseq[i], 0);
         if (r < 0)
             return r;
     }
