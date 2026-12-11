@@ -55,6 +55,7 @@ typedef struct MPCContext {
     int64_t samples;
 
     int64_t apetag_start;
+    int seek_table_offset_seen;
 } MPCContext;
 
 static inline int64_t bs_get_v(const uint8_t **bs)
@@ -212,12 +213,18 @@ static int mpc8_parse_seektable(AVFormatContext *s, int64_t off)
 
 static int mpc8_handle_chunk(AVFormatContext *s, int tag, int64_t chunk_pos, int64_t size)
 {
+    MPCContext *c = s->priv_data;
     AVIOContext *pb = s->pb;
     int64_t pos, off;
     int ret;
 
     switch(tag){
     case TAG_SEEKTBLOFF:
+        if (c->seek_table_offset_seen) {
+            avio_skip(pb, size);
+            break;
+        }
+        c->seek_table_offset_seen = 1;
         pos = avio_tell(pb);
         off = ffio_read_varlen(pb);
         if (pos > INT64_MAX - size || off < 0 || off > INT64_MAX - chunk_pos)
