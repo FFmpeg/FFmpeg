@@ -287,9 +287,12 @@ typedef struct CCaptionSubContext {
     int data_channel;       /* data channel to decode, 1 or 2 (CC1/CC3 or CC2/CC4) */
     int cur_channel;        /* data channel addressed by the last control code */
     int display_empty;      /* real-time mode: the last event emitted showed nothing */
+    int invalid_pairs;      /* consecutive pairs of the selected field without valid data */
     int show_now;           /* real-time mode: show the screen in this packet whatever the latency */
     int64_t last_pts;       /* time of the last packet that had one */
     int dirty;              /* the displayed screen changed since it was last captured */
+    int disabled;           /* after a loss of data: the display stays off until enough valid pairs came in (C.21) */
+    int good_pairs;         /* consecutive valid pairs while disabled */
     int64_t now;            /* time of the packet being decoded */
     int margin;             /* the last character was written in the last column, the cursor stayed there (C.13) */
     int margin_prev;        /* the same, before the pair being processed */
@@ -362,6 +365,9 @@ static av_cold void flush_decoder(AVCodecContext *avctx)
     ctx->last_pts = AV_NOPTS_VALUE;
     ctx->screen_touched = 0;
     ctx->buffer_changed = 0;
+    ctx->invalid_pairs = 0;
+    ctx->disabled = 0;
+    ctx->good_pairs = 0;
     ctx->capture_error = 0;
     if (!(avctx->flags2 & AV_CODEC_FLAG2_RO_FLUSH_NOOP))
         ctx->readorder = 0;
@@ -1222,6 +1228,30 @@ static int add_rows(CCaptionSubContext *ctx, AVSubtitle *sub, const char *str,
     return 0;
 }
 
+/* CTA-608-E C.21: after 45 frames without valid data the display is erased and disabled; it is
+ * enabled again after n consecutive valid frames, n between 12 and 18. */
+#define CC_LOSS_OF_DATA_PAIRS 45
+#define CC_ENABLE_PAIRS 15
+
+static int handle_loss_of_data(CCaptionSubContext *ctx)
+{
+    int ret = 0;
+
+    /* what was displayed ends here; what was loaded while the display was disabled never was */
+    if (!ctx->disabled) {
+        if (ctx->real_time)
+            ctx->show_now = 1;
+        else
+            ret = capture_screen(ctx);
+    }
+    ctx->screen[0].row_used = 0;
+    ctx->screen[1].row_used = 0;
+    ctx->bg_color = CCCOL_BLACK;
+    ctx->disabled = 1;
+    ctx->good_pairs = 0;
+    return ret;
+}
+
 static int decode(AVCodecContext *avctx, AVSubtitle *sub,
                   int *got_sub, const AVPacket *avpkt)
 {
@@ -1240,41 +1270,74 @@ static int decode(AVCodecContext *avctx, AVSubtitle *sub,
     if (in_time != AV_NOPTS_VALUE)
         ctx->last_pts = in_time;
 
+    /* cc_valid is not a validity flag: what a triplet means depends on where it is in cc_data()
+     * (CTA-708-E 4.3.1, figure 2). The field triplets that begin the structure are the CEA-608
+     * segment, and there cc_valid 0 means that no waveform is generated for the field. After the
+     * first DTVCC triplet or padding, cc_valid 0 is padding whatever its cc_type. */
+    int in_608_segment = 1;
+
     for (i = 0; i < len; i += 3) {
         uint8_t hi, cc_type = bptr[i] & 1;
-        int invalid;
+        int invalid, lost = 0, loss_now = 0;
+
+        if ((bptr[i] & 3) >= 2)
+            in_608_segment = 0;
+        else if (!in_608_segment && !(bptr[i] & 4))
+            continue;       /* padding */
 
         if (ctx->data_field < 0)
             ctx->data_field = cc_type;
 
         invalid = validate_cc_data_pair(bptr + i, &hi);
 
-        /* a pair of the field whose data failed the check between two identical control codes
-         * makes the second one a command of its own (D.2). One that carries no data at all
-         * (cc_valid 0: a filler between the pictures that carry the codes, as when a stream with
-         * a higher frame rate sends a pair every other picture) does not: the two copies are
-         * still consecutive pairs of the field. */
-        if (invalid && (bptr[i] & 4) && (bptr[i] & 3) < 2 && cc_type == ctx->data_field)
-            ctx->prev_cmd[0] = ctx->prev_cmd[1] = 0;
-
-        if (invalid)
-            continue;
-
-        if (cc_type != ctx->data_field)
-            continue;
-
-        /* The copy of a control code whose first byte fails the parity check is still the copy
-         * (47 CFR 15.119(i)(4)): its second byte is the one of the command before. It is not
-         * text, and a third copy is a new command, as for a copy that passes. */
-        if (!av_parity(bptr[i + 1]) && ctx->prev_cmd[0] >= 0x10 && ctx->prev_cmd[0] <= 0x1f &&
-            (bptr[i + 2] & 0x7f) == ctx->prev_cmd[1]) {
-            ctx->prev_cmd[0] = ctx->prev_cmd[1] = 0;
-            continue;
+        if ((bptr[i] & 3) < 2 && cc_type == ctx->data_field) {
+            /* a pair of the selected field whose data failed the check between two identical
+             * control codes makes the second one a command of its own (D.2). One that carries no
+             * data at all (cc_valid 0: a filler between the pictures that carry the codes, as when
+             * a stream with a higher frame rate sends a pair every other picture) does not: the
+             * two copies are still consecutive pairs of the field. Both count towards a loss of
+             * data (C.21), as does a parity error in either byte; a bad first byte is shown as a
+             * solid block like before, and the pair is processed unless the data was lost. */
+            if (invalid && (bptr[i] & 4))
+                ctx->prev_cmd[0] = ctx->prev_cmd[1] = 0;
+            if (!(bptr[i] & 4) || !av_parity(bptr[i + 1]) || !av_parity(bptr[i + 2])) {
+                ctx->good_pairs = 0;
+                if (ctx->invalid_pairs < CC_LOSS_OF_DATA_PAIRS &&
+                    ++ctx->invalid_pairs == CC_LOSS_OF_DATA_PAIRS) {
+                    ret = handle_loss_of_data(ctx);
+                    if (ret < 0)
+                        return ret;
+                    loss_now = 1;
+                }
+            } else {
+                ctx->invalid_pairs = 0;
+                /* the data of the pairs that are counted is kept, the display waits */
+                if (ctx->disabled && ++ctx->good_pairs >= CC_ENABLE_PAIRS) {
+                    ctx->disabled = 0;
+                    if (ctx->real_time)
+                        ctx->show_now = 1;
+                    else if (ctx->last_pts != AV_NOPTS_VALUE)
+                        ctx->buffer_time[1] = ctx->last_pts;     /* the time of this packet */
+                }
+            }
+            /* nothing of a run of invalid pairs is processed */
+            lost = ctx->invalid_pairs >= CC_LOSS_OF_DATA_PAIRS;
         }
 
-        ret = process_cc608(ctx, hi & 0x7f, bptr[i + 2] & 0x7f);
-        if (ret < 0)
-            return ret;
+        /* the pair that completes a loss of data is not processed: the display was erased */
+        if (!lost && !invalid && cc_type == ctx->data_field) {
+            /* The copy of a control code whose first byte fails the parity check is still the copy
+             * (47 CFR 15.119(i)(4)): its second byte is the one of the command before. It is not
+             * text, and a third copy is a new command, as for a copy that passes. */
+            if (!av_parity(bptr[i + 1]) && ctx->prev_cmd[0] >= 0x10 && ctx->prev_cmd[0] <= 0x1f &&
+                (bptr[i + 2] & 0x7f) == ctx->prev_cmd[1]) {
+                ctx->prev_cmd[0] = ctx->prev_cmd[1] = 0;
+            } else {
+                ret = process_cc608(ctx, hi & 0x7f, bptr[i + 2] & 0x7f);
+                if (ret < 0)
+                    return ret;
+            }
+        }
 
         if (ctx->capture_error) {
             ret = ctx->capture_error;
@@ -1285,6 +1348,10 @@ static int decode(AVCodecContext *avctx, AVSubtitle *sub,
         if (!ctx->buffer_changed)
             continue;
         ctx->buffer_changed = 0;
+
+        /* while the display is disabled nothing is shown: the loss of data itself is */
+        if (ctx->disabled && !loss_now)
+            continue;
 
         update_time(ctx, in_time);
 
@@ -1309,7 +1376,7 @@ static int decode(AVCodecContext *avctx, AVSubtitle *sub,
         }
     }
 
-    if (!bptr && !ctx->real_time) {
+    if (!bptr && !ctx->real_time && !ctx->disabled) {
         /* end of stream: what is still displayed */
         ret = capture_screen(ctx);
         if (ret < 0)
@@ -1344,21 +1411,27 @@ static int decode(AVCodecContext *avctx, AVSubtitle *sub,
         if (in_time == AV_NOPTS_VALUE)
             in_time = ctx->last_pts;
         /* The screen is serialised once, as the packet leaves it: the states in between lasted no time.
-         * The commands that change it for good (EDM, EOC) ask for it at once, typing waits for the latency. */
+         * The commands that change it for good (EDM, EOC, loss of data) ask for it at once, typing
+         * waits for the latency. While the display is disabled it shows nothing. */
         if (in_time != AV_NOPTS_VALUE &&
             (ctx->show_now ||
-             (ctx->screen_touched &&
+             (!ctx->disabled && ctx->screen_touched &&
               (drain || in_time >= ctx->last_real_time +
                                    av_rescale_q(ctx->real_time_latency_msec, ms_tb, AV_TIME_BASE_Q))))) {
+            const char *shown = "";
+
             ctx->show_now = 0;
             ctx->screen_touched = 0;
-            ret = capture_screen(ctx);
-            if (ret < 0)
-                return ret;
-            ctx->buffer_changed = 0;
-            if (ctx->buffer.str[0] || !ctx->display_empty) {
-                ctx->display_empty = !ctx->buffer.str[0];
-                ret = add_rows(ctx, sub, ctx->buffer.str, &nb_rect_allocated);
+            if (!ctx->disabled) {
+                ret = capture_screen(ctx);
+                if (ret < 0)
+                    return ret;
+                ctx->buffer_changed = 0;
+                shown = ctx->buffer.str;
+            }
+            if (*shown || !ctx->display_empty) {
+                ctx->display_empty = !*shown;
+                ret = add_rows(ctx, sub, shown, &nb_rect_allocated);
                 if (ret < 0)
                     return ret;
                 sub->pts = in_time;

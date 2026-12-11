@@ -1,0 +1,12 @@
+1
+00:00:00,000 --> 00:00:01,000
+<font face="Monospace">{\an7}Before</font>
+
+2
+00:00:02,000 --> 00:00:05,000
+<font face="Monospace">{\an7}during disabled</font>
+
+3
+00:00:05,000 --> 00:00:07,000
+<font face="Monospace">{\an7}during disabledX</font>
+

@@ -246,6 +246,21 @@ fate-sub-scc-rollup-pacs: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-rollu
 FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-rollup-der
 fate-sub-scc-rollup-der: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-rollup-der.scc
 
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-lossofdata-recover
+fate-sub-scc-lossofdata-recover: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-lossofdata-recover.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-lossofdata-null
+fate-sub-scc-lossofdata-null: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-lossofdata-null.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-lossofdata-interrupted
+fate-sub-scc-lossofdata-interrupted: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-lossofdata-interrupted.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-lossofdata-drain
+fate-sub-scc-lossofdata-drain: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-lossofdata-drain.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-lossofdata
+fate-sub-scc-lossofdata: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-lossofdata.scc
+
 
 FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-erase-noop
 fate-sub-scc-erase-noop: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-erase-noop.scc
@@ -285,6 +300,15 @@ fate-sub-scc-rollup-rcl-edm-ru: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc
 
 FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER SRT_ENCODER SRT_MUXER) += fate-sub-scc-rollup-default-resume
 fate-sub-scc-rollup-default-resume: CMD = fmtstdout srt -i $(SRC_PATH)/tests/sub-scc-rollup-default-resume.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-lossofdata-packet-realtime
+fate-sub-scc-lossofdata-packet-realtime: CMD = fmtstdout ass -real_time 1 -i $(SRC_PATH)/tests/sub-scc-lossofdata-packet.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER SRT_ENCODER SRT_MUXER SETTS_BSF) += fate-sub-scc-untimed-reenable
+fate-sub-scc-untimed-reenable: CMD = fmtstdout srt -bsf:s "setts=pts=if(eq(N\,3)\,NOPTS\,PTS):dts=if(eq(N\,3)\,NOPTS\,DTS)" -i $(SRC_PATH)/tests/sub-scc-untimed-reenable.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL MCC_DEMUXER CCAPTION_DECODER SRT_ENCODER SRT_MUXER) += fate-sub-cc-padding
+fate-sub-cc-padding: CMD = fmtstdout srt -eia608_extract 1 -f mcc -i $(SRC_PATH)/tests/sub-cc-padding.mcc
 
 FATE_SUBTITLES-$(call DEMMUX, SCC, SCC) += fate-sub-scc-remux
 fate-sub-scc-remux: CMD = fmtstdout scc -i $(TARGET_SAMPLES)/sub/witch.scc -ss 4:00 -map 0 -c copy
