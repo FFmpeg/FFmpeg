@@ -952,6 +952,63 @@ FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT THUMBNAIL NEGATE FIELDMATCH) 
 fate-filter-fieldmatch-ppsrc-thumbnail: CMD = framecrc -lavfi "testsrc2=s=160x120:r=30:d=0.03,format=yuv420p,thumbnail=9[a];testsrc2=s=160x120:r=30:d=0.03,format=yuv420p,negate[b];[a][b]fieldmatch=ppsrc=1"
 fate-filter-fieldmatch-ppsrc-thumbnail: REF = $(SRC_PATH)/tests/ref/fate/filter-fieldmatch-ppsrc-single
 
+# the output ends on the clean timeline, after its last frame, whatever the
+# main time base, the clean durations or the clean frames left without a pair
+FATE_FIELDMATCH_TB = fate-filter-fieldmatch-ppsrc-tb fate-filter-fieldmatch-ppsrc-tb-coarse fate-filter-fieldmatch-ppsrc-tb-eof
+FATE_FIELDMATCH_TB_PTS = fate-filter-fieldmatch-ppsrc-tb-gap fate-filter-fieldmatch-ppsrc-tb-nopts \
+                         fate-filter-fieldmatch-ppsrc-tb-eof-nopts fate-filter-fieldmatch-ppsrc-tb-eof-early \
+                         fate-filter-fieldmatch-ppsrc-tb-eof-early-ms \
+                         fate-filter-fieldmatch-ppsrc-tb-unknown-duration fate-filter-fieldmatch-ppsrc-tb-unknown-duration-ms \
+                         fate-filter-fieldmatch-ppsrc-tb-nopts-last fate-filter-fieldmatch-ppsrc-tb-nopts-end
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT SETTB NEGATE FIELDMATCH FPS) += $(FATE_FIELDMATCH_TB)
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT SETTB NEGATE SETPTS FIELDMATCH FPS) += $(FATE_FIELDMATCH_TB_PTS)
+$(FATE_FIELDMATCH_TB) $(FATE_FIELDMATCH_TB_PTS): CMD = framecrc -lavfi "testsrc2=s=160x120:r=30:d=0.2,format=yuv420p,settb=$(MAIN_TB)[a];testsrc2=s=160x120:r=30:d=$(CLEAN_DUR),format=yuv420p,negate$(CLEAN_PTS)[b];[a][b]fieldmatch=ppsrc=1,fps=30"
+$(FATE_FIELDMATCH_TB) $(FATE_FIELDMATCH_TB_PTS): REF = $(SRC_PATH)/tests/ref/fate/filter-fieldmatch-ppsrc-short
+fate-filter-fieldmatch-ppsrc-tb:        MAIN_TB = 1/60
+fate-filter-fieldmatch-ppsrc-tb:        CLEAN_DUR = 0.3
+fate-filter-fieldmatch-ppsrc-tb-coarse: MAIN_TB = 1/12
+fate-filter-fieldmatch-ppsrc-tb-coarse: CLEAN_DUR = 0.3
+fate-filter-fieldmatch-ppsrc-tb-eof:    MAIN_TB = 1/12
+fate-filter-fieldmatch-ppsrc-tb-eof:    CLEAN_DUR = 0.2
+fate-filter-fieldmatch-ppsrc-tb-gap:    MAIN_TB = 1/12
+fate-filter-fieldmatch-ppsrc-tb-gap:    CLEAN_DUR = 0.3
+fate-filter-fieldmatch-ppsrc-tb-gap:    CLEAN_PTS = ,setpts=PTS+gte(N\,6)
+fate-filter-fieldmatch-ppsrc-tb-nopts:  MAIN_TB = 1/12
+fate-filter-fieldmatch-ppsrc-tb-nopts:  CLEAN_DUR = 0.3
+fate-filter-fieldmatch-ppsrc-tb-nopts:  CLEAN_PTS = ,setpts=if(eq(N\,6)\,NAN\,PTS)
+fate-filter-fieldmatch-ppsrc-tb-nopts-last: MAIN_TB = 1/12
+fate-filter-fieldmatch-ppsrc-tb-nopts-last: CLEAN_DUR = 0.3
+fate-filter-fieldmatch-ppsrc-tb-nopts-last: CLEAN_PTS = ,setpts=strip_fps=1:expr=if(eq(N\,5)\,NAN\,PTS)
+fate-filter-fieldmatch-ppsrc-tb-nopts-last: REF = $(SRC_PATH)/tests/ref/fate/filter-fieldmatch-ppsrc-tb-nopts-last
+fate-filter-fieldmatch-ppsrc-tb-nopts-end: MAIN_TB = 1/60
+fate-filter-fieldmatch-ppsrc-tb-nopts-end: CLEAN_DUR = 0.2
+fate-filter-fieldmatch-ppsrc-tb-nopts-end: CLEAN_PTS = ,setpts=strip_fps=1:expr=if(gte(N\,5)\,NAN\,PTS)
+fate-filter-fieldmatch-ppsrc-tb-nopts-end: REF = $(SRC_PATH)/tests/ref/fate/filter-fieldmatch-ppsrc-tb-nopts-last
+fate-filter-fieldmatch-ppsrc-tb-eof-nopts: MAIN_TB = 1/12
+fate-filter-fieldmatch-ppsrc-tb-eof-nopts: CLEAN_DUR = 0.2
+fate-filter-fieldmatch-ppsrc-tb-eof-nopts: CLEAN_PTS = ,setpts=if(eq(N\,6)\,NAN\,PTS)
+fate-filter-fieldmatch-ppsrc-tb-eof-early: MAIN_TB = 1/12
+fate-filter-fieldmatch-ppsrc-tb-eof-early: CLEAN_DUR = 0.2
+fate-filter-fieldmatch-ppsrc-tb-eof-early: CLEAN_PTS = ,setpts=strip_fps=1:expr=PTS-eq(N\,6)
+fate-filter-fieldmatch-ppsrc-tb-eof-early-ms: MAIN_TB = 1/60
+fate-filter-fieldmatch-ppsrc-tb-eof-early-ms: CLEAN_DUR = 0.2
+fate-filter-fieldmatch-ppsrc-tb-eof-early-ms: CLEAN_PTS = ,settb=1/1000,setpts=strip_fps=1:expr=PTS-33*eq(N\,6)
+fate-filter-fieldmatch-ppsrc-tb-unknown-duration: MAIN_TB = 1/12
+fate-filter-fieldmatch-ppsrc-tb-unknown-duration: CLEAN_DUR = 0.3
+fate-filter-fieldmatch-ppsrc-tb-unknown-duration: CLEAN_PTS = ,setpts=strip_fps=1:expr=PTS-eq(N\,6)
+fate-filter-fieldmatch-ppsrc-tb-unknown-duration-ms: MAIN_TB = 1/60
+fate-filter-fieldmatch-ppsrc-tb-unknown-duration-ms: CLEAN_DUR = 0.3
+fate-filter-fieldmatch-ppsrc-tb-unknown-duration-ms: CLEAN_PTS = ,settb=1/1000,setpts=strip_fps=1:expr=PTS-33*eq(N\,6)
+
+# setpts halves the timestamps and the EOF but keeps the durations
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT SETTB SETPTS SPLIT NEGATE FIELDMATCH FPS) += fate-filter-fieldmatch-ppsrc-tb-cutoff
+fate-filter-fieldmatch-ppsrc-tb-cutoff: CMD = framecrc -lavfi "testsrc2=s=160x120:r=30:d=0.2,format=yuv420p,settb=1/60,setpts=PTS/2,split[a][b];[b]negate[c];[a][c]fieldmatch=ppsrc=1,fps=60"
+
+# as above with three more clean frames, the first of them ends the last output frame
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT SETTB SETPTS SPLIT TRIM NEGATE FIELDMATCH FPS) += fate-filter-fieldmatch-ppsrc-tb-cutoff-next
+fate-filter-fieldmatch-ppsrc-tb-cutoff-next: CMD = framecrc -lavfi "testsrc2=s=160x120:r=30:d=0.3,format=yuv420p,settb=1/60,setpts=PTS/2,split[a][b];[a]trim=end_frame=6[m];[b]negate[c];[m][c]fieldmatch=ppsrc=1,fps=60"
+fate-filter-fieldmatch-ppsrc-tb-cutoff-next: REF = $(SRC_PATH)/tests/ref/fate/filter-fieldmatch-ppsrc-tb-cutoff
+
 # a full-scale negative sample every other 48 samples, for heights where the
 # row of the previous sample does not fit into 16 bits (p2p) and where the
 # centered line of a -32768 sample is one row longer than the height (cline)
