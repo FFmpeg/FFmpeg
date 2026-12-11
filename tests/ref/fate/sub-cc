@@ -16,3 +16,6 @@ Dialogue: 0,0:00:00.97,0:00:02.97,Default,,0,0,0,,{\an7}{\pos(38,44)}({\i1} inau
 Dialogue: 0,0:00:02.97,0:00:03.10,Default,,0,0,0,,{\an7}{\pos(38,28)}({\i1} inaudible radio chatter{\i0} )
 Dialogue: 0,0:00:03.10,0:00:04.34,Default,,0,0,0,,{\an7}{\pos(38,28)}({\i1} inaudible radio chatter{\i0} )\N
 Dialogue: 0,0:00:03.10,0:00:04.34,Default,,0,0,0,,{\an7}{\pos(38,44)}>> Safety remains our number one
+Dialogue: 0,0:00:04.34,0:00:04.44,Default,,0,0,0,,{\an7}{\pos(38,28)}>> Safety remains our number one
+Dialogue: 0,0:00:04.44,0:00:05.68,Default,,0,0,0,,{\an7}{\pos(38,28)}>> Safety remains our number one\N
+Dialogue: 0,0:00:04.44,0:00:05.68,Default,,0,0,0,,{\an7}{\pos(38,44)}io

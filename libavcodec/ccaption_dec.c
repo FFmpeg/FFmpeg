@@ -293,6 +293,8 @@ typedef struct CCaptionSubContext {
     int visible_chars;      /* characters in the last capture */
     int capture_error;      /* a capture ran out of memory: reported to the caller of decode() */
     int64_t last_dur;       /* how long the last captions lasted, to estimate that of the one the stream ends with; 0 if unknown */
+    int time_reset;         /* at the start and after a flush: the next capture starts a new timeline */
+    int64_t last_pts;       /* time of the last packet that had one */
     int buffer_changed;
     int rollup;
     int rollup_shown;       /* the displayed memory holds a roll-up caption */
@@ -313,8 +315,6 @@ typedef struct CCaptionSubContext {
     int display_empty;      /* real-time mode: the last event emitted showed nothing */
     int invalid_pairs;      /* consecutive pairs of the selected field without valid data */
     int show_now;           /* real-time mode: show the screen in this packet whatever the latency */
-    int64_t last_pts;       /* time of the last packet that had one */
-    int dirty;              /* the displayed screen changed since it was last captured */
     int disabled;           /* after a loss of data: the display stays off until enough valid pairs came in (C.21) */
     int good_pairs;         /* consecutive valid pairs while disabled */
     int64_t now;            /* time of the packet being decoded */
@@ -348,7 +348,9 @@ static av_cold int init_decoder(AVCodecContext *avctx)
     ctx->cursor_row = 10;
     ctx->cur_channel = 1;
     ctx->display_empty = 1;
+    ctx->time_reset = 1;
     ctx->last_pts = AV_NOPTS_VALUE;
+    ctx->buffer_time[0] = ctx->buffer_time[1] = AV_NOPTS_VALUE;
     reset_flash_times(ctx);
     return ff_ass_subtitle_header(avctx, "Monospace",
                                  ASS_DEFAULT_FONT_SIZE,
@@ -398,7 +400,6 @@ static av_cold void flush_decoder(AVCodecContext *avctx)
     ctx->last_dur = 0;
     ctx->last_real_time = 0;
     ctx->show_now = 0;
-    ctx->last_pts = AV_NOPTS_VALUE;
     ctx->screen_touched = 0;
     ctx->buffer_changed = 0;
     ctx->display_empty = 1;
@@ -408,14 +409,15 @@ static av_cold void flush_decoder(AVCodecContext *avctx)
     ctx->keep_attr = 0;
     ctx->pac_color = CCCOL_WHITE;
     ctx->pac_font = CCFONT_REGULAR;
+    ctx->time_reset = 1;
+    ctx->last_pts = AV_NOPTS_VALUE;
+    ctx->buffer_time[0] = ctx->buffer_time[1] = AV_NOPTS_VALUE;
     ctx->pac_row = -1;
-    ctx->dirty = 0;
     ctx->cursor_attr = 0;
     ctx->now = 0;
     ctx->disabled = 0;
     ctx->good_pairs = 0;
     reset_flash_times(ctx);
-    ctx->capture_error = 0;
     if (!(avctx->flags2 & AV_CODEC_FLAG2_RO_FLUSH_NOOP))
         ctx->readorder = 0;
     av_bprint_clear(&ctx->buffer);
@@ -717,7 +719,6 @@ static int capture_screen(CCaptionSubContext *ctx)
     AVBPrint *buf = &ctx->buffer;
 
     ctx->visible_chars = 0;
-    ctx->dirty = 0;
     av_bprint_clear(buf);
 
     for (i = 0; screen->row_used && i < SCREEN_ROWS; i++)
@@ -837,6 +838,9 @@ static int capture_screen(CCaptionSubContext *ctx)
 
 static void update_time(CCaptionSubContext *ctx, int64_t pts)
 {
+    /* no time to go by: the times of the captures stay, there is nothing to subtract from them */
+    if (pts == AV_NOPTS_VALUE)
+        return;
     ctx->buffer_time[0] = ctx->buffer_time[1];
     ctx->buffer_time[1] = pts;
 }
@@ -853,6 +857,16 @@ static void reset_attributes(CCaptionSubContext *ctx)
 }
 
 static void paint_on_change(CCaptionSubContext *ctx);
+static void display_will_change(CCaptionSubContext *ctx);
+
+/* Called before a cell is written (a character or a spacing attribute code; visible if the cell
+ * shows something). The text of a roll-up row appears when its first visible cell is written to
+ * the row, not when the display was last captured: the state shown until then ends here. */
+static void rollup_first_write(CCaptionSubContext *ctx, const struct Screen *screen, int visible)
+{
+    if (ctx->mode == CCMODE_ROLLUP && visible && !row_visible(screen, ctx->cursor_row))
+        display_will_change(ctx);
+}
 
 /* Write the cell a spacing attribute code occupies, backing up over the character before
  * it for the codes that carry an automatic backspace (CTA-608-E 6.2). */
@@ -863,6 +877,7 @@ static void write_attribute_cell(CCaptionSubContext *ctx, int backspace)
 
     ctx->inherit = 0;
     paint_on_change(ctx);
+    rollup_first_write(ctx, screen, 1);
     touch_row(screen, ctx->cursor_row);
     if (backspace && ctx->cursor_column > 0 && !ctx->margin_prev)
         ctx->cursor_column--;
@@ -933,17 +948,7 @@ static void display_will_change(CCaptionSubContext *ctx)
         ctx->screen_touched = 1;
     } else {
         capture_screen(ctx);
-        ctx->dirty = 1;                 /* the change follows */
     }
-}
-
-/* Called before a cell is written (visible if it shows something). The text of a roll-up row
- * appears when its first visible cell is written to the row, not when the display was last
- * captured: the state shown until then ends here. */
-static void rollup_first_write(CCaptionSubContext *ctx, const struct Screen *screen, int visible)
-{
-    if (ctx->mode == CCMODE_ROLLUP && visible && !row_visible(screen, ctx->cursor_row))
-        display_will_change(ctx);
 }
 
 /* Move the displayed roll-up block to a new base row (R07); depth wins over base row (R08). */
@@ -1149,7 +1154,6 @@ static int handle_edm(CCaptionSubContext *ctx)
     screen->row_used = 0;
     ctx->bg_color = CCCOL_BLACK;
     ctx->cursor_attr &= ~CC_BG_MASK;
-    ctx->dirty = 1;
 
     // In realtime mode, show the empty caption at the end of the packet so
     // the last one doesn't stay on the screen.
@@ -1185,7 +1189,6 @@ static int handle_eoc(CCaptionSubContext *ctx)
     ctx->cursor_attr &= ~CC_BG_MASK;
     ctx->cursor_column = 0;
     start_displayed_flash(ctx);
-    ctx->dirty = 1;
 
     // In realtime mode, we display the buffered contents (after
     // flipping the buffer to active above) as soon as EOC arrives: at
@@ -1282,7 +1285,6 @@ static void paint_on_change(CCaptionSubContext *ctx)
     ctx->rollup_shown = 0;      /* what is painted on the display is no roll-up any more */
     if (!ctx->real_time)
         display_will_change(ctx);
-    ctx->dirty = 1;
     ctx->screen_touched = 1;
 }
 
@@ -1297,8 +1299,14 @@ static void handle_char(CCaptionSubContext *ctx, char hi, char lo)
      * nothing unless it covers a character: it leaves a roll-up that is displayed as it is. */
     if (!transparent_space || erase_changes_row(ctx, ctx->cursor_column, ctx->cursor_column))
         paint_on_change(ctx);
-    rollup_first_write(ctx, screen, hi >= 0x20 || lo >= 0x20);
 
+    /* a transparent space over a visible cell of a roll-up row erases it: the text it covers is shown
+     * until here, not lost from the captions of the row */
+    if (transparent_space && ctx->mode == CCMODE_ROLLUP &&
+        erase_changes_row(ctx, ctx->cursor_column, ctx->cursor_column))
+        display_will_change(ctx);
+    else
+        rollup_first_write(ctx, screen, !transparent_space && (hi >= 0x20 || lo >= 0x20));
     touch_row(screen, ctx->cursor_row);
 
     switch (hi) {
@@ -1446,7 +1454,6 @@ static int process_cc608(CCaptionSubContext *ctx, uint8_t hi, uint8_t lo)
                 ret = capture_screen(ctx);
             roll_up(ctx);
             reset_attributes(ctx);
-            ctx->dirty = 1;
             if (ctx->real_time)
                 ctx->screen_touched = 1;
             ctx->cursor_column = 0;
@@ -1555,6 +1562,13 @@ static int decode(AVCodecContext *avctx, AVSubtitle *sub,
         ctx->last_pts = in_time;
     /* a packet without a time is at the time of the last one that had one (the flashing needs it) */
     ctx->now = in_time != AV_NOPTS_VALUE ? in_time : ctx->last_pts;
+    /* at the start and after a flush the times of the captures before mean nothing: the timeline
+     * starts with the first packet that has a time, and what is shown began when it was written */
+    if (ctx->time_reset && in_time != AV_NOPTS_VALUE) {
+        ctx->buffer_time[1] = in_time;
+        start_displayed_flash(ctx);
+        ctx->time_reset = 0;
+    }
 
     /* cc_valid is not a validity flag: what a triplet means depends on where it is in cc_data()
      * (CTA-708-E 4.3.1, figure 2). The field triplets that begin the structure are the CEA-608
@@ -1625,7 +1639,6 @@ static int decode(AVCodecContext *avctx, AVSubtitle *sub,
                     return ret;
             }
         }
-
         if (ctx->capture_error) {
             ret = ctx->capture_error;
             ctx->capture_error = 0;
@@ -1640,7 +1653,9 @@ static int decode(AVCodecContext *avctx, AVSubtitle *sub,
         if (ctx->disabled && !loss_now)
             continue;
 
-        update_time(ctx, in_time);
+        /* a packet without a time ends the states it changes at the last time there was: they are not
+         * given an interval that was emitted already */
+        update_time(ctx, in_time != AV_NOPTS_VALUE ? in_time : ctx->last_pts);
 
         if (ctx->buffer.str[0]) {
             ff_dlog(avctx, "cdp writing data (%s)\n", ctx->buffer.str);
@@ -1676,8 +1691,8 @@ static int decode(AVCodecContext *avctx, AVSubtitle *sub,
             sub->pts = ctx->buffer_time[1];
             if (ctx->last_dur)
                 sub->end_display_time = av_rescale_q(ctx->last_dur, AV_TIME_BASE_Q, ms_tb);
-            else if (ctx->buffer_time[1] > ctx->buffer_time[0])
-                sub->end_display_time = av_rescale_q(ctx->buffer_time[1] - ctx->buffer_time[0],
+            else if (ctx->buffer_time[0] != AV_NOPTS_VALUE && ctx->buffer_time[1] > ctx->buffer_time[0])
+                sub->end_display_time = av_rescale_q(av_sat_sub64(ctx->buffer_time[1], ctx->buffer_time[0]),
                                                      AV_TIME_BASE_Q, ms_tb);
             else    /* no later time: 20 ms per character shown, whatever the markup around them */
                 sub->end_display_time = ctx->visible_chars * 20;
