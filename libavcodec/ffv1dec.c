@@ -263,6 +263,11 @@ static int decode_slice_header(const FFV1Context *f,
             av_log(f->avctx, AV_LOG_ERROR, "unsupported remap\n");
             return AVERROR_INVALIDDATA;
         }
+        if (f->ac == AC_GOLOMB_RICE &&
+            sc->slice_width * (int64_t)sc->slice_height > 1 << 18) {
+            av_log(f->avctx, AV_LOG_ERROR, "Slices larger than 262144 pixels are not supported with 32bit floats and the Golomb-Rice coder\n");
+            return AVERROR_PATCHWELCOME;
+        }
     }
 
     sc->header_valid = 1;
