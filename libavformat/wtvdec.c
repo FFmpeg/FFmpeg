@@ -638,6 +638,9 @@ static AVStream * parse_media_type(AVFormatContext *s, AVStream *st, int sid,
         ff_get_guid(pb, &actual_formattype);
         if (avio_feof(pb))
             return NULL;
+        if (!ff_guidcmp(actual_subtype, ff_mediasubtype_cpfilters_processed) &&
+            !ff_guidcmp(actual_formattype, ff_format_cpfilters_processed))
+            return NULL;
         avio_seek(pb, -size, SEEK_CUR);
 
         st = parse_media_type(s, st, sid, mediatype, actual_subtype, actual_formattype, size - 32);
