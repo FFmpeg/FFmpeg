@@ -357,24 +357,24 @@ fate-mov-mp4-fragmented-ttml-dfxp: CMD = transcode srt $(TARGET_SAMPLES)/sub/Sub
   "" "" "data"
 
 define FATE_MOV_CENC_TEST
-FATE_MOV_FFMPEG_SAMPLES-$(call REMUX, MP4 $(4), MOV_DEMUXER $(2)_PARSER EXTRACT_EXTRADATA_BSF) += fate-mov-$(1)-$(6)
+FATE_MOV_FFMPEG_SAMPLES-$(call REMUX, MP4 $(4), MOV_DEMUXER $(2)_PARSER EXTRACT_EXTRADATA_BSF $(8)) += fate-mov-$(1)-$(6)
 fate-mov-$(1)-$(6): CMD = transcode $(3) $(TARGET_SAMPLES)/$(5) mp4 \
     "-c:v copy -encryption_scheme $(7) -encryption_key 00112233445566778899aabbccddeeff -encryption_kid 00112233445566778899aabbccddeeff" \
     "-c:v copy" "" "" "-decryption_key 00112233445566778899aabbccddeeff"
 endef
 
 $(eval $(call FATE_MOV_CENC_TEST,av1,AV1,ivf,IVF,av1/non_uniform_tiling.ivf,cenc,cenc-aes-ctr))
-$(eval $(call FATE_MOV_CENC_TEST,h264,H264,h264,H264,h264-conformance/CAMACI3_Sony_C.jsv,cenc,cenc-aes-ctr))
+$(eval $(call FATE_MOV_CENC_TEST,h264,H264,h264,H264,h264-conformance/CAMACI3_Sony_C.jsv,cenc,cenc-aes-ctr,H264_DECODER))
 $(eval $(call FATE_MOV_CENC_TEST,h264_iso,H264,matroska,MATROSKA,h264/dts_5frames.mkv,cenc,cenc-aes-ctr))
 $(eval $(call FATE_MOV_CENC_TEST,hevc,HEVC,hevc,HEVC,hevc-conformance/ipcm_A_NEC_3.bit,cenc,cenc-aes-ctr))
-$(eval $(call FATE_MOV_CENC_TEST,hevc_iso,HEVC,mov,MOV,hevc/extradata-reload-multi-stsd.mov,cenc,cenc-aes-ctr))
-$(eval $(call FATE_MOV_CENC_TEST,vp9,VP9,matroska,MATROSKA,vp9-test-vectors/vp90-2-segmentation-sf-akiyo.webm,cenc,cenc-aes-ctr))
+$(eval $(call FATE_MOV_CENC_TEST,hevc_iso,HEVC,mov,MOV,hevc/extradata-reload-multi-stsd.mov,cenc,cenc-aes-ctr,HEVC_DECODER))
+$(eval $(call FATE_MOV_CENC_TEST,vp9,VP9,matroska,MATROSKA,vp9-test-vectors/vp90-2-segmentation-sf-akiyo.webm,cenc,cenc-aes-ctr,VP9_DECODER))
 $(eval $(call FATE_MOV_CENC_TEST,av1,AV1,ivf,IVF,av1/non_uniform_tiling.ivf,cbcs,cenc-aes-cbc))
-$(eval $(call FATE_MOV_CENC_TEST,h264,H264,h264,H264,h264-conformance/CAMACI3_Sony_C.jsv,cbcs,cenc-aes-cbc))
+$(eval $(call FATE_MOV_CENC_TEST,h264,H264,h264,H264,h264-conformance/CAMACI3_Sony_C.jsv,cbcs,cenc-aes-cbc,H264_DECODER))
 $(eval $(call FATE_MOV_CENC_TEST,h264_iso,H264,matroska,MATROSKA,h264/dts_5frames.mkv,cbcs,cenc-aes-cbc))
 $(eval $(call FATE_MOV_CENC_TEST,hevc,HEVC,hevc,HEVC,hevc-conformance/ipcm_A_NEC_3.bit,cbcs,cenc-aes-cbc))
-$(eval $(call FATE_MOV_CENC_TEST,hevc_iso,HEVC,mov,MOV,hevc/extradata-reload-multi-stsd.mov,cbcs,cenc-aes-cbc))
-$(eval $(call FATE_MOV_CENC_TEST,vp9,VP9,matroska,MATROSKA,vp9-test-vectors/vp90-2-segmentation-sf-akiyo.webm,cbcs,cenc-aes-cbc))
+$(eval $(call FATE_MOV_CENC_TEST,hevc_iso,HEVC,mov,MOV,hevc/extradata-reload-multi-stsd.mov,cbcs,cenc-aes-cbc,HEVC_DECODER))
+$(eval $(call FATE_MOV_CENC_TEST,vp9,VP9,matroska,MATROSKA,vp9-test-vectors/vp90-2-segmentation-sf-akiyo.webm,cbcs,cenc-aes-cbc,VP9_DECODER))
 
 # Check the ciphertext as well as decryption for a slice header with an
 # emulation-prevention byte.
