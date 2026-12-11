@@ -28,6 +28,9 @@
 #include "libavutil/opt.h"
 
 #define CC_ATTR_FLASH 0x01
+#define CC_ATTR_CELL  0x08      /* the cell holds a spacing attribute code (a mid-row code, a background attribute...) */
+#define CC_ATTR_RUN   0x10      /* the cell is the first character after a PAC: the attributes of the PAC start here */
+#define CC_ATTR_MARK  (CC_ATTR_CELL | CC_ATTR_RUN)
 #define CC_BG_SHIFT   1
 #define CC_BG_MASK    (3 << CC_BG_SHIFT)
 #define CC_BG_OPAQUE      0
@@ -251,7 +254,7 @@ struct Screen {
     uint8_t colors[SCREEN_ROWS+1][SCREEN_COLUMNS+1];
     uint8_t bgs[SCREEN_ROWS+1][SCREEN_COLUMNS+1];
     uint8_t fonts[SCREEN_ROWS+1][SCREEN_COLUMNS+1];
-    /* CC_ATTR_FLASH, and the background transparency in bits 1-2 (CC_BG_*) */
+    /* CC_ATTR_FLASH, the background transparency in bits 1-2 (CC_BG_*), CC_ATTR_CELL and CC_ATTR_RUN */
     uint8_t attrs[SCREEN_ROWS+1][SCREEN_COLUMNS+1];
     /* time the flashing run of a cell began, AV_NOPTS_VALUE if it does not flash: the flashing goes on across events */
     int64_t flash_t0[SCREEN_ROWS+1][SCREEN_COLUMNS+1];
@@ -279,6 +282,13 @@ typedef struct CCaptionSubContext {
     uint8_t cursor_font;
     uint8_t cursor_charset;
     uint8_t cursor_attr;    /* CC_ATTR_FLASH | CC_BG_* << CC_BG_SHIFT of the next character */
+    int inherit;            /* a PAC was just received: a character with nothing to its left starts the run of the PAC (C.7) */
+    int writing_cell;       /* a spacing attribute code is being written to its cell */
+    int keep_attr;          /* Delete To End Of Row set the attributes of the next character (C.14) */
+    uint8_t pac_color;      /* colour and font set by the last PAC (C.14) */
+    uint8_t pac_font;
+    int pac_row;            /* row and first column of the last PAC; -1 if none (C.14) */
+    int pac_col;
     AVBPrint buffer;
     int visible_chars;      /* characters in the last capture */
     int capture_error;      /* a capture ran out of memory: reported to the caller of decode() */
@@ -391,7 +401,17 @@ static av_cold void flush_decoder(AVCodecContext *avctx)
     ctx->last_pts = AV_NOPTS_VALUE;
     ctx->screen_touched = 0;
     ctx->buffer_changed = 0;
+    ctx->display_empty = 1;
     ctx->invalid_pairs = 0;
+    ctx->inherit = 0;
+    ctx->writing_cell = 0;
+    ctx->keep_attr = 0;
+    ctx->pac_color = CCCOL_WHITE;
+    ctx->pac_font = CCFONT_REGULAR;
+    ctx->pac_row = -1;
+    ctx->dirty = 0;
+    ctx->cursor_attr = 0;
+    ctx->now = 0;
     ctx->disabled = 0;
     ctx->good_pairs = 0;
     reset_flash_times(ctx);
@@ -471,6 +491,8 @@ static void write_char(CCaptionSubContext *ctx, struct Screen *screen, char ch)
     char *bg = screen->bgs[ctx->cursor_row];
     char *charset = screen->charsets[ctx->cursor_row];
     uint8_t *attr = screen->attrs[ctx->cursor_row];
+    uint8_t run = 0;
+    int64_t t_flash = AV_NOPTS_VALUE;
 
     if (col < SCREEN_COLUMNS) {
         if (ch) {
@@ -479,14 +501,50 @@ static void write_char(CCaptionSubContext *ctx, struct Screen *screen, char ch)
                 if (!row[k])
                     row[k] = CC_GAP;
         }
+        /* CTA-608-E C.7: a displayable character takes the attributes of the character to its left
+         * if there is one, whatever came before (the cursor was moved by a PAC, or back by a
+         * backspace); with none to its left it takes the cursor's, and right after a PAC it starts
+         * the run of that PAC */
+        if (ch && !ctx->writing_cell && !ctx->keep_attr) {
+            if (col > 0 && row[col - 1] && row[col - 1] != CC_GAP) {
+                ctx->cursor_font  = font[col - 1];
+                ctx->cursor_color = color[col - 1];
+                ctx->bg_color     = bg[col - 1];
+                ctx->cursor_attr  = attr[col - 1] & ~CC_ATTR_MARK;
+            } else if (ctx->cursor_row == ctx->pac_row && col < ctx->pac_col) {
+                /* backspaced to the left of the PAC, where no attributes were assigned (C.14) */
+                ctx->cursor_font  = CCFONT_REGULAR;
+                ctx->cursor_color = CCCOL_WHITE;
+                ctx->bg_color     = CCCOL_BLACK;
+                ctx->cursor_attr  = 0;
+            } else if (ctx->inherit) {
+                run = CC_ATTR_RUN;
+            }
+        }
+        if (ch) {
+            ctx->inherit = 0;
+            ctx->keep_attr = 0;
+        }
+        if (ch && ch != CC_GAP && (ctx->cursor_attr & CC_ATTR_FLASH))
+            t_flash = flash_start(screen, ctx->cursor_row, col, ctx->now);
+        /* C.7: what a spacing attribute code or a PAC governed takes the attributes of what overwrites it */
+        if (ch && row[col] && (attr[col] & CC_ATTR_MARK)) {
+            int k;
+            for (k = col + 1; k < SCREEN_COLUMNS && row[k] && !(attr[k] & CC_ATTR_MARK); k++) {
+                font[k] = ctx->cursor_font;
+                color[k] = ctx->cursor_color;
+                bg[k] = ctx->bg_color;
+                attr[k] = ctx->cursor_attr;
+                screen->flash_t0[ctx->cursor_row][k] = row[k] != CC_GAP && (attr[k] & CC_ATTR_FLASH) ? t_flash : AV_NOPTS_VALUE;
+            }
+        }
         row[col] = ch;
         font[col] = ctx->cursor_font;
         color[col] = ctx->cursor_color;
         bg[col] = ctx->bg_color;
-        attr[col] = ctx->cursor_attr;
+        attr[col] = ctx->cursor_attr | run;
         charset[col] = ctx->cursor_charset;
-        screen->flash_t0[ctx->cursor_row][col] = ch && ch != CC_GAP && (ctx->cursor_attr & CC_ATTR_FLASH) ?
-                                                 flash_start(screen, ctx->cursor_row, col, ctx->now) : AV_NOPTS_VALUE;
+        screen->flash_t0[ctx->cursor_row][col] = t_flash;
         ctx->cursor_charset = CCSET_BASIC_AMERICAN;
         /* the cursor never moves past the last column: further characters overwrite it */
         if (ch) {
@@ -780,6 +838,9 @@ static void reset_attributes(CCaptionSubContext *ctx)
     ctx->cursor_font  = CCFONT_REGULAR;
     ctx->bg_color     = CCCOL_BLACK;
     ctx->cursor_attr  = 0;
+    ctx->pac_color    = CCCOL_WHITE;
+    ctx->pac_font     = CCFONT_REGULAR;
+    ctx->pac_row      = -1;
 }
 
 static void paint_on_change(CCaptionSubContext *ctx);
@@ -789,12 +850,19 @@ static void paint_on_change(CCaptionSubContext *ctx);
 static void write_attribute_cell(CCaptionSubContext *ctx, int backspace)
 {
     struct Screen *screen = get_writing_screen(ctx);
+    int col;
 
+    ctx->inherit = 0;
     paint_on_change(ctx);
     touch_row(screen, ctx->cursor_row);
     if (backspace && ctx->cursor_column > 0 && !ctx->margin_prev)
         ctx->cursor_column--;
+    col = ctx->cursor_column;
+    ctx->writing_cell = 1;
     write_char(ctx, screen, ' ');
+    ctx->writing_cell = 0;
+    if (col < SCREEN_COLUMNS)
+        screen->attrs[ctx->cursor_row][col] |= CC_ATTR_CELL;
     if (ctx->mode != CCMODE_POPON)
         ctx->screen_touched = 1;
 }
@@ -1032,6 +1100,10 @@ static void handle_pac(CCaptionSubContext *ctx, uint8_t hi, uint8_t lo)
     }
     ctx->cursor_color =  pac2_attribs[lo][0];
     ctx->cursor_font = pac2_attribs[lo][1];
+    ctx->pac_color = ctx->cursor_color;
+    ctx->pac_font = ctx->cursor_font;
+    ctx->inherit = 1;
+    ctx->keep_attr = 0;
     ctx->cursor_charset = CCSET_BASIC_AMERICAN;
     indent = pac2_attribs[lo][2];
     ctx->cursor_column = FFMIN(indent, SCREEN_COLUMNS - 1);
@@ -1049,6 +1121,8 @@ static void handle_pac(CCaptionSubContext *ctx, uint8_t hi, uint8_t lo)
             }
         }
     }
+    ctx->pac_row = ctx->cursor_row;
+    ctx->pac_col = ctx->cursor_column;
 }
 
 static int handle_edm(CCaptionSubContext *ctx)
@@ -1124,6 +1198,7 @@ static void handle_backspace(CCaptionSubContext *ctx)
         if (col + 1 < SCREEN_COLUMNS && screen->characters[row][col + 1]) {
             screen->characters[row][col] = CC_GAP;
             screen->flash_t0[row][col] = AV_NOPTS_VALUE;
+            screen->attrs[row][col] &= ~CC_ATTR_MARK;   /* an attribute code that is erased is gone */
         } else {
             clear_row(screen, row, col);
             while (col > 0 && screen->characters[row][col - 1] == CC_GAP)
@@ -1156,8 +1231,29 @@ static void handle_delete_end_of_row(CCaptionSubContext *ctx)
     struct Screen *screen = get_writing_screen(ctx);
 
     int col = ctx->cursor_column;
+    const int row = ctx->cursor_row;
 
     if (col < SCREEN_COLUMNS) {
+        /* the next character takes the attributes of the first one deleted (C.14) if there is a
+         * character to the left of it, else those of the last PAC; of a row in use, the cells of an
+         * erased one hold stale data */
+        const int left = CHECK_FLAG(screen->row_used, row) && col > 0 &&
+                         screen->characters[row][col - 1] && screen->characters[row][col - 1] != CC_GAP;
+
+        if (left && screen->characters[row][col] && screen->characters[row][col] != CC_GAP) {
+            ctx->cursor_font  = screen->fonts[row][col];
+            ctx->cursor_color = screen->colors[row][col];
+            ctx->bg_color     = screen->bgs[row][col];
+            ctx->cursor_attr  = screen->attrs[row][col] & ~CC_ATTR_MARK;
+            ctx->inherit      = 0;
+            ctx->keep_attr    = 1;
+        } else if (!left) {
+            /* no character to the left: the last PAC sets the attributes */
+            ctx->cursor_color = ctx->pac_color;
+            ctx->cursor_font  = ctx->pac_font;
+            ctx->bg_color     = CCCOL_BLACK;
+            ctx->cursor_attr  = 0;
+        }
         clear_row(screen, ctx->cursor_row, col);
         while (col > 0 && screen->characters[ctx->cursor_row][col - 1] == CC_GAP)
             clear_row(screen, ctx->cursor_row, --col);     /* no transparent tail */
@@ -1273,6 +1369,8 @@ static int process_cc608(CCaptionSubContext *ctx, uint8_t hi, uint8_t lo)
     } else if ((hi == 0x10 && lo >= 0x20 && lo <= 0x2f)) {
         handle_bgattr(ctx, hi, lo);
     } else if (hi == 0x14 || hi == 0x15) {
+        ctx->inherit = 0;       /* a command ends the run of the last PAC */
+        ctx->keep_attr = 0;
         switch (lo) {
         case 0x20:
             /* resume caption loading */

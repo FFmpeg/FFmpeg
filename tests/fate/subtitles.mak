@@ -300,6 +300,42 @@ fate-sub-scc-flash-phase: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-flash
 FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-eof-duration
 fate-sub-scc-eof-duration: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-eof-duration.scc
 
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-attributes-run-overwrite
+fate-sub-scc-attributes-run-overwrite: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-attributes-run-overwrite.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-attributes-der-pac
+fate-sub-scc-attributes-der-pac: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-attributes-der-pac.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-attributes-der-erased
+fate-sub-scc-attributes-der-erased: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-attributes-der-erased.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-der-stale-left-used
+fate-sub-scc-der-stale-left-used: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-der-stale-left-used.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-inherit
+fate-sub-scc-inherit: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-inherit.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-attributes-bs
+fate-sub-scc-attributes-bs: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-attributes-bs.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-attributes-bs-pac
+fate-sub-scc-attributes-bs-pac: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-attributes-bs-pac.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-attributes-der-midrow
+fate-sub-scc-attributes-der-midrow: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-attributes-der-midrow.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-attributes-stale-inherit
+fate-sub-scc-attributes-stale-inherit: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-attributes-stale-inherit.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-der-stale
+fate-sub-scc-der-stale: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-der-stale.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-attributes-overwrite
+fate-sub-scc-attributes-overwrite: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-attributes-overwrite.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-attributes-der
+fate-sub-scc-attributes-der: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-attributes-der.scc
+
 
 FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-erase-noop
 fate-sub-scc-erase-noop: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-erase-noop.scc
@@ -372,6 +408,12 @@ fate-sub-scc-untimed-load-flash: CMD = fmtstdout ass -bsf:s "setts=pts=if(eq(N\,
 
 FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-rollup-resume-alpha
 fate-sub-scc-rollup-resume-alpha: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-rollup-resume-alpha.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-bs-midrow-write
+fate-sub-scc-bs-midrow-write: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-bs-midrow-write.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-bs-runstart-write
+fate-sub-scc-bs-runstart-write: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-bs-runstart-write.scc
 
 FATE_SUBTITLES-$(call DEMMUX, SCC, SCC) += fate-sub-scc-remux
 fate-sub-scc-remux: CMD = fmtstdout scc -i $(TARGET_SAMPLES)/sub/witch.scc -ss 4:00 -map 0 -c copy
