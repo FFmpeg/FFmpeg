@@ -45,8 +45,8 @@ static void checkasm_check_vertical_compose97i(const SnowDWTContext *const snowd
                           ///< for tail handling
     };
 
-    declare_func_emms(AV_CPU_FLAG_MMXEXT, void, IDWTELEM *b0, IDWTELEM *b1, IDWTELEM *b2,
-                            IDWTELEM *b3, IDWTELEM *b4, IDWTELEM *b5, int width);
+    declare_func(void, IDWTELEM *b0, IDWTELEM *b1, IDWTELEM *b2,
+                       IDWTELEM *b3, IDWTELEM *b4, IDWTELEM *b5, int width);
 
     if (!check_func(snowdsp->vertical_compose97i, "vertical_compose97i"))
         return;
