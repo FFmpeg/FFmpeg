@@ -1217,6 +1217,8 @@ static int nut_read_packet(AVFormatContext *s, AVPacket *pkt)
         case STREAM_STARTCODE:
         case INDEX_STARTCODE:
             skip = get_packetheader(nut, bc, 0, tmp);
+            if (skip < 0)
+                goto resync;
             avio_skip(bc, skip);
             break;
         case INFO_STARTCODE:
