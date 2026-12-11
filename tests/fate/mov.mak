@@ -376,6 +376,14 @@ $(eval $(call FATE_MOV_CENC_TEST,hevc,HEVC,hevc,HEVC,hevc-conformance/ipcm_A_NEC
 $(eval $(call FATE_MOV_CENC_TEST,hevc_iso,HEVC,mov,MOV,hevc/extradata-reload-multi-stsd.mov,cbcs,cenc-aes-cbc,HEVC_DECODER))
 $(eval $(call FATE_MOV_CENC_TEST,vp9,VP9,matroska,MATROSKA,vp9-test-vectors/vp90-2-segmentation-sf-akiyo.webm,cbcs,cenc-aes-cbc,VP9_DECODER))
 
+# Append the fixture's four-byte start code without a NAL after it. Converting
+# to length prefixes must give the same output as the unmodified input.
+FATE_MOV_FFMPEG_SAMPLES-$(call ALLYES, MP4_MUXER HEVC_DEMUXER HEVC_PARSER EXTRACT_EXTRADATA_BSF FILE_PROTOCOL CONCAT_PROTOCOL SUBFILE_PROTOCOL) += fate-mov-hevc-cbcs-final-start-code
+fate-mov-hevc-cbcs-final-start-code: INPUT = $(TARGET_SAMPLES)/hevc-conformance/ipcm_A_NEC_3.bit
+fate-mov-hevc-cbcs-final-start-code: CMD = md5 -fflags +bitexact -f hevc -i "concat:$(INPUT)|subfile,,end,4,,:$(INPUT)" \
+    -c:v copy -fflags +bitexact -encryption_scheme cenc-aes-cbc -encryption_key 00112233445566778899aabbccddeeff \
+    -encryption_kid 00112233445566778899aabbccddeeff -f mp4
+
 # Check the ciphertext as well as decryption for a slice header with an
 # emulation-prevention byte.
 FATE_MOV_FFMPEG_SAMPLES-$(call REMUX, MP4 H264, MOV_DEMUXER H264_PARSER EXTRACT_EXTRADATA_BSF) += fate-mov-h264-cbcs-escaped-header
