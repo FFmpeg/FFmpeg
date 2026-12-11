@@ -472,6 +472,9 @@ fate-sub-scc-untimed-eof: CMD = fmtstdout srt -bsf:s "setts=pts=if(lt(N\,2)\,NOP
 FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER SRT_ENCODER SRT_MUXER) += fate-sub-scc-rollup-gap-erase
 fate-sub-scc-rollup-gap-erase: CMD = fmtstdout srt -i $(SRC_PATH)/tests/sub-scc-rollup-gap-erase.scc
 
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER SRT_ENCODER SRT_MUXER SETTS_BSF) += fate-sub-scc-long-event
+fate-sub-scc-long-event: CMD = fmtstdout srt -bsf:s "setts=pts=if(eq(N\,1)\,PTS+5000000000\,PTS):dts=if(eq(N\,1)\,DTS+5000000000\,DTS)" -i $(SRC_PATH)/tests/sub-scc-long-event.scc
+
 FATE_SUBTITLES-$(call DEMMUX, SCC, SCC) += fate-sub-scc-remux
 fate-sub-scc-remux: CMD = fmtstdout scc -i $(TARGET_SAMPLES)/sub/witch.scc -ss 4:00 -map 0 -c copy
 

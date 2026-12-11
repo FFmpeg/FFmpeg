@@ -1667,11 +1667,11 @@ static int decode(AVCodecContext *avctx, AVSubtitle *sub,
                 continue;
             /* the states that last an instant (text typed after a carriage return) say nothing
              * about how long a caption stays */
-            if (end_time - start_time >= CC_MIN_DURATION_US)
-                ctx->last_dur = end_time - start_time;
+            if (av_sat_sub64(end_time, start_time) >= CC_MIN_DURATION_US)
+                ctx->last_dur = av_sat_sub64(end_time, start_time);
             sub->pts = start_time;
-            sub->end_display_time = av_rescale_q(end_time - start_time,
-                                                 AV_TIME_BASE_Q, ms_tb);
+            sub->end_display_time = FFMIN(av_rescale_q(av_sat_sub64(end_time, start_time),
+                                                       AV_TIME_BASE_Q, ms_tb), UINT32_MAX);
             ret = add_rows(ctx, sub, ctx->buffer.str, &nb_rect_allocated);
             if (ret < 0)
                 return ret;
@@ -1690,10 +1690,10 @@ static int decode(AVCodecContext *avctx, AVSubtitle *sub,
                 return ret;
             sub->pts = ctx->buffer_time[1];
             if (ctx->last_dur)
-                sub->end_display_time = av_rescale_q(ctx->last_dur, AV_TIME_BASE_Q, ms_tb);
+                sub->end_display_time = FFMIN(av_rescale_q(ctx->last_dur, AV_TIME_BASE_Q, ms_tb), UINT32_MAX);
             else if (ctx->buffer_time[0] != AV_NOPTS_VALUE && ctx->buffer_time[1] > ctx->buffer_time[0])
-                sub->end_display_time = av_rescale_q(av_sat_sub64(ctx->buffer_time[1], ctx->buffer_time[0]),
-                                                     AV_TIME_BASE_Q, ms_tb);
+                sub->end_display_time = FFMIN(av_rescale_q(av_sat_sub64(ctx->buffer_time[1], ctx->buffer_time[0]),
+                                                           AV_TIME_BASE_Q, ms_tb), UINT32_MAX);
             else    /* no later time: 20 ms per character shown, whatever the markup around them */
                 sub->end_display_time = ctx->visible_chars * 20;
             /* once only, however often the decoder is drained */
@@ -1718,8 +1718,8 @@ static int decode(AVCodecContext *avctx, AVSubtitle *sub,
         if (in_time != AV_NOPTS_VALUE &&
             (ctx->show_now ||
              (!ctx->disabled && ctx->screen_touched &&
-              (drain || in_time >= ctx->last_real_time +
-                                   av_rescale_q(ctx->real_time_latency_msec, ms_tb, AV_TIME_BASE_Q))))) {
+              (drain || in_time >= av_sat_add64(ctx->last_real_time,
+                                                av_rescale_q(ctx->real_time_latency_msec, ms_tb, AV_TIME_BASE_Q)))))) {
             const char *shown = "";
 
             ctx->show_now = 0;
