@@ -128,7 +128,7 @@ static int dnxhd_10bit_dct_quantize_444(MPVEncContext *ctx, int16_t *block,
 
     ctx->fdsp.fdct(block);
 
-    block[0] = (block[0] + 2) >> 2;
+    block[0] = av_clip_uintp2((block[0] + 2) >> 2, 13);
     start_i = 1;
     last_non_zero = 0;
     qmat = n < 4 ? ctx->q_intra_matrix[qscale] : ctx->q_chroma_intra_matrix[qscale];
@@ -154,10 +154,10 @@ static int dnxhd_10bit_dct_quantize_444(MPVEncContext *ctx, int16_t *block,
 
         if (((unsigned)(level + threshold1)) > threshold2) {
             if (level > 0) {
-                level = (bias + level) >> 16;
+                level = FFMIN((bias + level) >> 16, 4095);
                 block[j] = level;
             } else{
-                level = (bias - level) >> 16;
+                level = FFMIN((bias - level) >> 16, 4096);
                 block[j] = -level;
             }
             max |= level;
@@ -186,7 +186,7 @@ static int dnxhd_10bit_dct_quantize(MPVEncContext *ctx, int16_t *block,
     ctx->fdsp.fdct(block);
 
     // Divide by 4 with rounding, to compensate scaling of DCT coefficients
-    block[0] = (block[0] + 2) >> 2;
+    block[0] = av_clip_uintp2((block[0] + 2) >> 2, 13);
 
     for (i = 1; i < 64; ++i) {
         int j = scantable[i];
