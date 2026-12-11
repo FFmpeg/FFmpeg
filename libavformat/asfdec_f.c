@@ -1508,6 +1508,7 @@ static int64_t asf_read_pts(AVFormatContext *s, int stream_index,
     int64_t pos = *ppos;
     int i;
     int64_t start_pos[FF_ARRAY_ELEMS(asf->streams)];
+    int64_t object_pos[FF_ARRAY_ELEMS(asf->streams)];
 
     for (i = 0; i < FF_ARRAY_ELEMS(start_pos); i++)
         start_pos[i] = pos;
@@ -1517,6 +1518,8 @@ static int64_t asf_read_pts(AVFormatContext *s, int stream_index,
               s->packet_size * s->packet_size +
               si->data_offset;
     *ppos = pos;
+    for (i = 0; i < FF_ARRAY_ELEMS(object_pos); i++)
+        object_pos[i] = pos;
     if (avio_seek(s->pb, pos, SEEK_SET) < 0)
         return AV_NOPTS_VALUE;
 
@@ -1530,10 +1533,13 @@ static int64_t asf_read_pts(AVFormatContext *s, int stream_index,
 
         pts = pkt->dts;
 
+        if (pkt->pos >= 0)
+            object_pos[s->streams[pkt->stream_index]->id] = pkt->pos;
+
         if (pkt->flags & AV_PKT_FLAG_KEY) {
             AVStream *st = s->streams[pkt->stream_index];
 
-            pos = pkt->pos;
+            pos = object_pos[st->id];
             av_add_index_entry(st, pos, pts, pkt->size,
                                pos - start_pos[st->id] + 1, AVINDEX_KEYFRAME);
             start_pos[st->id] = pos + 1;
