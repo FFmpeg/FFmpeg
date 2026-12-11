@@ -107,6 +107,7 @@ typedef struct Plane {
 
 typedef struct SliceArgs {
     const struct VC2EncContext *ctx;
+    const Plane *plane;
     union {
         int cache[DIRAC_MAX_QUANT_INDEX];
         uint8_t *buf;
@@ -131,11 +132,11 @@ typedef struct TransformArgs {
 typedef struct VC2EncContext {
     AVClass *av_class;
     PutBitContext pb;
-    Plane plane[3];
+    Plane plane[2][3];
     AVCodecContext *avctx;
     DiracVersionInfo ver;
 
-    SliceArgs *slice_args;
+    SliceArgs *slice_args[2];
     TransformArgs transform_args[3];
 
     /* For conversion from unsigned pixel values to signed */
@@ -585,7 +586,7 @@ static int count_hq_slice(SliceArgs *slice, int quant_idx)
         bits += 8;
         for (level = 0; level < s->wavelet_depth; level++) {
             for (orientation = !!level; orientation < 4; orientation++) {
-                const SubBand *b = &s->plane[p].band[level][orientation];
+                const SubBand *b = &slice->plane[p].band[level][orientation];
 
                 const int q_idx = quants[level][orientation];
                 const uint64_t q_m = ((uint64_t)s->qmagic_lut[q_idx][0]) << 2;
@@ -652,13 +653,14 @@ static int rate_control(AVCodecContext *avctx, void *arg)
     return 0;
 }
 
-static int calc_slice_sizes(VC2EncContext *s)
+static int calc_slice_sizes(VC2EncContext *s, int field)
 {
     int i, j, slice_x, slice_y, bytes_left = 0;
     int bytes_top[SLICE_REDIST_TOTAL] = {0};
     int64_t total_bytes_needed = 0;
     int slice_redist_range = FFMIN(SLICE_REDIST_TOTAL, s->num_x*s->num_y);
-    SliceArgs *enc_args = s->slice_args;
+    SliceArgs *enc_args = s->slice_args[field];
+    const SliceArgs *last_field_args = s->slice_args[field ^ s->interlaced];
     SliceArgs *top_loc[SLICE_REDIST_TOTAL] = {NULL};
 
     init_quant_matrix(s);
@@ -667,6 +669,8 @@ static int calc_slice_sizes(VC2EncContext *s)
         for (slice_x = 0; slice_x < s->num_x; slice_x++) {
             SliceArgs *args = &enc_args[s->num_x*slice_y + slice_x];
             args->ctx = s;
+            args->plane = s->plane[field];
+            args->quant_idx = last_field_args[s->num_x*slice_y + slice_x].quant_idx;
             args->x   = slice_x;
             args->y   = slice_y;
             args->bits_ceil  = s->slice_max_bytes << 3;
@@ -762,7 +766,7 @@ static int encode_hq_slice(AVCodecContext *avctx, void *arg)
         for (level = 0; level < s->wavelet_depth; level++) {
             for (orientation = !!level; orientation < 4; orientation++) {
                 encode_subband(s, pb, slice_x, slice_y,
-                               &s->plane[p].band[level][orientation],
+                               &slice_dat->plane[p].band[level][orientation],
                                quants[level][orientation]);
             }
         }
@@ -786,11 +790,11 @@ static int encode_hq_slice(AVCodecContext *avctx, void *arg)
 }
 
 /* VC-2 13.5.1 - low_delay_transform_data() */
-static int encode_slices(VC2EncContext *s)
+static int encode_slices(VC2EncContext *s, int field)
 {
     uint8_t *buf;
     int slice_x, slice_y, skip = 0;
-    SliceArgs *enc_args = s->slice_args;
+    SliceArgs *enc_args = s->slice_args[field];
 
     flush_put_bits(&s->pb);
     buf = put_bits_ptr(&s->pb);
@@ -905,17 +909,13 @@ static int dwt_plane(AVCodecContext *avctx, void *arg)
     return 0;
 }
 
-static int encode_frame(VC2EncContext *s, AVPacket *avpkt, const AVFrame *frame,
-                        const char *aux_data, const int header_size, int field)
+static int transform_field(VC2EncContext *s, const AVFrame *frame, int field)
 {
-    int i, ret;
-    int64_t max_frame_bytes;
-
      /* Threaded DWT transform */
-    for (i = 0; i < 3; i++) {
+    for (int i = 0; i < 3; i++) {
         s->transform_args[i].ctx   = s;
-        s->transform_args[i].field = field;
-        s->transform_args[i].plane = &s->plane[i];
+        s->transform_args[i].field = s->interlaced + field;
+        s->transform_args[i].plane = &s->plane[field][i];
         s->transform_args[i].idata = frame->data[i];
         s->transform_args[i].istride = frame->linesize[i];
     }
@@ -923,16 +923,11 @@ static int encode_frame(VC2EncContext *s, AVPacket *avpkt, const AVFrame *frame,
                       sizeof(TransformArgs));
 
     /* Calculate per-slice quantizers and sizes */
-    max_frame_bytes = header_size + calc_slice_sizes(s);
+    return calc_slice_sizes(s, field);
+}
 
-    if (field < 2) {
-        ret = ff_get_encode_buffer(s->avctx, avpkt,
-                                   max_frame_bytes << s->interlaced, 0);
-        if (ret < 0)
-            return ret;
-        init_put_bits(&s->pb, avpkt->data, avpkt->size);
-    }
-
+static void encode_field(VC2EncContext *s, const char *aux_data, int field)
+{
     /* Sequence header */
     encode_parse_info(s, DIRAC_PCODE_SEQ_HEADER);
     encode_seq_header(s);
@@ -948,12 +943,10 @@ static int encode_frame(VC2EncContext *s, AVPacket *avpkt, const AVFrame *frame,
     encode_picture_start(s);
 
     /* Encode slices */
-    encode_slices(s);
+    encode_slices(s, field);
 
     /* End sequence */
     encode_parse_info(s, DIRAC_PCODE_END_SEQ);
-
-    return 0;
 }
 
 static av_cold int vc2_encode_frame(AVCodecContext *avctx, AVPacket *avpkt,
@@ -967,6 +960,7 @@ static av_cold int vc2_encode_frame(AVCodecContext *avctx, AVPacket *avpkt,
     const int aux_data_size = bitexact ? sizeof("Lavc") : sizeof(LIBAVCODEC_IDENT);
     const int header_size = 100 + aux_data_size;
     int64_t r_bitrate = avctx->bit_rate >> (s->interlaced);
+    int64_t max_frame_bytes = 0;
 
     s->avctx = avctx;
     s->size_scaler = 2;
@@ -994,14 +988,16 @@ static av_cold int vc2_encode_frame(AVCodecContext *avctx, AVPacket *avpkt,
     if (s->slice_min_bytes < 0 || s->slice_max_bytes > INT_MAX >> 3)
         return AVERROR(EINVAL);
 
-    ret = encode_frame(s, avpkt, frame, aux_data, header_size, s->interlaced);
-    if (ret)
+    for (int field = 0; field <= s->interlaced; field++)
+        max_frame_bytes += header_size + transform_field(s, frame, field);
+
+    ret = ff_get_encode_buffer(avctx, avpkt, max_frame_bytes, 0);
+    if (ret < 0)
         return ret;
-    if (s->interlaced) {
-        ret = encode_frame(s, avpkt, frame, aux_data, header_size, 2);
-        if (ret)
-            return ret;
-    }
+    init_put_bits(&s->pb, avpkt->data, avpkt->size);
+
+    for (int field = 0; field <= s->interlaced; field++)
+        encode_field(s, aux_data, field);
 
     flush_put_bits(&s->pb);
     av_shrink_packet(avpkt, put_bytes_output(&s->pb));
@@ -1020,10 +1016,12 @@ static av_cold int vc2_encode_end(AVCodecContext *avctx)
 
     for (i = 0; i < 3; i++) {
         ff_vc2enc_free_transforms(&s->transform_args[i].t);
-        av_freep(&s->plane[i].coef_buf);
+        av_freep(&s->plane[0][i].coef_buf);
+        av_freep(&s->plane[1][i].coef_buf);
     }
 
-    av_freep(&s->slice_args);
+    av_freep(&s->slice_args[0]);
+    av_freep(&s->slice_args[1]);
 
     return 0;
 }
@@ -1142,11 +1140,11 @@ static av_cold int vc2_encode_init(AVCodecContext *avctx)
     }
 
     /* Planes initialization */
-    for (i = 0; i < 3; i++) {
+    for (i = 0; i < 3 << s->interlaced; i++) {
         int w, h;
-        p = &s->plane[i];
-        p->width      = avctx->width  >> (i ? s->chroma_x_shift : 0);
-        p->height     = avctx->height >> (i ? s->chroma_y_shift : 0);
+        p = &s->plane[i / 3][i % 3];
+        p->width      = avctx->width  >> (i % 3 ? s->chroma_x_shift : 0);
+        p->height     = avctx->height >> (i % 3 ? s->chroma_y_shift : 0);
         if (s->interlaced)
             p->height >>= 1;
         p->dwt_width  = w = FFALIGN(p->width,  (1 << s->wavelet_depth));
@@ -1169,20 +1167,22 @@ static av_cold int vc2_encode_init(AVCodecContext *avctx)
         }
 
         /* DWT init */
-        if (ff_vc2enc_init_transforms(&s->transform_args[i].t,
-                                      s->plane[i].coef_stride,
-                                      s->plane[i].dwt_height,
+        if (i < 3 &&
+            ff_vc2enc_init_transforms(&s->transform_args[i].t,
+                                      p->coef_stride, p->dwt_height,
                                       s->slice_width, s->slice_height))
             return AVERROR(ENOMEM);
     }
 
     /* Slices */
-    s->num_x = s->plane[0].dwt_width/s->slice_width;
-    s->num_y = s->plane[0].dwt_height/s->slice_height;
+    s->num_x = s->plane[0][0].dwt_width/s->slice_width;
+    s->num_y = s->plane[0][0].dwt_height/s->slice_height;
 
-    s->slice_args = av_calloc(s->num_x*s->num_y, sizeof(SliceArgs));
-    if (!s->slice_args)
-        return AVERROR(ENOMEM);
+    for (i = 0; i <= s->interlaced; i++) {
+        s->slice_args[i] = av_calloc(s->num_x*s->num_y, sizeof(SliceArgs));
+        if (!s->slice_args[i])
+            return AVERROR(ENOMEM);
+    }
 
     for (i = 0; i < 116; i++) {
         const uint64_t qf = ff_dirac_qscale_tab[i];
