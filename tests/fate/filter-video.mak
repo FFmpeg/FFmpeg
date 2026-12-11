@@ -936,6 +936,22 @@ fate-filter-vignette-backward-%: CMD = framecrc -lavfi testsrc2=s=64x64:r=1:d=1,
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT FPS NEGATE FIELDMATCH) += fate-filter-fieldmatch-ppsrc-fps
 fate-filter-fieldmatch-ppsrc-fps: CMD = framecrc -lavfi "testsrc2=s=160x120:r=10:d=0.3,format=yuv420p,fps=30[a];testsrc2=s=160x120:r=30:d=0.3,format=yuv420p,negate[b];[a][b]fieldmatch=ppsrc=1"
 
+FATE_FIELDMATCH_PPSRC = fate-filter-fieldmatch-ppsrc-eof fate-filter-fieldmatch-ppsrc-short fate-filter-fieldmatch-ppsrc-single
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT NEGATE FIELDMATCH) += $(FATE_FIELDMATCH_PPSRC)
+$(FATE_FIELDMATCH_PPSRC): CMD = framecrc -lavfi "testsrc2=s=160x120:r=30:d=$(MAIN_DUR),format=yuv420p[a];testsrc2=s=160x120:r=30:d=$(CLEAN_DUR),format=yuv420p,negate[b];[a][b]fieldmatch=ppsrc=1"
+fate-filter-fieldmatch-ppsrc-eof:    MAIN_DUR = 0.3
+fate-filter-fieldmatch-ppsrc-eof:    CLEAN_DUR = 0.3
+fate-filter-fieldmatch-ppsrc-eof:    REF = $(SRC_PATH)/tests/ref/fate/filter-fieldmatch-ppsrc-fps
+fate-filter-fieldmatch-ppsrc-short:  MAIN_DUR = 0.2
+fate-filter-fieldmatch-ppsrc-short:  CLEAN_DUR = 0.3
+fate-filter-fieldmatch-ppsrc-single: MAIN_DUR = 0.03
+fate-filter-fieldmatch-ppsrc-single: CLEAN_DUR = 0.1
+
+# thumbnail sends its only frame together with EOF
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT THUMBNAIL NEGATE FIELDMATCH) += fate-filter-fieldmatch-ppsrc-thumbnail
+fate-filter-fieldmatch-ppsrc-thumbnail: CMD = framecrc -lavfi "testsrc2=s=160x120:r=30:d=0.03,format=yuv420p,thumbnail=9[a];testsrc2=s=160x120:r=30:d=0.03,format=yuv420p,negate[b];[a][b]fieldmatch=ppsrc=1"
+fate-filter-fieldmatch-ppsrc-thumbnail: REF = $(SRC_PATH)/tests/ref/fate/filter-fieldmatch-ppsrc-single
+
 # a full-scale negative sample every other 48 samples, for heights where the
 # row of the previous sample does not fit into 16 bits (p2p) and where the
 # centered line of a -32768 sample is one row longer than the height (cline)

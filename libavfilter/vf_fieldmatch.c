@@ -85,6 +85,8 @@ typedef struct FieldMatchContext {
     int hsub[2], vsub[2];           ///< chroma subsampling values
     int bpc;                        ///< bytes per component
     uint32_t eof;                   ///< bitmask for end of stream
+    int flushed[2];                 ///< window flushed after end of stream
+    int64_t eof_pts[2];             ///< pts of the end of each input stream
     int64_t lastscdiff;
     int64_t lastn;
 
@@ -860,55 +862,96 @@ fail:
     return ret;
 }
 
+// index of an ended input with no frame left to pair, or -1
+static int finished_input(const FieldMatchContext *fm)
+{
+    for (int i = 0; i <= fm->ppsrc; i++)
+        if (fm->flushed[i] && !fm->got_frame[i])
+            return i;
+    return -1;
+}
+
 static int activate(AVFilterContext *ctx)
 {
     FieldMatchContext *fm = ctx->priv;
-    AVFrame *frame = NULL;
-    int ret = 0, status;
+    AVFilterLink *outlink = ctx->outputs[0];
+    int i, ret, status, progress = 0;
     int64_t pts;
 
-    FF_FILTER_FORWARD_STATUS_BACK_ALL(ctx->outputs[0], ctx);
+    FF_FILTER_FORWARD_STATUS_BACK_ALL(outlink, ctx);
 
-    if ((fm->got_frame[INPUT_MAIN] == 0) &&
-        (ret = ff_inlink_consume_frame(ctx->inputs[INPUT_MAIN], &frame)) > 0) {
-        ret = filter_frame(ctx->inputs[INPUT_MAIN], frame);
+    // do not take frames the finished input cannot pair
+    if ((i = finished_input(fm)) >= 0)
+        goto eof;
+
+    for (i = 0; i <= fm->ppsrc; i++) {
+        AVFilterLink *inlink = ctx->inputs[i];
+        AVFrame *frame = NULL;
+
+        if (!fm->got_frame[i] && !(fm->eof & (1 << i))) {
+            ret = ff_inlink_consume_frame(inlink, &frame);
+            if (ret < 0)
+                return ret;
+            if (ret > 0) {
+                ret = filter_frame(inlink, frame);
+                if (ret < 0)
+                    return ret;
+                progress = 1;
+            }
+        }
+    }
+
+    // the frame just taken may have completed the last pair
+    if ((i = finished_input(fm)) >= 0)
+        goto eof;
+
+    for (i = 0; i <= fm->ppsrc; i++) {
+        AVFilterLink *inlink = ctx->inputs[i];
+
+        if (!(fm->eof & (1 << i)) &&
+            ff_inlink_acknowledge_status(inlink, &status, &pts)) {
+            if (status != AVERROR_EOF) {
+                // a flush earlier in this loop may have completed the last pair
+                int finished = finished_input(fm);
+
+                if (finished >= 0) {
+                    i = finished;
+                    goto eof;
+                }
+                ff_outlink_set_status(outlink, status, pts);
+                return 0;
+            }
+            fm->eof |= 1 << i;
+            fm->eof_pts[i] = pts;
+            progress = 1;
+        }
+        if (!(fm->eof & (1 << i)) || fm->got_frame[i])
+            continue;
+        if (fm->flushed[i])
+            goto eof;
+        ret = filter_frame(inlink, NULL);
         if (ret < 0)
             return ret;
+        fm->flushed[i] = 1;
+        progress = 1;
     }
-    if (ret < 0)
-        return ret;
-    if (fm->ppsrc &&
-        (fm->got_frame[INPUT_CLEANSRC] == 0) &&
-        (ret = ff_inlink_consume_frame(ctx->inputs[INPUT_CLEANSRC], &frame)) > 0) {
-        ret = filter_frame(ctx->inputs[INPUT_CLEANSRC], frame);
-        if (ret < 0)
-            return ret;
-    }
-    if (ret < 0) {
-        return ret;
-    } else if (ff_inlink_acknowledge_status(ctx->inputs[INPUT_MAIN], &status, &pts)) {
-        if (status == AVERROR_EOF && !fm->got_frame[INPUT_MAIN]) { // flushing
-            fm->eof |= 1 << INPUT_MAIN;
-            ret = filter_frame(ctx->inputs[INPUT_MAIN], NULL);
-        }
-        ff_outlink_set_status(ctx->outputs[0], status, pts);
-        return ret;
-    } else if (fm->ppsrc && ff_inlink_acknowledge_status(ctx->inputs[INPUT_CLEANSRC], &status, &pts)) {
-        if (status == AVERROR_EOF && !fm->got_frame[INPUT_CLEANSRC]) { // flushing
-            fm->eof |= 1 << INPUT_CLEANSRC;
-            ret = filter_frame(ctx->inputs[INPUT_CLEANSRC], NULL);
-        }
-        ff_outlink_set_status(ctx->outputs[0], status, pts);
-        return ret;
-    } else {
-        if (ff_outlink_frame_wanted(ctx->outputs[0])) {
-            if (fm->got_frame[INPUT_MAIN] == 0)
-                ff_inlink_request_frame(ctx->inputs[INPUT_MAIN]);
-            if (fm->ppsrc && (fm->got_frame[INPUT_CLEANSRC] == 0))
-                ff_inlink_request_frame(ctx->inputs[INPUT_CLEANSRC]);
-        }
+    // let the next filter run first, the rest is done in the next call
+    if (progress) {
+        ff_filter_set_ready(ctx, 100);
         return 0;
     }
+
+    if (ff_outlink_frame_wanted(outlink)) {
+        for (i = 0; i <= fm->ppsrc; i++) {
+            if (!fm->got_frame[i] && !(fm->eof & (1 << i)))
+                ff_inlink_request_frame(ctx->inputs[i]);
+        }
+    }
+    return 0;
+
+eof:
+    ff_outlink_set_status(outlink, AVERROR_EOF, fm->eof_pts[i]);
+    return 0;
 }
 
 static int query_formats(const AVFilterContext *ctx,
