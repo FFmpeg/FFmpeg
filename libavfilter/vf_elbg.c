@@ -156,6 +156,8 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *frame)
     const uint8_t g_idx  = elbg->rgba_map[G];
     const uint8_t b_idx  = elbg->rgba_map[B];
     const uint8_t a_idx  = elbg->rgba_map[A];
+    const int has_alpha  = elbg->pix_desc->nb_components == 4;
+    const int use_alpha  = elbg->use_alpha && has_alpha;
 
     /* build the codeword */
     p0 = frame->data[0];
@@ -166,7 +168,7 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *frame)
             elbg->codeword[k++] = p[b_idx];
             elbg->codeword[k++] = p[g_idx];
             elbg->codeword[k++] = p[r_idx];
-            elbg->codeword[k++] = elbg->use_alpha ? p[a_idx] : 0xff;
+            elbg->codeword[k++] = use_alpha ? p[a_idx] : 0xff;
             p += elbg->pix_desc->nb_components;
         }
         p0 += frame->linesize[0];
@@ -197,7 +199,7 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *frame)
         p0 = (uint8_t *)out->data[0];
 
         for (i = 0; i < elbg->codebook_length; i++) {
-            const unsigned al =  elbg->use_alpha ? elbg->codebook[i*4+3] : 0xff;
+            const unsigned al =  use_alpha ? elbg->codebook[i*4+3] : 0xff;
             pal[i] =  al                    << 24  |
                      (elbg->codebook[i*4+2] << 16) |
                      (elbg->codebook[i*4+1] <<  8) |
@@ -227,7 +229,8 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *frame)
             p[b_idx] = elbg->codebook[cb_idx];
             p[g_idx] = elbg->codebook[cb_idx+1];
             p[r_idx] = elbg->codebook[cb_idx+2];
-            p[a_idx] = elbg->use_alpha ? elbg->codebook[cb_idx+3] : 0xFFu;
+            if (has_alpha)
+                p[a_idx] = use_alpha ? elbg->codebook[cb_idx+3] : 0xFFu;
             p += elbg->pix_desc->nb_components;
         }
         p0 += frame->linesize[0];
