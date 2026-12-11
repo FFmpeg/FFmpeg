@@ -1198,7 +1198,7 @@ static int mpegts_init(AVFormatContext *s)
     }
 
     // round up to a whole number of TS packets
-    ts->pes_payload_size = (ts->pes_payload_size + 14 + 183) / 184 * 184 - 14;
+    ts->pes_payload_size = FFMIN((ts->pes_payload_size + 14LL + 183) / 184 * 184 - 14, INT_MAX);
 
     ts->sdt.remaining    = SECTION_LENGTH - 3;
 
