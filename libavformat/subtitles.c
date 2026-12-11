@@ -193,7 +193,7 @@ static void drop_dups(void *log_ctx, FFDemuxSubtitlesQueue *q)
         if (q->subs[i]->pts        == last->pts &&
             q->subs[i]->duration   == last->duration &&
             q->subs[i]->stream_index == last->stream_index &&
-            !strcmp(q->subs[i]->data, last->data)) {
+            (q->subs[i]->data == last->data || !strcmp(q->subs[i]->data, last->data))) {
 
             av_packet_free(&q->subs[i]);
             drop++;
