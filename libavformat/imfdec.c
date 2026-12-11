@@ -457,8 +457,7 @@ static int open_track_resource_context(AVFormatContext *s,
 
 cleanup:
     av_dict_free(&opts);
-    avformat_free_context(track_resource->ctx);
-    track_resource->ctx = NULL;
+    avformat_close_input(&track_resource->ctx);
     return ret;
 }
 
