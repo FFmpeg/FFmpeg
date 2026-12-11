@@ -583,7 +583,7 @@ static int gxf_seek(AVFormatContext *s, int stream_index, int64_t timestamp, int
     if (res < 0)
         return res;
     found = gxf_resync_media(s, maxlen, -1, timestamp);
-    if (FFABS(found - timestamp) > 4)
+    if (found == AV_NOPTS_VALUE || FFABS(found - timestamp) > 4)
         return -1;
     return 0;
 }
