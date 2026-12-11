@@ -528,6 +528,7 @@ static int ds2_open_dss(AVFormatContext *s) {
         return ret;
     }
     ctx->dss->pb = s->pb;
+    ctx->dss->probesize = s->probesize;
     ctx->dss->interrupt_callback = s->interrupt_callback;
     ctx->dss->io_open = NULL;
 
