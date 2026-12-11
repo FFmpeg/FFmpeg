@@ -410,9 +410,18 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *in)
     AVFrame *out = s->out;
     int i, j, k, l, m;
 
-    // the history frame gets the properties of each input frame
-    if (s->thistogram && out)
+    if (s->thistogram && out) {
+        int ret;
+
+        // the history frame gets the properties of each input frame
         av_frame_side_data_free(&out->side_data, &out->nb_side_data);
+        ret = ff_inlink_make_frame_writable(outlink, &s->out);
+        if (ret < 0) {
+            av_frame_free(&in);
+            return ret;
+        }
+        out = s->out;
+    }
 
     if (!s->thistogram || !out) {
         out = ff_get_video_buffer(outlink, outlink->w, outlink->h);
