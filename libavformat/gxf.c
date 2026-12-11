@@ -570,6 +570,8 @@ static int gxf_seek(AVFormatContext *s, int stream_index, int64_t timestamp, int
     int64_t start_time = s->streams[stream_index]->start_time;
     int64_t found;
     int idx;
+    if (start_time == AV_NOPTS_VALUE)
+        return -1;
     if (timestamp < start_time) timestamp = start_time;
     idx = av_index_search_timestamp(st, timestamp - start_time,
                                     AVSEEK_FLAG_ANY | AVSEEK_FLAG_BACKWARD);
