@@ -887,14 +887,14 @@ static int activate(AVFilterContext *ctx)
     if (ret < 0) {
         return ret;
     } else if (ff_inlink_acknowledge_status(ctx->inputs[INPUT_MAIN], &status, &pts)) {
-        if (status == AVERROR_EOF) { // flushing
+        if (status == AVERROR_EOF && !fm->got_frame[INPUT_MAIN]) { // flushing
             fm->eof |= 1 << INPUT_MAIN;
             ret = filter_frame(ctx->inputs[INPUT_MAIN], NULL);
         }
         ff_outlink_set_status(ctx->outputs[0], status, pts);
         return ret;
     } else if (fm->ppsrc && ff_inlink_acknowledge_status(ctx->inputs[INPUT_CLEANSRC], &status, &pts)) {
-        if (status == AVERROR_EOF) { // flushing
+        if (status == AVERROR_EOF && !fm->got_frame[INPUT_CLEANSRC]) { // flushing
             fm->eof |= 1 << INPUT_CLEANSRC;
             ret = filter_frame(ctx->inputs[INPUT_CLEANSRC], NULL);
         }
