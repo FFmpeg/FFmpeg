@@ -2746,7 +2746,7 @@ static void create_stream_groups(MpegTSContext *ts, struct Program *prg)
             int ret = avformat_stream_group_add_stream(stg, grp->streams[j]);
             if (ret < 0) {
                 ff_remove_stream_group(ts->stream, stg);
-                continue;
+                break;
             }
             switch (grp->type) {
             case AV_STREAM_GROUP_PARAMS_LCEVC:
