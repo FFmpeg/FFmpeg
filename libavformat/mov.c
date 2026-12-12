@@ -2765,11 +2765,17 @@ static int mov_read_wave(MOVContext *c, AVIOContext *pb, MOVAtom atom)
 
     if (st->codecpar->codec_id == AV_CODEC_ID_QDM2 ||
         st->codecpar->codec_id == AV_CODEC_ID_QDMC ||
-        st->codecpar->codec_id == AV_CODEC_ID_SPEEX) {
+        st->codecpar->codec_id == AV_CODEC_ID_SPEEX ||
+        st->codecpar->codec_id == AV_CODEC_ID_OPUS) {
         // pass all frma atom to codec, needed at least for QDMC and QDM2
         ret = ff_get_extradata(c->fc, st->codecpar, pb, atom.size);
         if (ret < 0)
             return ret;
+        if (st->codecpar->codec_id == AV_CODEC_ID_OPUS) {
+            if (st->codecpar->extradata_size < 19)
+                return AVERROR_INVALIDDATA;
+            st->codecpar->initial_padding = AV_RL16(st->codecpar->extradata + 10);
+        }
     } else if (atom.size > 8) { /* to read frma, esds atoms */
         if (st->codecpar->codec_id == AV_CODEC_ID_ALAC && atom.size >= 24) {
             uint64_t buffer;
