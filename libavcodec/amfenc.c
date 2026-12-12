@@ -149,6 +149,11 @@ int av_cold ff_amf_encode_close(AVCodecContext *avctx)
 {
     AMFEncoderContext *ctx = avctx->priv_data;
 
+    if (ctx->pending_input) {
+        AMF_IFACE_CALL(ctx->pending_input, Release);
+        ctx->pending_input = NULL;
+    }
+
     if (ctx->encoder) {
         ctx->encoder->pVtbl->Terminate(ctx->encoder);
         ctx->encoder->pVtbl->Release(ctx->encoder);
@@ -833,6 +838,7 @@ static int amf_submit_frame(AVCodecContext *avctx, AVFrame    *frame, AMFSurface
     if (res == AMF_INPUT_FULL) { // handle full queue
         //store surface for later submission
         *surface_resubmit = surface;
+        ctx->pending_input_pts = frame->pts;
     } else {
         if (res != AMF_OK && res != AMF_NEED_MORE_INPUT) {
             av_log(ctx, AV_LOG_ERROR, "SubmitInput() failed with error %d\n", res);
@@ -885,6 +891,22 @@ static AMF_RESULT amf_query_output(AVCodecContext *avctx, AMFBuffer **buffer)
     return ret;
 }
 
+static AMF_RESULT amf_resubmit_input(AVCodecContext *avctx, AMFSurface **surface)
+{
+    AMFEncoderContext *ctx = avctx->priv_data;
+    AMF_RESULT         res = AMF_IFACE_CALL(ctx->encoder, SubmitInput, (AMFData *)*surface);
+    int                ret;
+
+    if (res == AMF_OK || res == AMF_NEED_MORE_INPUT) {
+        AMF_IFACE_CALL(*surface, Release);
+        *surface = NULL;
+        ctx->submitted_frame++;
+        ret = av_fifo_write(ctx->timestamp_list, &ctx->pending_input_pts, 1);
+        av_assert0(ret >= 0);
+    }
+    return res;
+}
+
 int ff_amf_receive_packet(AVCodecContext *avctx, AVPacket *avpkt)
 {
     AMFEncoderContext     *ctx = avctx->priv_data;
@@ -895,7 +917,7 @@ int ff_amf_receive_packet(AVCodecContext *avctx, AVPacket *avpkt)
     AMFBuffer* buffer = NULL;
     AVFrame    *frame = NULL;
     int         block_and_wait;
-    int64_t     pts = 0;
+    int resuming = ctx->pending_input != NULL;
     int output_delay = FFMAX(ctx->max_b_frames, 0) + ((avctx->flags & AV_CODEC_FLAG_LOW_DELAY) ? 0 : 1);
 
     if (!ctx->encoder)
@@ -910,7 +932,13 @@ int ff_amf_receive_packet(AVCodecContext *avctx, AVPacket *avpkt)
         buffer->pVtbl->Release(buffer);
         return ret;
     }
+    if (ctx->pending_input) {
+        surface = ctx->pending_input;
+        ctx->pending_input = NULL;
+        goto poll;
+    }
 
+get_frame:
     frame = av_frame_alloc();
     if (!frame)
         return AVERROR(ENOMEM);
@@ -947,11 +975,11 @@ int ff_amf_receive_packet(AVCodecContext *avctx, AVPacket *avpkt)
                 av_frame_free(&frame);
                 return ret;
             }
-            pts = frame->pts;
         }
     }
     av_frame_free(&frame);
 
+poll:
     do {
         block_and_wait = 0;
         // poll data
@@ -987,6 +1015,16 @@ int ff_amf_receive_packet(AVCodecContext *avctx, AVPacket *avpkt)
             goto fail;
         } else if (ctx->delayed_drain || (ctx->eof && res_query != AMF_EOF) || (ctx->nb_attached_frames >= ctx->hwsurfaces_in_queue_max) || surface) {
             block_and_wait = 1;
+            if (surface) {
+                res = amf_resubmit_input(avctx, &surface);
+                if (res != AMF_OK && res != AMF_NEED_MORE_INPUT && res != AMF_INPUT_FULL) {
+                    av_log(avctx, AV_LOG_ERROR, "SubmitInput() failed with error %d\n", res);
+                    amf_discard_input_surface(ctx, surface);
+                    surface = NULL;
+                    ret = AVERROR_UNKNOWN;
+                    goto fail;
+                }
+            }
             // Only sleep if the driver doesn't support waiting in QueryOutput()
             // or if we already have output data so we will skip calling it.
             if (!ctx->query_timeout_supported || avpkt->data || avpkt->buf) {
@@ -998,55 +1036,22 @@ int ff_amf_receive_packet(AVCodecContext *avctx, AVPacket *avpkt)
     if (res_query == AMF_EOF) {
         ret = AVERROR_EOF;
     } else if (buffer == NULL) {
+        if (resuming) {
+            resuming = 0;
+            goto get_frame;
+        }
         ret = AVERROR(EAGAIN);
     } else {
-        if(surface) {
-            // resubmit surface
-            do {
-                res = ctx->encoder->pVtbl->SubmitInput(ctx->encoder, (AMFData*)surface);
-                if (res != AMF_INPUT_FULL)
-                    break;
-
-                if (!ctx->query_timeout_supported)
-                    av_usleep(1000);
-
-                // Need to free up space in the encoder queue.
-                // The number of retrieved outputs is limited currently to 21
-                res_query = amf_query_output(avctx, &buffer);
-                if (buffer != NULL) {
-                    ret = av_fifo_write(ctx->output_list, &buffer, 1);
-                    if (ret < 0) {
-                        AMF_IFACE_CALL(buffer, Release);
-                        goto fail;
-                    }
-                } else if (res_query != AMF_OK && res_query != AMF_REPEAT) {
-                    av_log(ctx, AV_LOG_ERROR, "QueryOutput() failed with error %d\n", res_query);
-                    ret = AVERROR_UNKNOWN;
-                    goto fail;
-                }
-            } while(res == AMF_INPUT_FULL);
-
-            if (res != AMF_OK && res != AMF_NEED_MORE_INPUT) {
-                av_log(avctx, AV_LOG_ERROR, "SubmitInput() failed with error %d\n", res);
-                ret = AVERROR_UNKNOWN;
-                goto fail;
-            }
-            surface->pVtbl->Release(surface);
-
-            ret = av_fifo_write(ctx->timestamp_list, &pts, 1);
-
-            ctx->submitted_frame++;
-
-            if (ret < 0)
-                return ret;
+        if (surface) {
+            res = amf_resubmit_input(avctx, &surface);
+            if (res != AMF_OK && res != AMF_NEED_MORE_INPUT && res != AMF_INPUT_FULL)
+                av_log(avctx, AV_LOG_WARNING, "SubmitInput() failed with error %d, retrying\n", res);
         }
         ret = 0;
     }
-    return ret;
 
 fail:
-    if (surface)
-        amf_discard_input_surface(ctx, surface);
+    ctx->pending_input = surface;
     return ret;
 }
 

@@ -68,6 +68,8 @@ typedef struct AMFEncoderContext {
     int64_t             submitted_frame;
     int64_t             encoded_frame;
     AVFifo             *output_list;
+    AMFSurface         *pending_input;
+    int64_t             pending_input_pts;
 
     // common encoder options
 
