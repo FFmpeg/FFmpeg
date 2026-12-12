@@ -21,6 +21,7 @@
 #include "libavutil/avassert.h"
 #include "libavutil/hwcontext.h"
 #include "libavutil/hwcontext_cuda_internal.h"
+#include "libavutil/imgutils.h"
 #include "libavutil/cuda_check.h"
 
 #include "filters.h"
@@ -139,7 +140,7 @@ static int filter(AVFilterContext *ctx, AVFrame *dst,
     for (i = 0; i < y->csp->nb_components; i++) {
         CUfunction func;
         CUarray_format format;
-        int pixel_size, channels, clip_max;
+        int pixel_size, channels, clip_max, width;
         const AVComponentDescriptor *comp = &y->csp->comp[i];
         int plane = comp->plane;
         int is_chroma = plane == 1 || plane == 2;
@@ -150,6 +151,9 @@ static int filter(AVFilterContext *ctx, AVFrame *dst,
             continue;
         }
         filtered_planes |= 1 << plane;
+
+        width = av_image_get_linesize(av_pix_fmt_desc_get_id(y->csp),
+                                      dst->width, plane) / comp->step;
 
         pixel_size = (comp->depth + comp->shift) / 8;
         channels = pixel_size ? comp->step / pixel_size : 0;
@@ -184,11 +188,11 @@ static int filter(AVFilterContext *ctx, AVFrame *dst,
                           (CUdeviceptr)y->cur->data[plane],
                           (CUdeviceptr)y->next->data[plane],
                           format, channels,
-                          AV_CEIL_RSHIFT(y->cur->width, is_chroma ? y->csp->log2_chroma_w : 0),
+                          width,
                           AV_CEIL_RSHIFT(y->cur->height, is_chroma ? y->csp->log2_chroma_h : 0),
                           y->cur->linesize[plane],
                           (CUdeviceptr)dst->data[plane],
-                          AV_CEIL_RSHIFT(dst->width, is_chroma ? y->csp->log2_chroma_w : 0),
+                          width,
                           AV_CEIL_RSHIFT(dst->height, is_chroma ? y->csp->log2_chroma_h : 0),
                           dst->linesize[plane] / comp->step,
                           parity, tff, clip_max);
