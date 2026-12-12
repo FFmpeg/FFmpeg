@@ -107,7 +107,7 @@ av_cold int ff_h263_decode_init(AVCodecContext *avctx)
     if (ret < 0)
         return ret;
 
-    h->padding_bug_workaround = !!(s->workaround_bugs & FF_BUG_NO_PADDING);
+    h->padding_bug.workaround = !!(s->workaround_bugs & FF_BUG_NO_PADDING);
 
     h->decode_mb       = ff_h263_decode_mb;
     s->low_delay       = 1;
@@ -307,7 +307,7 @@ static int decode_slice(H263DecContext *const h)
                     ff_er_add_slice(&h->c.er, h->c.resync_mb_x, h->c.resync_mb_y,
                                     h->c.mb_x, h->c.mb_y, ER_MB_END & part_mask);
 
-                    h->padding_bug_score--;
+                    h->padding_bug.score--;
 
                     if (++h->c.mb_x >= h->c.mb_width) {
                         h->c.mb_x = 0;
@@ -352,7 +352,7 @@ static int decode_slice(H263DecContext *const h)
         get_bits_left(&h->gb) >= 48                &&
         show_bits(&h->gb, 24) == 0x4010            &&
         !h->data_partitioning)
-        h->padding_bug_score += 32;
+        h->padding_bug.score += 32;
 
     /* try to detect the padding bug */
     if (h->c.codec_id == AV_CODEC_ID_MPEG4         &&
@@ -364,7 +364,7 @@ static int decode_slice(H263DecContext *const h)
         const int bits_left  = h->gb.size_in_bits - bits_count;
 
         if (bits_left == 0) {
-            h->padding_bug_score += 16;
+            h->padding_bug.score += 16;
         } else if (bits_left != 1) {
             int v = show_bits(&h->gb, 8);
             v |= 0x7F >> (7 - (bits_count & 7));
@@ -374,12 +374,12 @@ static int decode_slice(H263DecContext *const h)
                 // workaround. Remember it so we don't reject this picture
                 // after mpeg4_is_resync() skipped the end marker check.
                 valid_padding = 1;
-                h->padding_bug_score--;
+                h->padding_bug.score--;
             } else if (v == 0x7F && ((get_bits_count(&h->gb) + 8) & 8) &&
                        bits_left <= 16)
-                h->padding_bug_score += 4;
+                h->padding_bug.score += 4;
             else
-                h->padding_bug_score++;
+                h->padding_bug.score++;
         }
     }
 
@@ -391,7 +391,7 @@ static int decode_slice(H263DecContext *const h)
         show_bits(&h->gb, 8) == 0                  &&
         !h->data_partitioning) {
 
-        h->padding_bug_score += 32;
+        h->padding_bug.score += 32;
     }
 
     if (h->c.codec_id == AV_CODEC_ID_H263          &&
@@ -399,14 +399,14 @@ static int decode_slice(H263DecContext *const h)
         get_bits_left(&h->gb) >= 64                &&
         AV_RB64(h->gb.buffer + (get_bits_bytesize(&h->gb, 0) - 8)) == 0xCDCDCDCDFC7F0000) {
 
-        h->padding_bug_score += 32;
+        h->padding_bug.score += 32;
     }
 
     if (h->c.workaround_bugs & FF_BUG_AUTODETECT)
-        h->padding_bug_workaround = h->padding_bug_score > -2 && !h->data_partitioning;
+        h->padding_bug.workaround = h->padding_bug.score > -2 && !h->data_partitioning;
 
     // handle formats which don't have unique end markers
-    if (h->c.msmpeg4_version != MSMP4_UNUSED || h->padding_bug_workaround || valid_padding) {
+    if (h->c.msmpeg4_version != MSMP4_UNUSED || h->padding_bug.workaround || valid_padding) {
         int left      = get_bits_left(&h->gb);
         int max_extra = 7;
 
@@ -416,10 +416,10 @@ static int decode_slice(H263DecContext *const h)
 
         /* buggy padding but the frame should still end approximately at
          * the bitstream end */
-        if (h->padding_bug_workaround &&
+        if (h->padding_bug.workaround &&
             (h->c.avctx->err_recognition & (AV_EF_BUFFER|AV_EF_AGGRESSIVE)))
             max_extra += 48;
-        else if (h->padding_bug_workaround)
+        else if (h->padding_bug.workaround)
             max_extra += 256 * 256 * 256 * 64;
 
         if (!valid_padding && left > max_extra)
@@ -437,7 +437,7 @@ static int decode_slice(H263DecContext *const h)
 
     av_log(h->c.avctx, AV_LOG_ERROR,
            "slice end not reached but screenspace end (%d left %06X, score= %"PRId64")\n",
-           get_bits_left(&h->gb), show_bits(&h->gb, 24), h->padding_bug_score);
+           get_bits_left(&h->gb), show_bits(&h->gb, 24), h->padding_bug.score);
 
     ff_er_add_slice(&h->c.er, h->c.resync_mb_x, h->c.resync_mb_y, h->c.mb_x, h->c.mb_y,
                     ER_MB_END & part_mask);
@@ -563,7 +563,7 @@ int ff_h263_decode_frame(AVCodecContext *avctx, AVFrame *pict,
     if ((ret = ff_mpv_frame_start(s, avctx)) < 0)
         return ret;
 
-    h->padding_bug_score_at_setup = h->padding_bug_score;
+    h->padding_bug.score_at_setup = h->padding_bug.score;
 
     if (!h->divx_packed)
         ff_thread_finish_setup(avctx);
