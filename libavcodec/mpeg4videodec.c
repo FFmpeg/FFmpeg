@@ -3893,6 +3893,17 @@ static av_cold int update_mpvctx(MpegEncContext *s, const MpegEncContext *s1)
     return 0;
 }
 
+static void copy_idct_state(MpegEncContext *s, const MpegEncContext *s1)
+{
+    s->idsp            = s1->idsp;
+    s->inter_scantable = s1->inter_scantable;
+    s->intra_scantable = s1->intra_scantable;
+    memcpy(s->intra_matrix,        s1->intra_matrix,        sizeof(s->intra_matrix));
+    memcpy(s->chroma_intra_matrix, s1->chroma_intra_matrix, sizeof(s->chroma_intra_matrix));
+    memcpy(s->inter_matrix,        s1->inter_matrix,        sizeof(s->inter_matrix));
+    memcpy(s->chroma_inter_matrix, s1->chroma_inter_matrix, sizeof(s->chroma_inter_matrix));
+}
+
 static int mpeg4_update_thread_context(AVCodecContext *dst,
                                        const AVCodecContext *src)
 {
@@ -3906,6 +3917,9 @@ static int mpeg4_update_thread_context(AVCodecContext *dst,
         if (ret < 0)
             return ret;
     }
+
+    // Late detection of Xvid user data can change the IDCT midstream.
+    copy_idct_state(&s->h.c, &s1->h.c);
 
     ret = ff_mpeg_update_thread_context(dst, src);
     if (ret < 0)
