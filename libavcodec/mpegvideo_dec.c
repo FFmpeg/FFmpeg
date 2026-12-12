@@ -289,21 +289,23 @@ static int av_cold alloc_dummy_frame(MpegEncContext *s, MPVWorkPicture *dst)
     return 0;
 }
 
-static void color_frame(AVFrame *frame, int luma)
+static void color_frame(const MpegEncContext *s, AVFrame *frame, int luma)
 {
+    int width  = s->mb_width  * (16 >> s->avctx->lowres);
+    int height = s->mb_height * (16 >> s->avctx->lowres);
     int h_chroma_shift, v_chroma_shift;
 
-    for (int i = 0; i < frame->height; i++)
-        memset(frame->data[0] + frame->linesize[0] * i, luma, frame->width);
+    for (int i = 0; i < height; i++)
+        memset(frame->data[0] + frame->linesize[0] * i, luma, width);
 
     if (!frame->data[1])
         return;
     av_pix_fmt_get_chroma_sub_sample(frame->format, &h_chroma_shift, &v_chroma_shift);
-    for (int i = 0; i < AV_CEIL_RSHIFT(frame->height, v_chroma_shift); i++) {
+    for (int i = 0; i < AV_CEIL_RSHIFT(height, v_chroma_shift); i++) {
         memset(frame->data[1] + frame->linesize[1] * i,
-               0x80, AV_CEIL_RSHIFT(frame->width, h_chroma_shift));
+               0x80, AV_CEIL_RSHIFT(width, h_chroma_shift));
         memset(frame->data[2] + frame->linesize[2] * i,
-               0x80, AV_CEIL_RSHIFT(frame->width, h_chroma_shift));
+               0x80, AV_CEIL_RSHIFT(width, h_chroma_shift));
     }
 }
 
@@ -330,7 +332,7 @@ int ff_mpv_alloc_dummy_frames(MpegEncContext *s)
             return ret;
 
         if (!avctx->hwaccel)
-            color_frame(s->last_pic.ptr->f, luma_val);
+            color_frame(s, s->last_pic.ptr->f, luma_val);
     }
     if (!s->next_pic.ptr && s->pict_type == AV_PICTURE_TYPE_B) {
         /* Allocate a dummy frame */
@@ -339,7 +341,7 @@ int ff_mpv_alloc_dummy_frames(MpegEncContext *s)
             return ret;
 
         if (!avctx->hwaccel)
-            color_frame(s->next_pic.ptr->f, luma_val);
+            color_frame(s, s->next_pic.ptr->f, luma_val);
     }
 
     av_assert0(s->pict_type == AV_PICTURE_TYPE_I || (s->last_pic.ptr &&
@@ -397,7 +399,7 @@ int ff_mpv_frame_start(MpegEncContext *s, AVCodecContext *avctx)
         return ret;
 
     if (s->avctx->debug & FF_DEBUG_NOMC)
-        color_frame(s->cur_pic.ptr->f, 0x80);
+        color_frame(s, s->cur_pic.ptr->f, 0x80);
 
     return 0;
 }
