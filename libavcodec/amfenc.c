@@ -293,17 +293,12 @@ static int amf_copy_surface(AVCodecContext *avctx, const AVFrame *frame,
 static int amf_copy_buffer(AVCodecContext *avctx, AVPacket *pkt, AMFBuffer *buffer)
 {
     AMFEncoderContext *ctx = avctx->priv_data;
-    int              ret;
     AMFVariantStruct var = {0};
     int64_t          timestamp = AV_NOPTS_VALUE;
-    int64_t          size = buffer->pVtbl->GetSize(buffer);
     enum AVPictureType pict_type = 0;
     int              average_qp = -1;
 
-    if ((ret = ff_get_encode_buffer(avctx, pkt, size, 0)) < 0) {
-        return ret;
-    }
-    memcpy(pkt->data, buffer->pVtbl->GetNative(buffer), size);
+    memcpy(pkt->data, AMF_IFACE_CALL(buffer, GetNative), pkt->size);
 
     switch (avctx->codec->id) {
     case AV_CODEC_ID_H264:
@@ -906,8 +901,11 @@ int ff_amf_receive_packet(AVCodecContext *avctx, AVPacket *avpkt)
     if (!ctx->encoder)
         return AVERROR(EINVAL);
     // check if some outputs are available
-    av_fifo_read(ctx->output_list, &buffer, 1);
-    if (buffer != NULL) { // return already retrieved output
+    if (av_fifo_peek(ctx->output_list, &buffer, 1, 0) >= 0) { // return already retrieved output
+        ret = ff_get_encode_buffer(avctx, avpkt, AMF_IFACE_CALL(buffer, GetSize), 0);
+        if (ret < 0)
+            return ret;
+        av_fifo_drain2(ctx->output_list, 1);
         ret = amf_copy_buffer(avctx, avpkt, buffer);
         buffer->pVtbl->Release(buffer);
         return ret;
@@ -959,6 +957,12 @@ int ff_amf_receive_packet(AVCodecContext *avctx, AVPacket *avpkt)
         // poll data
         res_query = amf_query_output(avctx, &buffer);
         if (buffer) {
+            ret = ff_get_encode_buffer(avctx, avpkt, AMF_IFACE_CALL(buffer, GetSize), 0);
+            if (ret < 0) {
+                int err = av_fifo_write(ctx->output_list, &buffer, 1);
+                av_assert0(err >= 0);
+                goto fail;
+            }
             ret = amf_copy_buffer(avctx, avpkt, buffer);
             buffer->pVtbl->Release(buffer);
 
