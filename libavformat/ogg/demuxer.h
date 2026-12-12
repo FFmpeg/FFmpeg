@@ -61,6 +61,11 @@ struct ogg_codec {
      * Number of expected headers
      */
     int nb_header;
+    /**
+     * Number of packets the decoder takes after a seek before it outputs
+     * anything. The seek code handles 0 and 1.
+     */
+    int priming_packets;
     void (*cleanup)(AVFormatContext *s, int idx);
 };
 
@@ -118,7 +123,9 @@ struct ogg {
     int64_t page_pos;                   ///< file offset of the current page
     int64_t read_pos;                   ///< input position at which the current read state is valid
     struct ogg_state *state;
-    int seek_probe;                     ///< set while a seek reads packets
+    int seek_probe;                     ///< set while a seek reads packets: a page of a new link ends the read
+    int64_t land_pos;                   ///< a seek landed here from the page before: earlier packets are dropped
+    int seek_error;                     ///< first read or allocation error of the running seek
 };
 
 /**
