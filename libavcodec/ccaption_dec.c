@@ -27,6 +27,13 @@
 #include "libavutil/mem.h"
 #include "libavutil/opt.h"
 
+#define CC_ATTR_FLASH 0x01
+#define CC_BG_SHIFT   1
+#define CC_BG_MASK    (3 << CC_BG_SHIFT)
+#define CC_BG_OPAQUE      0
+#define CC_BG_SEMI        1
+#define CC_BG_TRANSPARENT 2
+
 #define SCREEN_ROWS 15
 #define SCREEN_COLUMNS 32
 
@@ -244,6 +251,10 @@ struct Screen {
     uint8_t colors[SCREEN_ROWS+1][SCREEN_COLUMNS+1];
     uint8_t bgs[SCREEN_ROWS+1][SCREEN_COLUMNS+1];
     uint8_t fonts[SCREEN_ROWS+1][SCREEN_COLUMNS+1];
+    /* CC_ATTR_FLASH, and the background transparency in bits 1-2 (CC_BG_*) */
+    uint8_t attrs[SCREEN_ROWS+1][SCREEN_COLUMNS+1];
+    /* time the flashing run of a cell began, AV_NOPTS_VALUE if it does not flash: the flashing goes on across events */
+    int64_t flash_t0[SCREEN_ROWS+1][SCREEN_COLUMNS+1];
     /*
      * Bitmask of used rows; if a bit is not set, the
      * corresponding row is not used.
@@ -267,7 +278,9 @@ typedef struct CCaptionSubContext {
     uint8_t bg_color;
     uint8_t cursor_font;
     uint8_t cursor_charset;
+    uint8_t cursor_attr;    /* CC_ATTR_FLASH | CC_BG_* << CC_BG_SHIFT of the next character */
     AVBPrint buffer;
+    int visible_chars;      /* characters in the last capture */
     int capture_error;      /* a capture ran out of memory: reported to the caller of decode() */
     int64_t last_dur;       /* how long the last captions lasted, to estimate that of the one the stream ends with; 0 if unknown */
     int buffer_changed;
@@ -278,6 +291,7 @@ typedef struct CCaptionSubContext {
     uint8_t rollup_color;   /* and the attributes the roll-up had */
     uint8_t rollup_font;
     uint8_t rollup_bg;
+    uint8_t rollup_attr;
     enum cc_mode mode;
     enum cc_mode mode_before_text;  /* mode to go on with when Text Mode ends with a roll-up command */
     int64_t buffer_time[2];
@@ -299,6 +313,16 @@ typedef struct CCaptionSubContext {
     int readorder;
 } CCaptionSubContext;
 
+static void reset_flash_times(CCaptionSubContext *ctx)
+{
+    int i, j, k;
+
+    for (i = 0; i < 2; i++)
+        for (j = 0; j <= SCREEN_ROWS; j++)
+            for (k = 0; k <= SCREEN_COLUMNS; k++)
+                ctx->screen[i].flash_t0[j][k] = AV_NOPTS_VALUE;
+}
+
 static av_cold int init_decoder(AVCodecContext *avctx)
 {
     CCaptionSubContext *ctx = avctx->priv_data;
@@ -315,6 +339,7 @@ static av_cold int init_decoder(AVCodecContext *avctx)
     ctx->cur_channel = 1;
     ctx->display_empty = 1;
     ctx->last_pts = AV_NOPTS_VALUE;
+    reset_flash_times(ctx);
     return ff_ass_subtitle_header(avctx, "Monospace",
                                  ASS_DEFAULT_FONT_SIZE,
                                  ASS_DEFAULT_COLOR,
@@ -348,6 +373,7 @@ static av_cold void flush_decoder(AVCodecContext *avctx)
     ctx->rollup_color = CCCOL_WHITE;
     ctx->rollup_font = CCFONT_REGULAR;
     ctx->rollup_bg = CCCOL_BLACK;
+    ctx->rollup_attr = 0;
     ctx->mode_before_text = CCMODE_ROLLUP;
     ctx->cursor_row = 10;
     ctx->cursor_column = 0;
@@ -368,6 +394,7 @@ static av_cold void flush_decoder(AVCodecContext *avctx)
     ctx->invalid_pairs = 0;
     ctx->disabled = 0;
     ctx->good_pairs = 0;
+    reset_flash_times(ctx);
     ctx->capture_error = 0;
     if (!(avctx->flags2 & AV_CODEC_FLAG2_RO_FLUSH_NOOP))
         ctx->readorder = 0;
@@ -383,11 +410,16 @@ static av_cold void flush_decoder(AVCodecContext *avctx)
 
 static void clear_row(struct Screen *screen, int row, int from)
 {
+    int k;
+
     memset(screen->characters[row] + from, 0, SCREEN_COLUMNS + 1 - from);
     memset(screen->charsets[row]   + from, 0, SCREEN_COLUMNS + 1 - from);
     memset(screen->colors[row]     + from, 0, SCREEN_COLUMNS + 1 - from);
     memset(screen->bgs[row]        + from, 0, SCREEN_COLUMNS + 1 - from);
     memset(screen->fonts[row]      + from, 0, SCREEN_COLUMNS + 1 - from);
+    memset(screen->attrs[row]      + from, 0, SCREEN_COLUMNS + 1 - from);
+    for (k = from; k <= SCREEN_COLUMNS; k++)
+        screen->flash_t0[row][k] = AV_NOPTS_VALUE;
 }
 
 /* Start using a row: cells left over from an earlier caption must not show. */
@@ -396,6 +428,35 @@ static void touch_row(struct Screen *screen, int row)
     if (!CHECK_FLAG(screen->row_used, row))
         clear_row(screen, row, 0);
     SET_FLAG(screen->row_used, row);
+}
+
+/* Flashing text: the primary alpha toggles every half second for half a minute (the rate is unspecified;
+ * the last transition is at 29 s), and the text stays visible after that. An event starts in the phase
+ * that the flashing has reached by then, as the text keeps flashing across the events that show it. */
+#define CC_FLASH_HALF_PERIOD_MS 500
+#define CC_FLASH_CYCLES 30
+
+/* When the flashing run of the cell at col starts: with the cell to its left if that flashes, else a run
+ * of its own, which has its own half minute but shares the phase of the other flashing text of the row. */
+static int64_t flash_start(const struct Screen *screen, int row, int col, int64_t now)
+{
+    const int64_t period = 2 * CC_FLASH_HALF_PERIOD_MS * 1000;
+    int k;
+
+    if (col > 0 && screen->characters[row][col - 1] && screen->characters[row][col - 1] != CC_GAP &&
+        (screen->attrs[row][col - 1] & CC_ATTR_FLASH) && screen->flash_t0[row][col - 1] != AV_NOPTS_VALUE)
+        return screen->flash_t0[row][col - 1];
+    if (now == AV_NOPTS_VALUE)
+        return now;
+    for (k = 0; k < SCREEN_COLUMNS; k++) {
+        const int64_t t0 = screen->flash_t0[row][k];
+
+        if (k != col && t0 != AV_NOPTS_VALUE && t0 <= now &&
+            screen->characters[row][k] && screen->characters[row][k] != CC_GAP &&
+            (screen->attrs[row][k] & CC_ATTR_FLASH))
+            return t0 + av_sat_sub64(now, t0) / period * period;
+    }
+    return now;
 }
 
 /**
@@ -409,6 +470,7 @@ static void write_char(CCaptionSubContext *ctx, struct Screen *screen, char ch)
     char *color = screen->colors[ctx->cursor_row];
     char *bg = screen->bgs[ctx->cursor_row];
     char *charset = screen->charsets[ctx->cursor_row];
+    uint8_t *attr = screen->attrs[ctx->cursor_row];
 
     if (col < SCREEN_COLUMNS) {
         if (ch) {
@@ -421,7 +483,10 @@ static void write_char(CCaptionSubContext *ctx, struct Screen *screen, char ch)
         font[col] = ctx->cursor_font;
         color[col] = ctx->cursor_color;
         bg[col] = ctx->bg_color;
+        attr[col] = ctx->cursor_attr;
         charset[col] = ctx->cursor_charset;
+        screen->flash_t0[ctx->cursor_row][col] = ch && ch != CC_GAP && (ctx->cursor_attr & CC_ATTR_FLASH) ?
+                                                 flash_start(screen, ctx->cursor_row, col, ctx->now) : AV_NOPTS_VALUE;
         ctx->cursor_charset = CCSET_BASIC_AMERICAN;
         /* the cursor never moves past the last column: further characters overwrite it */
         if (ch) {
@@ -528,6 +593,8 @@ static void roll_up(CCaptionSubContext *ctx)
             memcpy(screen->bgs[dst], screen->bgs[src], SCREEN_COLUMNS);
             memcpy(screen->fonts[dst], screen->fonts[src], SCREEN_COLUMNS);
             memcpy(screen->charsets[dst], screen->charsets[src], SCREEN_COLUMNS);
+            memcpy(screen->attrs[dst], screen->attrs[src], SCREEN_COLUMNS);
+            memcpy(screen->flash_t0[dst], screen->flash_t0[src], sizeof(screen->flash_t0[dst]));
             SET_FLAG(screen->row_used, dst);
         } else {
             UNSET_FLAG(screen->row_used, dst);
@@ -551,13 +618,45 @@ static int row_visible(const struct Screen *screen, int row)
     return 0;
 }
 
+/* ASS colour (BGR) of a 608 colour */
+static const char *ass_color(enum cc_color_code c)
+{
+    switch (c) {
+    case CCCOL_GREEN:   return "00FF00";
+    case CCCOL_BLUE:    return "FF0000";
+    case CCCOL_CYAN:    return "FFFF00";
+    case CCCOL_RED:     return "0000FF";
+    case CCCOL_YELLOW:  return "00FFFF";
+    case CCCOL_MAGENTA: return "FF00FF";
+    case CCCOL_BLACK:   return "000000";
+    default:            return "FFFFFF";
+    }
+}
+
+static void flash_tag(AVBPrint *buf, int64_t elapsed_us)
+{
+    const int64_t elapsed = FFMAX(elapsed_us, 0) / 1000;
+    const int steps = 2 * CC_FLASH_CYCLES - 2;                  /* the transitions that exist */
+    const int k = FFMIN(elapsed / CC_FLASH_HALF_PERIOD_MS, steps);   /* the ones that are over */
+    int i;
+
+    av_bprintf(buf, "{\\1a&H%s&", k < steps && (k & 1) ? "FF" : "00");
+    for (i = k + 1; i <= steps; i++) {
+        const int64_t t = i * CC_FLASH_HALF_PERIOD_MS - elapsed;
+        av_bprintf(buf, "\\t(%"PRId64",%"PRId64",\\1a&H%s&)", t, t + 1, i & 1 ? "FF" : "00");
+    }
+    av_bprintf(buf, "}");
+}
+
 static int capture_screen(CCaptionSubContext *ctx)
 {
     int i, j;
     struct Screen *screen = ctx->screen + ctx->active_screen;
+    AVBPrint *buf = &ctx->buffer;
 
+    ctx->visible_chars = 0;
     ctx->dirty = 0;
-    av_bprint_clear(&ctx->buffer);
+    av_bprint_clear(buf);
 
     for (i = 0; screen->row_used && i < SCREEN_ROWS; i++)
     {
@@ -567,12 +666,16 @@ static int capture_screen(CCaptionSubContext *ctx)
             const char *bg = screen->bgs[i];
             const char *color = screen->colors[i];
             const char *charset = screen->charsets[i];
+            const uint8_t *attr = screen->attrs[i];
             const char *override;
             /* every row is an event of its own, which starts with the default style */
             enum cc_font prev_font = CCFONT_REGULAR;
             enum cc_color_code prev_color = CCCOL_WHITE;
             enum cc_color_code prev_bg_color = CCCOL_BLACK;
+            int prev_alpha = CC_BG_OPAQUE, prev_flash = 0;
             int x, y, seen_char = 0;
+            int64_t prev_t0 = AV_NOPTS_VALUE;
+            const int64_t t_start = ctx->real_time ? ctx->now : ctx->buffer_time[1];
 
             if (!row_visible(screen, i))
                 continue;
@@ -583,113 +686,74 @@ static int capture_screen(CCaptionSubContext *ctx)
             x = ASS_DEFAULT_PLAYRESX * 0.1;
             y = ASS_DEFAULT_PLAYRESY * (0.1 + 0.0533 * i);
             j = 0;
-            av_bprintf(&ctx->buffer, "{\\an7}{\\pos(%d,%d)}", x, y);
+            av_bprintf(buf, "{\\an7}{\\pos(%d,%d)}", x, y);
 
             for (; j < SCREEN_COLUMNS; j++) {
-                const char *e_tag = "", *s_tag = "", *c_tag = "", *b_tag = "";
+                static const char *const alpha_str[] = { "00", "80", "FF" };
+                int alpha, flash;
+                const int64_t t0 = screen->flash_t0[i][j];
 
                 if (row[j] == 0)
                     break;
 
                 if (row[j] == CC_GAP) {         /* a hole inside the row: transparent */
-                    av_bprintf(&ctx->buffer, "{\\3a&HFF&}\\h{\\3a&H00&}");
+                    if (prev_alpha != CC_BG_TRANSPARENT)
+                        av_bprintf(buf, "{\\3a&HFF&}");
+                    prev_alpha = CC_BG_TRANSPARENT;
+                    av_bprintf(buf, "\\h");
                     continue;
                 }
 
+                alpha = (attr[j] & CC_BG_MASK) >> CC_BG_SHIFT;
+                flash = attr[j] & CC_ATTR_FLASH;
+
                 if (prev_font != font[j]) {
-                    switch (prev_font) {
-                    case CCFONT_ITALICS:
-                        e_tag = "{\\i0}";
-                        break;
-                    case CCFONT_UNDERLINED:
-                        e_tag = "{\\u0}";
-                        break;
-                    case CCFONT_UNDERLINED_ITALICS:
-                        e_tag = "{\\u0}{\\i0}";
-                        break;
-                    }
-                    switch (font[j]) {
-                    case CCFONT_ITALICS:
-                        s_tag = "{\\i1}";
-                        break;
-                    case CCFONT_UNDERLINED:
-                        s_tag = "{\\u1}";
-                        break;
-                    case CCFONT_UNDERLINED_ITALICS:
-                        s_tag = "{\\u1}{\\i1}";
-                        break;
-                    }
+                    if (prev_font == CCFONT_UNDERLINED || prev_font == CCFONT_UNDERLINED_ITALICS)
+                        av_bprintf(buf, "{\\u0}");
+                    if (prev_font == CCFONT_ITALICS || prev_font == CCFONT_UNDERLINED_ITALICS)
+                        av_bprintf(buf, "{\\i0}");
+                    if (font[j] == CCFONT_UNDERLINED || font[j] == CCFONT_UNDERLINED_ITALICS)
+                        av_bprintf(buf, "{\\u1}");
+                    if (font[j] == CCFONT_ITALICS || font[j] == CCFONT_UNDERLINED_ITALICS)
+                        av_bprintf(buf, "{\\i1}");
                 }
-                if (prev_color != color[j]) {
-                    switch (color[j]) {
-                    case CCCOL_WHITE:
-                        c_tag = "{\\c&HFFFFFF&}";
-                        break;
-                    case CCCOL_GREEN:
-                        c_tag = "{\\c&H00FF00&}";
-                        break;
-                    case CCCOL_BLUE:
-                        c_tag = "{\\c&HFF0000&}";
-                        break;
-                    case CCCOL_CYAN:
-                        c_tag = "{\\c&HFFFF00&}";
-                        break;
-                    case CCCOL_RED:
-                        c_tag = "{\\c&H0000FF&}";
-                        break;
-                    case CCCOL_YELLOW:
-                        c_tag = "{\\c&H00FFFF&}";
-                        break;
-                    case CCCOL_MAGENTA:
-                        c_tag = "{\\c&HFF00FF&}";
-                        break;
-                    }
-                }
-                if (prev_bg_color != bg[j]) {
-                    switch (bg[j]) {
-                    case CCCOL_WHITE:
-                        b_tag = "{\\3c&HFFFFFF&}";
-                        break;
-                    case CCCOL_GREEN:
-                        b_tag = "{\\3c&H00FF00&}";
-                        break;
-                    case CCCOL_BLUE:
-                        b_tag = "{\\3c&HFF0000&}";
-                        break;
-                    case CCCOL_CYAN:
-                        b_tag = "{\\3c&HFFFF00&}";
-                        break;
-                    case CCCOL_RED:
-                        b_tag = "{\\3c&H0000FF&}";
-                        break;
-                    case CCCOL_YELLOW:
-                        b_tag = "{\\3c&H00FFFF&}";
-                        break;
-                    case CCCOL_MAGENTA:
-                        b_tag = "{\\3c&HFF00FF&}";
-                        break;
-                    case CCCOL_BLACK:
-                        b_tag = "{\\3c&H000000&}";
-                        break;
-                    }
+                if (prev_color != color[j])
+                    av_bprintf(buf, "{\\c&H%s&}", ass_color(color[j]));
+                if (prev_bg_color != bg[j])
+                    av_bprintf(buf, "{\\3c&H%s&}", ass_color(bg[j]));
+                if (prev_alpha != alpha)
+                    av_bprintf(buf, "{\\3a&H%s&}", alpha_str[alpha]);
+                if (flash && (!prev_flash || t0 != prev_t0)) {
+                    const int64_t flashed = t_start == AV_NOPTS_VALUE || t0 == AV_NOPTS_VALUE ? 0 : av_sat_sub64(t_start, t0);
+                    flash_tag(buf, flashed);
+                } else if (!flash && prev_flash) {
+                    av_bprintf(buf, "{\\1a&H00&}");
                 }
 
                 prev_font = font[j];
                 prev_color = color[j];
                 prev_bg_color = bg[j];
+                prev_alpha = alpha;
+                prev_flash = !!flash;
+                prev_t0 = t0;
                 override = charset_overrides[(int)charset[j]][(int)row[j]];
                 if (override[0]) {
-                    av_bprintf(&ctx->buffer, "%s%s%s%s%s", e_tag, s_tag, c_tag, b_tag, override);
+                    av_bprintf(buf, "%s", override);
+                    /* a word joiner keeps a backslash from forming an ASS escape (\N, \h) with the next
+                     * character, as in ff_ass_bprint_text_event() */
+                    if (override[0] == '\\' && !override[1])
+                        av_bprintf(buf, "\xe2\x81\xa0");
                     seen_char = 1;
                 } else if (row[j] == ' ' && !seen_char) {
-                    av_bprintf(&ctx->buffer, "%s%s%s%s\\h", e_tag, s_tag, c_tag, b_tag);
+                    av_bprintf(buf, "\\h");
                 } else {
-                    av_bprintf(&ctx->buffer, "%s%s%s%s%c", e_tag, s_tag, c_tag, b_tag, row[j]);
+                    av_bprintf(buf, "%c", row[j]);
                     seen_char = 1;
                 }
+                ctx->visible_chars++;
 
             }
-            av_bprintf(&ctx->buffer, "\n");
+            av_bprintf(buf, "\n");
         }
     }
     if (!av_bprint_is_complete(&ctx->buffer)) {
@@ -710,26 +774,72 @@ static void update_time(CCaptionSubContext *ctx, int64_t pts)
     ctx->buffer_time[1] = pts;
 }
 
+static void reset_attributes(CCaptionSubContext *ctx)
+{
+    ctx->cursor_color = CCCOL_WHITE;
+    ctx->cursor_font  = CCFONT_REGULAR;
+    ctx->bg_color     = CCCOL_BLACK;
+    ctx->cursor_attr  = 0;
+}
+
+static void paint_on_change(CCaptionSubContext *ctx);
+
+/* Write the cell a spacing attribute code occupies, backing up over the character before
+ * it for the codes that carry an automatic backspace (CTA-608-E 6.2). */
+static void write_attribute_cell(CCaptionSubContext *ctx, int backspace)
+{
+    struct Screen *screen = get_writing_screen(ctx);
+
+    paint_on_change(ctx);
+    touch_row(screen, ctx->cursor_row);
+    if (backspace && ctx->cursor_column > 0 && !ctx->margin_prev)
+        ctx->cursor_column--;
+    write_char(ctx, screen, ' ');
+    if (ctx->mode != CCMODE_POPON)
+        ctx->screen_touched = 1;
+}
+
 static void handle_bgattr(CCaptionSubContext *ctx, uint8_t hi, uint8_t lo)
 {
     const int i = (lo & 0xf) >> 1;
 
     ctx->bg_color = bg_attribs[i];
+    ctx->cursor_attr = (ctx->cursor_attr & ~CC_BG_MASK) |
+                       ((lo & 1 ? CC_BG_SEMI : CC_BG_OPAQUE) << CC_BG_SHIFT);
+    write_attribute_cell(ctx, 1);
 }
 
 static void handle_textattr(CCaptionSubContext *ctx, uint8_t hi, uint8_t lo)
 {
     int i = lo - 0x20;
-    struct Screen *screen = get_writing_screen(ctx);
 
-    if (i >= 32)
+    if (hi == 0x17) {
+        /* 0x17 0x2d: background transparent, 0x2e/0x2f: foreground black (underlined) */
+        if (lo == 0x2d) {
+            ctx->cursor_attr = (ctx->cursor_attr & ~CC_BG_MASK) | (CC_BG_TRANSPARENT << CC_BG_SHIFT);
+        } else {
+            ctx->cursor_color = CCCOL_BLACK;
+            ctx->cursor_font = lo == 0x2f ? CCFONT_UNDERLINED : CCFONT_REGULAR;
+            ctx->cursor_attr &= ~CC_ATTR_FLASH;     /* a foreground colour ends flashing (6.2) */
+        }
+        write_attribute_cell(ctx, 1);
+        return;
+    }
+
+    if (i >= 16)
         return;
 
+    /* mid-row code: colour or italics, underline, and it ends flashing */
     ctx->cursor_color = pac2_attribs[i][0];
     ctx->cursor_font = pac2_attribs[i][1];
+    ctx->cursor_attr &= ~CC_ATTR_FLASH;
+    write_attribute_cell(ctx, 0);
+}
 
-    touch_row(screen, ctx->cursor_row);
-    write_char(ctx, screen, ' ');
+static void handle_flash_on(CCaptionSubContext *ctx)
+{
+    ctx->cursor_attr |= CC_ATTR_FLASH;
+    write_attribute_cell(ctx, 0);
 }
 
 /**
@@ -763,7 +873,8 @@ static void set_rollup_base(CCaptionSubContext *ctx, int base)
     struct Screen *screen = ctx->screen + ctx->active_screen;
     int top = ctx->cursor_row - ctx->rollup + 1;
     int i, n = ctx->rollup;
-    uint8_t chars[SCREEN_ROWS][5][SCREEN_COLUMNS + 1];
+    uint8_t chars[SCREEN_ROWS][6][SCREEN_COLUMNS + 1];
+    int64_t t0s[SCREEN_ROWS][SCREEN_COLUMNS + 1];
     int16_t used = 0;
 
     if (base == ctx->cursor_row)
@@ -780,6 +891,8 @@ static void set_rollup_base(CCaptionSubContext *ctx, int base)
             memcpy(chars[i][2], screen->colors[r],     SCREEN_COLUMNS + 1);
             memcpy(chars[i][3], screen->bgs[r],        SCREEN_COLUMNS + 1);
             memcpy(chars[i][4], screen->fonts[r],      SCREEN_COLUMNS + 1);
+            memcpy(chars[i][5], screen->attrs[r],      SCREEN_COLUMNS + 1);
+            memcpy(t0s[i], screen->flash_t0[r], sizeof(t0s[i]));
             if (CHECK_FLAG(screen->row_used, r))
                 SET_FLAG(used, i);
         }
@@ -793,6 +906,8 @@ static void set_rollup_base(CCaptionSubContext *ctx, int base)
             memcpy(screen->colors[r],     chars[i][2], SCREEN_COLUMNS + 1);
             memcpy(screen->bgs[r],        chars[i][3], SCREEN_COLUMNS + 1);
             memcpy(screen->fonts[r],      chars[i][4], SCREEN_COLUMNS + 1);
+            memcpy(screen->attrs[r],      chars[i][5], SCREEN_COLUMNS + 1);
+            memcpy(screen->flash_t0[r], t0s[i], sizeof(t0s[i]));
             SET_FLAG(screen->row_used, r);
         }
     }
@@ -822,6 +937,7 @@ static void leave_rollup(CCaptionSubContext *ctx)
         ctx->rollup_color = ctx->cursor_color;
         ctx->rollup_font = ctx->cursor_font;
         ctx->rollup_bg = ctx->bg_color;
+        ctx->rollup_attr = ctx->cursor_attr;
     }
 }
 
@@ -845,6 +961,7 @@ static void handle_roll_up_command(CCaptionSubContext *ctx, int depth)
         ctx->cursor_color = ctx->rollup_color;
         ctx->cursor_font = ctx->rollup_font;
         ctx->bg_color = ctx->rollup_bg;
+        ctx->cursor_attr = ctx->rollup_attr;
     }
 
     if (ctx->mode != CCMODE_ROLLUP) {
@@ -858,18 +975,14 @@ static void handle_roll_up_command(CCaptionSubContext *ctx, int depth)
         ctx->screen[1].row_used = 0;
         ctx->cursor_row = SCREEN_ROWS - 1;
         ctx->cursor_column = 0;
-        ctx->cursor_color = CCCOL_WHITE;
-        ctx->cursor_font = CCFONT_REGULAR;
-        ctx->bg_color = CCCOL_BLACK;
+        reset_attributes(ctx);
     } else {
         ctx->screen[!ctx->active_screen].row_used = 0;
         if (!screen_visible(screen)) {
             /* nothing displayed: the default base row applies again */
             ctx->cursor_row = SCREEN_ROWS - 1;
             ctx->cursor_column = 0;
-            ctx->cursor_color = CCCOL_WHITE;
-            ctx->cursor_font = CCFONT_REGULAR;
-            ctx->bg_color = CCCOL_BLACK;
+            reset_attributes(ctx);
         } else if (depth < ctx->rollup) {
             display_will_change(ctx);
             for (i = 0; i <= ctx->cursor_row - depth; i++)
@@ -891,7 +1004,8 @@ static void handle_pac(CCaptionSubContext *ctx, uint8_t hi, uint8_t lo)
         11, -1, 1, 2, 3, 4, 12, 13, 14, 15, 5, 6, 7, 8, 9, 10
     };
     const int index = ( (hi<<1) & 0x0e) | ( (lo>>5) & 0x01 );
-    int indent;
+    int indent, row, keep_bg, bg_attr;
+    uint8_t bg;
 
     if (row_map[index] <= 0) {
         av_log(ctx->logctx, AV_LOG_DEBUG, "Invalid pac index encountered\n");
@@ -900,16 +1014,41 @@ static void handle_pac(CCaptionSubContext *ctx, uint8_t hi, uint8_t lo)
 
     lo &= 0x1f;
 
-    if (ctx->mode == CCMODE_ROLLUP) {
-        set_rollup_base(ctx, FFMAX(row_map[index], ctx->rollup) - 1);
-    } else {
-        ctx->cursor_row = row_map[index] - 1;
+    /* a PAC that positions the cursor in the midst of a row does not alter the attributes the row
+     * has been given: the background goes on (6.2, 15.119(h)(1)) */
+    row = ctx->mode == CCMODE_ROLLUP ? FFMAX(row_map[index], ctx->rollup) - 1 : row_map[index] - 1;
+    keep_bg = row == ctx->cursor_row && CHECK_FLAG(get_writing_screen(ctx)->row_used, row);
+    bg = ctx->bg_color;
+    bg_attr = ctx->cursor_attr & CC_BG_MASK;
+
+    if (ctx->mode == CCMODE_ROLLUP)
+        set_rollup_base(ctx, row);
+    else
+        ctx->cursor_row = row;
+    reset_attributes(ctx);
+    if (keep_bg) {
+        ctx->bg_color = bg;
+        ctx->cursor_attr |= bg_attr;
     }
     ctx->cursor_color =  pac2_attribs[lo][0];
     ctx->cursor_font = pac2_attribs[lo][1];
     ctx->cursor_charset = CCSET_BASIC_AMERICAN;
     indent = pac2_attribs[lo][2];
     ctx->cursor_column = FFMIN(indent, SCREEN_COLUMNS - 1);
+    if (!keep_bg && CHECK_FLAG(get_writing_screen(ctx)->row_used, row)) {
+        /* back in a row that holds text, from another row: the background of the text before the
+         * cursor goes on, as it does when the cursor never left the row */
+        const struct Screen *screen = get_writing_screen(ctx);
+        int col;
+
+        for (col = ctx->cursor_column - 1; col >= 0; col--) {
+            if (screen->characters[row][col] && screen->characters[row][col] != CC_GAP) {
+                ctx->bg_color = screen->bgs[row][col];
+                ctx->cursor_attr |= screen->attrs[row][col] & CC_BG_MASK;
+                break;
+            }
+        }
+    }
 }
 
 static int handle_edm(CCaptionSubContext *ctx)
@@ -924,6 +1063,7 @@ static int handle_edm(CCaptionSubContext *ctx)
 
     screen->row_used = 0;
     ctx->bg_color = CCCOL_BLACK;
+    ctx->cursor_attr &= ~CC_BG_MASK;
     ctx->dirty = 1;
 
     // In realtime mode, show the empty caption at the end of the packet so
@@ -932,6 +1072,18 @@ static int handle_edm(CCaptionSubContext *ctx)
         ctx->show_now = 1;
 
     return ret;
+}
+
+/* What flashes starts to do so when it is shown, whether or not it was loaded in a packet with a time. */
+static void start_displayed_flash(CCaptionSubContext *ctx)
+{
+    struct Screen *screen = ctx->screen + ctx->active_screen;
+
+    for (int i = 0; i < SCREEN_ROWS; i++)
+        for (int j = 0; j < SCREEN_COLUMNS; j++)
+            if (screen->characters[i][j] && screen->characters[i][j] != CC_GAP &&
+                (screen->attrs[i][j] & CC_ATTR_FLASH))
+                screen->flash_t0[i][j] = ctx->now;
 }
 
 static int handle_eoc(CCaptionSubContext *ctx)
@@ -945,7 +1097,9 @@ static int handle_eoc(CCaptionSubContext *ctx)
     ctx->active_screen = !ctx->active_screen;
     ctx->rollup_shown = 0;
     ctx->bg_color = CCCOL_BLACK;
+    ctx->cursor_attr &= ~CC_BG_MASK;
     ctx->cursor_column = 0;
+    start_displayed_flash(ctx);
     ctx->dirty = 1;
 
     // In realtime mode, we display the buffered contents (after
@@ -969,6 +1123,7 @@ static void handle_backspace(CCaptionSubContext *ctx)
         /* the last character of the row goes away, one in the middle leaves a hole */
         if (col + 1 < SCREEN_COLUMNS && screen->characters[row][col + 1]) {
             screen->characters[row][col] = CC_GAP;
+            screen->flash_t0[row][col] = AV_NOPTS_VALUE;
         } else {
             clear_row(screen, row, col);
             while (col > 0 && screen->characters[row][col - 1] == CC_GAP)
@@ -1011,20 +1166,27 @@ static void handle_delete_end_of_row(CCaptionSubContext *ctx)
     }
 }
 
+/* Text and attribute cells painted straight onto the displayed memory change the display: emit the state
+ * shown until now, so that each painted state starts when its characters arrive. */
+static void paint_on_change(CCaptionSubContext *ctx)
+{
+    if (ctx->mode != CCMODE_PAINTON)
+        return;
+    ctx->rollup_shown = 0;      /* what is painted on the display is no roll-up any more */
+    if (!ctx->real_time)
+        display_will_change(ctx);
+    ctx->dirty = 1;
+    ctx->screen_touched = 1;
+}
+
 static void handle_char(CCaptionSubContext *ctx, char hi, char lo)
 {
     struct Screen *screen = get_writing_screen(ctx);
 
-    if (ctx->mode == CCMODE_PAINTON)
-        ctx->rollup_shown = 0;      /* what is painted on the display is no roll-up any more */
-
     /* Text painted straight onto the displayed memory changes the display: emit the state shown
      * until now, so that each painted state starts when its characters arrive. Roll-up text is
      * emitted a line at a time, when the carriage return comes. */
-    if (ctx->mode == CCMODE_PAINTON && !ctx->real_time)
-        display_will_change(ctx);
-    if (ctx->mode == CCMODE_PAINTON)
-        ctx->dirty = 1;
+    paint_on_change(ctx);
     rollup_first_write(ctx, screen, hi >= 0x20 || lo >= 0x20);
 
     touch_row(screen, ctx->cursor_row);
@@ -1049,7 +1211,8 @@ static void handle_char(CCaptionSubContext *ctx, char hi, char lo)
         break;
     }
 
-    if (lo) {
+    /* the second byte of a pair of characters is a character or null: other codes are not text */
+    if (lo >= 0x20) {
         write_char(ctx, screen, lo);
     }
 
@@ -1105,11 +1268,11 @@ static int process_cc608(CCaptionSubContext *ctx, uint8_t hi, uint8_t lo)
        ( (hi >= 0x11 && hi <= 0x17) && (lo >= 0x40 && lo <= 0x7f) ) ) {
         handle_pac(ctx, hi, lo);
     } else if ( ( hi == 0x11 && lo >= 0x20 && lo <= 0x2f ) ||
-                ( hi == 0x17 && lo >= 0x2e && lo <= 0x2f) ) {
+                ( hi == 0x17 && lo >= 0x2d && lo <= 0x2f) ) {
         handle_textattr(ctx, hi, lo);
     } else if ((hi == 0x10 && lo >= 0x20 && lo <= 0x2f)) {
         handle_bgattr(ctx, hi, lo);
-    } else if (hi == 0x14 || hi == 0x15 || hi == 0x1c) {
+    } else if (hi == 0x14 || hi == 0x15) {
         switch (lo) {
         case 0x20:
             /* resume caption loading */
@@ -1139,6 +1302,12 @@ static int process_cc608(CCaptionSubContext *ctx, uint8_t hi, uint8_t lo)
             leave_rollup(ctx);
             ctx->mode = CCMODE_PAINTON;
             break;
+        case 0x28:
+            /* flash on */
+            if (ctx->mode != CCMODE_POPON)
+                display_will_change(ctx);
+            handle_flash_on(ctx);
+            break;
         case 0x2a:
             /* text restart */
         case 0x2b:
@@ -1161,6 +1330,7 @@ static int process_cc608(CCaptionSubContext *ctx, uint8_t hi, uint8_t lo)
             if (!ctx->real_time)
                 ret = capture_screen(ctx);
             roll_up(ctx);
+            reset_attributes(ctx);
             ctx->dirty = 1;
             if (ctx->real_time)
                 ctx->screen_touched = 1;
@@ -1247,6 +1417,7 @@ static int handle_loss_of_data(CCaptionSubContext *ctx)
     ctx->screen[0].row_used = 0;
     ctx->screen[1].row_used = 0;
     ctx->bg_color = CCCOL_BLACK;
+    ctx->cursor_attr &= ~CC_BG_MASK;
     ctx->disabled = 1;
     ctx->good_pairs = 0;
     return ret;
@@ -1265,10 +1436,11 @@ static int decode(AVCodecContext *avctx, AVSubtitle *sub,
     int i;
     unsigned nb_rect_allocated = 0;
 
-    ctx->now = in_time;
     ctx->capture_error = 0;     /* an error of an earlier call was reported then */
     if (in_time != AV_NOPTS_VALUE)
         ctx->last_pts = in_time;
+    /* a packet without a time is at the time of the last one that had one (the flashing needs it) */
+    ctx->now = in_time != AV_NOPTS_VALUE ? in_time : ctx->last_pts;
 
     /* cc_valid is not a validity flag: what a triplet means depends on where it is in cc_data()
      * (CTA-708-E 4.3.1, figure 2). The field triplets that begin the structure are the CEA-608
@@ -1314,6 +1486,7 @@ static int decode(AVCodecContext *avctx, AVSubtitle *sub,
                 /* the data of the pairs that are counted is kept, the display waits */
                 if (ctx->disabled && ++ctx->good_pairs >= CC_ENABLE_PAIRS) {
                     ctx->disabled = 0;
+                    start_displayed_flash(ctx);     /* what was loaded meanwhile flashes from when it is shown */
                     if (ctx->real_time)
                         ctx->show_now = 1;
                     else if (ctx->last_pts != AV_NOPTS_VALUE)
@@ -1389,11 +1562,11 @@ static int decode(AVCodecContext *avctx, AVSubtitle *sub,
             sub->pts = ctx->buffer_time[1];
             if (ctx->last_dur)
                 sub->end_display_time = av_rescale_q(ctx->last_dur, AV_TIME_BASE_Q, ms_tb);
-            else
+            else if (ctx->buffer_time[1] > ctx->buffer_time[0])
                 sub->end_display_time = av_rescale_q(ctx->buffer_time[1] - ctx->buffer_time[0],
                                                      AV_TIME_BASE_Q, ms_tb);
-            if (sub->end_display_time == 0)
-                sub->end_display_time = ctx->buffer.len * 20;
+            else    /* no later time: 20 ms per character shown, whatever the markup around them */
+                sub->end_display_time = ctx->visible_chars * 20;
             /* once only, however often the decoder is drained */
             av_bprint_clear(&ctx->buffer);
             ctx->screen[0].row_used = 0;
@@ -1409,7 +1582,7 @@ static int decode(AVCodecContext *avctx, AVSubtitle *sub,
          * time of the last packet that had one; before any there is no time to show the screen at, so it waits
          * for the first packet that has one. */
         if (in_time == AV_NOPTS_VALUE)
-            in_time = ctx->last_pts;
+            ctx->now = in_time = ctx->last_pts;
         /* The screen is serialised once, as the packet leaves it: the states in between lasted no time.
          * The commands that change it for good (EDM, EOC, loss of data) ask for it at once, typing
          * waits for the latency. While the display is disabled it shows nothing. */

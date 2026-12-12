@@ -198,6 +198,9 @@ fate-sub-scc-untimed-realtime: CMD = fmtstdout ass -real_time 1 -bsf:s "setts=pt
 FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-rollup-start-drain
 fate-sub-scc-rollup-start-drain: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-rollup-start-drain.scc
 
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-margin-bgattr
+fate-sub-scc-margin-bgattr: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-margin-bgattr.scc
+
 FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-backspace
 fate-sub-scc-backspace: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-backspace.scc
 
@@ -249,6 +252,9 @@ fate-sub-scc-rollup-der: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-rollup
 FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-lossofdata-recover
 fate-sub-scc-lossofdata-recover: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-lossofdata-recover.scc
 
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-lossofdata-flash
+fate-sub-scc-lossofdata-flash: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-lossofdata-flash.scc
+
 FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-lossofdata-null
 fate-sub-scc-lossofdata-null: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-lossofdata-null.scc
 
@@ -263,6 +269,36 @@ fate-sub-scc-lossofdata: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-lossof
 
 FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-glyphs
 fate-sub-scc-glyphs: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-glyphs.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-flash-reset
+fate-sub-scc-flash-reset: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-flash-reset.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-realtime-attrcell
+fate-sub-scc-realtime-attrcell: CMD = fmtstdout ass -real_time 1 -real_time_latency_msec 200 -i $(SRC_PATH)/tests/sub-scc-realtime-attrcell.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-flash-char
+fate-sub-scc-flash-char: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-flash-char.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-flash-eoc
+fate-sub-scc-flash-eoc: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-flash-eoc.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-flash-run
+fate-sub-scc-flash-run: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-flash-run.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-attributes
+fate-sub-scc-attributes: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-attributes.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-painton
+fate-sub-scc-painton: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-painton.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-attributes-flash
+fate-sub-scc-attributes-flash: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-attributes-flash.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-flash-phase
+fate-sub-scc-flash-phase: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-flash-phase.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-eof-duration
+fate-sub-scc-eof-duration: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-eof-duration.scc
 
 
 FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-erase-noop
@@ -312,6 +348,30 @@ fate-sub-scc-untimed-reenable: CMD = fmtstdout srt -bsf:s "setts=pts=if(eq(N\,3)
 
 FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL MCC_DEMUXER CCAPTION_DECODER SRT_ENCODER SRT_MUXER) += fate-sub-cc-padding
 fate-sub-cc-padding: CMD = fmtstdout srt -eia608_extract 1 -f mcc -i $(SRC_PATH)/tests/sub-cc-padding.mcc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-pac-background-detour
+fate-sub-scc-pac-background-detour: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-pac-background-detour.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-rollup-shown-attrcell
+fate-sub-scc-rollup-shown-attrcell: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-rollup-shown-attrcell.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-eoc-bg-alpha
+fate-sub-scc-eoc-bg-alpha: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-eoc-bg-alpha.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-edm-bg-alpha
+fate-sub-scc-edm-bg-alpha: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-edm-bg-alpha.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER SETTS_BSF) += fate-sub-scc-untimed-flash
+fate-sub-scc-untimed-flash: CMD = fmtstdout ass -bsf:s "setts=pts=if(eq(N\,1)\,NOPTS\,PTS):dts=if(eq(N\,1)\,NOPTS\,DTS)" -i $(SRC_PATH)/tests/sub-scc-untimed-flash.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-pac-background-edm
+fate-sub-scc-pac-background-edm: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-pac-background-edm.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER SETTS_BSF) += fate-sub-scc-untimed-load-flash
+fate-sub-scc-untimed-load-flash: CMD = fmtstdout ass -bsf:s "setts=pts=if(eq(N\,0)\,NOPTS\,PTS):dts=if(eq(N\,0)\,NOPTS\,DTS)" -i $(SRC_PATH)/tests/sub-scc-untimed-load-flash.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-rollup-resume-alpha
+fate-sub-scc-rollup-resume-alpha: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-rollup-resume-alpha.scc
 
 FATE_SUBTITLES-$(call DEMMUX, SCC, SCC) += fate-sub-scc-remux
 fate-sub-scc-remux: CMD = fmtstdout scc -i $(TARGET_SAMPLES)/sub/witch.scc -ss 4:00 -map 0 -c copy
@@ -382,6 +442,9 @@ fate-sub-scc-rollup-after-rcl-rdc: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-
 
 FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-cr-outside-rollup
 fate-sub-scc-cr-outside-rollup: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-cr-outside-rollup.scc
+
+FATE_SUB_SCC-$(call ALLYES, FILE_PROTOCOL PIPE_PROTOCOL SCC_DEMUXER CCAPTION_DECODER ASS_ENCODER ASS_MUXER) += fate-sub-scc-pac-background
+fate-sub-scc-pac-background: CMD = fmtstdout ass -i $(SRC_PATH)/tests/sub-scc-pac-background.scc
 
 FATE_SUBTITLES-$(call ENCMUX, ASS, ASS) += $(FATE_SUBTITLES_ASS-yes)
 FATE_SUBTITLES += $(FATE_SUBTITLES-yes)
