@@ -232,6 +232,11 @@ fate-mov-t35-rndr-track: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -show_entries str
 FATE_MOV_FFMPEG-$(call REMUX, MP4 MOV, OPUS_ENCODER LAVFI_INDEV PCM_U8_DECODER ANULLSRC_FILTER ARESAMPLE_FILTER) += fate-mov-mp4-opus-trim
 fate-mov-mp4-opus-trim: CMD = transcode lavfi "anullsrc=r=48000:cl=stereo:d=0.021" mp4 "-auto_conversion_filters -c:a opus -strict -2 -use_editlist 0" "-c copy"
 
+# MOV uses a Core Audio cookie in wave instead of the MP4 dOps box.
+FATE_MOV_FFMPEG_FFPROBE-$(call REMUX, MOV MOV, OPUS_ENCODER LAVFI_INDEV PCM_U8_DECODER ANULLSRC_FILTER ARESAMPLE_FILTER) += fate-mov-opus-wave
+fate-mov-opus-wave: CMD = transcode lavfi "anullsrc=r=48000:cl=stereo:d=0.021" mov "-auto_conversion_filters -c:a opus -strict -2 -use_editlist 0" "-c copy" \
+  "-show_entries stream=codec_tag_string,extradata_size:packet=duration:packet_side_data=side_data_type,discard_padding -of compact"
+
 # Decrypt and check the trim, then probe without a key and check that
 # ciphertext does not produce discard padding.
 FATE_MOV_FFMPEG_FFPROBE-$(call REMUX, MP4 MOV, OPUS_ENCODER LAVFI_INDEV PCM_U8_DECODER ANULLSRC_FILTER ARESAMPLE_FILTER) += fate-mov-mp4-opus-cenc-trim

@@ -1,0 +1,13 @@
+3ab50055541f587134eea82226bbc11f *tests/data/fate/mov-opus-wave.mov
+650 tests/data/fate/mov-opus-wave.mov
+#extradata 0:       19, 0x3c4604cf
+#tb 0: 1/48000
+#media_type 0: audio
+#codec_id 0: opus
+#sample_rate 0: 48000
+#channel_layout_name 0: stereo
+0,          0,          0,      960,        3, 0x05f002f9
+0,        960,        960,      168,        3, 0x05f002f9, S=1, Skip Samples,       10, 0x009f001b
+packet|duration=960
+packet|duration=168|side_datum/skip_samples:side_data_type=Skip Samples|side_datum/skip_samples:discard_padding=792
+stream|codec_tag_string=opus|extradata_size=19

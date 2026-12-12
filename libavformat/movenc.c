@@ -978,13 +978,19 @@ static int mov_write_dops_tag(AVFormatContext *s, AVIOContext *pb, MOVTrack *tra
 {
     int64_t pos = avio_tell(pb);
     int channels, channel_map;
-    avio_wb32(pb, 0);
-    ffio_wfourcc(pb, "dOps");
-    avio_w8(pb, 0); /* Version */
     if (track->extradata_size[track->last_stsd_index] < 19) {
         av_log(s, AV_LOG_ERROR, "invalid extradata size\n");
         return AVERROR_INVALIDDATA;
     }
+    avio_wb32(pb, 0);
+    if (track->mode == MODE_MOV) {
+        ffio_wfourcc(pb, "wave");
+        avio_write(pb, track->extradata[track->last_stsd_index],
+                   track->extradata_size[track->last_stsd_index]);
+        return update_size(pb, pos);
+    }
+    ffio_wfourcc(pb, "dOps");
+    avio_w8(pb, 0); /* Version */
     /* extradata contains an Ogg OpusHead, other than byte-ordering and
        OpusHead's preceding magic/version, OpusSpecificBox is currently
        identical. */
@@ -9620,8 +9626,7 @@ static int mov_init(AVFormatContext *s)
                 }
             }
             if (track->par->codec_id == AV_CODEC_ID_FLAC ||
-                track->par->codec_id == AV_CODEC_ID_TRUEHD ||
-                track->par->codec_id == AV_CODEC_ID_OPUS) {
+                track->par->codec_id == AV_CODEC_ID_TRUEHD) {
                 if (track->mode != MODE_MP4) {
                     av_log(s, AV_LOG_ERROR, "%s only supported in MP4.\n", avcodec_get_name(track->par->codec_id));
                     return AVERROR(EINVAL);
