@@ -566,3 +566,10 @@ fate-vsynth2: $(FATE_VSYNTH2)
 fate-vsynth_lena: $(FATE_VSYNTH_LENA)
 fate-vsynth3: $(FATE_VSYNTH3)
 fate-vcodec:  fate-vsynth1 fate-vsynth_lena fate-vsynth2 fate-vsynth3 $(FATE_MJPEG_RST-yes)
+
+FATE_VC2ENC-$(call FILTERFRAMECRC, COLOR FORMAT GEQ SETFIELD, VC2_ENCODER) += fate-vc2enc-fields
+fate-vc2enc-fields: CMD = framecrc -lavfi "color=gray:s=320x240:r=25:d=0.08,format=yuv420p,geq=lum=if(mod(Y+N+1\,2)\,128\,mod((X+N)*(X+Y)*37\,256)):cb=128:cr=128,setfield=tff" -c:v vc2
+
+FATE_AVCONV += $(FATE_VC2ENC-yes)
+fate-vc2enc: $(FATE_VC2ENC-yes)
+fate-vcodec: fate-vc2enc

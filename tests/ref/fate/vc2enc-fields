@@ -1,0 +1,7 @@
+#tb 0: 1/25
+#media_type 0: video
+#codec_id 0: dirac
+#dimensions 0: 320x240
+#sar 0: 1/1
+0,          0,          0,        1,   223516, 0x75d735e2, F=0x0
+0,          1,          1,        1,   223516, 0x13d1fbda, F=0x0
