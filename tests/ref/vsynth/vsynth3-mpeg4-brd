@@ -1,0 +1,4 @@
+468a4c2adbcf3957bb252a8e9545f486 *tests/data/fate/vsynth3-mpeg4-brd.avi
+38308 tests/data/fate/vsynth3-mpeg4-brd.avi
+d0f844b0dc7009a0abf285c5cde01016 *tests/data/fate/vsynth3-mpeg4-brd.out.rawvideo
+stddev:   66.31 PSNR: 11.70 MAXDIFF:  218 bytes:    86700/    83350

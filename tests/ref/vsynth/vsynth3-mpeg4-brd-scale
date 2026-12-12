@@ -1,0 +1,4 @@
+b73cf45ada32bed73f2bd621c4d8d8d2 *tests/data/fate/vsynth3-mpeg4-brd-scale.avi
+42276 tests/data/fate/vsynth3-mpeg4-brd-scale.avi
+0e1c297be43a2f77726cda4d4538e013 *tests/data/fate/vsynth3-mpeg4-brd-scale.out.rawvideo
+stddev:    7.17 PSNR: 31.01 MAXDIFF:   65 bytes:    86700/    86700

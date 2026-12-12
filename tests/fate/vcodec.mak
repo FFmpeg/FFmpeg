@@ -349,6 +349,13 @@ fate-vsynth%-mpeg4-layout:       ENCOPTS = -vf pad=384:288:0:0,crop=352:288:0:0 
 fate-vsynth%-mpeg4-layout-ref:   CMD     = sed s/mpeg4-layout/mpeg4-adap/g $(SRC_PATH)/tests/ref/vsynth/$(@:fate-%-ref=%)
 fate-vsynth%-mpeg4-layout-ref:   REF     = $(SRC_PATH)/tests/ref/vsynth/$(@:fate-%-layout-ref=%)-adap
 
+FATE_VCODEC_BRD-$(call ENCDEC, MPEG4, AVI, CROP_FILTER SCALE_FILTER) += fate-vsynth3-mpeg4-brd
+FATE_VCODEC_BRD-$(call ENCDEC, MPEG4, AVI, SCALE_FILTER)             += fate-vsynth3-mpeg4-brd-scale
+fate-vsynth%-mpeg4-brd:          ENCOPTS = -vf crop=33:33:0:0:exact=1      \
+                                           -qscale 7 -bf 2 -b_strategy 2
+fate-vsynth%-mpeg4-brd-scale:    ENCOPTS = -qscale 7 -bf 2 -b_strategy 2   \
+                                           -brd_scale 1
+
 fate-vsynth%-mpeg4-adv:          ENCOPTS = -qscale 9 -flags +mv4+aic       \
                                            -data_partitioning 1 -trellis 1 \
                                            -mbd bits -ps 200
@@ -536,6 +543,7 @@ FATE_VCODEC-$(CONFIG_SCALE_FILTER) += $(FATE_VCODEC_SCALE-yes)
 FATE_VCODEC += $(FATE_VCODEC-yes)
 FATE_VCODEC := $(if $(call ENCDEC, RAWVIDEO, RAWVIDEO),$(FATE_VCODEC))
 FATE_VCODEC_LAYOUT := $(if $(call ENCDEC, RAWVIDEO, RAWVIDEO),$(FATE_VCODEC_LAYOUT-yes))
+FATE_VCODEC_BRD := $(if $(call ENCDEC, RAWVIDEO, RAWVIDEO),$(FATE_VCODEC_BRD-yes))
 FATE_VSYNTH1 = $(FATE_VCODEC:%=fate-vsynth1-%) $(FATE_VCODEC_LAYOUT)
 FATE_VSYNTH2 = $(FATE_VCODEC:%=fate-vsynth2-%)
 FATE_VSYNTH_LENA = $(FATE_VCODEC:%=fate-vsynth_lena-%)
@@ -551,7 +559,7 @@ INC_PAR_OFF  = cinepak h261 h261-trellis h263 h263p h263-obmc msvideo1 \
 VSYNTH3_OFF  = $(RESIZE_OFF) $(INC_PAR_OFF)
 
 FATE_VCODEC3 = $(filter-out $(VSYNTH3_OFF),$(FATE_VCODEC))
-FATE_VSYNTH3 = $(FATE_VCODEC3:%=fate-vsynth3-%)
+FATE_VSYNTH3 = $(FATE_VCODEC3:%=fate-vsynth3-%) $(FATE_VCODEC_BRD)
 
 $(FATE_VSYNTH1): tests/data/vsynth1.yuv
 $(FATE_VSYNTH2): tests/data/vsynth2.yuv
