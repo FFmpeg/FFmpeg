@@ -324,7 +324,8 @@ static int remap##ws##_##bits##bit_slice(AVFilterContext *ctx, void *arg, int jo
             for (int y = slice_start; y < slice_end && !mask; y++) {                                       \
                 const int16_t *const u = r->u[map] + (y - slice_start) * (int64_t)uv_linesize * ws * ws;    \
                 const int16_t *const v = r->v[map] + (y - slice_start) * (int64_t)uv_linesize * ws * ws;    \
-                const int16_t *const ker = r->ker[map] + (y - slice_start) * (int64_t)uv_linesize * ws * ws;\
+                const int16_t *const ker = r->ker[map] ? r->ker[map] +                                     \
+                                           (y - slice_start) * (int64_t)uv_linesize * ws * ws : NULL;      \
                                                                                                            \
                 s->remap_line(dst + y * out_linesize, width, src, in_linesize, u, v, ker);                 \
                 if (clip)                                                                                  \
@@ -4279,7 +4280,7 @@ static int v360_slice(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
             for (int i = 0; i < width; i++) {
                 int16_t *u = r->u[p] + ((j - slice_start) * (int64_t)uv_linesize + i) * elements;
                 int16_t *v = r->v[p] + ((j - slice_start) * (int64_t)uv_linesize + i) * elements;
-                int16_t *ker = r->ker[p] + ((j - slice_start) * (int64_t)uv_linesize + i) * elements;
+                int16_t *ker = r->ker[p] ? r->ker[p] + ((j - slice_start) * (int64_t)uv_linesize + i) * elements : NULL;
                 uint8_t  *mask8  = (p || !r->mask) ? NULL : r->mask + ((j - slice_start) * s->pr_width[0] + i);
                 uint16_t *mask16 = (p || !r->mask) ? NULL : (uint16_t *)r->mask + ((j - slice_start) * s->pr_width[0] + i);
                 int in_mask, out_mask;
