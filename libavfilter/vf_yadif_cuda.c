@@ -21,6 +21,7 @@
 #include "libavutil/avassert.h"
 #include "libavutil/hwcontext.h"
 #include "libavutil/hwcontext_cuda_internal.h"
+#include "libavutil/imgutils.h"
 #include "libavutil/cuda_check.h"
 
 #include "filters.h"
@@ -153,7 +154,9 @@ static int filter(AVFilterContext *ctx, AVFrame *dst,
         pixel_size = (comp->depth + comp->shift) / 8;
         channels = pixel_size ? comp->step / pixel_size : 0;
         if (pixel_size > 2 || channels > 2 ||
-            (y->csp->flags & AV_PIX_FMT_FLAG_BITSTREAM)) {
+            (y->csp->flags & AV_PIX_FMT_FLAG_BITSTREAM) ||
+            av_image_get_linesize(av_pix_fmt_desc_get_id(y->csp), dst->width, plane) / comp->step !=
+            AV_CEIL_RSHIFT(dst->width, is_chroma ? y->csp->log2_chroma_w : 0)) {
             av_log(ctx, AV_LOG_ERROR, "Unsupported pixel format: %s\n", y->csp->name);
             ret = AVERROR(EINVAL);
             goto exit;
