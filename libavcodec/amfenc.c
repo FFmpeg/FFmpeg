@@ -998,23 +998,24 @@ poll:
                 av_log(ctx, AV_LOG_ERROR, "amf_copy_buffer() failed with error %d\n", ret);
                 goto fail;
             }
-
-            if (ctx->delayed_drain) { // try to resubmit drain
-                res = ctx->encoder->pVtbl->Drain(ctx->encoder);
-                if (res != AMF_INPUT_FULL) {
-                    AMF_RETURN_IF_FALSE(ctx, res == AMF_OK, AVERROR_UNKNOWN, "Repeated Drain() failed with error %d\n", res);
-                    ctx->delayed_drain = 0;
-                    ctx->eof = 1; // drain started
-                } else {
-                    av_log(avctx, AV_LOG_WARNING, "Data acquired but delayed drain submission got AMF_INPUT_FULL- should not happen\n");
-                }
-            }
         } else if (res_query != AMF_OK && res_query != AMF_REPEAT && res_query != AMF_EOF) {
             av_log(ctx, AV_LOG_ERROR, "QueryOutput() failed with error %d\n", res_query);
             ret = AVERROR_UNKNOWN;
             goto fail;
         } else if (ctx->delayed_drain || (ctx->eof && res_query != AMF_EOF) || (ctx->nb_attached_frames >= ctx->hwsurfaces_in_queue_max) || surface) {
             block_and_wait = 1;
+            if (ctx->delayed_drain) { // try to resubmit drain
+                res = ctx->encoder->pVtbl->Drain(ctx->encoder);
+                if (res != AMF_INPUT_FULL) {
+                    ctx->delayed_drain = 0;
+                    if (res != AMF_OK) {
+                        av_log(ctx, AV_LOG_ERROR, "Repeated Drain() failed with error %d\n", res);
+                        ret = AVERROR_UNKNOWN;
+                        goto fail;
+                    }
+                    ctx->eof = 1; // drain started
+                }
+            }
             if (surface) {
                 res = amf_resubmit_input(avctx, &surface);
                 if (res != AMF_OK && res != AMF_NEED_MORE_INPUT && res != AMF_INPUT_FULL) {
