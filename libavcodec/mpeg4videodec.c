@@ -3841,19 +3841,6 @@ int ff_mpeg4_frame_end(AVCodecContext *avctx, const AVPacket *pkt)
 }
 
 #if HAVE_THREADS
-static av_cold int update_mpvctx(MpegEncContext *s, const MpegEncContext *s1)
-{
-    s->width  = s1->width;
-    s->height = s1->height;
-
-    if (s1->context_initialized) {
-        int err = ff_mpv_common_init(s);
-        if (err < 0)
-            return err;
-    }
-    return 0;
-}
-
 static void copy_idct_state(MpegEncContext *s, const MpegEncContext *s1)
 {
     s->idsp            = s1->idsp;
@@ -3870,13 +3857,16 @@ static int mpeg4_update_thread_context(AVCodecContext *dst,
 {
     Mpeg4DecContext *s = dst->priv_data;
     const Mpeg4DecContext *s1 = src->priv_data;
-    int init = s->h.c.context_initialized;
     int ret;
 
-    if (!init) {
-        ret = update_mpvctx(&s->h.c, &s1->h.c);
-        if (ret < 0)
-            return ret;
+    if (!s->h.c.context_initialized) {
+        s->h.c.width  = s1->h.c.width;
+        s->h.c.height = s1->h.c.height;
+        if (s1->h.c.context_initialized) {
+            ret = ff_mpv_common_init(&s->h.c);
+            if (ret < 0)
+                return ret;
+        }
     }
 
     // Late detection of Xvid user data can change the IDCT midstream.
