@@ -424,6 +424,11 @@ static int request_frame(AVFilterLink *outlink)
         if (!buf)
             return AVERROR(ENOMEM);
 
+        if (!s->eof && s->mode == MEDIAN) {
+            // the window never filled, repeat the last frame like the drain does
+            for (int i = s->available; i < s->size; i++)
+                s->luminance[i] = s->luminance[s->available - 1];
+        }
         s->eof = 1;
         ret = filter_frame(ctx->inputs[0], buf);
         s->available--;
