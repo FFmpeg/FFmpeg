@@ -688,9 +688,6 @@ fail:
 static void d3d12va_device_free(AVHWDeviceContext *hwdev)
 {
     D3D12VADevicePriv      *priv = hwdev->hwctx;
-    AVD3D12VADeviceContext *ctx  = &priv->p;
-
-    D3D12_OBJECT_RELEASE(ctx->device);
 
     if (priv->d3d12lib)
         dlclose(priv->d3d12lib);
@@ -727,6 +724,7 @@ static void d3d12va_device_uninit(AVHWDeviceContext *hwdev)
     AVD3D12VADeviceContext *device_hwctx = hwdev->hwctx;
 
     D3D12_OBJECT_RELEASE(device_hwctx->video_device);
+    D3D12_OBJECT_RELEASE(device_hwctx->device);
 
     if (device_hwctx->lock == d3d12va_default_lock) {
         CloseHandle(device_hwctx->lock_ctx);
