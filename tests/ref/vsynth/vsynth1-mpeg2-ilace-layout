@@ -1,0 +1,4 @@
+dbec3d7b4f7d093db6d4af2ccd9c64b8 *tests/data/fate/vsynth1-mpeg2-ilace-layout.mpeg2video
+768386 tests/data/fate/vsynth1-mpeg2-ilace-layout.mpeg2video
+da10c481b7bb15a6cad8f5c31102711c *tests/data/fate/vsynth1-mpeg2-ilace-layout.out.rawvideo
+stddev:   65.31 PSNR: 11.83 MAXDIFF:  245 bytes:  7603200/  7180800

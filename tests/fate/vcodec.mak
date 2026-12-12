@@ -304,6 +304,14 @@ fate-vsynth%-mpeg2-422:          ENCOPTS = -b:v 1000k                   \
                                            -pix_fmt yuv422p
 fate-vsynth%-mpeg2-idct-int:     ENCOPTS = -qscale 10 -idct int -dct int -intra_dc_precision 2
 fate-vsynth%-mpeg2-ilace:        ENCOPTS = -qscale 10 -flags +ildct+ilme
+
+FATE_VCODEC_LAYOUT-$(call ENCDEC, MPEG2VIDEO, MPEG2VIDEO MPEGVIDEO, PAD_FILTER CROP_FILTER SETPARAMS_FILTER SCALE_FILTER) += \
+    fate-vsynth1-mpeg2-ilace-layout
+fate-vsynth%-mpeg2-ilace-layout: FMT     = mpeg2video
+fate-vsynth%-mpeg2-ilace-layout: CODEC   = mpeg2video
+fate-vsynth%-mpeg2-ilace-layout: ENCOPTS = -vf setparams=chroma_location=left,pad=384:288:0:0,crop=352:272:0:16 \
+                                           -qscale 10 -flags +ildct+ilme
+
 fate-vsynth%-mpeg2-ivlc-qprd:    ENCOPTS = -b:v 500k                    \
                                            -bf 2                        \
                                            -trellis 1                   \
