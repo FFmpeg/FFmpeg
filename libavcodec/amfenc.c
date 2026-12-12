@@ -647,6 +647,88 @@ static void amf_discard_input_surface(AMFEncoderContext *ctx, AMFSurface *surfac
     AMF_IFACE_CALL(surface, Release);
 }
 
+static AMF_RESULT amf_set_frame_properties(AVCodecContext *avctx, AMFSurface *surface,
+                                           int64_t pts, enum AVPictureType pict_type,
+                                           int crop_width, int crop_height)
+{
+    AMFEncoderContext *ctx = avctx->priv_data;
+    int                key = pict_type == AV_PICTURE_TYPE_I && ctx->forced_idr;
+    AMF_RESULT         res, err = AMF_OK;
+
+#define SET_FRAME_PROPERTY(type, name, value) do {              \
+        AMF_ASSIGN_PROPERTY_##type(res, surface, name, value);  \
+        if (res != AMF_OK && err == AMF_OK)                     \
+            err = res;                                          \
+    } while (0)
+
+    if (crop_width > 0 && crop_height > 0) {
+        res = AMF_IFACE_CALL(surface, SetCrop, 0, 0, crop_width, crop_height);
+        if (res != AMF_OK)
+            err = res;
+    }
+    AMF_IFACE_CALL(surface, SetPts, pts);
+
+    SET_FRAME_PROPERTY(INT64, ctx->pts_property_name, pts);
+
+    switch (avctx->codec->id) {
+    case AV_CODEC_ID_H264:
+        SET_FRAME_PROPERTY(BOOL, AMF_VIDEO_ENCODER_STATISTICS_FEEDBACK, !!ctx->qp_stats);
+        SET_FRAME_PROPERTY(BOOL, AMF_VIDEO_ENCODER_INSERT_AUD, !!ctx->aud);
+        SET_FRAME_PROPERTY(BOOL, AMF_VIDEO_ENCODER_INSERT_SPS, key);
+        SET_FRAME_PROPERTY(BOOL, AMF_VIDEO_ENCODER_INSERT_PPS, key);
+        switch (pict_type) {
+        case AV_PICTURE_TYPE_I:
+            SET_FRAME_PROPERTY(INT64, AMF_VIDEO_ENCODER_FORCE_PICTURE_TYPE,
+                               key ? AMF_VIDEO_ENCODER_PICTURE_TYPE_IDR : AMF_VIDEO_ENCODER_PICTURE_TYPE_I);
+            break;
+        case AV_PICTURE_TYPE_P:
+            SET_FRAME_PROPERTY(INT64, AMF_VIDEO_ENCODER_FORCE_PICTURE_TYPE, AMF_VIDEO_ENCODER_PICTURE_TYPE_P);
+            break;
+        case AV_PICTURE_TYPE_B:
+            SET_FRAME_PROPERTY(INT64, AMF_VIDEO_ENCODER_FORCE_PICTURE_TYPE, AMF_VIDEO_ENCODER_PICTURE_TYPE_B);
+            break;
+        default:
+            SET_FRAME_PROPERTY(INT64, AMF_VIDEO_ENCODER_FORCE_PICTURE_TYPE, AMF_VIDEO_ENCODER_PICTURE_TYPE_NONE);
+            break;
+        }
+        break;
+    case AV_CODEC_ID_HEVC:
+        SET_FRAME_PROPERTY(BOOL, AMF_VIDEO_ENCODER_HEVC_STATISTICS_FEEDBACK, !!ctx->qp_stats);
+        SET_FRAME_PROPERTY(BOOL, AMF_VIDEO_ENCODER_HEVC_INSERT_AUD, !!ctx->aud);
+        SET_FRAME_PROPERTY(BOOL, AMF_VIDEO_ENCODER_HEVC_INSERT_HEADER, key);
+        switch (pict_type) {
+        case AV_PICTURE_TYPE_I:
+            SET_FRAME_PROPERTY(INT64, AMF_VIDEO_ENCODER_HEVC_FORCE_PICTURE_TYPE,
+                               key ? AMF_VIDEO_ENCODER_HEVC_PICTURE_TYPE_IDR : AMF_VIDEO_ENCODER_HEVC_PICTURE_TYPE_I);
+            break;
+        case AV_PICTURE_TYPE_P:
+            SET_FRAME_PROPERTY(INT64, AMF_VIDEO_ENCODER_HEVC_FORCE_PICTURE_TYPE, AMF_VIDEO_ENCODER_HEVC_PICTURE_TYPE_P);
+            break;
+        default:
+            SET_FRAME_PROPERTY(INT64, AMF_VIDEO_ENCODER_HEVC_FORCE_PICTURE_TYPE, AMF_VIDEO_ENCODER_HEVC_PICTURE_TYPE_NONE);
+            break;
+        }
+        break;
+    case AV_CODEC_ID_AV1:
+        SET_FRAME_PROPERTY(BOOL, AMF_VIDEO_ENCODER_AV1_STATISTICS_FEEDBACK, !!ctx->qp_stats);
+        SET_FRAME_PROPERTY(BOOL, AMF_VIDEO_ENCODER_AV1_FORCE_INSERT_SEQUENCE_HEADER, key);
+        if (pict_type == AV_PICTURE_TYPE_I) {
+            SET_FRAME_PROPERTY(INT64, AMF_VIDEO_ENCODER_AV1_FORCE_FRAME_TYPE,
+                               key ? AMF_VIDEO_ENCODER_AV1_FORCE_FRAME_TYPE_KEY : AMF_VIDEO_ENCODER_AV1_FORCE_FRAME_TYPE_INTRA_ONLY);
+        } else {
+            SET_FRAME_PROPERTY(INT64, AMF_VIDEO_ENCODER_AV1_FORCE_FRAME_TYPE, AMF_VIDEO_ENCODER_AV1_FORCE_FRAME_TYPE_NONE);
+        }
+        break;
+    default:
+        break;
+    }
+#undef SET_FRAME_PROPERTY
+
+    if (err != AMF_OK)
+        av_log(avctx, AV_LOG_ERROR, "Setting the per-frame properties failed with error %d\n", err);
+    return err;
+}
+
 static int amf_submit_frame(AVCodecContext *avctx, AVFrame    *frame, AMFSurface **surface_resubmit)
 {
     AMFEncoderContext      *ctx = avctx->priv_data;
@@ -656,6 +738,7 @@ static int amf_submit_frame(AVCodecContext *avctx, AVFrame    *frame, AMFSurface
     AMF_RESULT              res;
     int                     ret;
     int                     hw_surface = 0;
+    int                     crop_width = 0, crop_height = 0;
     int                     output_delay = FFMAX(ctx->max_b_frames, 0) + ((avctx->flags & AV_CODEC_FLAG_LOW_DELAY) ? 0 : 1);
 
 // prepare surface from frame
@@ -728,7 +811,8 @@ static int amf_submit_frame(AVCodecContext *avctx, AVFrame    *frame, AMFSurface
             return res == AMF_OUT_OF_MEMORY ? AVERROR(ENOMEM) : AVERROR_UNKNOWN;
         }
         // input HW surfaces can be vertically aligned by 16; tell AMF the real size
-        surface->pVtbl->SetCrop(surface, 0, 0, frame->width, frame->height);
+        crop_width  = frame->width;
+        crop_height = frame->height;
     }
         // HDR10 metadata
     if (frame->color_trc == AVCOL_TRC_SMPTE2084) {
@@ -756,69 +840,12 @@ static int amf_submit_frame(AVCodecContext *avctx, AVFrame    *frame, AMFSurface
             hdrmeta_buffer->pVtbl->Release(hdrmeta_buffer);
         }
     }
-    surface->pVtbl->SetPts(surface, frame->pts);
-
-    AMF_ASSIGN_PROPERTY_INT64(res, surface, ctx->pts_property_name, frame->pts);
-
-    switch (avctx->codec->id) {
-    case AV_CODEC_ID_H264:
-        if (ctx->qp_stats) {
-            AMF_ASSIGN_PROPERTY_BOOL(res, surface, AMF_VIDEO_ENCODER_STATISTICS_FEEDBACK, 1);
-        }
-        AMF_ASSIGN_PROPERTY_INT64(res, surface, AMF_VIDEO_ENCODER_INSERT_AUD, !!ctx->aud);
-        switch (frame->pict_type) {
-        case AV_PICTURE_TYPE_I:
-            if (ctx->forced_idr) {
-                AMF_ASSIGN_PROPERTY_INT64(res, surface, AMF_VIDEO_ENCODER_INSERT_SPS, 1);
-                AMF_ASSIGN_PROPERTY_INT64(res, surface, AMF_VIDEO_ENCODER_INSERT_PPS, 1);
-                AMF_ASSIGN_PROPERTY_INT64(res, surface, AMF_VIDEO_ENCODER_FORCE_PICTURE_TYPE, AMF_VIDEO_ENCODER_PICTURE_TYPE_IDR);
-            } else {
-                AMF_ASSIGN_PROPERTY_INT64(res, surface, AMF_VIDEO_ENCODER_FORCE_PICTURE_TYPE, AMF_VIDEO_ENCODER_PICTURE_TYPE_I);
-            }
-            break;
-        case AV_PICTURE_TYPE_P:
-            AMF_ASSIGN_PROPERTY_INT64(res, surface, AMF_VIDEO_ENCODER_FORCE_PICTURE_TYPE, AMF_VIDEO_ENCODER_PICTURE_TYPE_P);
-            break;
-        case AV_PICTURE_TYPE_B:
-            AMF_ASSIGN_PROPERTY_INT64(res, surface, AMF_VIDEO_ENCODER_FORCE_PICTURE_TYPE, AMF_VIDEO_ENCODER_PICTURE_TYPE_B);
-            break;
-        }
-        break;
-    case AV_CODEC_ID_HEVC:
-        if (ctx->qp_stats) {
-            AMF_ASSIGN_PROPERTY_BOOL(res, surface, AMF_VIDEO_ENCODER_HEVC_STATISTICS_FEEDBACK, 1);
-        }
-        AMF_ASSIGN_PROPERTY_INT64(res, surface, AMF_VIDEO_ENCODER_HEVC_INSERT_AUD, !!ctx->aud);
-        switch (frame->pict_type) {
-        case AV_PICTURE_TYPE_I:
-            if (ctx->forced_idr) {
-                AMF_ASSIGN_PROPERTY_INT64(res, surface, AMF_VIDEO_ENCODER_HEVC_INSERT_HEADER, 1);
-                AMF_ASSIGN_PROPERTY_INT64(res, surface, AMF_VIDEO_ENCODER_HEVC_FORCE_PICTURE_TYPE, AMF_VIDEO_ENCODER_HEVC_PICTURE_TYPE_IDR);
-            } else {
-                AMF_ASSIGN_PROPERTY_INT64(res, surface, AMF_VIDEO_ENCODER_HEVC_FORCE_PICTURE_TYPE, AMF_VIDEO_ENCODER_HEVC_PICTURE_TYPE_I);
-            }
-            break;
-        case AV_PICTURE_TYPE_P:
-            AMF_ASSIGN_PROPERTY_INT64(res, surface, AMF_VIDEO_ENCODER_HEVC_FORCE_PICTURE_TYPE, AMF_VIDEO_ENCODER_HEVC_PICTURE_TYPE_P);
-            break;
-        }
-        break;
-    case AV_CODEC_ID_AV1:
-        if (ctx->qp_stats) {
-            AMF_ASSIGN_PROPERTY_BOOL(res, surface, AMF_VIDEO_ENCODER_AV1_STATISTICS_FEEDBACK, 1);
-        }
-        if (frame->pict_type == AV_PICTURE_TYPE_I) {
-            if (ctx->forced_idr) {
-                AMF_ASSIGN_PROPERTY_INT64(res, surface, AMF_VIDEO_ENCODER_AV1_FORCE_INSERT_SEQUENCE_HEADER, 1);
-                AMF_ASSIGN_PROPERTY_INT64(res, surface, AMF_VIDEO_ENCODER_AV1_FORCE_FRAME_TYPE, AMF_VIDEO_ENCODER_AV1_FORCE_FRAME_TYPE_KEY);
-            } else {
-                AMF_ASSIGN_PROPERTY_INT64(res, surface, AMF_VIDEO_ENCODER_AV1_FORCE_FRAME_TYPE, AMF_VIDEO_ENCODER_AV1_FORCE_FRAME_TYPE_INTRA_ONLY);
-            }
-        }
-        break;
-    default:
-        break;
+    res = amf_set_frame_properties(avctx, surface, frame->pts, frame->pict_type, crop_width, crop_height);
+    if (res != AMF_OK) {
+        ret = AVERROR_EXTERNAL;
+        goto fail;
     }
+
     ret = amf_reserve_fifo_slot(ctx->timestamp_list);
     if (ret < 0)
         goto fail;
@@ -829,6 +856,9 @@ static int amf_submit_frame(AVCodecContext *avctx, AVFrame    *frame, AMFSurface
         //store surface for later submission
         *surface_resubmit = surface;
         ctx->pending_input_pts = frame->pts;
+        ctx->pending_input_pict_type = frame->pict_type;
+        ctx->pending_input_crop_width  = crop_width;
+        ctx->pending_input_crop_height = crop_height;
     } else {
         if (res != AMF_OK && res != AMF_NEED_MORE_INPUT) {
             av_log(ctx, AV_LOG_ERROR, "SubmitInput() failed with error %d\n", res);
@@ -884,8 +914,19 @@ static AMF_RESULT amf_query_output(AVCodecContext *avctx, AMFBuffer **buffer)
 static AMF_RESULT amf_resubmit_input(AVCodecContext *avctx, AMFSurface **surface)
 {
     AMFEncoderContext *ctx = avctx->priv_data;
-    AMF_RESULT         res = AMF_IFACE_CALL(ctx->encoder, SubmitInput, (AMFData *)*surface);
+    AVHWDeviceContext *hw_device_ctx = (AVHWDeviceContext *)ctx->device_ctx_ref->data;
+    AVAMFDeviceContext *amf_device_ctx = hw_device_ctx->hwctx;
+    AMF_RESULT         res;
     int                ret;
+
+    if (amf_device_ctx->lock)
+        amf_device_ctx->lock(amf_device_ctx->lock_ctx);
+    res = amf_set_frame_properties(avctx, *surface, ctx->pending_input_pts, ctx->pending_input_pict_type,
+                                   ctx->pending_input_crop_width, ctx->pending_input_crop_height);
+    if (res == AMF_OK)
+        res = AMF_IFACE_CALL(ctx->encoder, SubmitInput, (AMFData *)*surface);
+    if (amf_device_ctx->unlock)
+        amf_device_ctx->unlock(amf_device_ctx->lock_ctx);
 
     if (res == AMF_OK || res == AMF_NEED_MORE_INPUT) {
         AMF_IFACE_CALL(*surface, Release);
