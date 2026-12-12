@@ -51,6 +51,19 @@ typedef struct TileGroupInfo {
     uint8_t *data;
 } TileGroupInfo;
 
+typedef struct DeferedWriteInfo {
+    size_t size;
+    const uint8_t *data;
+} DeferedWriteInfo;
+
+typedef struct WriteInfo {
+    int type;
+    union {
+        unsigned int val;
+        DeferedWriteInfo write_info;
+    };
+} WriteInfo;
+
 typedef struct {
     struct AVAESCTR* aes_ctr;
     struct AVAES* aes_cbc;
@@ -79,6 +92,10 @@ typedef struct {
     size_t  total_auxiliary_info_sizes_alloc_size;
 
     int total_info_needed;
+
+    WriteInfo *write_info;
+    size_t write_info_size;
+    size_t write_info_alloc_size;
 
     /* H264/HEVC specific */
     CodedBitstreamH2645Context* h2645_context;

@@ -8027,6 +8027,8 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
             } else if(par->codec_id == AV_CODEC_ID_AV1) {
                 av_assert0(size == pkt->size);
                 ret = ff_mov_cenc_write_units(s, &trk->cenc, 0, pb, pkt);
+                if (!ret)
+                    goto end;
                 if (ret > 0) {
                     size = ret;
                     ret = 0;
