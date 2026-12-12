@@ -100,6 +100,9 @@ static int amf_vqe_filter_config_output(AVFilterLink *outlink)
                av_get_pix_fmt_name(in_format));
         return AVERROR(EINVAL);
     }
+    err = amf_check_input_size(avctx, in_format, inlink->w, inlink->h);
+    if (err < 0)
+        return err;
 
     device_ctx = amf_ctx->amf_device_ctx;
 

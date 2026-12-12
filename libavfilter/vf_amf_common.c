@@ -555,6 +555,19 @@ enum AVPixelFormat amf_inlink_sw_format(AVFilterLink *inlink)
     return inlink->format;
 }
 
+int amf_check_input_size(AVFilterContext *avctx, enum AVPixelFormat format, int width, int height)
+{
+    const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(format);
+
+    // TODO: remove once GPUOpen-LibrariesAndSDKs/AMF#649 is fixed
+    if ((width & ((1 << desc->log2_chroma_w) - 1)) || (height & ((1 << desc->log2_chroma_h) - 1))) {
+        av_log(avctx, AV_LOG_ERROR, "This filter does not support %s input of odd size %dx%d.\n",
+               desc->name, width, height);
+        return AVERROR(EINVAL);
+    }
+    return 0;
+}
+
 int amf_init_filter_config(AVFilterLink *outlink, enum AVPixelFormat *in_format)
 {
     int err;

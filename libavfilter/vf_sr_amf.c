@@ -218,6 +218,9 @@ static int amf_filter_config_output(AVFilterLink *outlink)
     ctx->out_primaries = AMF_COLOR_PRIMARIES_UNDEFINED;
     ctx->out_trc = AMF_COLOR_TRANSFER_CHARACTERISTIC_UNDEFINED;
 
+    err = amf_check_input_size(avctx, in_format, inlink->w, inlink->h);
+    if (err < 0)
+        return err;
     res = ctx->component->pVtbl->Init(ctx->component, av_av_to_amf_format(in_format), inlink->w, inlink->h);
     AMF_RETURN_IF_FALSE(avctx, res == AMF_OK, AVERROR_UNKNOWN, "AMFHQScaler-Init() failed with error %d\n", res);
 

@@ -84,6 +84,7 @@ int amf_filter_init(AVFilterContext *avctx);
 void amf_filter_uninit(AVFilterContext *avctx);
 enum AVPixelFormat amf_inlink_sw_format(AVFilterLink *inlink);
 int amf_init_filter_config(AVFilterLink *outlink, enum AVPixelFormat *in_format);
+int amf_check_input_size(AVFilterContext *avctx, enum AVPixelFormat format, int width, int height);
 int amf_copy_surface(AVFilterContext *avctx, const AVFrame *frame, AMFSurface* surface);
 void amf_free_amfsurface(void *opaque, uint8_t *data);
 AVFrame *amf_amfsurface_to_avframe(AVFilterContext *avctx, AMFSurface* pSurface);

@@ -15046,6 +15046,7 @@ This flag is enabled by default.
 
 Double the frame rate, using Frame Rate Converter (FRC) provided by
 AMD Advanced Media Framework library for hardware acceleration.
+NV12 and P010 inputs require even width and height.
 
 The filter accepts the following options:
 
@@ -15122,6 +15123,7 @@ of latency (Default value: enabled).
 
 AMD AMF VQ Enhancer filter.
 This filter applies AMD AMF VQ Enhancement to the input video.
+NV12 and P010 inputs require even width and height.
 
 This filter accepts the following option:
 
@@ -23909,6 +23911,9 @@ To get full functionality (such as async execution), please use the @ref{dnn_pro
 
 Upscale (size increasing) for the input video using AMD Advanced Media Framework library for hardware acceleration.
 Use advanced algorithms for upscaling with higher output quality.
+NV12 and P010 inputs require even width and height. This restriction applies
+to the format the scaler receives: the @code{point} and @code{sr1-1}
+algorithms convert subsampled input to packed RGB first.
 Setting the output width and height works in the same way as for the @ref{scale} filter.
 
 The filter accepts the following options:

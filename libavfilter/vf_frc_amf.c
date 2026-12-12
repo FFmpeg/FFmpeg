@@ -104,6 +104,9 @@ static int amf_frc_filter_config_output(AVFilterLink *outlink)
     err = amf_init_filter_config(outlink, &in_format);
     if (err < 0)
         return err;
+    err = amf_check_input_size(avctx, in_format, inlink->w, inlink->h);
+    if (err < 0)
+        return err;
 
     device_ctx = amf_ctx->amf_device_ctx;
 
