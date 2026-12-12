@@ -203,7 +203,6 @@ static float calculate_blur(BLRContext *s, int w, int h, int hsub, int vsub,
     int blkcnt = 0;
 
     float *blks = s->blks;
-    float block_pool_threshold = s->block_pct / 100.0;
 
     int block_width  = AV_CEIL_RSHIFT(s->block_width,  hsub);
     int block_height = AV_CEIL_RSHIFT(s->block_height, vsub);
@@ -240,7 +239,7 @@ static float calculate_blur(BLRContext *s, int w, int h, int hsub, int vsub,
 
     // simple block pooling by sorting and keeping the sharper blocks
     AV_QSORT(blks, blkcnt, float, comp);
-    blkcnt = ceil(blkcnt * block_pool_threshold);
+    blkcnt = (blkcnt * (int64_t)s->block_pct + 99) / 100;
     for (int i = 0; i < blkcnt; i++) {
         total_width += blks[i];
     }
