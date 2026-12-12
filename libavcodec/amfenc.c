@@ -167,15 +167,9 @@ int av_cold ff_amf_encode_close(AVCodecContext *avctx)
 
     av_fifo_freep2(&ctx->timestamp_list);
 
-    if (ctx->output_list) {
-        // release remaining AMF output buffers
-        while(av_fifo_can_read(ctx->output_list)) {
-            AMFBuffer* buffer = NULL;
-            av_fifo_read(ctx->output_list, &buffer, 1);
-            if(buffer != NULL)
-                buffer->pVtbl->Release(buffer);
-        }
-        av_fifo_freep2(&ctx->output_list);
+    if (ctx->retry_output) {
+        AMF_IFACE_CALL(ctx->retry_output, Release);
+        ctx->retry_output = NULL;
     }
     av_buffer_unref(&ctx->device_ctx_ref);
     av_freep(&ctx->pts_property_name);
@@ -446,10 +440,6 @@ int ff_amf_encode_init(AVCodecContext *avctx)
     if (!ctx->timestamp_list) {
         return AVERROR(ENOMEM);
     }
-    ctx->output_list = av_fifo_alloc2(2, sizeof(AMFBuffer*), AV_FIFO_FLAG_AUTO_GROW);
-    if (!ctx->output_list)
-        return AVERROR(ENOMEM);
-
     ctx->dts_delay = 0;
 
     if (avctx->hw_device_ctx) {
@@ -922,12 +912,12 @@ int ff_amf_receive_packet(AVCodecContext *avctx, AVPacket *avpkt)
 
     if (!ctx->encoder)
         return AVERROR(EINVAL);
-    // check if some outputs are available
-    if (av_fifo_peek(ctx->output_list, &buffer, 1, 0) >= 0) { // return already retrieved output
+    if (ctx->retry_output) {
+        buffer = ctx->retry_output;
         ret = ff_get_encode_buffer(avctx, avpkt, AMF_IFACE_CALL(buffer, GetSize), 0);
         if (ret < 0)
             return ret;
-        av_fifo_drain2(ctx->output_list, 1);
+        ctx->retry_output = NULL;
         ret = amf_copy_buffer(avctx, avpkt, buffer);
         buffer->pVtbl->Release(buffer);
         return ret;
@@ -987,8 +977,7 @@ poll:
         if (buffer) {
             ret = ff_get_encode_buffer(avctx, avpkt, AMF_IFACE_CALL(buffer, GetSize), 0);
             if (ret < 0) {
-                int err = av_fifo_write(ctx->output_list, &buffer, 1);
-                av_assert0(err >= 0);
+                ctx->retry_output = buffer;
                 goto fail;
             }
             ret = amf_copy_buffer(avctx, avpkt, buffer);
