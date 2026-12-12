@@ -210,6 +210,14 @@ typedef struct FFInputFormat {
      * @return >= 0 on success, a negative AVERROR code on failure
      */
     int (*read_flush)(struct AVFormatContext *s);
+
+    /**
+     * Update the trims of packets read while probing, after the decoder
+     * changed the stream's sample rate from from_rate.
+     *
+     * @return >= 0 on success, a negative AVERROR code on failure
+     */
+    int (*rescale_probed_trims)(struct AVFormatContext *s, struct AVStream *st, int from_rate);
 } FFInputFormat;
 
 static inline const FFInputFormat *ffifmt(const AVInputFormat *fmt)

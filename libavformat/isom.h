@@ -498,6 +498,9 @@ typedef struct MOVContext {
     unsigned heif_icc_profile_items;
 } MOVContext;
 
+struct MPEG4AudioConfig;
+int ff_mov_audio_frame_length(const struct MPEG4AudioConfig *c);
+
 int ff_mp4_read_descr_len(AVIOContext *pb);
 int ff_mp4_read_descr(void *logctx, AVIOContext *pb, int *tag);
 int ff_mp4_read_dec_config_descr(void *logctx, AVStream *st, AVIOContext *pb);

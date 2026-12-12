@@ -3389,9 +3389,17 @@ int avformat_find_stream_info(AVFormatContext *ic, AVDictionary **options)
         FFStream *const sti = ffstream(st);
 
         if (sti->avctx_inited) {
+            int sample_rate = st->codecpar->sample_rate;
+
             ret = parameters_from_context(ic, st->codecpar, sti->avctx);
             if (ret < 0)
                 goto find_stream_info_err;
+            if (ffifmt(ic->iformat)->rescale_probed_trims && sample_rate > 0 &&
+                st->codecpar->sample_rate > 0 && sample_rate != st->codecpar->sample_rate) {
+                ret = ffifmt(ic->iformat)->rescale_probed_trims(ic, st, sample_rate);
+                if (ret < 0)
+                    goto find_stream_info_err;
+            }
 
             if (sti->avctx->rc_buffer_size > 0 || sti->avctx->rc_max_rate > 0 ||
                 sti->avctx->rc_min_rate) {

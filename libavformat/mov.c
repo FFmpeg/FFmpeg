@@ -65,6 +65,7 @@
 #include "libavcodec/parser.h"
 #include "avformat.h"
 #include "internal.h"
+#include "packet_internal.h"
 #include "avio_internal.h"
 #include "demux.h"
 #include "dvdclut.h"
@@ -6131,12 +6132,6 @@ static int mov_fit_packet_samples(MOVContext *c, const AVStream *st)
     // configuration cannot confirm.
     if (cfg.sbr < 0 && sc->time_scale == 2LL * cfg.sample_rate)
         return 0;
-    // SBR outputs the frame at the extension rate. The frame length of ELD
-    // already counts it.
-    if (cfg.object_type != AOT_ER_AAC_ELD &&
-        cfg.sample_rate > 0 && cfg.ext_sample_rate > cfg.sample_rate)
-        return av_clip64(av_rescale(par->frame_size, cfg.ext_sample_rate,
-                                    cfg.sample_rate), 0, INT_MAX);
     return par->frame_size;
 }
 
@@ -12029,6 +12024,28 @@ static void mov_free_stream_context(AVFormatContext *s, AVStream *st)
     av_freep(&sc->iamf);
 }
 
+/* MOV computes skip and discard from track times before the decoder
+ * has established the output sample rate. */
+static int mov_rescale_probed_trims(AVFormatContext *s, AVStream *st, int from)
+{
+    AVCodecParameters *par = st->codecpar;
+    int to = par->sample_rate;
+
+    for (PacketListEntry *e = ffformatcontext(s)->packet_buffer.head; e; e = e->next) {
+        size_t size;
+        uint8_t *p;
+
+        if (e->pkt.stream_index != st->index)
+            continue;
+        p = av_packet_get_side_data(&e->pkt, AV_PKT_DATA_SKIP_SAMPLES, &size);
+        if (p && size >= 8)
+            for (int i = 0; i < 8; i += 4)
+                AV_WL32(p + i, FFMIN(av_rescale(AV_RL32(p + i), to, from), UINT32_MAX));
+    }
+    par->initial_padding = av_clip64(av_rescale(par->initial_padding, to, from), 0, INT_MAX);
+    return 0;
+}
+
 static int mov_read_close(AVFormatContext *s)
 {
     MOVContext *mov = s->priv_data;
@@ -14920,6 +14937,7 @@ const FFInputFormat ff_mov_demuxer = {
     .read_probe     = mov_probe,
     .read_header    = mov_read_header,
     .read_packet    = mov_read_packet,
+    .rescale_probed_trims = mov_rescale_probed_trims,
     .read_close     = mov_read_close,
     .read_seek      = mov_read_seek,
 };
