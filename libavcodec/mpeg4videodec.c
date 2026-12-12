@@ -387,7 +387,7 @@ static inline int mpeg4_is_resync(Mpeg4DecContext *ctx)
     int bits_count = get_bits_count(&h->gb);
     int v          = show_bits(&h->gb, 16);
 
-    if (h->c.workaround_bugs & FF_BUG_NO_PADDING && !ctx->resync_marker)
+    if (h->padding_bug_workaround && !ctx->resync_marker)
         return 0;
 
     while (v <= 0xFF) {
@@ -3850,6 +3850,15 @@ static void copy_idct_state(MpegEncContext *s, const MpegEncContext *s1)
     memcpy(s->chroma_inter_matrix, s1->chroma_inter_matrix, sizeof(s->chroma_inter_matrix));
 }
 
+static void update_padding_bug_score(H263DecContext *dst, const H263DecContext *src)
+{
+    // dst is idle, but src may still be decoding. We add the contribution
+    // from dst's previous frame to the score src published at frame setup.
+    const int64_t delta = dst->padding_bug_score - dst->padding_bug_score_at_setup;
+    dst->padding_bug_score = src->padding_bug_score_at_setup + delta;
+    dst->padding_bug_score_at_setup = dst->padding_bug_score;
+}
+
 static int mpeg4_update_thread_context(AVCodecContext *dst,
                                        const AVCodecContext *src)
 {
@@ -3906,9 +3915,9 @@ static int mpeg4_update_thread_context(AVCodecContext *dst,
     s->h.c.context_reinit        = s1->h.c.context_reinit;
 
     s->h.skipped_last_frame      = s1->h.skipped_last_frame;
-    s->h.padding_bug_score       = s1->h.padding_bug_score; // FIXME: racy
-
     s->h.picture_number          = s1->h.picture_number;
+
+    update_padding_bug_score(&s->h, &s1->h);
 
     memcpy(s->sprite_shift, s1->sprite_shift, sizeof(s1->sprite_shift));
     memcpy(s->sprite_traj,  s1->sprite_traj,  sizeof(s1->sprite_traj));

@@ -16,6 +16,10 @@ fate-mpeg4-valid-padding: CMD = framecrc -flags +bitexact -idct simple -cpuflags
     -i subfile,,start,0x38000,end,0,,:$(TARGET_SAMPLES)/lmlm4/LMLM4_CIFat30fps.divx \
     -an -fps_mode passthrough -frames:v 32
 
+FATE_MPEG4-$(call FRAMECRC, LMLM4, MPEG4, MPEG4VIDEO_PARSER) += fate-mpeg4-padding-frame-threads
+fate-mpeg4-padding-frame-threads: CMD = framecrc -flags +bitexact -idct simple -cpuflags 0 \
+    -i $(TARGET_SAMPLES)/lmlm4/LMLM4_CIFat30fps.divx -an -fps_mode passthrough -frames:v 200
+
 # Interlaced P-VOPs with quarter sample field vectors (16x8 blocks).
 FATE_MPEG4_FFMPEG-$(call TRANSCODE, MPEG4, M4V, LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER WEAVE_FILTER MPEG4VIDEO_PARSER) += fate-mpeg4-field-qpel
 fate-mpeg4-field-qpel: CMD = transcode lavfi "testsrc2=size=352x144:rate=50,weave" m4v \

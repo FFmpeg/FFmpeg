@@ -73,6 +73,8 @@ typedef struct H263DecContext {
 
     /* MPEG-4 specific */
     int64_t padding_bug_score;  ///< used to detect the VERY common padding bug in MPEG-4
+    int64_t padding_bug_score_at_setup; ///< snapshot taken before slice decoding
+    int padding_bug_workaround;     ///< whether this worker should tolerate incorrect padding
     int skipped_last_frame;
     int divx_packed;            ///< divx specific, used to workaround (many) bugs in divx5
     int data_partitioning;      ///< data partitioning flag from header

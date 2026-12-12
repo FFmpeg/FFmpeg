@@ -107,6 +107,8 @@ av_cold int ff_h263_decode_init(AVCodecContext *avctx)
     if (ret < 0)
         return ret;
 
+    h->padding_bug_workaround = !!(s->workaround_bugs & FF_BUG_NO_PADDING);
+
     h->decode_mb       = ff_h263_decode_mb;
     s->low_delay       = 1;
 
@@ -400,16 +402,11 @@ static int decode_slice(H263DecContext *const h)
         h->padding_bug_score += 32;
     }
 
-    if (h->c.workaround_bugs & FF_BUG_AUTODETECT) {
-        if (
-            (h->padding_bug_score > -2 && !h->data_partitioning))
-            h->c.workaround_bugs |= FF_BUG_NO_PADDING;
-        else
-            h->c.workaround_bugs &= ~FF_BUG_NO_PADDING;
-    }
+    if (h->c.workaround_bugs & FF_BUG_AUTODETECT)
+        h->padding_bug_workaround = h->padding_bug_score > -2 && !h->data_partitioning;
 
     // handle formats which don't have unique end markers
-    if (h->c.msmpeg4_version != MSMP4_UNUSED || (h->c.workaround_bugs & FF_BUG_NO_PADDING) || valid_padding) {
+    if (h->c.msmpeg4_version != MSMP4_UNUSED || h->padding_bug_workaround || valid_padding) {
         int left      = get_bits_left(&h->gb);
         int max_extra = 7;
 
@@ -419,10 +416,10 @@ static int decode_slice(H263DecContext *const h)
 
         /* buggy padding but the frame should still end approximately at
          * the bitstream end */
-        if ((h->c.workaround_bugs & FF_BUG_NO_PADDING) &&
+        if (h->padding_bug_workaround &&
             (h->c.avctx->err_recognition & (AV_EF_BUFFER|AV_EF_AGGRESSIVE)))
             max_extra += 48;
-        else if ((h->c.workaround_bugs & FF_BUG_NO_PADDING))
+        else if (h->padding_bug_workaround)
             max_extra += 256 * 256 * 256 * 64;
 
         if (!valid_padding && left > max_extra)
@@ -565,6 +562,8 @@ int ff_h263_decode_frame(AVCodecContext *avctx, AVFrame *pict,
 
     if ((ret = ff_mpv_frame_start(s, avctx)) < 0)
         return ret;
+
+    h->padding_bug_score_at_setup = h->padding_bug_score;
 
     if (!h->divx_packed)
         ff_thread_finish_setup(avctx);
