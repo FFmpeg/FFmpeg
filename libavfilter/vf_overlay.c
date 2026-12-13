@@ -484,8 +484,10 @@ static av_always_inline void blend_plane_##depth##_##nbits##bits(AVFilterContext
                                                                                                            \
     const int jmin = FFMAX(-yp, 0), jmax = FFMIN3(-yp + dst_hp, FFMIN(src_hp, dst_hp), yp + src_hp);       \
     const int kmin = FFMAX(-xp, 0), kmax = FFMIN(-xp + dst_wp, src_wp);                                    \
-    const int slice_start = jmin + ff_slice_pos(jmax, jobnr, nb_jobs);                                     \
-    const int slice_end   = jmin + ff_slice_pos(jmax, jobnr + 1, nb_jobs);                                 \
+    /* Only group rows for vertically subsampled chroma on a straight-alpha destination. */                \
+    const int log2_group_size = main_straight ? octx->vsub - vsub : 0;                                     \
+    const int slice_start = jmin + ff_slice_pos_grouped(jmax, jobnr, nb_jobs, log2_group_size);            \
+    const int slice_end   = jmin + ff_slice_pos_grouped(jmax, jobnr + 1, nb_jobs, log2_group_size);        \
                                                                                                            \
     const uint8_t *sp = src->data[i] + (slice_start) * src->linesize[i];                                   \
     uint8_t       *dp = dst->data[dst_plane]                                                               \
@@ -586,7 +588,7 @@ DEFINE_BLEND_PLANE(16, uint16_t, 10)
 static inline void alpha_composite_##depth##_##nbits##bits(const AVFrame *src, const AVFrame *dst,         \
                                    int src_w, int src_h,                                                   \
                                    int dst_w, int dst_h,                                                   \
-                                   int x, int y, int main_straight,                                        \
+                                   int x, int y, int main_straight, int vsub,                              \
                                    int jobnr, int nb_jobs)                                                 \
 {                                                                                                          \
     T alpha;          /* the amount of overlay to blend on to main */                                      \
@@ -594,8 +596,8 @@ static inline void alpha_composite_##depth##_##nbits##bits(const AVFrame *src, c
                                                                                                            \
     const int imin = FFMAX(-y, 0), imax = FFMIN3(-y + dst_h, FFMIN(src_h, dst_h), y + src_h);              \
     const int jmin = FFMAX(-x, 0), jmax = FFMIN(-x + dst_w, src_w);                                        \
-    const int slice_start = imin + ff_slice_pos(imax, jobnr, nb_jobs);                                     \
-    const int slice_end   = imin + (ff_slice_pos(imax, jobnr + 1, nb_jobs));                               \
+    const int slice_start = imin + ff_slice_pos_grouped(imax, jobnr, nb_jobs, vsub);                       \
+    const int slice_end   = imin + ff_slice_pos_grouped(imax, jobnr + 1, nb_jobs, vsub);                   \
                                                                                                            \
     const uint8_t *sa = src->data[3] +     (slice_start) * src->linesize[3];                               \
     uint8_t       *da = dst->data[3] + (y + slice_start) * dst->linesize[3];                               \
@@ -656,7 +658,7 @@ static av_always_inline void blend_slice_yuv_##depth##_##nbits##bits(AVFilterCon
                                                                                                            \
     if (s->main_has_alpha)                                                                                 \
         alpha_composite_##depth##_##nbits##bits(src, dst, src_w, src_h, dst_w, dst_h, x, y, main_straight, \
-                                                jobnr, nb_jobs);                                           \
+                                                main_straight ? vsub : 0, jobnr, nb_jobs);                 \
 }
 DEFINE_BLEND_SLICE_YUV(8, 8)
 DEFINE_BLEND_SLICE_YUV(16, 10)
@@ -687,7 +689,7 @@ static av_always_inline void blend_slice_planar_rgb(AVFilterContext *ctx,
                 jobnr, nb_jobs);
 
     if (s->main_has_alpha)
-        alpha_composite_8_8bits(src, dst, src_w, src_h, dst_w, dst_h, x, y, main_straight, jobnr, nb_jobs);
+        alpha_composite_8_8bits(src, dst, src_w, src_h, dst_w, dst_h, x, y, main_straight, vsub, jobnr, nb_jobs);
 }
 
 #define DEFINE_BLEND_SLICE_PLANAR_FMT_(format_, blend_slice_fn_suffix_, hsub_, vsub_, main_straight_, overlay_straight_) \
