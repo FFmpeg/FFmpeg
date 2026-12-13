@@ -338,10 +338,10 @@ static int process_slice_yuv420p(AVFilterContext *ctx, void *arg, int jobnr, int
     const ThreadData *td = arg;
     const AVFrame *src = td->src;
     AVFrame *dst = td->dst;
-    const int height = FFALIGN(src->height, 2) >> 1;
+    const int height = FFALIGN(src->height, 2);
     const int width = src->width;
-    const int slice_start = (ff_slice_pos(height, jobnr, nb_jobs)) << 1;
-    const int slice_end   = (ff_slice_pos(height, jobnr + 1, nb_jobs)) << 1;
+    const int slice_start = ff_slice_pos_grouped(height, jobnr, nb_jobs, 1);
+    const int slice_end   = ff_slice_pos_grouped(height, jobnr + 1, nb_jobs, 1);
     const int src_pitchY  = src->linesize[0];
     const int src_pitchUV = src->linesize[1];
     const int dst_pitchY  = dst->linesize[0];
