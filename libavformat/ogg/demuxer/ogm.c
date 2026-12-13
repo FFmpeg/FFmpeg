@@ -187,6 +187,9 @@ ogm_packet(AVFormatContext *s, int idx)
     os->pstart += lb + 1;
     os->psize -= lb + 1;
 
+    /* A video packet without length bytes holds one frame. */
+    if (!lb && s->streams[idx]->codecpar->codec_type == AVMEDIA_TYPE_VIDEO)
+        os->pduration = 1;
     while (lb--)
         os->pduration += (uint64_t)p[lb+1] << (lb*8);
 
