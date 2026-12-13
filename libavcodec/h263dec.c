@@ -200,7 +200,9 @@ static int decode_slice(H263DecContext *const h)
     const int part_mask = h->partitioned_frame
                           ? (ER_AC_END | ER_AC_ERROR) : 0x7F;
     const int mb_size   = 16 >> h->c.avctx->lowres;
+
     int ret;
+    int valid_padding = 0;
 
     h->last_resync_gb     = h->gb;
     h->c.first_slice_line = 1;
@@ -363,10 +365,14 @@ static int decode_slice(H263DecContext *const h)
             int v = show_bits(&h->gb, 8);
             v |= 0x7F >> (7 - (bits_count & 7));
 
-            if (v == 0x7F && bits_left <= 8)
+            if (v == 0x7F && bits_left <= 8) {
+                // Valid padding can lower the score enough to disable the
+                // workaround. Remember it so we don't reject this picture
+                // after mpeg4_is_resync() skipped the end marker check.
+                valid_padding = 1;
                 h->padding_bug_score--;
-            else if (v == 0x7F && ((get_bits_count(&h->gb) + 8) & 8) &&
-                     bits_left <= 16)
+            } else if (v == 0x7F && ((get_bits_count(&h->gb) + 8) & 8) &&
+                       bits_left <= 16)
                 h->padding_bug_score += 4;
             else
                 h->padding_bug_score++;
@@ -401,7 +407,7 @@ static int decode_slice(H263DecContext *const h)
     }
 
     // handle formats which don't have unique end markers
-    if (h->c.msmpeg4_version != MSMP4_UNUSED || (h->c.workaround_bugs & FF_BUG_NO_PADDING)) { // FIXME perhaps solve this more cleanly
+    if (h->c.msmpeg4_version != MSMP4_UNUSED || (h->c.workaround_bugs & FF_BUG_NO_PADDING) || valid_padding) {
         int left      = get_bits_left(&h->gb);
         int max_extra = 7;
 
@@ -417,7 +423,7 @@ static int decode_slice(H263DecContext *const h)
         else if ((h->c.workaround_bugs & FF_BUG_NO_PADDING))
             max_extra += 256 * 256 * 256 * 64;
 
-        if (left > max_extra)
+        if (!valid_padding && left > max_extra)
             av_log(h->c.avctx, AV_LOG_ERROR,
                    "discarding %d junk bits at end, next would be %X\n",
                    left, show_bits(&h->gb, 24));

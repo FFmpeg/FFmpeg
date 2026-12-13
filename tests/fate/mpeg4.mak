@@ -11,6 +11,11 @@ FATE_MPEG4-$(call DEMMUX, AVI, AVI, MPEG4_UNPACK_BFRAMES_BSF) += fate-mpeg4-bsf-
 fate-mpeg4-packed: CMD = framecrc -flags +bitexact -idct simple -i $(TARGET_SAMPLES)/mpeg4/packed_bframes.avi -flags +bitexact -fflags +bitexact -fps_mode cfr
 FATE_MPEG4-$(call FRAMECRC, AVI, MPEG4, MPEG4VIDEO_PARSER) += fate-mpeg4-packed
 
+FATE_MPEG4-$(call FRAMECRC, LMLM4, MPEG4, MPEG4VIDEO_PARSER SUBFILE_PROTOCOL) += fate-mpeg4-valid-padding
+fate-mpeg4-valid-padding: CMD = framecrc -flags +bitexact -idct simple -cpuflags 0 \
+    -i subfile,,start,0x38000,end,0,,:$(TARGET_SAMPLES)/lmlm4/LMLM4_CIFat30fps.divx \
+    -an -fps_mode passthrough -frames:v 32
+
 # Interlaced P-VOPs with quarter sample field vectors (16x8 blocks).
 FATE_MPEG4_FFMPEG-$(call TRANSCODE, MPEG4, M4V, LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER WEAVE_FILTER MPEG4VIDEO_PARSER) += fate-mpeg4-field-qpel
 fate-mpeg4-field-qpel: CMD = transcode lavfi "testsrc2=size=352x144:rate=50,weave" m4v \
