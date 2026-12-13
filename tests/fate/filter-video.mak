@@ -256,12 +256,16 @@ FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_HISTOGRAM_FILTER) += fate-filter-histogram-le
 fate-filter-histogram-levels: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf histogram -flags +bitexact -sws_flags +accurate_rnd+bitexact
 
 # The first key is missing from the 25th frame on. The colors read the same in
-# both byte orders. drawgraph keeps drawing into the frames it has output,
-# hence the copy.
+# both byte orders.
 FATE_FILTER_DRAWGRAPH_SRC = color=s=16x16:r=25:d=2,metadata=add:key=a:value=3:enable=not(floor(n/24)),metadata=add:key=b:value=7,metadata=add:key=c:value=12
 FATE_FILTER_DRAWGRAPH = drawgraph=m1=a:fg1=0xff0000ff:m2=b:fg2=0xff8080ff:m3=c:fg3=0xff4040ff:min=0:max=16:s=16x17:slide=replace
-FATE_FILTER-$(call FILTERFRAMECRC, COLOR METADATA DRAWGRAPH COPY) += $(addprefix fate-filter-drawgraph-, bar dot line)
-fate-filter-drawgraph-%: CMD = framecrc -lavfi "$(FATE_FILTER_DRAWGRAPH_SRC),$(FATE_FILTER_DRAWGRAPH):mode=$(word 4, $(subst -, ,$(@))),copy"
+FATE_FILTER-$(call FILTERFRAMECRC, COLOR METADATA DRAWGRAPH) += $(addprefix fate-filter-drawgraph-, bar dot line)
+fate-filter-drawgraph-%: CMD = framecrc -lavfi "$(FATE_FILTER_DRAWGRAPH_SRC),$(FATE_FILTER_DRAWGRAPH):mode=$(word 4, $(subst -, ,$(@)))"
+
+# reverse holds every frame until EOF, so drawing into an output frame shows
+# up in the checksums
+FATE_FILTER-$(call FILTERFRAMECRC, COLOR METADATA DRAWGRAPH REVERSE) += $(addprefix fate-filter-drawgraph-reverse-, frame replace scroll rscroll)
+fate-filter-drawgraph-reverse-%: CMD = framecrc -lavfi "color=s=8x8:r=5:d=1.2,metadata=add:key=a:value=1:enable=not(floor(n/3)),metadata=add:key=a:value=6,drawgraph=m1=a:fg1=0xff0000ff:min=0:max=8:s=4x8:slide=$(call FATE_TARGET_WORD,5),reverse"
 
 # each output frame carries only the side data and metadata of its input frame
 FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER COLOR_FILTER ADDROI_FILTER METADATA_FILTER DRAWGRAPH_FILTER) += fate-filter-drawgraph-props

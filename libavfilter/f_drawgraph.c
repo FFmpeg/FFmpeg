@@ -169,7 +169,7 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *in)
     AVFrame *out = s->out;
     AVFrame *clone = NULL;
     int64_t in_pts, out_pts, in_duration;
-    int i, new_column = 1;
+    int i, ret, new_column = 1;
 
     if (s->slide == 4 && s->nb_values >= s->values_size[0] / sizeof(float)) {
         float *ptr;
@@ -237,6 +237,15 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *in)
         if (s->slide == 4) {
             s->values[i][s->nb_values] = vf;
             continue;
+        }
+
+        if (new_column) {
+            ret = ff_inlink_make_frame_writable(outlink, &s->out);
+            if (ret < 0) {
+                av_frame_free(&in);
+                return ret;
+            }
+            out = s->out;
         }
 
         values[VAR_MIN] = s->min;
