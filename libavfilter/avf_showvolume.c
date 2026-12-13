@@ -266,7 +266,7 @@ static void clear_picture(ShowVolumeContext *s, AVFilterLink *outlink)
     for (i = 0; i < outlink->h; i++) {
         uint32_t *dst = (uint32_t *)(s->out->data[0] + i * s->out->linesize[0]);
         for (j = 0; j < outlink->w; j++)
-            AV_WN32A(dst + j, bg);
+            AV_WL32A(dst + j, bg);
     }
 }
 
@@ -367,7 +367,7 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *insamples)
             for (j = s->w - 1; j >= max_draw; j--) {
                 uint8_t *dst = s->out->data[0] + j * s->out->linesize[0] + c * (s->b + s->h) * 4;
                 for (k = 0; k < s->h; k++) {
-                    AV_WN32A(&dst[k * 4], lut[s->w - j - 1]);
+                    AV_WL32A(&dst[k * 4], lut[s->w - j - 1]);
                 }
                 if (j & step)
                     j -= step;
@@ -396,7 +396,7 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *insamples)
                 uint8_t *dst = s->out->data[0] + (c * s->h + c * s->b + j) * s->out->linesize[0];
 
                 for (k = 0; k < max_draw; k++) {
-                    AV_WN32A(dst + k * 4, lut[k]);
+                    AV_WL32A(dst + k * 4, lut[k]);
                     if (k & step)
                         k += step;
                 }

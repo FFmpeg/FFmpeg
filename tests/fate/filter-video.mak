@@ -864,6 +864,10 @@ FATE_FILTER-$(call FILTERFRAMECRC, AEVALSRC ARESAMPLE SHOWWAVES, LAVFI_INDEV WRA
 fate-filter-showwaves-p2p-tall:   CMD = framecrc -auto_conversion_filters -f lavfi -i "aevalsrc=-lt(mod(n\,96)\,48):s=48000:d=0.08,showwaves=s=8x32768:mode=p2p" -frames:v 2
 fate-filter-showwaves-cline-tall: CMD = framecrc -auto_conversion_filters -f lavfi -i "aevalsrc=-lt(mod(n\,96)\,48):s=48000:d=0.08,showwaves=s=64x16384:mode=cline" -frames:v 2
 
+# the volume colors and the opaque background differ in the two byte orders
+FATE_FILTER-$(call FILTERFRAMECRC, AEVALSRC ARESAMPLE SHOWVOLUME) += fate-filter-showvolume-h fate-filter-showvolume-v
+fate-filter-showvolume-%: CMD = framecrc -lavfi "aevalsrc=(3-floor(n/320))/8|(3-floor(n/320))/16:s=8000:d=0.12,aresample,showvolume=w=80:h=4:f=0:p=1:o=$(call FATE_TARGET_WORD,4)"
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FPS MPDECIMATE) += fate-filter-mpdecimate
 fate-filter-mpdecimate: CMD = framecrc -lavfi testsrc2=r=2:d=10,fps=3,mpdecimate -pix_fmt yuv420p
 
