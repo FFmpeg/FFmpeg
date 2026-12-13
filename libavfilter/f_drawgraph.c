@@ -208,6 +208,9 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *in)
 
             clear_image(s, out, outlink);
         }
+        // the graph frame gets the properties of each input frame
+        av_frame_side_data_free(&out->side_data, &out->nb_side_data);
+        av_dict_free(&out->metadata);
         av_frame_copy_props(out, in);
     }
 
