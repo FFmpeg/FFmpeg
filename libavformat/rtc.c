@@ -665,7 +665,7 @@ int ff_rtc_media_is_rtcp(const uint8_t *b, int size)
  * This function handles incoming binding request messages by responding to them.
  * If the message is not a binding request, it will be ignored.
  */
-static int ice_handle_binding_request(RTCContext *rtc, char *buf, int buf_size)
+static int ice_handle_binding_request(RTCContext *rtc, uint8_t *buf, int buf_size)
 {
     int ret = 0, size;
     char tid[12];
