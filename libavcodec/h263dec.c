@@ -587,6 +587,7 @@ int ff_h263_decode_frame(AVCodecContext *avctx, AVFrame *pict,
     /* decode each macroblock */
     h->c.mb_x = 0;
     h->c.mb_y = 0;
+    h->c.interlaced_dct = 0;
 
     slice_ret = decode_slice(h);
     while (h->c.mb_y < h->c.mb_height) {

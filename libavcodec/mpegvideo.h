@@ -190,6 +190,7 @@ typedef struct MpegEncContext {
     /* macroblock layer */
     int mb_x, mb_y;
     int mb_intra;
+    int interlaced_dct;
 
     int block_index[6]; ///< index to current MB in block based arrays with edges
     int block_wrap[6];
@@ -269,7 +270,6 @@ typedef struct MpegEncContext {
 
     int progressive_frame;
     int full_pel[2];
-    int interlaced_dct;
     int first_field;         ///< is 1 for the first field of a field picture 0 otherwise
 
     void (*dct_unquantize_intra)(const MPVContext *s, // unquantizer to use (MPEG-4 can use both)

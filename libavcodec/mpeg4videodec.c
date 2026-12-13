@@ -2773,7 +2773,6 @@ static int decode_vol_header(Mpeg4DecContext *ctx, GetBitContext *gb)
 
         h->c.progressive_sequence  =
         h->c.progressive_frame     = get_bits1(gb) ^ 1;
-        h->c.interlaced_dct        = 0;
         if (!get_bits1(gb) && (h->c.avctx->debug & FF_DEBUG_PICT_INFO))
             av_log(h->c.avctx, AV_LOG_INFO,           /* OBMC Disable */
                    "MPEG-4 OBMC not supported (very likely buggy encoder)\n");
@@ -3386,7 +3385,6 @@ static int decode_studio_vop_header(Mpeg4DecContext *ctx, GetBitContext *gb)
         return 0;
 
     h->partitioned_frame = 0;
-    h->c.interlaced_dct = 0;
     h->decode_mb = mpeg4_decode_studio_mb;
 
     decode_smpte_tc(ctx, gb);
