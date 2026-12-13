@@ -128,6 +128,19 @@ static void copy_rev(float *dest, int w, int w2)
         dest[i] = dest[w2 - i];
 }
 
+/* Nyquist in the unused imaginary DC slot, as av_rdft packed it */
+static void pack_nyquist(float *data, int len)
+{
+    data[1] = data[len];
+}
+
+static void unpack_nyquist(float *data, int len)
+{
+    data[len]     = data[1];
+    data[len + 1] = 0.f;
+    data[1]       = 0.f;
+}
+
 static int rdft_horizontal8(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
 {
     FFTFILTContext *s = ctx->priv;
@@ -149,11 +162,14 @@ static int rdft_horizontal8(AVFilterContext *ctx, void *arg, int jobnr, int nb_j
             copy_rev(s->rdft_hdata_in[plane] + i * s->rdft_hstride[plane], w, s->rdft_hlen[plane]);
         }
 
-        for (int i = slice_start; i < slice_end; i++)
+        for (int i = slice_start; i < slice_end; i++) {
             s->htx_fn(s->hrdft[jobnr][plane],
                       s->rdft_hdata_out[plane] + i * s->rdft_hstride[plane],
                       s->rdft_hdata_in[plane] + i * s->rdft_hstride[plane],
                       sizeof(float));
+            pack_nyquist(s->rdft_hdata_out[plane] + i * s->rdft_hstride[plane],
+                         s->rdft_hlen[plane]);
+        }
     }
 
     return 0;
@@ -180,11 +196,14 @@ static int rdft_horizontal16(AVFilterContext *ctx, void *arg, int jobnr, int nb_
             copy_rev(s->rdft_hdata_in[plane] + i * s->rdft_hstride[plane], w, s->rdft_hlen[plane]);
         }
 
-        for (int i = slice_start; i < slice_end; i++)
+        for (int i = slice_start; i < slice_end; i++) {
             s->htx_fn(s->hrdft[jobnr][plane],
                       s->rdft_hdata_out[plane] + i * s->rdft_hstride[plane],
                       s->rdft_hdata_in[plane] + i * s->rdft_hstride[plane],
                       sizeof(float));
+            pack_nyquist(s->rdft_hdata_out[plane] + i * s->rdft_hstride[plane],
+                         s->rdft_hlen[plane]);
+        }
     }
 
     return 0;
@@ -201,11 +220,14 @@ static int irdft_horizontal8(AVFilterContext *ctx, void *arg, int jobnr, int nb_
         const int slice_start = ff_slice_pos(h, jobnr, nb_jobs);
         const int slice_end = ff_slice_pos(h, jobnr + 1, nb_jobs);
 
-        for (int i = slice_start; i < slice_end; i++)
+        for (int i = slice_start; i < slice_end; i++) {
+            unpack_nyquist(s->rdft_hdata_in[plane] + i * s->rdft_hstride[plane],
+                           s->rdft_hlen[plane]);
             s->ihtx_fn(s->ihrdft[jobnr][plane],
                        s->rdft_hdata_out[plane] + i * s->rdft_hstride[plane],
                        s->rdft_hdata_in[plane] + i * s->rdft_hstride[plane],
                        sizeof(AVComplexFloat));
+        }
 
         for (int i = slice_start; i < slice_end; i++) {
             const float scale = 1.f / (s->rdft_hlen[plane] * s->rdft_vlen[plane]);
@@ -232,11 +254,14 @@ static int irdft_horizontal16(AVFilterContext *ctx, void *arg, int jobnr, int nb
         const int slice_start = ff_slice_pos(h, jobnr, nb_jobs);
         const int slice_end = ff_slice_pos(h, jobnr + 1, nb_jobs);
 
-        for (int i = slice_start; i < slice_end; i++)
+        for (int i = slice_start; i < slice_end; i++) {
+            unpack_nyquist(s->rdft_hdata_in[plane] + i * s->rdft_hstride[plane],
+                           s->rdft_hlen[plane]);
             s->ihtx_fn(s->ihrdft[jobnr][plane],
                        s->rdft_hdata_out[plane] + i * s->rdft_hstride[plane],
                        s->rdft_hdata_in[plane] + i * s->rdft_hstride[plane],
                        sizeof(AVComplexFloat));
+        }
 
         for (int i = slice_start; i < slice_end; i++) {
             const float scale = 1.f / (s->rdft_hlen[plane] * s->rdft_vlen[plane]);
@@ -448,11 +473,14 @@ static int rdft_vertical(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs
         const int slice_start = ff_slice_pos(height, jobnr, nb_jobs);
         const int slice_end = ff_slice_pos(height, jobnr + 1, nb_jobs);
 
-        for (int i = slice_start; i < slice_end; i++)
+        for (int i = slice_start; i < slice_end; i++) {
             s->vtx_fn(s->vrdft[jobnr][plane],
                       s->rdft_vdata_out[plane] + i * s->rdft_vstride[plane],
                       s->rdft_vdata_in[plane] + i * s->rdft_vstride[plane],
                       sizeof(float));
+            pack_nyquist(s->rdft_vdata_out[plane] + i * s->rdft_vstride[plane],
+                         s->rdft_vlen[plane]);
+        }
     }
 
     return 0;
@@ -467,11 +495,14 @@ static int irdft_vertical(AVFilterContext *ctx, void *arg, int jobnr, int nb_job
         const int slice_start = ff_slice_pos(height, jobnr, nb_jobs);
         const int slice_end = ff_slice_pos(height, jobnr + 1, nb_jobs);
 
-        for (int i = slice_start; i < slice_end; i++)
+        for (int i = slice_start; i < slice_end; i++) {
+            unpack_nyquist(s->rdft_vdata_out[plane] + i * s->rdft_vstride[plane],
+                           s->rdft_vlen[plane]);
             s->ivtx_fn(s->ivrdft[jobnr][plane],
                        s->rdft_vdata_in[plane] + i * s->rdft_vstride[plane],
                        s->rdft_vdata_out[plane] + i * s->rdft_vstride[plane],
                        sizeof(AVComplexFloat));
+        }
     }
 
     return 0;

@@ -14168,7 +14168,8 @@ Default value is @samp{init}.
 The filter accepts the following variables:
 @item X
 @item Y
-The coordinates of the current sample.
+The coordinates of the current sample. @code{X=1} is the horizontal Nyquist
+component and @code{Y=1} the vertical one.
 
 @item W
 @item H

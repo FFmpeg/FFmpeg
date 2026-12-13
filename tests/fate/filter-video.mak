@@ -834,6 +834,14 @@ FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC FORMAT GEQ FFTFILT) += fate-filter-ff
 fate-filter-fftfilt-gray10le: CMD = framecrc -lavfi "nullsrc=s=3x3:r=5:d=0.4,format=gray10,geq=lum=200+192*X+192*Y+32*N,fftfilt=dc_Y=5:weight_Y=$(FFTFILT_WEIGHT),scale" -pix_fmt gray10le
 fate-filter-fftfilt-yuv420p: CMD = framecrc -lavfi "nullsrc=s=6x6:r=5:d=0.4,format=yuv420p,geq=lum=32+8*N:cb=64+16*X:cr=128+16*X+16*Y,fftfilt=dc_Y=10:dc_U=20:dc_V=30:weight_Y=0.5:weight_U=0.25:weight_V=$(FFTFILT_WEIGHT)"
 
+# Y alternates by column and U by row, halving only the Nyquist weight gives
+# Y 176/80 and U 168/88, and weight 1 keeps the V checkerboard at 192/64
+FFTFILT_NYQUIST = fftfilt=weight_Y=if(eq(X\,1)\,0.5\,1):weight_U=if(eq(Y\,1)\,0.5\,1):weight_V=1
+FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC FORMAT GEQ FFTFILT) += fate-filter-fftfilt-nyquist-yuv444p
+FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC FORMAT GEQ SCALE FFTFILT) += fate-filter-fftfilt-nyquist-yuv444p10le
+fate-filter-fftfilt-nyquist-yuv444p: CMD = framecrc -lavfi "nullsrc=s=64x47:r=5:d=0.2,format=yuv444p,geq=lum=192-128*mod(X\,2):cb=192-128*mod(Y\,2):cr=192-128*mod(X+Y\,2),$(FFTFILT_NYQUIST)"
+fate-filter-fftfilt-nyquist-yuv444p10le: CMD = framecrc -lavfi "nullsrc=s=64x47:r=5:d=0.2,format=yuv444p10,geq=lum=768-512*mod(X\,2):cb=768-512*mod(Y\,2):cr=768-512*mod(X+Y\,2),$(FFTFILT_NYQUIST),scale" -pix_fmt yuv444p10le
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT TELECINE FIELDMATCH) += fate-filter-fieldmatch-band-bff fate-filter-fieldmatch-pcn-bottom
 fate-filter-fieldmatch-band-bff: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p,,1),telecine,fieldmatch=mchroma=0:y0=10:y1=30:order=bff"
 fate-filter-fieldmatch-pcn-bottom: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p,,0.6),telecine,fieldmatch=field=bottom:mode=pcn"
