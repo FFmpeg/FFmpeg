@@ -854,6 +854,14 @@ fate-filter-hysteresis-planes: CMD = framecrc -lavfi "$(SRC)[a];$(SRC),hflip[b];
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT CROP LENSCORRECTION) += fate-filter-lenscorrection-nearest-yuv420p
 fate-filter-lenscorrection-nearest-yuv420p: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p),crop=61:47:0:0:exact=1,lenscorrection=cx=0.375:cy=0.625:k1=0.25:k2=0.125:fc=red"
 
+# red has every 8-bit code, green and blue are sub-ranges with other sums, so a swapped plane changes the crc
+LUT3D_RAMP = nullsrc=s=256x1:r=1:d=1,format=gbrp,geq=r=X:g=floor(X/2):b=255-floor(X/4)
+
+FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC FORMAT GEQ SCALE LUT1D) += fate-filter-lut1d-cosine-rgb24
+fate-filter-lut1d-cosine-rgb24: CMD = framecrc -lavfi "$(LUT3D_RAMP),scale=flags=accurate_rnd+bitexact,format=rgb24,lut1d=interp=cosine"
+
+FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC FORMAT GEQ LUT3D) += fate-filter-lut3d-nearest-gbrp
+fate-filter-lut3d-nearest-gbrp: CMD = framecrc -lavfi "$(LUT3D_RAMP),lut3d=interp=nearest"
 
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FPS DECIMATE) += fate-filter-decimate
 fate-filter-decimate: CMD = framecrc -lavfi testsrc2=r=24:d=10,fps=60,decimate=5,decimate=4,decimate=3 -pix_fmt yuv420p
