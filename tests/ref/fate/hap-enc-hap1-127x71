@@ -1,0 +1,9 @@
+3b7e78bfd782b7f0252e1adef9eb1ad1 *tests/data/fate/hap-enc-hap1-127x71.mov
+9941 tests/data/fate/hap-enc-hap1-127x71.mov
+#tb 0: 1/5
+#media_type 0: video
+#codec_id 0: rawvideo
+#dimensions 0: 127x71
+#sar 0: 1/1
+0,          0,          0,        1,    36068, 0x4c99b286
+0,          1,          1,        1,    36068, 0x4fe5dc7f

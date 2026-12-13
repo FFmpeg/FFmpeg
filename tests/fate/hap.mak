@@ -30,6 +30,31 @@ FATE_HAP-$(call FRAMECRC, MOV, HAP) += $(FATE_HAP)
 FATE_SAMPLES_FFMPEG += $(FATE_HAP-yes)
 fate-hap: $(FATE_HAP-yes)
 
+# Encode a size that is not a multiple of the 4x4 texture block. The texture
+# is padded to whole blocks and the decoder crops it back to 127x71.
+# RGB is constant within each block for reproducible color endpoints. Alpha
+# varies within the block so the Hap5 hash checks which edge pixels repeat.
+# Disable second-stage compression to keep the hashes independent of the
+# libsnappy version.
+FATE_HAP_ENC += fate-hap-enc-hap1-127x71
+fate-hap-enc-hap1-127x71: HAP_FMT = hap
+
+FATE_HAP_ENC += fate-hap-enc-hap5-127x71
+fate-hap-enc-hap5-127x71: HAP_FMT = hap_alpha
+
+FATE_HAP_ENC += fate-hap-enc-hapy-127x71
+fate-hap-enc-hapy-127x71: HAP_FMT = hap_q
+
+HAP_ENC_SRC = nullsrc=s=127x71:r=5,format=gbrap,geq=r=mod(trunc(X/4)*29+N*64\,256):g=mod(trunc(Y/4)*41\,256):b=mod(trunc(X/4)*trunc(Y/4)*13\,256):a=mod(X*7+Y*11+128\,256),scale,format=rgba
+
+$(FATE_HAP_ENC): CMD = transcode lavfi "$(HAP_ENC_SRC)" mov \
+    "-c:v hap -format $(HAP_FMT) -compressor none -frames:v 2" "" "" "" "" ""
+
+FATE_HAP_ENC-$(call TRANSCODE, HAP, MOV, LAVFI_INDEV WRAPPED_AVFRAME_DECODER NULLSRC_FILTER FORMAT_FILTER GEQ_FILTER SCALE_FILTER) += $(FATE_HAP_ENC)
+
+FATE_FFMPEG += $(FATE_HAP_ENC-yes)
+fate-hap-enc: $(FATE_HAP_ENC-yes)
+
 
 #Test bsf conversion
 FATE_HAPQA_EXTRACT_BSF += fate-hapqa-extract-snappy1-to-hapq

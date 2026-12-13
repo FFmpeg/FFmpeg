@@ -1,0 +1,9 @@
+756354004903019f50214e15f0f7a0cb *tests/data/fate/hap-enc-hapy-127x71.mov
+19157 tests/data/fate/hap-enc-hapy-127x71.mov
+#tb 0: 1/5
+#media_type 0: video
+#codec_id 0: rawvideo
+#dimensions 0: 127x71
+#sar 0: 1/1
+0,          0,          0,        1,    36068, 0xf7c4e823
+0,          1,          1,        1,    36068, 0x870e0dc0
