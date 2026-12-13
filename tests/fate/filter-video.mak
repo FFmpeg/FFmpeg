@@ -267,6 +267,10 @@ fate-filter-drawgraph-%: CMD = framecrc -lavfi "$(FATE_FILTER_DRAWGRAPH_SRC),$(F
 FATE_FILTER-$(call FILTERFRAMECRC, COLOR METADATA DRAWGRAPH REVERSE) += $(addprefix fate-filter-drawgraph-reverse-, frame replace scroll rscroll)
 fate-filter-drawgraph-reverse-%: CMD = framecrc -lavfi "color=s=8x8:r=5:d=1.2,metadata=add:key=a:value=1:enable=not(floor(n/3)),metadata=add:key=a:value=6,drawgraph=m1=a:fg1=0xff0000ff:min=0:max=8:s=4x8:slide=$(call FATE_TARGET_WORD,5),reverse"
 
+# none of the default foreground colors reads the same in both byte orders
+FATE_FILTER-$(call FILTERFRAMECRC, COLOR METADATA DRAWGRAPH) += fate-filter-drawgraph-colors
+fate-filter-drawgraph-colors: CMD = framecrc -lavfi "color=s=8x8:r=5:d=0.6,metadata=add:key=a:value=2,metadata=add:key=b:value=6,metadata=add:key=c:value=10,metadata=add:key=d:value=14,drawgraph=m1=a:m2=b:m3=c:m4=d:min=0:max=16:s=4x8:bg=0x204060:mode=bar"
+
 # each output frame carries only the side data and metadata of its input frame
 FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER COLOR_FILTER ADDROI_FILTER METADATA_FILTER DRAWGRAPH_FILTER) += fate-filter-drawgraph-props
 fate-filter-drawgraph-props: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -of compact=p=0 -show_entries frame=pts:frame_tags:frame_side_data=side_data_type -bitexact -f lavfi "color=s=4x8:r=5:d=0.6,addroi=0:0:4:4:-1/5,metadata=add:key=a:value=3:enable=not(n),drawgraph=m1=a:s=4x8"
