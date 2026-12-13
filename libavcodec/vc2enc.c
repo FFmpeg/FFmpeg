@@ -536,24 +536,34 @@ static void encode_picture_start(VC2EncContext *s)
 
 #define QUANT(c, mul, add, shift) (((mul) * (c) + (add)) >> (shift))
 
+typedef struct SliceBounds {
+    int left, right, top, bottom;
+} SliceBounds;
+
+static inline SliceBounds get_slice_bounds(const VC2EncContext *s,
+                                           const SubBand *b, int sx, int sy)
+{
+    return (SliceBounds) {
+        .left   = b->width  *  sx      / s->num_x,
+        .right  = b->width  * (sx + 1) / s->num_x,
+        .top    = b->height *  sy      / s->num_y,
+        .bottom = b->height * (sy + 1) / s->num_y,
+    };
+}
+
 /* VC-2 13.5.5.2 - slice_band() */
 static void encode_subband(const VC2EncContext *s, PutBitContext *pb,
-                           int sx, int sy, const SubBand *b, int quant)
+                           const SubBand *b, SliceBounds bounds, int quant)
 {
     int x, y;
 
-    const int left   = b->width  * (sx+0) / s->num_x;
-    const int right  = b->width  * (sx+1) / s->num_x;
-    const int top    = b->height * (sy+0) / s->num_y;
-    const int bottom = b->height * (sy+1) / s->num_y;
-
-    dwtcoef *coeff = b->buf + top * b->stride;
+    dwtcoef *coeff = b->buf + bounds.top * b->stride;
     const uint64_t q_m = ((uint64_t)(s->qmagic_lut[quant][0])) << 2;
     const uint64_t q_a = s->qmagic_lut[quant][1];
     const int q_s = qscale_len_tab[quant];
 
-    for (y = top; y < bottom; y++) {
-        for (x = left; x < right; x++) {
+    for (y = bounds.top; y < bounds.bottom; y++) {
+        for (x = bounds.left; x < bounds.right; x++) {
             uint32_t c_abs = QUANT(FFABS(coeff[x]), q_m, q_a, q_s);
             put_vc2_ue_uint_inline(pb, c_abs);
             if (c_abs)
@@ -585,23 +595,22 @@ static int count_hq_slice(SliceArgs *slice, int quant_idx)
         bytes_start = bits >> 3;
         bits += 8;
         for (level = 0; level < s->wavelet_depth; level++) {
+            const SubBand *bands = slice->plane[p].band[level];
+            const SliceBounds bounds = get_slice_bounds(s, bands,
+                                                        slice->x, slice->y);
+
             for (orientation = !!level; orientation < 4; orientation++) {
-                const SubBand *b = &slice->plane[p].band[level][orientation];
+                const SubBand *b = &bands[orientation];
 
                 const int q_idx = quants[level][orientation];
                 const uint64_t q_m = ((uint64_t)s->qmagic_lut[q_idx][0]) << 2;
                 const uint64_t q_a = s->qmagic_lut[q_idx][1];
                 const int q_s = qscale_len_tab[q_idx];
 
-                const int left   = b->width  * slice->x    / s->num_x;
-                const int right  = b->width  *(slice->x+1) / s->num_x;
-                const int top    = b->height * slice->y    / s->num_y;
-                const int bottom = b->height *(slice->y+1) / s->num_y;
+                dwtcoef *buf = b->buf + bounds.top * b->stride;
 
-                dwtcoef *buf = b->buf + top * b->stride;
-
-                for (y = top; y < bottom; y++) {
-                    for (x = left; x < right; x++) {
+                for (y = bounds.top; y < bounds.bottom; y++) {
+                    for (x = bounds.left; x < bounds.right; x++) {
                         uint32_t c_abs = QUANT(FFABS(buf[x]), q_m, q_a, q_s);
                         bits += count_vc2_ue_uint(c_abs);
                         bits += !!c_abs;
@@ -764,11 +773,12 @@ static int encode_hq_slice(AVCodecContext *avctx, void *arg)
         bytes_start = put_bytes_count(pb, 0);
         put_bits(pb, 8, 0);
         for (level = 0; level < s->wavelet_depth; level++) {
-            for (orientation = !!level; orientation < 4; orientation++) {
-                encode_subband(s, pb, slice_x, slice_y,
-                               &slice_dat->plane[p].band[level][orientation],
+            const SubBand *bands = slice_dat->plane[p].band[level];
+            const SliceBounds bounds = get_slice_bounds(s, bands, slice_x, slice_y);
+
+            for (orientation = !!level; orientation < 4; orientation++)
+                encode_subband(s, pb, &bands[orientation], bounds,
                                quants[level][orientation]);
-            }
         }
         flush_put_bits(pb);
         bytes_len = put_bytes_output(pb) - bytes_start - 1;
