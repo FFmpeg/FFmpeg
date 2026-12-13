@@ -85,6 +85,7 @@ typedef struct ALACContext {
 
     int direct_output;
     int extra_bit_bug;
+    int rice_history_bug;
 
     ALACDSPContext dsp;
 } ALACContext;
@@ -134,9 +135,9 @@ static int rice_decompress(ALACContext *alac, int32_t *output_buffer,
         sign_modifier = 0;
         output_buffer[i] = (x >> 1) ^ -(x & 1);
 
-        /* update the history; the reference decoder tests the coded value,
-         * before the zero-run modifier is added */
-        if (coded > 0xffff)
+        /* The reference clamps on the coded residual. Older FFmpeg encoders
+         * included the zero-run modifier in the clamp test. */
+        if ((alac->rice_history_bug ? x : coded) > 0xffff)
             history = 0xffff;
         else
             history +=         x * rice_history_mult -
@@ -636,6 +637,9 @@ static av_cold int alac_decode_init(AVCodecContext * avctx)
 static const AVOption options[] = {
     { "extra_bits_bug", "Force non-standard decoding process",
       offsetof(ALACContext, extra_bit_bug), AV_OPT_TYPE_BOOL, { .i64 = 0 },
+      0, 1, AV_OPT_FLAG_AUDIO_PARAM | AV_OPT_FLAG_DECODING_PARAM },
+    { "rice_history_bug", "Emulate the Rice history update of old lavc encoders",
+      offsetof(ALACContext, rice_history_bug), AV_OPT_TYPE_BOOL, { .i64 = 0 },
       0, 1, AV_OPT_FLAG_AUDIO_PARAM | AV_OPT_FLAG_DECODING_PARAM },
     { NULL },
 };

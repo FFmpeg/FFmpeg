@@ -332,6 +332,22 @@ Loud sounds are fully compressed.  Soft sounds are enhanced.
 
 @end table
 
+@section alac
+
+Apple Lossless Audio Codec decoder.
+
+@subsection ALAC Decoder options
+
+@table @option
+
+@item -rice_history_bug @var{boolean}
+Some files written by older FFmpeg ALAC encoders use an incorrect Rice history
+update after a run of zeros. To decode an affected file, set
+@option{-rice_history_bug 1} before @option{-i}. Leave this option disabled
+(the default) for correctly encoded files.
+
+@end table
+
 @section dca
 
 DCA (DTS Coherent Acoustics) audio decoder, including the DTS-HD extensions.
