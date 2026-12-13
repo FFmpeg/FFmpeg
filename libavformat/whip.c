@@ -985,10 +985,9 @@ static int whip_write_packet(AVFormatContext *s, AVPacket *pkt)
     }
     ff_rtc_ice_check_and_update_consent(rtc, rtc->buf, ret);
     if (ff_is_dtls_packet(rtc->buf, ret)) {
-        if ((ret = ffurl_write(rtc->dtls_uc, rtc->buf, ret)) < 0) {
-            av_log(whip, AV_LOG_ERROR, "Failed to handle DTLS message\n");
-            goto end;
-        }
+        /* TODO: handle DTLS packet (close_notify or handshake retransmission) */
+        av_log(whip, AV_LOG_WARNING, "Ignore DTLS packet, type=%"PRIu8"\n", rtc->buf[0]);
+        goto write_packet;
     }
     if (ff_rtc_media_is_rtcp(rtc->buf, ret)) {
         uint8_t fmt = rtc->buf[0] & 0x1f;
