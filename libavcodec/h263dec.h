@@ -20,6 +20,8 @@
 #ifndef AVCODEC_H263DEC_H
 #define AVCODEC_H263DEC_H
 
+#include <stdint.h>
+
 #include "get_bits.h"
 #include "mpegvideo.h"
 #include "vlc.h"
@@ -70,7 +72,7 @@ typedef struct H263DecContext {
     int modified_quant;
 
     /* MPEG-4 specific */
-    int padding_bug_score;      ///< used to detect the VERY common padding bug in MPEG-4
+    int64_t padding_bug_score;  ///< used to detect the VERY common padding bug in MPEG-4
     int skipped_last_frame;
     int divx_packed;            ///< divx specific, used to workaround (many) bugs in divx5
     int data_partitioning;      ///< data partitioning flag from header

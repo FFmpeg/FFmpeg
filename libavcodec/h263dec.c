@@ -27,6 +27,8 @@
 
 #define UNCHECKED_BITSTREAM_READER 1
 
+#include <inttypes.h>
+
 #include "config_components.h"
 
 #include "avcodec.h"
@@ -437,7 +439,7 @@ static int decode_slice(H263DecContext *const h)
     }
 
     av_log(h->c.avctx, AV_LOG_ERROR,
-           "slice end not reached but screenspace end (%d left %06X, score= %d)\n",
+           "slice end not reached but screenspace end (%d left %06X, score= %"PRId64")\n",
            get_bits_left(&h->gb), show_bits(&h->gb, 24), h->padding_bug_score);
 
     ff_er_add_slice(&h->c.er, h->c.resync_mb_x, h->c.resync_mb_y, h->c.mb_x, h->c.mb_y,
