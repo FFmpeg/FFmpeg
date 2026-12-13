@@ -276,6 +276,12 @@ static int eac3_parse_header(GetBitContext *gbc, AC3HeaderInfo *hdr)
                 if (hdr->eac3_extension_type_a) {
                     hdr->complexity_index_type_a = get_bits(gbc, 8);
                     i++;
+                    /* TS 103 420 allows indices 1 to 16 */
+                    if (!hdr->complexity_index_type_a ||
+                        hdr->complexity_index_type_a > 16) {
+                        hdr->eac3_extension_type_a   = 0;
+                        hdr->complexity_index_type_a = 0;
+                    }
                 }
             } else {
                 skip_bits(gbc, 8); // skip additional bit stream info
