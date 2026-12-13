@@ -323,8 +323,11 @@ static void set_frame_start(AVCodecParserContext *s, int off)
     }
 
     ff_fetch_timestamp(s, off, 0, 0);
-    if (!found && start >= pc->pkt.offset && start < pc->pkt.end &&
-        (s->frame_offset < pc->pkt.offset || first)) {
+    if (found) {
+        /* ff_fetch_timestamp() measured the offset from next_frame_offset. */
+        s->offset += start - s->next_frame_offset;
+    } else if (start >= pc->pkt.offset && start < pc->pkt.end &&
+               (s->frame_offset < pc->pkt.offset || first)) {
         s->pts    = pc->pkt.pts;
         s->dts    = pc->pkt.dts;
         s->pos    = pc->pkt.pos;
