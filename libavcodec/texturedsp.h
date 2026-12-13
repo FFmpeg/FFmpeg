@@ -91,6 +91,8 @@ void ff_texturedspenc_init(TextureDSPEncContext *c);
 struct AVCodecContext;
 int ff_texturedsp_exec_decompress_threads(struct AVCodecContext *avctx,
                                           TextureDSPThreadContext *ctx);
+/* The RGBA input can end in a partial block. The output must have space
+ * for the full block grid, rounded up in both dimensions. */
 int ff_texturedsp_exec_compress_threads(struct AVCodecContext *avctx,
                                         TextureDSPThreadContext *ctx);
 

@@ -27,8 +27,18 @@ static int exec_func(AVCodecContext *avctx, void *arg,
 {
     const TextureDSPThreadContext *ctx = arg;
     uint8_t *d = ctx->tex_data.out;
+    const ptrdiff_t stride = ctx->stride;
+    const int raw_ratio = ctx->raw_ratio;
+    const int tex_ratio = ctx->tex_ratio;
+#ifdef TEXTUREDSP_COMPRESS_PARTIAL
+    int full_w_blocks = ctx->width  / TEXTURE_BLOCK_W;
+    int full_h_blocks = ctx->height / TEXTURE_BLOCK_H;
+    int w_block = FFALIGN(ctx->width,  TEXTURE_BLOCK_W) / TEXTURE_BLOCK_W;
+    int h_block = FFALIGN(ctx->height, TEXTURE_BLOCK_H) / TEXTURE_BLOCK_H;
+#else
     int w_block = ctx->width  / TEXTURE_BLOCK_W;
     int h_block = ctx->height / TEXTURE_BLOCK_H;
+#endif
     int x, y;
     int start_slice, end_slice;
     int base_blocks_per_slice = h_block / ctx->slice_count;
@@ -47,12 +57,25 @@ static int exec_func(AVCodecContext *avctx, void *arg,
         end_slice++;
 
     for (y = start_slice; y < end_slice; y++) {
-        uint8_t *p = ctx->frame_data.out + y * ctx->stride * TEXTURE_BLOCK_H;
+        uint8_t *p = ctx->frame_data.out + y * stride * TEXTURE_BLOCK_H;
         int off = y * w_block;
-        for (x = 0; x < w_block; x++) {
-            ctx->TEXTUREDSP_TEX_FUNC(p + x * ctx->raw_ratio, ctx->stride,
-                                     d + (off + x) * ctx->tex_ratio);
+#ifdef TEXTUREDSP_COMPRESS_PARTIAL
+        int direct_blocks = y < full_h_blocks ? full_w_blocks : 0;
+#else
+        int direct_blocks = w_block;
+#endif
+        for (x = 0; x < direct_blocks; x++) {
+            ctx->TEXTUREDSP_TEX_FUNC(p + x * raw_ratio, stride,
+                                     d + (off + x) * tex_ratio);
         }
+#ifdef TEXTUREDSP_COMPRESS_PARTIAL
+        for (; x < w_block; x++) {
+            TEXTUREDSP_COMPRESS_PARTIAL(ctx, d + (off + x) * tex_ratio,
+                                        p + x * raw_ratio,
+                                        ctx->width  - x * TEXTURE_BLOCK_W,
+                                        ctx->height - y * TEXTURE_BLOCK_H);
+        }
+#endif
     }
 
     return 0;

@@ -654,6 +654,31 @@ av_cold void ff_texturedspenc_init(TextureDSPEncContext *c)
     c->dxt5ys_block       = dxt5ys_block;
 }
 
+/* Repeat the last visible column and row for a partial RGBA block. */
+static void compress_partial_block(const TextureDSPThreadContext *ctx,
+                                   uint8_t *dst, const uint8_t *src,
+                                   int width, int height)
+{
+    uint8_t block[TEXTURE_BLOCK_H * TEXTURE_BLOCK_W * 4];
+    const int stride = TEXTURE_BLOCK_W * 4;
+    const int row_size = FFMIN(width, TEXTURE_BLOCK_W) * 4;
+    int y;
+
+    height = FFMIN(height, TEXTURE_BLOCK_H);
+    for (y = 0; y < height; y++) {
+        uint8_t *row = block + y * stride;
+
+        memcpy(row, src + y * ctx->stride, row_size);
+        for (int x = row_size; x < stride; x += 4)
+            memcpy(row + x, row + row_size - 4, 4);
+    }
+    for (; y < TEXTURE_BLOCK_H; y++)
+        memcpy(block + y * stride, block + (height - 1) * stride, stride);
+
+    ctx->tex_funct(dst, stride, block);
+}
+
 #define TEXTUREDSP_FUNC_NAME ff_texturedsp_exec_compress_threads
 #define TEXTUREDSP_TEX_FUNC(a, b, c) tex_funct(c, b, a)
+#define TEXTUREDSP_COMPRESS_PARTIAL compress_partial_block
 #include "texturedsp_template.c"

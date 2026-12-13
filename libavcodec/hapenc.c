@@ -236,18 +236,15 @@ static av_cold int hap_init(AVCodecContext *avctx)
     HapContext *ctx = avctx->priv_data;
     TextureDSPEncContext dxtc;
     int corrected_chunk_count;
+    /* The texture covers whole blocks; the decoder crops the padding. */
+    int padded_width  = FFALIGN(avctx->width,  TEXTURE_BLOCK_W);
+    int padded_height = FFALIGN(avctx->height, TEXTURE_BLOCK_H);
     int ret = av_image_check_size(avctx->width, avctx->height, 0, avctx);
 
     if (ret < 0) {
         av_log(avctx, AV_LOG_ERROR, "Invalid video size %dx%d.\n",
                avctx->width, avctx->height);
         return ret;
-    }
-
-    if (avctx->width % 4 || avctx->height % 4) {
-        av_log(avctx, AV_LOG_ERROR, "Video size %dx%d is not multiple of 4.\n",
-               avctx->width, avctx->height);
-        return AVERROR_INVALIDDATA;
     }
 
     ff_texturedspenc_init(&dxtc);
@@ -276,12 +273,12 @@ static av_cold int hap_init(AVCodecContext *avctx)
         return AVERROR_INVALIDDATA;
     }
     ctx->enc.raw_ratio = 16;
-    ctx->enc.slice_count = av_clip(avctx->thread_count, 1, avctx->height / TEXTURE_BLOCK_H);
+    ctx->enc.slice_count = av_clip(avctx->thread_count, 1, padded_height / TEXTURE_BLOCK_H);
 
     /* Texture compression ratio is constant, so can we computer
      * beforehand the final size of the uncompressed buffer. */
-    ctx->tex_size   = avctx->width  / TEXTURE_BLOCK_W *
-                      avctx->height / TEXTURE_BLOCK_H * ctx->enc.tex_ratio;
+    ctx->tex_size   = padded_width  / TEXTURE_BLOCK_W *
+                      padded_height / TEXTURE_BLOCK_H * ctx->enc.tex_ratio;
 
     switch (ctx->opt_compressor) {
     case HAP_COMP_NONE:
