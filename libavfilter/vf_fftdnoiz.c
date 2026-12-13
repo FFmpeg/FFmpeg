@@ -609,7 +609,7 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *in)
     AVFilterContext *ctx = inlink->dst;
     FFTdnoizContext *s = ctx->priv;
     AVFilterLink *outlink = ctx->outputs[0];
-    int direct, plane;
+    int plane, ret;
     AVFrame *out;
 
     if (s->nb_next > 0 && s->nb_prev > 0) {
@@ -642,19 +642,20 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *in)
         if (!s->prev)
             return AVERROR(ENOMEM);
     } else {
+        if (ctx->is_disabled || !(s->planesf & ((1 << s->nb_planes) - 1)))
+            return ff_filter_frame(outlink, in);
         s->cur = in;
     }
 
-    if (av_frame_is_writable(in) && s->nb_next == 0 && s->nb_prev == 0) {
-        direct = 1;
-        out = in;
-    } else {
-        direct = 0;
-        out = ff_get_video_buffer(outlink, outlink->w, outlink->h);
-        if (!out)
-            return AVERROR(ENOMEM);
-        av_frame_copy_props(out, s->cur);
+    /* blocks overlap and read their neighbours, so never filter in place */
+    out = ff_get_video_buffer(outlink, outlink->w, outlink->h);
+    if (!out) {
+        ret = AVERROR(ENOMEM);
+        goto end;
     }
+    ret = av_frame_copy_props(out, s->cur);
+    if (ret < 0)
+        goto end;
 
     ff_filter_execute(ctx, denoise, out, NULL,
                       FFMIN(s->planes[0].noy, s->nb_threads));
@@ -663,20 +664,19 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *in)
         PlaneContext *p = &s->planes[plane];
 
         if (!((1 << plane) & s->planesf) || ctx->is_disabled) {
-            if (!direct)
-                av_image_copy_plane(out->data[plane], out->linesize[plane],
-                                    s->cur->data[plane], s->cur->linesize[plane],
-                                    p->planewidth * (1 + (s->depth > 8)), p->planeheight);
+            av_image_copy_plane(out->data[plane], out->linesize[plane],
+                                s->cur->data[plane], s->cur->linesize[plane],
+                                p->planewidth * (1 + (s->depth > 8)), p->planeheight);
             continue;
         }
     }
 
-    if (s->nb_next == 0 && s->nb_prev == 0) {
-        if (direct) {
-            s->cur = NULL;
-        } else {
-            av_frame_free(&s->cur);
-        }
+end:
+    if (s->nb_next == 0 && s->nb_prev == 0)
+        av_frame_free(&s->cur);
+    if (ret < 0) {
+        av_frame_free(&out);
+        return ret;
     }
     return ff_filter_frame(outlink, out);
 }

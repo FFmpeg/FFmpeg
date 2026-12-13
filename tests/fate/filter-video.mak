@@ -774,6 +774,12 @@ fate-filter-fade-in-yuv444p10le: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv444
 fate-filter-fade-alpha-yuva420p: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuva420p,,1),fade=in:1:3:alpha=1"
 fate-filter-fade-alpha-yuva444p10le: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuva444p10,,1),fade=in:1:3:alpha=1,scale" -pix_fmt yuva444p10le
 
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT FFTDNOIZ) += fate-filter-fftdnoiz fate-filter-fftdnoiz-slice fate-filter-fftdnoiz-planes
+fate-filter-fftdnoiz:       CMD = framecrc -filter_complex_threads 1 -lavfi "$(call FATE_TSRC2,yuv420p),fftdnoiz=sigma=20"
+fate-filter-fftdnoiz-slice: CMD = framecrc -filter_complex_threads 3 -lavfi "$(call FATE_TSRC2,yuv420p),fftdnoiz=sigma=20"
+fate-filter-fftdnoiz-slice: REF = $(SRC_PATH)/tests/ref/fate/filter-fftdnoiz
+fate-filter-fftdnoiz-planes: CMD = framecrc -filter_complex_threads 1 -lavfi "$(call FATE_TSRC2,yuv420p),fftdnoiz=sigma=20:planes=2"
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT FFTDNOIZ) += fate-filter-fftdnoiz-temporal
 fate-filter-fftdnoiz-temporal: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p,,0.6),fftdnoiz=sigma=20:prev=1:next=1:overlap=0.7:block=16"
 
