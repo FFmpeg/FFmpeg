@@ -65,6 +65,8 @@ typedef struct WriteInfo {
 } WriteInfo;
 
 typedef struct {
+    void *log_ctx;
+
     struct AVAESCTR* aes_ctr;
     struct AVAES* aes_cbc;
     uint8_t iv_cbc[CBCS_IV_SIZE];
@@ -132,7 +134,7 @@ typedef struct {
 int ff_mov_cenc_init(MOVMuxCencContext* ctx, char* encryption_scheme, uint8_t* encryption_key, uint8_t* encryption_iv, int use_subsamples,
                      enum AVCodecID codec_id, int bitexact,  int total_info_needed, void *log_ctx);
 
-int ff_mov_cbcs_set_extradata(AVFormatContext* s, MOVMuxCencContext* ctx, enum AVMediaType codec_type, const AVCodecParameters* par);
+int ff_mov_cbcs_set_extradata(MOVMuxCencContext* ctx, enum AVMediaType codec_type, const AVCodecParameters* par);
 
 /**
  * Free a CENC context
@@ -147,7 +149,7 @@ int ff_mov_cenc_write_packet(MOVMuxCencContext* ctx, AVIOContext *pb, const uint
 /**
  * Parse AVC NAL units from annex B format, the nal size and type are written in the clear while the body is encrypted
  */
-int ff_mov_cenc_avc_parse_nal_units(AVFormatContext* s, MOVMuxCencContext* ctx, AVIOContext *pb, AVPacket *avpkt, int filter_ps);
+int ff_mov_cenc_avc_parse_nal_units(MOVMuxCencContext* ctx, AVIOContext *pb, AVPacket *avpkt, int filter_ps);
 
 /**
  * Write units that are in MP4 format.
@@ -155,7 +157,7 @@ int ff_mov_cenc_avc_parse_nal_units(AVFormatContext* s, MOVMuxCencContext* ctx, 
  * For AV1, only the decode_tile should be encrypted while everything else is in the clear.
  * For VP9, the uncompressed header are written in the clear while the remaining data is encrypted.
  */
-int ff_mov_cenc_write_units(AVFormatContext *s, MOVMuxCencContext* ctx, int nal_length_size,
+int ff_mov_cenc_write_units(MOVMuxCencContext* ctx, int nal_length_size,
     AVIOContext *pb, AVPacket *avpkt);
 
 /**

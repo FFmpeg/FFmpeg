@@ -91,7 +91,7 @@ static int auxiliary_info_write_subsample(MOVMuxCencContext* ctx,
     }
 
     if (ctx->auxiliary_info_size - ctx->auxiliary_info_subsample_start + 6 > 255) {
-        av_log(NULL, AV_LOG_ERROR, "A version 0 saiz entry can't exceed 255. Ensure the encoder is configured accordingly.\n");
+        av_log(ctx->log_ctx, AV_LOG_ERROR, "A version 0 saiz entry can't exceed 255. Ensure the encoder is configured accordingly.\n");
         return AVERROR_INVALIDDATA;
     }
 
@@ -294,7 +294,7 @@ fail:
     return 0;
 }
 
-int ff_mov_cbcs_set_extradata(AVFormatContext* s, MOVMuxCencContext* ctx, enum AVMediaType codec_type,  const AVCodecParameters* par)
+int ff_mov_cbcs_set_extradata(MOVMuxCencContext* ctx, enum AVMediaType codec_type,  const AVCodecParameters* par)
 {
     int ret = 0;
     ctx->codec_type = codec_type;
@@ -449,7 +449,7 @@ static void write_pending(MOVMuxCencContext *ctx, AVIOContext *pb) {
 
 }
 
-static int mov_cenc_write_units(AVFormatContext *s, MOVMuxCencContext* ctx, AVIOContext *pb,
+static int mov_cenc_write_units(MOVMuxCencContext* ctx, AVIOContext *pb,
                                       AVPacket *avpkt)
 {
     int ret = 0;
@@ -481,7 +481,7 @@ static int mov_cenc_write_units(AVFormatContext *s, MOVMuxCencContext* ctx, AVIO
     }
 
     if (!td->nb_units) {
-        av_log(s, AV_LOG_ERROR, "No bitstream unit detected in this packet\n");
+        av_log(ctx->log_ctx, AV_LOG_ERROR, "No bitstream unit detected in this packet\n");
         return AVERROR(EINVAL);
     }
 
@@ -493,7 +493,7 @@ static int mov_cenc_write_units(AVFormatContext *s, MOVMuxCencContext* ctx, AVIO
     }
 
     if (ctx->h2645_context && td->nb_units != ctx->h2645_context->read_packet.nb_nals) {
-        av_log(s, AV_LOG_ERROR, "Number of units must match the number of NALU in the packet. "
+        av_log(ctx->log_ctx, AV_LOG_ERROR, "Number of units must match the number of NALU in the packet. "
                 "Please check the input is not layered HEVC which is not supported.\n");
         return AVERROR(EINVAL);
     }
@@ -608,13 +608,13 @@ static int mov_cenc_write_units(AVFormatContext *s, MOVMuxCencContext* ctx, AVIO
                 case H264_NAL_DPB:
                 case H264_NAL_DPC:{
                     if (i > ctx->dp_attached_to) {
-                        av_log(s, AV_LOG_ERROR, "B/C partition does not match A partition\n");
+                        av_log(ctx->log_ctx, AV_LOG_ERROR, "B/C partition does not match A partition\n");
                         return AVERROR_INVALIDDATA;
                     }
                     H2645NAL nal = h2645_packet.nals[i];
                     GetBitContext *gb = &nal.gb;
                     if (ctx->slice_id != get_ue_golomb_long(gb)) {
-                        av_log(s, AV_LOG_ERROR, "B/C partition does not match A partition\n");
+                        av_log(ctx->log_ctx, AV_LOG_ERROR, "B/C partition does not match A partition\n");
                         return AVERROR_INVALIDDATA;
                     }
                     if (ctx->separate_colour_plane_flag)
@@ -624,7 +624,7 @@ static int mov_cenc_write_units(AVFormatContext *s, MOVMuxCencContext* ctx, AVIO
                             return AVERROR_INVALIDDATA;
                         }
                     if (get_bits_left(gb) < 0) {
-                        av_log(s, AV_LOG_ERROR, "Truncated slice data partition\n");
+                        av_log(ctx->log_ctx, AV_LOG_ERROR, "Truncated slice data partition\n");
                         return AVERROR_INVALIDDATA;
                     }
                     slice_header_size = ((get_bits_count(gb) + 7) >> 3) - initial_header_size;
@@ -774,7 +774,7 @@ static int mov_cenc_write_units(AVFormatContext *s, MOVMuxCencContext* ctx, AVIO
     return written;
 }
 
-int ff_mov_cenc_avc_parse_nal_units(AVFormatContext* s, MOVMuxCencContext* ctx, AVIOContext *pb,
+int ff_mov_cenc_avc_parse_nal_units(MOVMuxCencContext* ctx, AVIOContext *pb,
                                  AVPacket *avpkt, int filter_ps)
 {
     const uint8_t *p = avpkt->data;
@@ -790,7 +790,7 @@ int ff_mov_cenc_avc_parse_nal_units(AVFormatContext* s, MOVMuxCencContext* ctx, 
 
     ctx->filter_ps = filter_ps;
     if (ctx->aes_cbc) {
-        size = mov_cenc_write_units(s, ctx, pb, avpkt);
+        size = mov_cenc_write_units(ctx, pb, avpkt);
         if (size < 0) {
             auxiliary_info_reset(ctx);
             return size;
@@ -837,7 +837,7 @@ fail:
     return size;
 }
 
-int ff_mov_cenc_write_units(AVFormatContext *s, MOVMuxCencContext* ctx,
+int ff_mov_cenc_write_units(MOVMuxCencContext* ctx,
     int nal_length_size, AVIOContext *pb, AVPacket *avpkt)
 {
     int nalsize;
@@ -853,7 +853,7 @@ int ff_mov_cenc_write_units(AVFormatContext *s, MOVMuxCencContext* ctx,
 
     ctx->filter_ps = 0;
     if (ctx->aes_cbc || ctx->codec_id == AV_CODEC_ID_AV1 || ctx->codec_id == AV_CODEC_ID_VP9) {
-        size = mov_cenc_write_units(s, ctx, pb, avpkt);
+        size = mov_cenc_write_units(ctx, pb, avpkt);
         if (size <= 0) {
             auxiliary_info_reset(ctx);
             return size;
@@ -862,7 +862,7 @@ int ff_mov_cenc_write_units(AVFormatContext *s, MOVMuxCencContext* ctx,
         while (size > 0) {
             /* parse the nal size */
             if (size < nal_length_size + 1) {
-                av_log(s, AV_LOG_ERROR, "CENC-AVC: remaining size %d smaller than nal length+type %d\n",
+                av_log(ctx->log_ctx, AV_LOG_ERROR, "CENC-AVC: remaining size %d smaller than nal length+type %d\n",
                     size, nal_length_size + 1);
                 ret = -1;
                 goto fail;
@@ -880,7 +880,7 @@ int ff_mov_cenc_write_units(AVFormatContext *s, MOVMuxCencContext* ctx,
 
             /* encrypt the nal body */
             if (nalsize <= 0 || nalsize > size) {
-                av_log(s, AV_LOG_ERROR, "CENC-AVC: nal size %d remaining %d\n", nalsize, size);
+                av_log(ctx->log_ctx, AV_LOG_ERROR, "CENC-AVC: nal size %d remaining %d\n", nalsize, size);
                 ret = -1;
                 goto fail;
             }
@@ -1074,6 +1074,7 @@ int ff_mov_cenc_init(MOVMuxCencContext* ctx, char* encryption_scheme,
                      enum AVCodecID codec_id, int bitexact, int total_info_needed, void *log_ctx)
 {
     int ret;
+    ctx->log_ctx = log_ctx;
 
     if (strcmp(encryption_scheme, "cenc-aes-ctr") == 0) {
         ctx->aes_ctr = av_aes_ctr_alloc();
