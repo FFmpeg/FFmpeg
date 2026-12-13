@@ -380,6 +380,7 @@ typedef struct MOVStreamContext {
         struct AVAES *aes_ctx;
         MOVFragmentStreamInfo **sample_frags; ///< fragment of each indexed sample
         unsigned int sample_frags_allocated_size;
+        int sample_frags_count;
         int default_is_protected;
         unsigned int per_sample_iv_size;  // Either 0, 8, or 16.
         AVEncryptionInfo *default_encrypted_sample;

@@ -7076,6 +7076,10 @@ static int mov_read_trun(MOVContext *c, AVIOContext *pb, MOVAtom atom)
     if (sc->tts_count < sti->nb_index_entries)
         memset(sc->tts_data + sc->tts_count, 0,
                sizeof(*sc->tts_data) * (sti->nb_index_entries - sc->tts_count));
+    if (sc->cenc.sample_frags && sc->cenc.sample_frags_count < sti->nb_index_entries)
+        memset(sc->cenc.sample_frags + sc->cenc.sample_frags_count, 0,
+               sizeof(*sc->cenc.sample_frags) *
+               (sti->nb_index_entries - sc->cenc.sample_frags_count));
 
     if (index_entry_pos < sti->nb_index_entries) {
         // Make hole in index_entries and tts_data for new samples
@@ -7100,6 +7104,11 @@ static int mov_read_trun(MOVContext *c, AVIOContext *pb, MOVAtom atom)
     sti->nb_index_entries += entries;
     sc->tts_count = sti->nb_index_entries;
     sc->stts_count = sti->nb_index_entries;
+    if (sc->cenc.sample_frags) {
+        memset(sc->cenc.sample_frags + index_entry_pos, 0,
+               sizeof(*sc->cenc.sample_frags) * entries);
+        sc->cenc.sample_frags_count = sti->nb_index_entries;
+    }
     if (flags & MOV_TRUN_SAMPLE_CTS)
         sc->ctts_count = sti->nb_index_entries;
 
@@ -7209,6 +7218,8 @@ static int mov_read_trun(MOVContext *c, AVIOContext *pb, MOVAtom atom)
 
         sti->nb_index_entries -= gap;
         sc->tts_count -= gap;
+        if (sc->cenc.sample_frags)
+            sc->cenc.sample_frags_count -= gap;
         if (index_entry_pos < sc->current.index)
             sc->current.index -= gap;
         entries = i;
@@ -9694,7 +9705,8 @@ static int cenc_filter(MOVContext *mov, MOVStreamContext *sc, AVPacket *pkt,
     if (sample_index < sc->stbl_index_entries) {
         encryption_index = sc->cenc.encryption_index;
     } else {
-        MOVFragmentStreamInfo *info = sc->cenc.sample_frags ?
+        MOVFragmentStreamInfo *info = sample_index >= 0 &&
+                                      sample_index < sc->cenc.sample_frags_count ?
                                       sc->cenc.sample_frags[sample_index] : NULL;
         if (info) {
             // Note this only supports encryption info in the first sample descriptor.
@@ -14178,7 +14190,10 @@ static int mov_read_packet(AVFormatContext *s, AVPacket *pkt)
 
         // Discard current fragment index
         if (mov->frag_index.allocated_size > 0) {
-            for(int i = 0; i < mov->frag_index.nb_items; i++) {
+            for (int i = 0; i < mov->frag_index.nb_items; i++) {
+                MOVFragmentStreamInfo *frag = mov->frag_index.item[i].stream_info;
+                for (int j = 0; j < mov->frag_index.item[i].nb_stream_info; j++)
+                    mov_free_encryption_index(&frag[j].encryption_index);
                 av_freep(&mov->frag_index.item[i].stream_info);
             }
             av_freep(&mov->frag_index.item);
@@ -14199,6 +14214,9 @@ static int mov_read_packet(AVFormatContext *s, AVPacket *pkt)
             msc->stbl_index_entries = 0;
             msc->stsc_count = 0;
             msc->stsc_fragment_count = 0;
+            av_freep(&msc->cenc.sample_frags);
+            msc->cenc.sample_frags_allocated_size = 0;
+            msc->cenc.sample_frags_count = 0;
 
             // Discard current index entries
             avsti = ffstream(avst);
