@@ -184,6 +184,16 @@ FATE_API-$(CONFIG_AVFILTER) += $(FATE_API_BUFFERS)
 $(FATE_API_BUFFERS): $(APITESTSDIR)/api-filter-buffers-test$(EXESUF)
 $(FATE_API_BUFFERS): CMD = run $(APITESTSDIR)/api-filter-buffers-test$(EXESUF) $(@:fate-api-filter-buffers-%=%)
 
+FATE_API-$(call ALLYES, MP4_MUXER MOV_DEMUXER FILE_PROTOCOL) += fate-api-movenc-saiz-limit
+fate-api-movenc-saiz-limit: $(APITESTSDIR)/api-movenc-test$(EXESUF)
+fate-api-movenc-saiz-limit: CMD = run $(APITESTSDIR)/api-movenc-test$(EXESUF) -e $(TARGET_PATH)/tests/data/fate/api-movenc-saiz-limit.mp4
+fate-api-movenc-saiz-limit: CMP = null
+
+FATE_API-$(call ALLYES, MP4_MUXER MOV_DEMUXER FILE_PROTOCOL) += fate-api-movenc-use-saiz-versions
+fate-api-movenc-use-saiz-versions: $(APITESTSDIR)/api-movenc-test$(EXESUF)
+fate-api-movenc-use-saiz-versions: CMD = run $(APITESTSDIR)/api-movenc-test$(EXESUF) -v $(TARGET_PATH)/tests/data/fate/api-movenc-use-saiz-versions.mp4
+fate-api-movenc-use-saiz-versions: CMP = null
+
 FATE_API-$(HAVE_THREADS) += fate-api-threadmessage
 fate-api-threadmessage: $(APITESTSDIR)/api-threadmessage-test$(EXESUF)
 fate-api-threadmessage: CMD = run $(APITESTSDIR)/api-threadmessage-test$(EXESUF) 3 10 30 50 2 20 40

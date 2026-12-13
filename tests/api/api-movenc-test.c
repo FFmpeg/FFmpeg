@@ -783,9 +783,101 @@ static void test_failed_staged_moof(void)
     close_out();
 }
 
+// A CTR sample with 40 NAL units has a 250-byte auxiliary record.
+// The next sample needs 256 bytes. Reject it without committing its data.
+static void test_saiz_limit(void)
+{
+    static const char key[] = "00112233445566778899aabbccddeeff";
+    static const uint8_t filler[] = { 0, 0, 0, 2, 0x0c, 0x80 };
+    uint8_t data[41 * sizeof(filler) + AV_INPUT_BUFFER_PADDING_SIZE] = { 0 };
+    const int accepted_size = 40 * sizeof(filler);
+    AVFormatContext *ic = NULL;
+    int ret;
+
+    for (int i = 0; i < 41; i++)
+        memcpy(data + i * sizeof(filler), filler, sizeof(filler));
+    av_dict_set(&opts, "encryption_scheme", "cenc-aes-ctr", 0);
+    av_dict_set(&opts, "encryption_key", key, 0);
+    av_dict_set(&opts, "encryption_kid", key, 0);
+    init(0, 0);
+    pkt->data = data;
+    pkt->size = accepted_size;
+    pkt->flags = AV_PKT_FLAG_KEY;
+    pkt->duration = duration;
+    pkt->pts = pkt->dts = 0;
+    check(av_write_frame(ctx, pkt) >= 0, "Failed to write the 40-NAL sample");
+    pkt->pts = pkt->dts = duration;
+    pkt->size += sizeof(filler);
+    check(av_write_frame(ctx, pkt) == AVERROR_INVALIDDATA, "Expected the 41-NAL sample to be rejected");
+    av_packet_unref(pkt);
+    finish();
+
+    av_dict_set(&opts, "decryption_key", key, 0);
+    ret = avformat_open_input(&ic, out_path, NULL, &opts);
+    av_dict_free(&opts);
+    check(ret >= 0, "Could not reopen the finalized MP4");
+    if (ret >= 0) {
+        ret = av_read_frame(ic, pkt);
+        check(ret >= 0 && pkt->size == accepted_size && !memcmp(pkt->data, data, accepted_size),
+              "The previously accepted sample did not decrypt correctly");
+        av_packet_unref(pkt);
+        check(av_read_frame(ic, pkt) == AVERROR_EOF, "Unexpected packet after the accepted sample");
+        avformat_close_input(&ic);
+    }
+}
+
+// A CTR sample with 40 NAL units has a 250-byte auxiliary record.
+// The next sample needs 256 bytes. Accept if use_saiz_versions is set.
+static void test_use_saiz_versions(void)
+{
+    static const char key[] = "00112233445566778899aabbccddeeff";
+    static const uint8_t filler[] = { 0, 0, 0, 2, 0x0c, 0x80 };
+    uint8_t data[41 * sizeof(filler) + AV_INPUT_BUFFER_PADDING_SIZE] = { 0 };
+    const int accepted_size = 40 * sizeof(filler);
+    AVFormatContext *ic = NULL;
+    int ret;
+
+    for (int i = 0; i < 41; i++)
+        memcpy(data + i * sizeof(filler), filler, sizeof(filler));
+    av_dict_set(&opts, "allow_saiz_version", "1", 0);
+    av_dict_set(&opts, "encryption_scheme", "cenc-aes-ctr", 0);
+    av_dict_set(&opts, "encryption_key", key, 0);
+    av_dict_set(&opts, "encryption_kid", key, 0);
+    init(0, 0);
+    pkt->data = data;
+    pkt->size = accepted_size;
+    pkt->flags = AV_PKT_FLAG_KEY;
+    pkt->duration = duration;
+    pkt->pts = pkt->dts = 0;
+    check(av_write_frame(ctx, pkt) >= 0, "Failed to write the 40-NAL sample");
+    pkt->pts = pkt->dts = duration;
+    pkt->size += sizeof(filler);
+    check(av_write_frame(ctx, pkt) >= 0, "Expected the 41-NAL sample to be written correctly");
+    av_packet_unref(pkt);
+    finish();
+
+    av_dict_set(&opts, "decryption_key", key, 0);
+    ret = avformat_open_input(&ic, out_path, NULL, &opts);
+    av_dict_free(&opts);
+    check(ret >= 0, "Could not reopen the finalized MP4");
+    if (ret >= 0) {
+        ret = av_read_frame(ic, pkt);
+        check(ret >= 0 && pkt->size == accepted_size && !memcmp(pkt->data, data, accepted_size),
+              "The previously accepted sample did not decrypt correctly");
+        av_packet_unref(pkt);
+        ret = av_read_frame(ic, pkt);
+        av_log(NULL, AV_LOG_ERROR, "%d\n", pkt->size);
+        check(ret >= 0 && pkt->size == (accepted_size + sizeof(filler)) && !memcmp(pkt->data, data, accepted_size + sizeof(filler)),
+              "The previously accepted sample did not decrypt correctly %d %d", pkt->size, accepted_size);
+        avformat_close_input(&ic);
+    }
+}
+
 static void help(void)
 {
-    printf("movenc-test [-w] [-s file] [-r file] [-a file] [-t file]\n"
+    printf("movenc-test [-w] [-s file] [-r file] [-a file] [-e file] [-t file]\n"
+           "-e file     check encrypted output after an oversized saiz entry\n"
+           "-v file     check encrypted output after an saiz entry greater than 255 with use_saiz_versions\n"
            "-w          write output into files\n"
            "-a file     check audio trim across sample descriptions\n"
            "-s file     check global_sidx output written to file\n"
@@ -800,11 +892,13 @@ int main(int argc, char **argv)
     uint8_t content[HASH_SIZE];
     int aac_stsd = 0;
     int subtitle_fragment = 0;
+    int saiz_limit = 0;
+    int use_saiz_versions = 0;
     int empty_moov_pos;
     int prev_pos;
 
     for (;;) {
-        c = getopt(argc, argv, "ws:r:a:t:h");
+        c = getopt(argc, argv, "ws:r:a:e:v:t:h");
         if (c == -1)
             break;
         switch (c) {
@@ -812,6 +906,12 @@ int main(int argc, char **argv)
             aac_stsd = 1;
             out_path = optarg;
             break;
+        case 'e':
+            saiz_limit = 1;
+            av_fallthrough;
+        case 'v':
+            use_saiz_versions = 1;
+            av_fallthrough;
         case 's':
             out_path = optarg;
             break;
@@ -850,6 +950,17 @@ int main(int argc, char **argv)
         test_subtitle_fragment(out_path, 1);
         goto end;
     }
+
+    if (saiz_limit) {
+        test_saiz_limit();
+        goto end;
+    }
+
+    if (use_saiz_versions) {
+        test_use_saiz_versions();
+        goto end;
+    }
+
     if (out_path) {
         test_global_sidx("frag_keyframe+empty_moov+global_sidx");
         test_global_sidx("frag_keyframe+delay_moov+global_sidx");
