@@ -863,6 +863,14 @@ fate-filter-lut1d-cosine-rgb24: CMD = framecrc -lavfi "$(LUT3D_RAMP),scale=flags
 FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC FORMAT GEQ LUT3D) += fate-filter-lut3d-nearest-gbrp
 fate-filter-lut3d-nearest-gbrp: CMD = framecrc -lavfi "$(LUT3D_RAMP),lut3d=interp=nearest"
 
+# the CLUT is a 4x4x4 negative and the codes are its entries, so the output is the negated input
+FATE_FILTER_HALDCLUT-$(call FILTERFRAMECRC, NULLSRC FORMAT GEQ SCALE HALDCLUT) += $(addprefix fate-filter-haldclut-, gbrp gbrp16le)
+fate-filter-haldclut-gbrp: STEP = 85
+fate-filter-haldclut-gbrp16le: STEP = 21845
+fate-filter-haldclut-%: FMT = $(@:fate-filter-haldclut-%=%)
+fate-filter-haldclut-%: CMD = framecrc -lavfi "nullsrc=s=4x4:r=1:d=1,format=$(call FATE_NE,$(FMT)),geq=r=$(STEP)*X:g=$(STEP)*gte(Y\,3):b=$(STEP)*gte(X+Y\,3)[a];nullsrc=s=8x8:r=1:d=1,format=$(call FATE_NE,$(FMT)),geq=r=$(STEP)*(3-mod(X\,4)):g=$(STEP)*(3-floor(X/4)-2*mod(Y\,2)):b=$(STEP)*(3-floor(Y/2))[b];[a][b]haldclut=interp=nearest,scale" -pix_fmt $(FMT)
+FATE_FILTER-yes += $(FATE_FILTER_HALDCLUT-yes)
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FPS DECIMATE) += fate-filter-decimate
 fate-filter-decimate: CMD = framecrc -lavfi testsrc2=r=24:d=10,fps=60,decimate=5,decimate=4,decimate=3 -pix_fmt yuv420p
 
