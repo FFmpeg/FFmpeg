@@ -100,9 +100,13 @@ typedef struct QSVContext {
     enum AVPixelFormat orig_pix_fmt;
     uint32_t fourcc;
     mfxFrameInfo frame_info;
+    // parameters the decoder was initialized with, reused for Reset
+    mfxVideoParam param;
     AVBufferPool *pool;
     int suggest_pool_size;
     int initialized;
+    // re-parse the stream header on the next packet after a Reset
+    int refresh_header;
 
     // options set by the caller
     int async_depth;
@@ -412,6 +416,7 @@ static int qsv_decode_init_context(AVCodecContext *avctx, QSVContext *q, mfxVide
                                   "Error initializing the MFX video decoder");
 
     q->frame_info = param->mfx.FrameInfo;
+    q->param      = *param;
 
     if (!avctx->hw_frames_ctx) {
         ret = av_image_get_buffer_size(avctx->pix_fmt, FFALIGN(avctx->coded_width, 128), FFALIGN(avctx->coded_height, 64), 1);
@@ -979,6 +984,36 @@ static void qsv_decode_close_qsvcontext(QSVContext *q)
     av_buffer_pool_uninit(&q->pool);
 }
 
+static int qsv_params_compatible(const mfxVideoParam *old,
+                                 const mfxVideoParam *cur)
+{
+    const mfxFrameInfo *a = &old->mfx.FrameInfo;
+    const mfxFrameInfo *b = &cur->mfx.FrameInfo;
+
+    /* Profile and buffering can change the accelerator or its surface count. */
+    if (old->mfx.CodecProfile         != cur->mfx.CodecProfile ||
+        old->mfx.CodecLevel           != cur->mfx.CodecLevel   ||
+        old->mfx.MaxDecFrameBuffering != cur->mfx.MaxDecFrameBuffering)
+        return 0;
+
+    return a->Width          == b->Width          &&
+           a->Height         == b->Height         &&
+           a->CropX          == b->CropX          &&
+           a->CropY          == b->CropY          &&
+           a->CropW          == b->CropW          &&
+           a->CropH          == b->CropH          &&
+           a->FourCC         == b->FourCC         &&
+           a->ChromaFormat   == b->ChromaFormat   &&
+           a->BitDepthLuma   == b->BitDepthLuma   &&
+           a->BitDepthChroma == b->BitDepthChroma &&
+           a->AspectRatioW   == b->AspectRatioW   &&
+           a->AspectRatioH   == b->AspectRatioH   &&
+           a->FrameRateExtN  == b->FrameRateExtN  &&
+           a->FrameRateExtD  == b->FrameRateExtD  &&
+           a->Shift          == b->Shift          &&
+           a->PicStruct      == b->PicStruct;
+}
+
 static int qsv_process_data(AVCodecContext *avctx, QSVContext *q,
                             AVFrame *frame, int *got_frame, const AVPacket *pkt)
 {
@@ -987,7 +1022,8 @@ static int qsv_process_data(AVCodecContext *avctx, QSVContext *q,
     enum AVPixelFormat pix_fmt = AV_PIX_FMT_NV12;
 
     if (!pkt->size)
-        return q->initialized ? qsv_decode(avctx, q, frame, got_frame, pkt) : 0;
+        return q->initialized && !q->refresh_header ?
+               qsv_decode(avctx, q, frame, got_frame, pkt) : 0;
 
     /* TODO: flush delayed frames on reinit */
 
@@ -1009,19 +1045,42 @@ static int qsv_process_data(AVCodecContext *avctx, QSVContext *q,
             return ret;
     }
 
-    if (q->reinit_flag || !q->session || !q->initialized) {
-        mfxFrameAllocRequest request;
-        memset(&request, 0, sizeof(request));
+    if (q->reinit_flag || !q->session)
+        q->initialized = 0;
 
+    /* After Reset, use the new header both to refresh stream properties
+     * and to initialize the decoder if the parameters have changed. */
+    if (q->refresh_header || !q->initialized) {
         q->reinit_flag = 0;
         ret = qsv_decode_header(avctx, q, pkt, pix_fmt, &param);
+        if (ret == AVERROR(EAGAIN)) {
+            av_log(avctx, AV_LOG_VERBOSE, "More data is required to decode header\n");
+            if (q->initialized)
+                return ret;
+        } else if (ret < 0) {
+            av_log(avctx, AV_LOG_ERROR, "Error decoding header\n");
+        }
+        q->refresh_header = 0;
         if (ret < 0) {
-            if (ret == AVERROR(EAGAIN))
-                av_log(avctx, AV_LOG_VERBOSE, "More data is required to decode header\n");
-            else
-                av_log(avctx, AV_LOG_ERROR, "Error decoding header\n");
+            q->initialized = 0;
             goto reinit_fail;
         }
+
+        if (q->initialized) {
+            if (qsv_params_compatible(&q->param, &param)) {
+                avctx->level   = param.mfx.CodecLevel;
+                avctx->profile = param.mfx.CodecProfile;
+            } else {
+                av_log(avctx, AV_LOG_DEBUG,
+                       "Stream parameters changed, reinitializing\n");
+                q->initialized = 0;
+            }
+        }
+    }
+
+    if (!q->initialized) {
+        mfxFrameAllocRequest request = { 0 };
+
         param.IOPattern = q->iopattern;
 
         q->orig_pix_fmt = avctx->pix_fmt = pix_fmt = ff_qsv_map_fourcc(param.mfx.FrameInfo.FourCC);
@@ -1038,10 +1097,7 @@ static int qsv_process_data(AVCodecContext *avctx, QSVContext *q,
         ret = qsv_decode_preinit(avctx, q, pix_fmt, &param);
         if (ret < 0)
             goto reinit_fail;
-        q->initialized = 0;
-    }
 
-    if (!q->initialized) {
         ret = qsv_decode_init_context(avctx, q, &param);
         if (ret < 0)
             goto reinit_fail;
@@ -1197,12 +1253,41 @@ static int qsv_decode_frame(AVCodecContext *avctx, AVFrame *frame,
 static void qsv_decode_flush(AVCodecContext *avctx)
 {
     QSVDecContext *s = avctx->priv_data;
+    const AVHWFramesContext *frames = avctx->hw_frames_ctx ?
+        (const AVHWFramesContext *)avctx->hw_frames_ctx->data : NULL;
+    const AVQSVFramesContext *qsv_frames = frames ? frames->hwctx : NULL;
+    mfxStatus sts;
 
     qsv_clear_buffers(s);
     qsv_clear_async(&s->qsv);
 
-    s->qsv.orig_pix_fmt = AV_PIX_FMT_NONE;
-    s->qsv.initialized = 0;
+    // MFXVideoDECODE_Reset keeps the session and surface pool alive, which is
+    // much cheaper than Close/DecodeHeader/Init on every seek. The Init-time
+    // parameters are reused rather than GetVideoParam() output, which some
+    // runtimes leave empty. Only H.264 is reused for now: the Intel runtime's
+    // Reset does not fully restore the decode state of other codecs (HEVC
+    // random access state, AV1 DPB, VP8 surface references, ...).
+    // Fixed-size pools are not reused either: frames the caller retains
+    // across the flush stay allocated from the pool, whereas a full reinit
+    // lets the decoder obtain a fresh pool.
+    if (s->qsv.session && s->qsv.initialized &&
+        avctx->codec_id == AV_CODEC_ID_H264 &&
+        (!qsv_frames || !qsv_frames->nb_surfaces)) {
+        sts = MFXVideoDECODE_Reset(s->qsv.session, &s->qsv.param);
+        if (sts >= 0) {
+            av_log(avctx, AV_LOG_DEBUG,
+                   "QSV decoder reset successful (fast path)\n");
+            s->qsv.refresh_header = 1;
+            return;
+        }
+        ff_qsv_print_warning(avctx, sts,
+                             "Decoder reset failed, reinitializing");
+    }
+
+    av_log(avctx, AV_LOG_DEBUG, "Using full QSV decoder reinitialization\n");
+    s->qsv.refresh_header = 0;
+    s->qsv.orig_pix_fmt   = AV_PIX_FMT_NONE;
+    s->qsv.initialized    = 0;
 }
 
 #define OFFSET(x) offsetof(QSVDecContext, x)
