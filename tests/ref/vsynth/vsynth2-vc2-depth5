@@ -1,0 +1,4 @@
+5a16fbcba9cf7659c5716fafe858528b *tests/data/fate/vsynth2-vc2-depth5.mov
+1340553 tests/data/fate/vsynth2-vc2-depth5.mov
+8f629e5cea24cc804d6aeadceacf0b2a *tests/data/fate/vsynth2-vc2-depth5.out.rawvideo
+stddev:    0.37 PSNR: 56.66 MAXDIFF:    7 bytes:  7603200/   760320

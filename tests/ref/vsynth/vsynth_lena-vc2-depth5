@@ -1,0 +1,4 @@
+966900d8beada05a4b1d71b95d97acaf *tests/data/fate/vsynth_lena-vc2-depth5.mov
+1307017 tests/data/fate/vsynth_lena-vc2-depth5.mov
+e5ea17416bda234ae58f27dea27e8135 *tests/data/fate/vsynth_lena-vc2-depth5.out.rawvideo
+stddev:    0.30 PSNR: 58.58 MAXDIFF:    5 bytes:  7603200/   760320
