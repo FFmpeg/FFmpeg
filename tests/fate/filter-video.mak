@@ -2461,6 +2461,10 @@ $(FATE_V360-yes): CMD = framecrc -/filter_complex $(TARGET_PATH)/tests/data/filt
 
 FATE_FILTER-yes += $(FATE_V360-yes)
 
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT V360) += $(addprefix fate-filter-v360-axis-, sg equisolid og)
+fate-filter-v360-axis-%: CMD = framecrc -filter_complex "testsrc2=s=31x31:r=1:d=1,format=gbrap,v360=$(call FATE_TARGET_WORD,5):flat:w=1:h=1:interp=near:alpha_mask=1"
+fate-filter-v360-axis-%: REF = $(SRC_PATH)/tests/ref/fate/filter-v360-axis
+
 FATE_SAMPLES_FFPROBE += $(FATE_METADATA_FILTER-yes)
 FATE_SAMPLES_FFMPEG += $(FATE_FILTER_SAMPLES-yes)
 FATE_FFPROBE += $(FATE_FILTER_FFPROBE-yes)

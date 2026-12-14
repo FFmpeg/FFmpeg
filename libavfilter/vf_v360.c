@@ -1918,6 +1918,20 @@ static int prepare_stereographic_in(AVFilterContext *ctx)
 }
 
 /**
+ * Return 1 / (1 + z) for a unit vector, or zero at the opposite pole.
+ * Use x*x + y*y = (1 - z) * (1 + z) where z can round to -1.
+ */
+static inline double stereographic_scale(const float *vec)
+{
+    const double x = vec[0], y = vec[1], z = vec[2];
+    const double r2 = x * x + y * y;
+
+    if (z >= 0)
+        return 1 / (1 + z);
+    return r2 > 0 ? (1 - z) / r2 : 0;
+}
+
+/**
  * Calculate frame position in stereographic format for corresponding 3D coordinates on sphere.
  *
  * @param s filter private context
@@ -1933,19 +1947,17 @@ static int xyz_to_stereographic(const V360Context *s,
                                 const float *vec, int width, int height,
                                 int16_t us[4][4], int16_t vs[4][4], float *du, float *dv)
 {
-    const float theta = acosf(vec[2]);
-    const float r = tanf(theta * 0.5f);
-    const float c = r / hypotf(vec[0], vec[1]);
+    const double c = stereographic_scale(vec);
     const float x = vec[0] * c / s->iflat_range[0];
     const float y = vec[1] * c / s->iflat_range[1];
 
     const float uf = scale(x, width);
     const float vf = scale(y, height);
 
-    const int ui = floorf(uf);
-    const int vi = floorf(vf);
-
-    const int visible = isfinite(x) && isfinite(y) && vi >= 0 && vi < height && ui >= 0 && ui < width;
+    const int visible = c > 0 &&
+                        uf >= 0.f && uf < width && vf >= 0.f && vf < height;
+    const int ui = visible ? uf : 0;
+    const int vi = visible ? vf : 0;
 
     *du = visible ? uf - ui : 0.f;
     *dv = visible ? vf - vi : 0.f;
@@ -2042,19 +2054,17 @@ static int xyz_to_equisolid(const V360Context *s,
                             const float *vec, int width, int height,
                             int16_t us[4][4], int16_t vs[4][4], float *du, float *dv)
 {
-    const float theta = acosf(vec[2]);
-    const float r = sinf(theta * 0.5f);
-    const float c = r / hypotf(vec[0], vec[1]);
+    const double c = sqrt(0.5 * stereographic_scale(vec));
     const float x = vec[0] * c / s->iflat_range[0];
     const float y = vec[1] * c / s->iflat_range[1];
 
     const float uf = scale(x, width);
     const float vf = scale(y, height);
 
-    const int ui = floorf(uf);
-    const int vi = floorf(vf);
-
-    const int visible = isfinite(x) && isfinite(y) && vi >= 0 && vi < height && ui >= 0 && ui < width;
+    const int visible = c > 0 &&
+                        uf >= 0.f && uf < width && vf >= 0.f && vf < height;
+    const int ui = visible ? uf : 0;
+    const int vi = visible ? vf : 0;
 
     *du = visible ? uf - ui : 0.f;
     *dv = visible ? vf - vi : 0.f;
@@ -2153,19 +2163,16 @@ static int xyz_to_orthographic(const V360Context *s,
                                const float *vec, int width, int height,
                                int16_t us[4][4], int16_t vs[4][4], float *du, float *dv)
 {
-    const float theta = acosf(vec[2]);
-    const float r = sinf(theta);
-    const float c = r / hypotf(vec[0], vec[1]);
-    const float x = vec[0] * c / s->iflat_range[0];
-    const float y = vec[1] * c / s->iflat_range[1];
+    const float x = vec[0] / s->iflat_range[0];
+    const float y = vec[1] / s->iflat_range[1];
 
     const float uf = scale(x, width);
     const float vf = scale(y, height);
 
-    const int ui = floorf(uf);
-    const int vi = floorf(vf);
-
-    const int visible = vec[2] >= 0.f && isfinite(x) && isfinite(y) && vi >= 0 && vi < height && ui >= 0 && ui < width;
+    const int visible = vec[2] >= 0.f &&
+                        uf >= 0.f && uf < width && vf >= 0.f && vf < height;
+    const int ui = visible ? uf : 0;
+    const int vi = visible ? vf : 0;
 
     *du = visible ? uf - ui : 0.f;
     *dv = visible ? vf - vi : 0.f;
