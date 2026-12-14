@@ -1218,6 +1218,24 @@ static int ogg_seek_at_most(AVFormatContext *s, const struct ogg_seek *k,
            ogg_seek_value(s, k->stream_index, c) <= k->ts;
 }
 
+/** Whether a landing at pts can be read from the start of the link. */
+static int ogg_seek_starts_link(AVFormatContext *s, const AVStream *st,
+                                int64_t pts)
+{
+    if (pts > st->start_time)
+        return 0;
+
+    for (unsigned i = 0; i < s->nb_streams; i++) {
+        const AVStream *other = s->streams[i];
+
+        if (other->start_time == AV_NOPTS_VALUE ||
+            av_compare_ts(other->start_time, other->time_base,
+                          st->start_time, st->time_base) < 0)
+            return 0;
+    }
+    return 1;
+}
+
 /**
  * Read from from up to the first page that starts at end or later, and time
  * the landing of each page as a linear read does: back is the last one worth
@@ -1287,6 +1305,10 @@ static int ogg_seek_linear(AVFormatContext *s, const struct ogg_seek *k,
                     break;
                 }
                 *back = c;
+                /* Any equal keyframe would also rewind to the link start. */
+                if (k->keyframes && c.pts == k->ts &&
+                    ogg_seek_starts_link(s, s->streams[i], c.pts))
+                    break;
                 /* With a size, the search aims again from here: without one,
                  * only reading on reaches the target. */
                 if (++pages == OGG_SEEK_MAX_STEPS && end == INT64_MAX &&
@@ -1380,20 +1402,6 @@ ogg_seek_choose(AVFormatContext *s, int stream_index,
     return NULL;
 }
 
-/** Whether no stream can start before st does. */
-static int ogg_seek_starts_link(AVFormatContext *s, const AVStream *st)
-{
-    for (unsigned i = 0; i < s->nb_streams; i++) {
-        const AVStream *other = s->streams[i];
-
-        if (other->start_time == AV_NOPTS_VALUE ||
-            av_compare_ts(other->start_time, other->time_base,
-                          st->start_time, st->time_base) < 0)
-            return 0;
-    }
-    return 1;
-}
-
 /**
  * The packets a stream has before its first timestamp count from its first
  * dts on a read from the link start, as when the input was opened.
@@ -1420,7 +1428,7 @@ static int ogg_seek_land(AVFormatContext *s, const struct ogg_seek *k,
         return ogg->seek_error;
     /* A landing on the start of the link is a read from there, which also
      * returns what precedes the landing in any stream. */
-    if (c && c->pts <= st->start_time && ogg_seek_starts_link(s, st))
+    if (c && ogg_seek_starts_link(s, st, c->pts))
         c = NULL;
     ret = avio_seek(s->pb, c ? c->from : k->lo, SEEK_SET);
     if (ret < 0)
