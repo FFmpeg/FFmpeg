@@ -209,6 +209,43 @@ static void check_row_idct(const FSPPDSPContext *const fspp)
     bench_new(srcblocks, dstblocks_new + 1, MAX_STRIDE/2, NB_BLOCKS * 2);
 }
 
+static void check_row_fdct(const FSPPDSPContext *const fspp)
+{
+    enum {
+        MAX_STRIDE = 256,  // must be >= 2*8*NB_BLOCKS
+        NB_LINES   = 8,
+    };
+    declare_func_emms(AV_CPU_FLAG_MMX, void, int16_t *restrict data, const uint8_t *restrict pixels,
+                       ptrdiff_t line_size, int cnt);
+
+    if (!check_func(fspp->row_fdct, "row_fdct"))
+        return;
+
+    DECLARE_ALIGNED(16, int16_t, blocks_ref)[8 * 8 * NB_BLOCKS];
+    DECLARE_ALIGNED(16, int16_t, blocks_new)[8 * 8 * NB_BLOCKS];
+    uint8_t src[MAX_STRIDE * (NB_LINES - 1) + 8 * NB_BLOCKS + 15];
+
+    int cnt = 8 * (1 + rnd() % NB_BLOCKS);
+
+    ptrdiff_t stride = cnt + rnd() % (MAX_STRIDE - cnt);
+    stride = FFALIGN(stride, 16);
+
+    checkasm_randomize(src, sizeof(src));
+    const uint8_t *pixels = src + rnd() % 16;
+
+    if (rnd() & 1) { // negate stride
+        pixels += stride * (NB_LINES - 1);
+        stride  = -stride;
+    }
+    call_ref(blocks_ref, pixels, stride, cnt >> 2);
+    call_new(blocks_new, pixels, stride, cnt >> 2);
+
+    if (checkasm_check2d(int16_t, blocks_ref, 16, blocks_new, 16, 8, cnt, "blocks"))
+        fail();
+
+    bench_new(blocks_ref, src + 1, MAX_STRIDE/2, NB_BLOCKS * 2);
+}
+
 void checkasm_check_vf_fspp(void)
 {
     FSPPDSPContext fspp;
@@ -223,4 +260,6 @@ void checkasm_check_vf_fspp(void)
     report("column_fidct");
     check_row_idct(&fspp);
     report("row_idct");
+    check_row_fdct(&fspp);
+    report("row_fdct");
 }
