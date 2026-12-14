@@ -42,7 +42,8 @@ static void vertical_compose53iL0##ext(uint8_t *_b0, uint8_t *_b1, uint8_t *_b2,
     for(i=width_align; i<width; i++) \
         b1[i] = COMPOSE_53iL0(b0[i], b1[i], b2[i]); \
 \
-    ff_vertical_compose53iL0##ext(b0, b1, b2, width_align); \
+    if (width_align) \
+        ff_vertical_compose53iL0##ext(b0, b1, b2, width_align); \
 } \
 \
 static void vertical_compose_dirac53iH0##ext(uint8_t *_b0, uint8_t *_b1, uint8_t *_b2, int width) \
@@ -55,7 +56,8 @@ static void vertical_compose_dirac53iH0##ext(uint8_t *_b0, uint8_t *_b1, uint8_t
     for(i=width_align; i<width; i++) \
         b1[i] = COMPOSE_DIRAC53iH0(b0[i], b1[i], b2[i]); \
 \
-    ff_vertical_compose_dirac53iH0##ext(b0, b1, b2, width_align); \
+    if (width_align) \
+        ff_vertical_compose_dirac53iH0##ext(b0, b1, b2, width_align); \
 } \
 \
 static void vertical_compose_dd137iL0##ext(uint8_t *_b0, uint8_t *_b1, uint8_t *_b2, \
@@ -71,7 +73,8 @@ static void vertical_compose_dd137iL0##ext(uint8_t *_b0, uint8_t *_b1, uint8_t *
     for(i=width_align; i<width; i++) \
         b2[i] = COMPOSE_DD137iL0(b0[i], b1[i], b2[i], b3[i], b4[i]); \
 \
-    ff_vertical_compose_dd137iL0##ext(b0, b1, b2, b3, b4, width_align); \
+    if (width_align) \
+        ff_vertical_compose_dd137iL0##ext(b0, b1, b2, b3, b4, width_align); \
 } \
 \
 static void vertical_compose_dd97iH0##ext(uint8_t *_b0, uint8_t *_b1, uint8_t *_b2, \
@@ -87,7 +90,8 @@ static void vertical_compose_dd97iH0##ext(uint8_t *_b0, uint8_t *_b1, uint8_t *_
     for(i=width_align; i<width; i++) \
         b2[i] = COMPOSE_DD97iH0(b0[i], b1[i], b2[i], b3[i], b4[i]); \
 \
-    ff_vertical_compose_dd97iH0##ext(b0, b1, b2, b3, b4, width_align); \
+    if (width_align) \
+        ff_vertical_compose_dd97iH0##ext(b0, b1, b2, b3, b4, width_align); \
 } \
 static void vertical_compose_haar##ext(uint8_t *_b0, uint8_t *_b1, int width) \
 { \
@@ -100,7 +104,8 @@ static void vertical_compose_haar##ext(uint8_t *_b0, uint8_t *_b1, int width) \
         b1[i] = COMPOSE_HAARiH0(b1[i], b0[i]); \
     } \
 \
-    ff_vertical_compose_haar##ext(b0, b1, width_align); \
+    if (width_align) \
+        ff_vertical_compose_haar##ext(b0, b1, width_align); \
 } \
 static void horizontal_compose_haar0i##ext(uint8_t *_b, uint8_t *_tmp, int w)\
 {\
