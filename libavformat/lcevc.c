@@ -127,10 +127,10 @@ static int write_nalu(LCEVCDecoderConfigurationRecord *lvcc, AVIOContext *pb,
                 tile_dimensions_type = get_bits(&gb, 2);
                 skip_bits(&gb, 4);
                 if (lvcc->processed_planes_type_flag)
-                    skip_bits(&gb, 4);
+                    skip_bits(&gb, 8);
                 if (temporal_step_width_modifier_signalled_flag)
                     skip_bits(&gb, 8);
-                if (upsample_type)
+                if (upsample_type == 4)
                     skip_bits_long(&gb, 64);
                 if (level1_filtering_signalled_flag)
                     skip_bits(&gb, 8);
