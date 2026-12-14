@@ -177,13 +177,15 @@ static void filter(FSPPContext *p, uint8_t *dst, uint8_t *src,
             memmove(block3, block3 + (BLOCKSZ - 1) * 64, 6 * 8 * sizeof(int16_t));
         }
 
-        es = width + 8 - x0; //  8, ...
-        if (es > 8)
-            p->dsp.row_fdct(block + 8 * 8, p->src + y * stride + 8 + x0 + 2 - (y & 1), stride, (es - 4) >> 2);
-
-        p->dsp.column_fidct(p->threshold_mtx, block, block3, es&(~1));
-        if (es > 3)
+        // x0 entries at offset 2 - (y & 1) of the current temp line have been filled.
+        // Because the first eight entries of temp are discarded, we need
+        es = width + 8 - x0 - 2 + (y & 1); // more entries.
+        if (es > 0) {
+            es = FFALIGN(es, 8);
+            p->dsp.row_fdct(block + 8 * 8, p->src + y * stride + 8 + x0 + 2 - (y & 1), stride, es >> 2);
+            p->dsp.column_fidct(p->threshold_mtx, block, block3, es);
             p->dsp.row_idct(block3 + 0 * 8, p->temp + (y & 15) * stride + x0 + 2 - (y & 1), stride, es >> 2);
+        }
 
         if (!(y1 & 7) && y1) {
             if (y1 & 8)
@@ -225,9 +227,9 @@ static int config_input(AVFilterLink *inlink)
     fspp->hsub = desc->log2_chroma_w;
     fspp->vsub = desc->log2_chroma_h;
 
-    fspp->temp_stride = FFALIGN(inlink->w + 16, 16);
+    fspp->temp_stride = FFALIGN(inlink->w + 23, 16);
     fspp->temp = av_malloc_array(fspp->temp_stride, h * sizeof(*fspp->temp));
-    fspp->src  = av_malloc_array(fspp->temp_stride, h * sizeof(*fspp->src));
+    fspp->src  = av_calloc(fspp->temp_stride, h * sizeof(*fspp->src));
 
     if (!fspp->temp || !fspp->src)
         return AVERROR(ENOMEM);
