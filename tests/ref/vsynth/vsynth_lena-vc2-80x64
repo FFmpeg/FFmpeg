@@ -1,0 +1,4 @@
+83846852b3732fdc7b3dbd6a8b173154 *tests/data/fate/vsynth_lena-vc2-80x64.mov
+656603 tests/data/fate/vsynth_lena-vc2-80x64.mov
+7e86faa35b8a8136fc00bbbed5a9e94f *tests/data/fate/vsynth_lena-vc2-80x64.out.rawvideo
+stddev:   56.56 PSNR: 13.08 MAXDIFF:  181 bytes:  7603200/    38400

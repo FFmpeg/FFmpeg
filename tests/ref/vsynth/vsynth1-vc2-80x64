@@ -1,0 +1,4 @@
+9c6fa580321cb8d1309cb8382be23404 *tests/data/fate/vsynth1-vc2-80x64.mov
+656603 tests/data/fate/vsynth1-vc2-80x64.mov
+01da551077fd60e4b70bfe3b85290ae5 *tests/data/fate/vsynth1-vc2-80x64.out.rawvideo
+stddev:   62.15 PSNR: 12.26 MAXDIFF:  215 bytes:  7603200/    38400

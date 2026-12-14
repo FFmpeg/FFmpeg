@@ -30,7 +30,7 @@ FATE_VCODEC_SCALE-$(call ENCDEC, VC2 DIRAC, MOV) += vc2-420p10 vc2-420p12 \
                                                     vc2-422p vc2-422p10 vc2-422p12 \
                                                     vc2-444p vc2-444p10 vc2-444p12 \
                                                     vc2-thaar vc2-t5_3 \
-                                                    vc2-depth5
+                                                    vc2-depth5 vc2-80x64
 fate-vsynth1-vc2-4%:             FMT      = mov
 fate-vsynth1-vc2-4%:             ENCOPTS = -pix_fmt yuv$(@:fate-vsynth1-vc2-%=%) \
                                            -c:v vc2 -frames 5 -strict -1
@@ -43,6 +43,8 @@ fate-vsynth_lena-vc2-4%:         ENCOPTS = -pix_fmt yuv$(@:fate-vsynth_lena-vc2-
 
 fate-vsynth%-vc2-depth5:         FMT     = mov
 fate-vsynth%-vc2-depth5:         ENCOPTS = -pix_fmt yuv422p10 -c:v vc2 -frames 5 -strict -1 -wavelet_depth 5
+fate-vsynth%-vc2-80x64:          FMT     = mov
+fate-vsynth%-vc2-80x64:          ENCOPTS = -s 80x64 -pix_fmt yuv422p -c:v vc2 -frames 5 -strict -1 -wavelet_depth 4
 
 fate-vsynth1-vc2-t%:             FMT     = mov
 fate-vsynth1-vc2-t%:             ENCOPTS = -pix_fmt yuv422p10 -c:v vc2 -frames 5 -strict -1 -wavelet_type $(@:fate-vsynth1-vc2-t%=%)
