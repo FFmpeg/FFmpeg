@@ -6849,6 +6849,7 @@ if ! disabled network; then
     if check_headers arpa/inet.h ; then
         check_func closesocket
         test_exec $network_extralibs <<EOF && enable loopback
+#include <arpa/inet.h>
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
