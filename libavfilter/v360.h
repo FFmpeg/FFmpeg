@@ -153,6 +153,7 @@ typedef struct V360Context {
     float ih_fov, iv_fov, id_fov;
     float flat_range[2];
     float iflat_range[2];
+    double equisolid_range[2];
 
     float rot_quaternion[2][4];
 

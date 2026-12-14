@@ -2465,6 +2465,18 @@ FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT V360) += $(addprefix fate-fil
 fate-filter-v360-axis-%: CMD = framecrc -filter_complex "testsrc2=s=31x31:r=1:d=1,format=gbrap,v360=$(call FATE_TARGET_WORD,5):flat:w=1:h=1:interp=near:alpha_mask=1"
 fate-filter-v360-axis-%: REF = $(SRC_PATH)/tests/ref/fate/filter-v360-axis
 
+FATE_FILTER-$(call FILTERFRAMECRC, COLOR FORMAT V360 ALPHAEXTRACT) += fate-filter-v360-equisolid-fov
+# Rounding the FOV scales to float puts the four interior corners outside the disk.
+fate-filter-v360-equisolid-fov: CMD = framecrc -filter_complex "color=s=8x8:r=1:d=1,format=yuva444p,v360=e:equisolid:w=5:h=5:h_fov=194.80112:v_fov=350:alpha_mask=1,alphaextract"
+
+FATE_FILTER-$(call FILTERFRAMECRC, COLOR FORMAT V360 CROP ALPHAEXTRACT) += fate-filter-v360-equisolid-rim
+# The squared radius of (191,180) rounds below one; with equisolid input it must still be masked.
+fate-filter-v360-equisolid-rim: CMD = framecrc -filter_complex "color=s=8x8:r=1:d=1,format=yuva444p,v360=equisolid:equisolid:w=193:h=193:ih_fov=360:iv_fov=360:h_fov=120:v_fov=360:alpha_mask=1,crop=1:1:191:180,alphaextract"
+
+FATE_FILTER-$(call FILTERFRAMECRC, COLOR FORMAT V360 ALPHAEXTRACT) += fate-filter-v360-equisolid-mask
+# This grid contains points both outside and exactly on the rim (5/13, 12/13).
+fate-filter-v360-equisolid-mask: CMD = framecrc -filter_complex "color=s=8x8:r=1:d=1,format=yuva444p,v360=e:equisolid:w=13:h=13:h_fov=120:v_fov=360:alpha_mask=1,alphaextract"
+
 FATE_SAMPLES_FFPROBE += $(FATE_METADATA_FILTER-yes)
 FATE_SAMPLES_FFMPEG += $(FATE_FILTER_SAMPLES-yes)
 FATE_FFPROBE += $(FATE_FILTER_FFPROBE-yes)

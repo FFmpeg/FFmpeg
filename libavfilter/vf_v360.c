@@ -33,6 +33,7 @@
  * 5) Remap input frame to output frame using precalculated data
  */
 
+#include <float.h>
 #include <math.h>
 
 #include "libavutil/avassert.h"
@@ -1983,8 +1984,9 @@ static int prepare_equisolid_out(AVFilterContext *ctx)
 {
     V360Context *s = ctx->priv;
 
-    s->flat_range[0] = sinf(s->h_fov * M_PI / 720.f);
-    s->flat_range[1] = sinf(s->v_fov * M_PI / 720.f);
+    /* Keep the FOV scales precise enough for the double-precision rim test. */
+    s->equisolid_range[0] = sin(s->h_fov * M_PI / 720.0);
+    s->equisolid_range[1] = sin(s->v_fov * M_PI / 720.0);
 
     return 0;
 }
@@ -2003,20 +2005,23 @@ static int equisolid_to_xyz(const V360Context *s,
                             int i, int j, int width, int height,
                             float *vec)
 {
-    const float x = rescale(i, width)  * s->flat_range[0];
-    const float y = rescale(j, height) * s->flat_range[1];
-    const float r = hypotf(x, y);
-    const float theta = asinf(r) * 2.f;
-    const float sin_theta = sinf(theta);
+    const double x = (2.0 * i + 1 - width)  * s->equisolid_range[0] / width;
+    const double y = (2.0 * j + 1 - height) * s->equisolid_range[1] / height;
+    const double r2 = x * x + y * y;
+    double c;
 
-    if (r > 0.f) {
-        vec[0] = x / r * sin_theta;
-        vec[1] = y / r * sin_theta;
-        vec[2] = cosf(theta);
-    } else {
+    /* Allow for rounding in the pixel coordinates and squared radius. */
+    if (r2 >= 1 - 2 * DBL_EPSILON) {
+        const int on_rim = r2 <= 1 + 2 * DBL_EPSILON;
         vec[0] = vec[1] = 0.f;
-        vec[2] = 1.f;
+        vec[2] = on_rim ? -1.f : 1.f;
+        return on_rim;
     }
+
+    c = 2 * sqrt(1 - r2);
+    vec[0] = x * c;
+    vec[1] = y * c;
+    vec[2] = 1 - 2 * r2;
 
     return 1;
 }
