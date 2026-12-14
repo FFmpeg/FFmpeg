@@ -854,6 +854,13 @@ fate-filter-hysteresis-planes: CMD = framecrc -lavfi "$(SRC)[a];$(SRC),hflip[b];
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT CROP LENSCORRECTION) += fate-filter-lenscorrection-nearest-yuv420p
 fate-filter-lenscorrection-nearest-yuv420p: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p),crop=61:47:0:0:exact=1,lenscorrection=cx=0.375:cy=0.625:k1=0.25:k2=0.125:fc=red"
 
+# full-range ramps tagged limited, so the selected planes come out clipped to the limited range
+FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC FORMAT GEQ SETPARAMS LIMITER) += fate-filter-limiter-auto-yuva444p
+fate-filter-limiter-auto-yuva444p: CMD = framecrc -lavfi "nullsrc=s=261x9:r=1:d=1,format=yuva444p,geq=lum=mod(X+29*Y\,256):cb=255-mod(X+13*Y\,256):cr=mod(3*X+7*Y\,256):a=mod(X+101*Y\,256),setparams=range=limited,limiter=min=auto:max=auto"
+
+FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC FORMAT GEQ SETPARAMS LIMITER SCALE) += fate-filter-limiter-auto-planes-yuv444p16le
+fate-filter-limiter-auto-planes-yuv444p16le: CMD = framecrc -lavfi "nullsrc=s=261x9:r=1:d=1,format=yuv444p16,geq=lum=mod(257*X+1009*Y\,65536):cb=mod(263*X+4099*Y\,65536):cr=65535-mod(251*X+2003*Y\,65536),setparams=range=limited,limiter=min=auto:max=auto:planes=5,scale" -pix_fmt yuv444p16le
+
 # red has every 8-bit code, green and blue are sub-ranges with other sums, so a swapped plane changes the crc
 LUT3D_RAMP = nullsrc=s=256x1:r=1:d=1,format=gbrp,geq=r=X:g=floor(X/2):b=255-floor(X/4)
 
