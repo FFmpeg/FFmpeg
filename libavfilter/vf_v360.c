@@ -2275,7 +2275,7 @@ static int xyz_to_hequirect(const V360Context *s,
     const int ui = floorf(uf);
     const int vi = floorf(vf);
 
-    const int visible = phi >= -M_PI_2 && phi <= M_PI_2;
+    const int visible = phi >= -1.f && phi <= 1.f;
 
     *du = uf - ui;
     *dv = vf - vi;
