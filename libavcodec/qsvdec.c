@@ -573,6 +573,23 @@ static void qsv_clear_unused_frames(QSVContext *q)
     }
 }
 
+static void qsv_clear_async(QSVContext *q)
+{
+    QSVAsyncFrame aframe;
+
+    if (q->async_fifo) {
+        while (av_fifo_read(q->async_fifo, &aframe, 1) >= 0) {
+            aframe.frame->queued -= 1;
+            av_freep(&aframe.sync);
+        }
+    }
+
+    qsv_clear_unused_frames(q);
+
+    q->zero_consume_run = 0;
+    q->reinit_flag = 0;
+}
+
 static int get_surface(AVCodecContext *avctx, QSVContext *q, mfxFrameSurface1 **surf)
 {
     QSVFrame *frame, **last;
@@ -970,7 +987,7 @@ static int qsv_process_data(AVCodecContext *avctx, QSVContext *q,
     enum AVPixelFormat pix_fmt = AV_PIX_FMT_NV12;
 
     if (!pkt->size)
-        return qsv_decode(avctx, q, frame, got_frame, pkt);
+        return q->initialized ? qsv_decode(avctx, q, frame, got_frame, pkt) : 0;
 
     /* TODO: flush delayed frames on reinit */
 
@@ -1182,6 +1199,7 @@ static void qsv_decode_flush(AVCodecContext *avctx)
     QSVDecContext *s = avctx->priv_data;
 
     qsv_clear_buffers(s);
+    qsv_clear_async(&s->qsv);
 
     s->qsv.orig_pix_fmt = AV_PIX_FMT_NONE;
     s->qsv.initialized = 0;
