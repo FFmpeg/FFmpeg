@@ -16,6 +16,6 @@ Judge a FATE test by what it verifies and how it detects failures. Use comparabl
 Prefer using existing tools or extending an existing test program when either is suitable. Reject a new standalone test executable unless you can identify a concrete reason to add one.
 side data attached by ffmpeg code complies with the documented constraints of its type. Producers must ensure this; consumers may assume it.
 AVCodecContext.get_buffer2() buffers need to respect avcodec_align_dimensions2(). Decoders and Encoders may assume this additional padding has been allocated.
-Big-endian AArch64 is not supported.
+Big-endian AArch64 or ARM is not supported.
 Its best to upload missing fate samples / contact samples-request when a PR is mature, approved or close to being approved. Uploading them earlier risks accumulating stale files.
 If the needed fate samples have been attached to the PR, then their absence from the public repository is no reason to block the PR.
