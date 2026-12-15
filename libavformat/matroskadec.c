@@ -900,6 +900,14 @@ static int matroska_reset_status(MatroskaDemuxContext *matroska,
     return err;
 }
 
+static int matroska_is_level1_id(uint32_t id)
+{
+    return id == MATROSKA_ID_INFO     || id == MATROSKA_ID_TRACKS      ||
+           id == MATROSKA_ID_CUES     || id == MATROSKA_ID_TAGS        ||
+           id == MATROSKA_ID_SEEKHEAD || id == MATROSKA_ID_ATTACHMENTS ||
+           id == MATROSKA_ID_CLUSTER  || id == MATROSKA_ID_CHAPTERS;
+}
+
 static int matroska_resync(MatroskaDemuxContext *matroska, int64_t last_pos)
 {
     AVIOContext *pb = matroska->ctx->pb;
@@ -919,10 +927,7 @@ static int matroska_resync(MatroskaDemuxContext *matroska, int64_t last_pos)
 
     // try to find a toplevel element
     while (!avio_feof(pb)) {
-        if (id == MATROSKA_ID_INFO     || id == MATROSKA_ID_TRACKS      ||
-            id == MATROSKA_ID_CUES     || id == MATROSKA_ID_TAGS        ||
-            id == MATROSKA_ID_SEEKHEAD || id == MATROSKA_ID_ATTACHMENTS ||
-            id == MATROSKA_ID_CLUSTER  || id == MATROSKA_ID_CHAPTERS) {
+        if (matroska_is_level1_id(id)) {
             /* Prepare the context for parsing of a level 1 element. */
             matroska_reset_status(matroska, id, -1);
             /* Given that we are here means that an error has occurred,
@@ -4518,6 +4523,15 @@ fail:
     return res;
 }
 
+/** The time of a block on the clock of its track. */
+static uint64_t matroska_block_ticks(const MatroskaTrack *track,
+                                     uint64_t cluster_time, int block_time)
+{
+    uint64_t timecode_cluster_in_track_tb = (double) cluster_time / track->time_scale;
+
+    return timecode_cluster_in_track_tb + block_time;
+}
+
 static int matroska_parse_block(MatroskaDemuxContext *matroska, AVBufferRef *buf, uint8_t *data,
                                 int size, int64_t pos, uint64_t cluster_time,
                                 uint64_t block_duration, int is_keyframe, int is_discardable,
@@ -4573,8 +4587,7 @@ static int matroska_parse_block(MatroskaDemuxContext *matroska, AVBufferRef *buf
 
     if (cluster_time != (uint64_t) -1 &&
         (block_time >= 0 || cluster_time >= -block_time)) {
-        uint64_t timecode_cluster_in_track_tb = (double) cluster_time / track->time_scale;
-        timecode = timecode_cluster_in_track_tb + block_time;
+        timecode = matroska_block_ticks(track, cluster_time, block_time);
         if (track->exact_audio) {
             int64_t ts = av_rescale_q(timecode, track->tick_tb, st->time_base);
             // The clock only places the packets after a gap: the others
