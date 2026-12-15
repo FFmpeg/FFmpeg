@@ -2168,7 +2168,7 @@ static int mov_read_moof(MOVContext *c, AVIOContext *pb, MOVAtom atom)
                     "seekable, can not look for mfra\n");
         }
     }
-    c->fragment.moof_offset = c->fragment.implicit_offset = avio_tell(pb) - 8;
+    c->fragment.implicit_offset = c->fragment.moof_offset;
     av_log(c->fc, AV_LOG_TRACE, "moof offset %"PRIx64"\n", c->fragment.moof_offset);
     c->frag_index.current = update_frag_index(c, c->fragment.moof_offset);
     if (c->frag_index.current >= 0) {
@@ -11545,6 +11545,7 @@ static int mov_read_default(MOVContext *c, AVIOContext *pb, MOVAtom atom)
         atom.size = INT64_MAX;
     while (total_size <= atom.size - 8) {
         int (*parse)(MOVContext*, AVIOContext*, MOVAtom) = NULL;
+        int header_size = 8;
         a.size = avio_rb32(pb);
         a.type = avio_rl32(pb);
         if (avio_feof(pb))
@@ -11579,6 +11580,7 @@ static int mov_read_default(MOVContext *c, AVIOContext *pb, MOVAtom atom)
         if (a.size == 1 && total_size + 8 <= atom.size) { /* 64 bit extended size */
             a.size = avio_rb64(pb) - 8;
             total_size += 8;
+            header_size += 8;
         }
         av_log(c->fc, AV_LOG_TRACE, "type:'%s' parent:'%s' sz: %"PRId64" %"PRId64" %"PRId64"\n",
                av_fourcc2str(a.type), av_fourcc2str(atom.type), a.size, total_size, atom.size);
@@ -11617,7 +11619,11 @@ static int mov_read_default(MOVContext *c, AVIOContext *pb, MOVAtom atom)
         } else {
             int64_t start_pos = avio_tell(pb);
             int64_t left;
-            int err = parse(c, pb, a);
+            int err;
+
+            if (parse == mov_read_moof)
+                c->fragment.moof_offset = start_pos - header_size;
+            err = parse(c, pb, a);
             if (err < 0) {
                 c->atom_depth --;
                 return err;
