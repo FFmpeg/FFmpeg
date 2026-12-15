@@ -867,6 +867,93 @@ FATE_MOV_FFMPEG_SAMPLES-$(call REMUX, MP4 MXF, MOV_DEMUXER H264_DECODER H264_PAR
 fate-mov-mp4-frag-open-gop-wait: CMD = transcode mxf $(TARGET_SAMPLES)/h264/SonyXAVC_LongGOP_green_pixelation_early_Frames.MXF mp4 \
     "-map 0:v -map 0:a:0 -c copy -movflags +negative_cts_offsets+delay_moov -use_editlist 0 -frag_size 1 -write_btrt 0" "-c copy"
 
+# Read fragmented files that end with an mfra box, by walking the fragments
+# (walk) and with the mfra as the fragment index (pts, dts): seek just before
+# and at the start of a fragment that is not loaded yet, then read the whole
+# file. Probing is limited so that it does not load the fragments first.
+FATE_MOV_MFRA = fate-mov-mfra-elst fate-mov-mfra-moov fate-mov-mfra-negcts \
+                fate-mov-mfra-nobframes fate-mov-mfra-ismv
+
+FATE_MOV_FFMPEG_FFPROBE-$(call ALLYES, COLOR_FILTER MPEG4_ENCODER MP4_MUXER \
+                                      ISMV_MUXER MOV_DEMUXER FILE_PROTOCOL) \
+                                      += $(FATE_MOV_MFRA:%=%-walk) \
+                                         $(FATE_MOV_MFRA:%=%-pts)  \
+                                         $(FATE_MOV_MFRA:%=%-dts)  \
+                                         fate-mov-mfra-elst-tfra   \
+                                         fate-mov-mfra-stale-pts   \
+                                         fate-mov-mfra-sparse-pts  \
+                                         fate-mov-mfra-sparseismv-pts
+
+fate-mov-mfra-%: CMD = run_with_patched_temp \
+    "$(FFMPEG) -nostdin -v error \
+    -filter_complex color=c=black:s=2x2:r=10 \
+    -frames:v 30 -c:v mpeg4 -g 6 -q:v 2 -threads 1 \
+    -flags +bitexact -fflags +bitexact $(MFRA_MUX) -y" \
+    "ffprobe$(PROGSSUF)$(EXESUF) -v error -analyzeduration 0 -fpsprobesize 0 $(MFRA_MODE) \
+    -read_intervals $(MFRA_SEEK) \
+    -show_entries stream=start_time,duration:packet=pts,dts,flags,pos \
+    -print_format compact" $(MFRA_EXT) $(MFRA_PATCH)
+
+fate-mov-mfra-%-pts: MFRA_MODE = -use_mfra_for pts
+fate-mov-mfra-%-dts: MFRA_MODE = -use_mfra_for dts
+
+MFRA_MUX_ELST  = -bf 2 -movflags frag_keyframe+delay_moov -f mp4
+MFRA_SEEK_ELST = 2.39%+\#2,1.2%+\#2,0%
+
+# B-frames with positive composition offsets and an edit list.
+fate-mov-mfra-elst-%: MFRA_MUX  = $(MFRA_MUX_ELST)
+fate-mov-mfra-elst-%: MFRA_SEEK = $(MFRA_SEEK_ELST)
+fate-mov-mfra-elst-%: MFRA_EXT  = mp4
+
+# The same, with the timestamps taken from the mfra instead of the tfdt.
+fate-mov-mfra-elst-tfra: MFRA_MODE = -use_mfra_for pts -use_tfdt 0
+
+# The same, with the first group of pictures in the moov.
+fate-mov-mfra-moov-%: MFRA_MUX  = -bf 2 -movflags frag_keyframe -f mp4
+fate-mov-mfra-moov-%: MFRA_SEEK = 2.49%+\#2,1.3%+\#2,0%
+fate-mov-mfra-moov-%: MFRA_EXT  = mp4
+
+# B-frames with negative composition offsets, as in CMAF.
+fate-mov-mfra-negcts-%: MFRA_MUX  = -bf 2 -movflags frag_keyframe+empty_moov+default_base_moof+negative_cts_offsets -f mp4
+fate-mov-mfra-negcts-%: MFRA_SEEK = 2.49%+\#2,1.3%+\#2,0%
+fate-mov-mfra-negcts-%: MFRA_EXT  = mp4
+
+fate-mov-mfra-nobframes-%: MFRA_MUX  = -bf 0 -movflags frag_keyframe+empty_moov -f mp4
+fate-mov-mfra-nobframes-%: MFRA_SEEK = $(MFRA_SEEK_ELST)
+fate-mov-mfra-nobframes-%: MFRA_EXT  = mp4
+
+# Smooth Streaming fragments have no tfdt.
+fate-mov-mfra-ismv-%: MFRA_MUX  = -bf 2 -f ismv
+fate-mov-mfra-ismv-%: MFRA_SEEK = 2.49%+\#2,1.3%+\#2,0%
+fate-mov-mfra-ismv-%: MFRA_EXT  = ismv
+
+# An mfra that does not match the fragments: add 8 to the moof offset of each
+# of the 6 tfra entries, as if a box had been inserted ahead of the fragments.
+fate-mov-mfra-stale-%: MFRA_MUX   = $(MFRA_MUX_ELST)
+fate-mov-mfra-stale-%: MFRA_SEEK  = $(MFRA_SEEK_ELST)
+fate-mov-mfra-stale-%: MFRA_EXT   = mp4
+fate-mov-mfra-stale-%: MFRA_PATCH = 2130 "\\0003\\0104" 2149 "\\0004\\0005" \
+                                    2168 "\\0004\\0346" 2187 "\\0005\\0307" \
+                                    2206 "\\0006\\0251" 2225 "\\0007\\0212"
+
+# An mfra that does not list every fragment, which ISO/IEC 14496-12 allows:
+# keep the tfra entries of the first, third and fifth of the 6 fragments.
+fate-mov-mfra-sparse-%: MFRA_MUX   = $(MFRA_MUX_ELST)
+fate-mov-mfra-sparse-%: MFRA_SEEK  = $(MFRA_SEEK_ELST)
+fate-mov-mfra-sparse-%: MFRA_EXT   = mp4
+fate-mov-mfra-sparse-%: MFRA_PATCH = 2115 "\\0003" 2141 "\\0060" \
+                                     2149 "\\0004\\0336" 2160 "\\0140" \
+                                     2168 "\\0006\\0241"
+
+# The same with Smooth Streaming fragments, which have no tfdt, after a seek to
+# a listed fragment and back to the start.
+fate-mov-mfra-sparseismv-%: MFRA_MUX   = -bf 0 -f ismv
+fate-mov-mfra-sparseismv-%: MFRA_SEEK  = 1.2%+\#1,0%
+fate-mov-mfra-sparseismv-%: MFRA_EXT   = ismv
+fate-mov-mfra-sparseismv-%: MFRA_PATCH = 1965 "\\0003" 1990 "\\0267\\0033\\0000" \
+                                         1999 "\\0004\\0336" 2008 "\\0001\\0156\\0066" \
+                                         2018 "\\0006\\0251"
+
 FATE_MOV_FFMPEG_FFPROBE-$(call ALLYES, ANULLSRC_FILTER PCM_S16BE_ENCODER \
                                       MOV_MUXER MOV_DEMUXER FILE_PROTOCOL)       \
                                       += fate-mov-stsd-v2-sample-rate-nan \
