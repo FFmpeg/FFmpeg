@@ -22,6 +22,7 @@
 #include "libavutil/imgutils.h"
 #include "libavutil/internal.h"
 #include "libavutil/mem.h"
+#include "libavutil/mem_internal.h"
 #include "libavutil/opt.h"
 #include "libavutil/pixdesc.h"
 #include "libavutil/tx.h"
@@ -412,8 +413,8 @@ static void filter_block3d2(FFTdnoizContext *s, int plane, float *pbuffer, float
 
     for (int i = 0; i < block; i++) {
         for (int j = 0; j < block; j++) {
-            AVComplexFloat buffer[BSIZE];
-            AVComplexFloat outbuffer[BSIZE];
+            LOCAL_ALIGNED_32(AVComplexFloat, buffer,    [BSIZE]);
+            LOCAL_ALIGNED_32(AVComplexFloat, outbuffer, [BSIZE]);
 
             buffer[0].re = pbuff[2 * j    ];
             buffer[0].im = pbuff[2 * j + 1];
@@ -473,8 +474,8 @@ static void filter_block3d1(FFTdnoizContext *s, int plane, float *pbuffer,
 
     for (int i = 0; i < block; i++) {
         for (int j = 0; j < block; j++) {
-            AVComplexFloat buffer[BSIZE];
-            AVComplexFloat outbuffer[BSIZE];
+            LOCAL_ALIGNED_32(AVComplexFloat, buffer,    [BSIZE]);
+            LOCAL_ALIGNED_32(AVComplexFloat, outbuffer, [BSIZE]);
 
             buffer[0].re = pbuff[2 * j    ];
             buffer[0].im = pbuff[2 * j + 1];
