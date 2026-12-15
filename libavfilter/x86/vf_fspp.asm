@@ -579,6 +579,104 @@ cglobal fsppdsp_row_idct, 4, 6, 9, ARCH_X86_32*mmsize, src, dst, stride, cnt, st
     jg           .loop
     RET
 
+;void ff_fsppdsp_row_fdct_sse2(int16_t *data, const uint8_t *pixels, ptrdiff_t line_size, int cnt);
+cglobal fsppdsp_row_fdct, 4, 6, 9, mmsize*ARCH_X86_32, data, pix, stride, cnt, stride3, pix4
+    lea          pix4q, [pixq+4*strideq]
+    lea       stride3q, [strideq+strideq*2]
+
+.loop:
+    movq            m0, [pixq]
+    movq            m1, [pix4q+stride3q]
+    movq            m2, [pixq+stride3q]
+    pxor            m7, m7
+    punpcklbw       m0, m7
+    movq            m3, [pix4q]
+    punpcklbw       m1, m7
+    movq            m4, [pixq+strideq]
+    punpcklbw       m2, m7
+    movq            m5, [pix4q+2*strideq]
+    SUMSUB_BA        w, 1, 0, 6  ; m1: tmp0, m0: tmp7
+%if ARCH_X86_32
+    mova         [esp], m0
+%else
+    SWAP             0, 8        ; m8: tmp7
+%endif
+    punpcklbw       m3, m7
+    movq            m0, [pixq+2*strideq]
+    SUMSUB_BA        w, 3, 2, 6   ; m3: tmp3, m2: tmp4
+    punpcklbw       m4, m7
+    SUMSUB_BA        w, 3, 1, 6   ; m3: tmp10, m1: tmp13
+    movq            m6, [pix4q+strideq]
+    punpcklbw       m5, m7
+    punpcklbw       m0, m7
+    punpcklbw       m6, m7
+    SUMSUB_BA        w, 5, 4, 7   ; m5: tmp1,  m4: tmp6
+    SUMSUB_BA        w, 6, 0, 7   ; m6: tmp2,  m0: tmp5
+    SUMSUB_BA        w, 6, 5, 7   ; m6: tmp11, m5: tmp12
+    paddw           m5, m1
+    paddw           m2, m0        ; tmp10 odd
+    psllw           m5, 2
+    SUMSUB_BA        w, 6, 3, 7   ; m6: dataptr[2], m3: dataptr[3]
+    pmulhw          m5, [pw_2D41] ; z1
+    paddw           m0, m4        ; tmp11 odd
+    add           pixq, 8
+    psllw           m0, 2         ; z3
+%if ARCH_X86_32
+    paddw           m4, [esp]     ; tmp12 odd
+%else
+    paddw           m4, m8        ; tmp12 odd
+%endif
+    psllw           m2, 2
+    pmulhw          m0, [pw_2D41]
+    SBUTTERFLY      wd, 6, 3, 7
+    psllw           m4, 2
+    SUMSUB_BA        w, 5, 1, 7   ; m5: dataptr[0], m1: dataptr[1]
+    SBUTTERFLY      wd, 5, 1, 7
+    psubw           m7, m2, m4
+    pmulhw          m2, [pw_22A3] ; part of z2
+    pmulhw          m7, [pw_187E] ; z5
+    pmulhw          m4, [pw_539F] ; part of z4
+    add          pix4q, 8
+    paddw           m2, m7        ; z2
+    paddw           m4, m7        ; z4
+    SBUTTERFLY      dq, 5, 6, 7
+%if ARCH_X86_32
+    movlps     [dataq], m5
+    movhps  [dataq+16], m5
+    mova            m5, [esp]     ; m5: tmp7
+%else
+    SWAP             5, 8         ; m5: tmp7, m8: dataptr[0..3], dataptr[0..3]
+%endif
+    SUMSUB_BA        w, 0, 5, 7   ; m0: z11, m5: z13
+    SBUTTERFLY      dq, 1, 3, 7
+    SUMSUB_BA        w, 4, 0, 7   ; m4: dataptr[6], m0: dataptr[7]
+    SUMSUB_BA        w, 2, 5, 7   ; m2: dataptr[4], m5: dataptr[5]
+    SBUTTERFLY      wd, 4, 0, 7
+    SBUTTERFLY      wd, 2, 5, 7
+    SBUTTERFLY      dq, 2, 4, 7
+%if ARCH_X86_64
+    SBUTTERFLY     qdq, 8, 2, 7
+    mova       [dataq], m8
+    mova    [dataq+16], m2
+%else
+    movlps   [dataq+8], m2
+    movhps  [dataq+24], m2
+%endif
+    SBUTTERFLY     qdq, 6, 4, 7
+    mova    [dataq+32], m6
+    SBUTTERFLY      dq, 5, 0, 7
+    mova    [dataq+48], m4
+    SBUTTERFLY     qdq, 1, 5, 7
+    mova    [dataq+64], m1
+    mova    [dataq+80], m5
+    SBUTTERFLY     qdq, 3, 0, 7
+    mova    [dataq+96], m3
+    mova   [dataq+112], m0
+    add          dataq, 8*8*2
+    sub           cntd, 2
+    jg           .loop
+    RET
+
 INIT_MMX mmx
 ;void ff_row_idct_mmx(int16_t *workspace, int16_t *output_adr, ptrdiff_t output_stride, int cnt);
 cglobal row_idct, 4, 5, 0, 16, src, dst, stride, cnt, stride3

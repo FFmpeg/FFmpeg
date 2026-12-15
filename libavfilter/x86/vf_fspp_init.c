@@ -34,6 +34,7 @@ void ff_column_fidct_sse2(const int16_t *thr_adr, const int16_t *data, int16_t *
 void ff_row_idct_mmx(const int16_t *workspace, int16_t *output_adr, ptrdiff_t output_stride, int cnt);
 void ff_row_fdct_mmx(int16_t *data, const uint8_t *pixels, ptrdiff_t line_size, int cnt);
 void ff_fsppdsp_row_idct_sse2(const int16_t *workspace, int16_t *output_adr, ptrdiff_t output_stride, int cnt);
+void ff_fsppdsp_row_fdct_sse2(int16_t *data, const uint8_t *pixels, ptrdiff_t line_size, int cnt);
 
 av_cold void ff_fsppdsp_init_x86(FSPPDSPContext *s)
 {
@@ -49,5 +50,6 @@ av_cold void ff_fsppdsp_init_x86(FSPPDSPContext *s)
         s->mul_thrmat   = ff_mul_thrmat_sse2;
         s->column_fidct = ff_column_fidct_sse2;
         s->row_idct     = ff_fsppdsp_row_idct_sse2;
+        s->row_fdct     = ff_fsppdsp_row_fdct_sse2;
     }
 }
