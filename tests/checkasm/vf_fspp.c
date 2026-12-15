@@ -173,7 +173,7 @@ static void check_row_idct(const FSPPDSPContext *const fspp)
         MAX_STRIDE = 256,  // must be >= 2*8*NB_BLOCKS
         NB_LINES   = 8,
     };
-    declare_func_emms(AV_CPU_FLAG_MMX, void, const int16_t *restrict workspace, int16_t *restrict output_adr,
+    declare_func(void, const int16_t *restrict workspace, int16_t *restrict output_adr,
                        ptrdiff_t output_stride, int cnt);
 
     if (!check_func(fspp->row_idct, "row_idct"))
@@ -215,7 +215,7 @@ static void check_row_fdct(const FSPPDSPContext *const fspp)
         MAX_STRIDE = 256,  // must be >= 2*8*NB_BLOCKS
         NB_LINES   = 8,
     };
-    declare_func_emms(AV_CPU_FLAG_MMX, void, int16_t *restrict data, const uint8_t *restrict pixels,
+    declare_func(void, int16_t *restrict data, const uint8_t *restrict pixels,
                        ptrdiff_t line_size, int cnt);
 
     if (!check_func(fspp->row_fdct, "row_fdct"))
