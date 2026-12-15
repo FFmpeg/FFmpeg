@@ -674,10 +674,11 @@ static void AAC_RENAME(clip_output)(AACDecContext *ac, ChannelElement *che,
                                     int type, int samples)
 {
 #if USE_FIXED
+    const int32_t scale = 128 << ac->drc_shift;
     for (int ch = 0; ch <= (type == TYPE_CPE || (type == TYPE_SCE && ac->oc[1].m4ac.ps == 1)); ch++) {
         int32_t *out = che->ch[ch].output_fixed;
         for (int j = 0; j < samples; j++){
-            int64_t sample = out[j] * INT64_C(128);
+            int64_t sample = (int64_t)out[j] * scale;
             /* Keep S16 rounding and map its negative half-LSB to digital silence. */
             int32_t rounded = av_clip64(sample, INT32_MIN, INT32_MAX - 0x8000) + 0x8000;
             out[j] = sample <= 0 ? FFMIN(rounded, 0) : rounded;

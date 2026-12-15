@@ -33,6 +33,7 @@
 #include <stdint.h>
 
 #include "libavutil/channel_layout.h"
+#include "libavutil/common.h"
 #include "libavutil/float_dsp.h"
 #include "libavutil/fixed_dsp.h"
 #include "libavutil/mem_internal.h"
@@ -216,6 +217,9 @@ typedef struct ChannelCoupling {
  */
 typedef struct SingleChannelElement {
     IndividualChannelStream ics;
+    AACDRCBands drc;
+    uint8_t drc_new_program; ///< Start the next SBR unit with its own QMF gain.
+    uint8_t saved_shift; ///< Fixed-point scale of the playback overlap.
     AACUsacElemData ue;                             ///< USAC element data
     TemporalNoiseShaping tns;
     enum BandType band_type[128];                   ///< band types
@@ -294,6 +298,8 @@ typedef struct AACUsacStereo {
  * channel element - generic struct for SCE/CPE/CCE/LFE
  */
 typedef struct ChannelElement {
+    uint8_t drc_prev_shift[2]; ///< Gains in the two preceding synthesis frames.
+    int drc_element; ///< Coded element identity owning the retained gains.
     int present;
     // CPE specific
     uint8_t max_sfb_ste;      ///< (USAC) Maximum of both max_sfb values
@@ -420,25 +426,20 @@ typedef struct OutputConfiguration {
     MPEG4AudioConfig m4ac;
     uint8_t layout_map[MAX_ELEM_ID*4][3];
     int layout_map_tags;
+    int pce_tag; ///< Element instance tag + 1, zero without an accepted PCE.
+    uint8_t pce_order[MAX_CHANNELS][2]; /* PCE order before height and speaker remapping */
     AVChannelLayout ch_layout;
     enum OCStatus status;
     AACUSACConfig usac;
 } OutputConfiguration;
 
 /**
- * Dynamic Range Control - decoded from the bitstream but not processed further.
+ * MPEG-4 dynamic_range_info() for one program and channel group.
  */
 typedef struct DynamicRangeControl {
-    int pce_instance_tag;                           ///< Indicates with which program the DRC info is associated.
-    int dyn_rng_sgn[17];                            ///< DRC sign information; 0 - positive, 1 - negative
-    int dyn_rng_ctl[17];                            ///< DRC magnitude information
-    int exclude_mask[MAX_CHANNELS];                 ///< Channels to be excluded from DRC processing.
-    int band_incr;                                  ///< Number of DRC bands greater than 1 having DRC info.
-    int interpolation_scheme;                       ///< Indicates the interpolation scheme used in the SBR QMF domain.
-    int band_top[17];                               ///< Indicates the top of the i-th DRC band in units of 4 spectral lines.
-    int prog_ref_level;                             /**< A reference level for the long-term program audio level for all
-                                                     *   channels combined.
-                                                     */
+    AACDRCBands bands;
+    int8_t prog_ref_level;
+    uint64_t channels; ///< Included channels in coded order.
 } DynamicRangeControl;
 
 /**
@@ -511,7 +512,14 @@ struct AACDecContext {
     struct AVFrame *frame;
 
     int is_saved;                 ///< Set if elements have stored overlap from previous frame.
-    DynamicRangeControl che_drc;
+    DynamicRangeControl *drc_payloads;
+    unsigned drc_allocated;
+    int nb_drc_payloads;
+    float drc_scale;
+    int drc_program; ///< Last program selected for DRC.
+    int drc_ref_tag; ///< Program tag of the retained reference level.
+    int drc_shift; ///< Fixed-point synthesis headroom, restored at PCM output.
+    float drc_norm; ///< Linear gain from the last signalled program reference level.
 
     /**
      * @name Channel element related data
@@ -599,8 +607,8 @@ struct AACDecContext {
     enum AACOutputChannelOrder output_channel_order;
 
     /**
-     * Target output loudness in dBFS, used for xHE-AAC loudness normalization
-     * based on the parsed loudnessInfoSet() metadata. 0 disables normalization.
+     * Target level in dBFS for prog_ref_level or xHE-AAC loudnessInfoSet().
+     * Zero disables normalization.
      */
     int target_level;
     int warned_loudness_missing;
@@ -617,6 +625,52 @@ struct AACDecContext {
 #if defined(USE_FIXED) && USE_FIXED
 #define fdsp          RENAME_FIXED(fdsp)
 #endif
+
+static inline int aac_drc_band_end(const AACDRCBands *drc, int band, int lines)
+{
+    return FFMIN(4 * (drc->top[band] + 1), lines);
+}
+
+/* For long SBR windows the last band extends through QMF bin 63. */
+static inline int aac_drc_covers_frame(const AACDRCBands *drc, int lines, int long_sbr)
+{
+    return drc->count && (long_sbr || aac_drc_band_end(drc, drc->count - 1, lines) == lines);
+}
+
+static inline int aac_drc_unity(const AACDRCBands *drc, int qmf_slots)
+{
+    if (drc->shift)
+        return 0;
+    if (drc->norm != 1.f && !aac_drc_covers_frame(drc, qmf_slots * 32, !drc->short_window))
+        return 0;
+    for (int b = 0; b < drc->count; b++)
+        if (drc->gain[b] * drc->norm != 1.f)
+            return 0;
+    return 1;
+}
+
+static inline int32_t aac_drc_scale_fixed(int32_t value, int gain_q20)
+{
+    return av_clipl_int32(((int64_t)value * gain_q20 + (1 << 19)) >> 20);
+}
+
+/* Convert a synthesis history to a new power-of-two scale. */
+static inline void aac_drc_rescale(int32_t *data, int len, int shift)
+{
+    if (shift > 0) {
+        for (int i = 0; i < len; i++)
+            data[i] = av_clipl_int32((int64_t)data[i] * (1 << shift));
+    } else if (shift < 0) {
+        for (int i = 0; i < len; i++)
+            data[i] = (data[i] + (INT64_C(1) << (-shift - 1))) >> -shift;
+    }
+}
+
+/* LTP predicts from the decoded output, which must stay unscaled. */
+static inline int aac_drc_enabled(const AACDecContext *ac)
+{
+    return (ac->drc_scale || ac->target_level) && ac->oc[1].m4ac.object_type != AOT_AAC_LTP;
+}
 
 int ff_aac_decode_init(AVCodecContext *avctx);
 int ff_aac_decode_init_float(AVCodecContext *avctx);

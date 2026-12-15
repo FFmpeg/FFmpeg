@@ -37,6 +37,7 @@
 #include "libavutil/mem_internal.h"
 #include "libavutil/tx.h"
 
+#include "aac.h"
 #include "aacps.h"
 #include "sbrdsp.h"
 
@@ -116,6 +117,8 @@ typedef struct SBRData {
     //inter_tes (USAC)
     uint8_t            temp_shape[6];
     uint8_t            temp_shape_mode[6];
+    AACDRCBands        drc_previous;
+    float              drc_start[64]; /* previous long window's starting gains */
     /** @} */
 } SBRData;
 
@@ -262,6 +265,7 @@ int AAC_RENAME(ff_sbr_decode_extension)(SpectralBandReplication *sbr,
  * Apply one SBR element in place. L and R need room for 2048 samples and
  * the alignment of an output of fdsp->vector_fmul(); R is also written for
  * a single channel if ps is set. downsampled is 0 or 1.
+ * drc supplies gains per coded channel, or NULL to disable DRC.
  */
 #if USE_FIXED
 void AAC_RENAME(ff_sbr_apply)(SpectralBandReplication *sbr, AVFixedDSPContext *fdsp,
@@ -269,6 +273,7 @@ void AAC_RENAME(ff_sbr_apply)(SpectralBandReplication *sbr, AVFixedDSPContext *f
 void AAC_RENAME(ff_sbr_apply)(SpectralBandReplication *sbr, AVFloatDSPContext *fdsp,
 #endif /* USE_FIXED */
                               int id_aac, int fl960, int downsampled, int ps,
+                              const AACDRCBands *drc,
                               INTFLOAT *L, INTFLOAT *R);
 FF_VISIBILITY_POP_HIDDEN
 

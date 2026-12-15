@@ -58,6 +58,7 @@ static int latm_decode_audio_specific_config(struct LATMContext *latmctx,
     AVCodecContext *avctx = ac->avctx;
     OutputConfiguration oc = { 0 };
     MPEG4AudioConfig *m4ac = &oc.m4ac;
+    OutputConfiguration *cur = &ac->oc[1];
     GetBitContext gbc;
     int config_start_bit  = get_bits_count(gb);
     int sync_extension    = 0;
@@ -113,6 +114,16 @@ static int latm_decode_audio_specific_config(struct LATMContext *latmctx,
           avctx->extradata[i] = get_bits(&gbc, 8);
         }
         memset(avctx->extradata+esize, 0, AV_INPUT_BUFFER_PADDING_SIZE);
+    } else if (!keep_inband_pce(cur, m4ac->chan_config) &&
+               (cur->pce_tag != oc.pce_tag ||
+                memcmp(cur->pce_order, oc.pce_order, sizeof(oc.pce_order)))) {
+        /* The same layout with new tags continues without a reset. */
+        int ret = ff_aac_output_configure(ac, oc.layout_map, oc.layout_map_tags, cur->status, 0);
+        if (ret < 0)
+            return ret;
+        cur->m4ac.chan_config = m4ac->chan_config;
+        cur->pce_tag          = oc.pce_tag;
+        memcpy(cur->pce_order, oc.pce_order, sizeof(oc.pce_order));
     }
     skip_bits_long(gb, asclen);
 
@@ -301,6 +312,7 @@ static int latm_decode_frame(AVCodecContext *avctx, AVFrame *out,
         return AVERROR_INVALIDDATA;
     }
 
+    set_dual_mono_mode(&latmctx->aac_ctx, avpkt);
     err = aac_decode_frame_int(avctx, out, got_frame_ptr, &gb);
     latmctx->aac_ctx.frame = NULL;
     if (err < 0)
@@ -327,6 +339,7 @@ static av_cold int latm_decode_init(AVCodecContext *avctx)
 */
 const FFCodec ff_aac_latm_decoder = {
     .p.name          = "aac_latm",
+    .p.priv_class    = &decoder_class,
     CODEC_LONG_NAME("AAC LATM (Advanced Audio Coding LATM syntax)"),
     .p.type          = AVMEDIA_TYPE_AUDIO,
     .p.id            = AV_CODEC_ID_AAC_LATM,

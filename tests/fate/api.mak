@@ -1,5 +1,6 @@
 FATE_API_AAC-$(CONFIG_AAC_DECODER)       += fate-api-aac
 FATE_API_AAC-$(CONFIG_AAC_FIXED_DECODER) += fate-api-aac_fixed
+FATE_API_AAC-$(CONFIG_AAC_LATM_DECODER)  += fate-api-aac_latm
 FATE_API-yes += $(FATE_API_AAC-yes)
 $(FATE_API_AAC-yes): $(APITESTSDIR)/api-aac-test$(EXESUF)
 $(FATE_API_AAC-yes): CMD = run $(APITESTSDIR)/api-aac-test$(EXESUF) $(@:fate-api-%=%)

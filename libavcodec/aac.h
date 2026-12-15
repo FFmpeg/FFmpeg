@@ -30,6 +30,19 @@
 #ifndef AVCODEC_AAC_H
 #define AVCODEC_AAC_H
 
+#include <stdint.h>
+
+typedef struct AACDRCBands {
+    uint8_t count;
+    uint8_t pce_tag; ///< Program tag + 1, zero for untagged gains.
+    uint8_t interpolation;
+    uint8_t short_window;
+    uint8_t shift; ///< Fixed-point QMF synthesis headroom.
+    uint8_t top[16];
+    float gain[16];
+    float norm; ///< Program gain applied to all bands, zero for empty QMF history.
+} AACDRCBands;
+
 #define MAX_CHANNELS 64
 #define MAX_ELEM_ID 64
 

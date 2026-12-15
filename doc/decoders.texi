@@ -304,6 +304,26 @@ BOXX files.
 A description of some of the currently available audio decoders
 follows.
 
+@section aac
+
+The native AAC, fixed-point AAC and LATM decoders accept the following
+playback gain options. MPEG-4 dynamic range control is applied to Main, LC
+and SSR streams, including HE-AAC. LTP and ER profiles retain their
+existing output gain. Gains sent before the first audio can be lost. When
+switching from HE-AAC to LC, the overlap can have the wrong gain.
+
+@table @option
+@item drc_scale
+Scale the signalled MPEG-4 AAC dynamic range gain in dB. The default of 0
+disables the gain, 0.5 halves the change in dB, and 1 applies the full gain.
+
+@item target_level
+Set the target output level in dBFS from -70 to 0. The default of 0 disables
+normalization. When a program reference level is present, normalization
+applies independently of @option{drc_scale}. For xHE-AAC the decoder uses
+the signalled loudness metadata.
+@end table
+
 @section ac3
 
 AC-3 audio decoder.

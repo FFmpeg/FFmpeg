@@ -23,9 +23,10 @@
 #include <string.h>
 
 #include "libavcodec/avcodec.h"
+#include "libavutil/opt.h"
 
 typedef struct Unit {
-    const uint8_t *data;
+    const uint8_t *data; ///< NULL to flush the decoder
     int size;
     const uint8_t *asc; ///< New configuration, or NULL
     int asc_size;
@@ -38,6 +39,8 @@ typedef struct Test {
     int nb_units;
     const int (*samples)[3]; ///< Position, 16-bit value and channel
     int nb_samples;
+    const char *opts;
+    int latm;
 } Test;
 
 #define ELEMS(type, ...) (const type[]){ __VA_ARGS__ }, FF_ARRAY_ELEMS(((const type[]){ __VA_ARGS__ }))
@@ -55,6 +58,19 @@ typedef struct Test {
                       0x82, 0x42, 0x0b, 0xaa, 0x00, 0x42, 0x10, 0xfe, 0x9f, 0xca, \
                       0x19, 0x08, 0x2e, 0xa8, 0x01, 0x08, 0x43, 0xfc, 0x7f, 0x3c)
 
+/* One line, alone, with a DRC gain of 1/2, and with this gain excluding
+ * the channel but a program reference level that needs a gain of 1/2. */
+#define PLAIN    BYTES(0x01, 0x54, 0x00, 0x84, 0x21, 0xfd, 0x38)
+#define CUT      BYTES(0x01, 0x54, 0x00, 0x84, 0x21, 0xfd, 0x31, 0x58, 0x4c, 0x70)
+#define EXCLUDED BYTES(0x01, 0x54, 0x00, 0x84, 0x21, 0xfd, 0x32, 0x5b, 0x00, 0xc8, 0x4c, 0x70)
+#define HE(...)  BYTES(0x01, 0x54, 0x04, 0x84, 0x20, 0x71, 0x08, 0x3f, 0xa7, 0xf4, 0xd7, \
+                       0xbe, 0xd8, 0x27, 0x82, 0, 0, 0, 0, 0, 0x68, 0x01, __VA_ARGS__)
+#define LATM_DUAL BYTES(0x56, 0xe0, 0x1e, 0x40, 0x04, 0x00, 0x02, 0x40, 0x8c, 0x00, 0x26, \
+                        0x40, 0x00, 0x00, 0x00, 0x80, 0x00, 0xff, 0x03, 0x40, 0x53, 0x00, \
+                        0x21, 0x08, 0x7f, 0x40, 0x35, 0x80, 0x08, 0x42, 0x1f, 0xd3, 0x80)
+#define LATM_PCE(size, tag, elem, ...) BYTES(0x56, 0xe0, size, 0x20, 0x00, 0x11, 0x80, tag, 0xc4, \
+                                             0x00, 0x00, elem, 0x00, 0x1f, 0xe0, __VA_ARGS__)
+
 static const Test tests[] = {
     { "LD 480 windows", 1920,
       UNITS({ LD_SINE, LD480 }, { LD_LOW }, { LD_SINE }, { LD_LOW }),
@@ -70,6 +86,22 @@ static const Test tests[] = {
       UNITS({ BYTES(0x01, 0x1e, 0x04, 0x04, 0x20, 0x72, 0xf1, 0x50,
                     0x88, 0x88, 0x88, 0x88, 0x88, 0xfe, 0x9c), LC }),
       SAMPLES({ 256, 33 }, { 820, 96 }) },
+    { "DRC persistence and flush", 6144,
+      UNITS({ PLAIN, LC }, { CUT }, { PLAIN }, { NULL }, { EXCLUDED }, { PLAIN }, { NULL }, { PLAIN }),
+      SAMPLES({ 2 * 1024 + 508, -258 }, { 4 * 1024 + 508, -258 }, { 5 * 1024 + 900, -107 }),
+      "drc_scale=1:target_level=-24" },
+    { "DRC bands in the QMF domain", 11202,
+      UNITS({ HE(0xc0), BYTES(0x13, 0x88, 0x56, 0xe5, 0xa0) }, { HE(0xc0) },
+            { HE(0x9a, 0xc8, 0x88, 0x3f, 0xfa, 0x60, 0x63, 0x80) }, { HE(0xc0) }, { HE(0xc0) }),
+      SAMPLES({ 4780, -37 }, { 5400, 323 }, { 5750, -164 }, { 6000, 151 }, { 6800, 110 }, { 7300, -180 }),
+      "drc_scale=1:target_level=-24" },
+    { "LATM dual mono", 2048, UNITS({ LATM_DUAL }, { LATM_DUAL }), SAMPLES({ 1524, -747 }),
+      "dual_mono_mode=sub:channel_order=coded", .latm = 1 },
+    { "LATM program and element tag changes", 3072,
+      UNITS({ LATM_PCE(0x14, 0x14, 0, 0x38, 0x0a, 0xa0, 0x04, 0x21, 0x0f, 0xe9, 0xc0) },
+            { LATM_PCE(0x14, 0x14, 2, 0x38, 0x1a, 0xa0, 0x04, 0x21, 0x0f, 0xe9, 0xc0) },
+            { LATM_PCE(0x18, 0x24, 2, 0x58, 0x1a, 0xa0, 0x04, 0x21, 0x0f, 0xe9, 0x8e, 0xe4, 0x02, 0x63, 0x80) }),
+      SAMPLES({ 1488, -551 }, { 2952, -25 }), "drc_scale=1", .latm = 1 },
 };
 
 static int run_test(const AVCodec *codec, const Test *t)
@@ -79,11 +111,16 @@ static int run_test(const AVCodec *codec, const Test *t)
     AVFrame *frame = av_frame_alloc();
     int pos = 0, checked = 0, err, ret = 1;
 
-    if (!ctx || !pkt || !frame || avcodec_open2(ctx, codec, NULL) < 0)
+    if (!ctx || !pkt || !frame || av_set_options_string(ctx->priv_data, t->opts, "=", ":") < 0 ||
+        avcodec_open2(ctx, codec, NULL) < 0)
         goto end;
     for (int n = 0; n <= t->nb_units; n++) {
         const Unit *u = n < t->nb_units ? &t->units[n] : NULL;
 
+        if (u && !u->data) {
+            avcodec_flush_buffers(ctx);
+            continue;
+        }
         if (u) {
             if (av_new_packet(pkt, u->size) < 0)
                 goto end;
@@ -132,7 +169,7 @@ int main(int argc, char **argv)
     int ret = !codec;
 
     for (int i = 0; codec && i < FF_ARRAY_ELEMS(tests); i++)
-        if (run_test(codec, &tests[i])) {
+        if (tests[i].latm == (codec->id == AV_CODEC_ID_AAC_LATM) && run_test(codec, &tests[i])) {
             fprintf(stderr, "%s: failed\n", tests[i].name);
             ret = 1;
         }
