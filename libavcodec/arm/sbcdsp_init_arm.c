@@ -57,21 +57,12 @@ DECLARE_ALIGNED(SBC_ALIGN, int32_t, ff_sbcdsp_joint_bits_mask)[8] = {
     8,   4,  2,  1, 128, 64, 32, 16
 };
 
-#if HAVE_BIGENDIAN
-#define PERM(a, b, c, d) {        \
-        (a * 2) + 1, (a * 2) + 0, \
-        (b * 2) + 1, (b * 2) + 0, \
-        (c * 2) + 1, (c * 2) + 0, \
-        (d * 2) + 1, (d * 2) + 0  \
-    }
-#else
 #define PERM(a, b, c, d) {        \
         (a * 2) + 0, (a * 2) + 1, \
         (b * 2) + 0, (b * 2) + 1, \
         (c * 2) + 0, (c * 2) + 1, \
         (d * 2) + 0, (d * 2) + 1  \
     }
-#endif
 
 DECLARE_ALIGNED(SBC_ALIGN, uint8_t, ff_sbc_input_perm_4)[2][8] = {
     PERM(7, 3, 6, 4),
