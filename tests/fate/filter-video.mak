@@ -791,6 +791,12 @@ FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC FORMAT GEQ DEFLICKER) += fate-filter-
 fate-filter-deflicker-zero-gm: CMD = framecrc -lavfi "nullsrc=s=16x16:r=5:d=1,format=yuv420p,geq=lum=if(eq(N\,1)\,0\,16):cb=128:cr=128,deflicker=s=4:m=gm" -frames:v 1
 fate-filter-deflicker-underflow-pm: CMD = framecrc -lavfi "nullsrc=s=16x16:r=25:d=6,format=yuv420p,geq=lum=if(eq(N\,0)\,255\,1):cb=128:cr=128,deflicker=s=129:m=pm" -frames:v 1
 
+# three frames of luma 64 in a window of 21
+FATE_DEFLICKER_SHORT = $(addprefix fate-filter-deflicker-short-, am gm hm qm cm pm)
+FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC FORMAT GEQ DEFLICKER) += $(FATE_DEFLICKER_SHORT)
+$(FATE_DEFLICKER_SHORT): CMD = framecrc -lavfi "nullsrc=s=16x16:r=5:d=0.6,format=yuv420p,geq=lum=64:cb=128:cr=128,deflicker=s=21:m=$(call FATE_TARGET_WORD,5)"
+$(FATE_DEFLICKER_SHORT): REF = $(SRC_PATH)/tests/ref/fate/filter-deflicker-short
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT SETPTS DEJUDDER) += fate-filter-dejudder
 fate-filter-dejudder: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p,,1,12),setpts=N+floor(N/4),dejudder"
 
