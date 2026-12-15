@@ -979,7 +979,11 @@ static int64_t getmaxrss(void)
 #if HAVE_GETRUSAGE && HAVE_STRUCT_RUSAGE_RU_MAXRSS
     struct rusage rusage;
     getrusage(RUSAGE_SELF, &rusage);
+#ifdef __APPLE__
+    return (int64_t)rusage.ru_maxrss;
+#else
     return (int64_t)rusage.ru_maxrss * 1024;
+#endif
 #elif HAVE_GETPROCESSMEMORYINFO
     HANDLE proc;
     PROCESS_MEMORY_COUNTERS memcounters;
