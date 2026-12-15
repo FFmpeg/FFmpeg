@@ -42,6 +42,11 @@
             buf[j] = min + rnd() % (max - min + 1);         \
     } while (0)
 
+enum {
+    BLOCKSZ   = 12,
+    NB_BLOCKS = BLOCKSZ - 1,
+};
+
 static void check_store_slice(void)
 {
     enum {
@@ -162,12 +167,60 @@ static void check_column_fidct(void)
     }
 }
 
+static void check_row_idct(const FSPPDSPContext *const fspp)
+{
+    enum {
+        MAX_STRIDE = 256,  // must be >= 2*8*NB_BLOCKS
+        NB_LINES   = 8,
+    };
+    declare_func_emms(AV_CPU_FLAG_MMX, void, const int16_t *restrict workspace, int16_t *restrict output_adr,
+                       ptrdiff_t output_stride, int cnt);
+
+    if (!check_func(fspp->row_idct, "row_idct"))
+        return;
+
+    DECLARE_ALIGNED(16, int16_t, srcblocks)[8 * 8 * NB_BLOCKS];
+    int16_t dstblocks_ref[MAX_STRIDE * (NB_LINES - 1) + 8 * NB_BLOCKS + 15];
+    int16_t dstblocks_new[MAX_STRIDE * (NB_LINES - 1) + 8 * NB_BLOCKS + 15];
+
+    int cnt = 8 * (1 + rnd() % NB_BLOCKS);
+
+    ptrdiff_t stride = cnt + rnd() % (MAX_STRIDE - cnt);
+    stride = FFALIGN(stride, 16);
+
+    for (size_t i = 0; i < FF_ARRAY_ELEMS(srcblocks); ++i)
+        srcblocks[i] = checkasm_rand_int16() >> 4;
+    checkasm_randomize(dstblocks_ref, sizeof(dstblocks_ref));
+    memcpy(dstblocks_new, dstblocks_ref, sizeof(dstblocks_ref));
+    ptrdiff_t offset = rnd() % 16;
+    int16_t *dst_ref = dstblocks_ref + offset, *dst_new = dstblocks_new + offset;
+
+    if (rnd() & 1) { // negate stride
+        dst_ref += stride * (NB_LINES - 1);
+        dst_new += stride * (NB_LINES - 1);
+        stride  = -stride;
+    }
+    call_ref(srcblocks, dst_ref, stride, cnt >> 2);
+    call_new(srcblocks, dst_new, stride, cnt >> 2);
+
+    if (memcmp(dstblocks_ref, dstblocks_new, sizeof(dstblocks_ref)))
+        fail();
+
+    bench_new(srcblocks, dstblocks_new + 1, MAX_STRIDE/2, NB_BLOCKS * 2);
+}
+
 void checkasm_check_vf_fspp(void)
 {
+    FSPPDSPContext fspp;
+
+    ff_fsppdsp_init(&fspp);
+
     check_store_slice();
     report("store_slice");
     check_mul_thrmat();
     report("mul_thrmat");
     check_column_fidct();
     report("column_fidct");
+    check_row_idct(&fspp);
+    report("row_idct");
 }
