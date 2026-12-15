@@ -1,1 +1,1 @@
-ret:-1         first seek
+ret:-ERANGE    first seek

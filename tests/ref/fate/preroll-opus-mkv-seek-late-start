@@ -1,2 +1,2 @@
-ret: 0         st: 1 flags:1 dts: 7.993500 pts: 7.993500 pos:  82720 size:   443
+ret: 0         st: 1 flags:1 dts: 7.993500 pts: 7.993500 pos:  82720 size:   443 skip:312 discard:0
 ret: 0         st: 0 flags:1 dts: 8.000000 pts: 8.000000 pos:  83187 size:   211
