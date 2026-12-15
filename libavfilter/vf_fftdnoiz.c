@@ -69,6 +69,7 @@ typedef struct FFTdnoizContext {
     int   planesf;
 
     AVFrame *prev, *cur, *next;
+    int cur_disabled, next_disabled;
 
     int depth;
     int nb_planes;
@@ -564,7 +565,7 @@ static int denoise(AVFilterContext *ctx, void *arg,
         const int slice_start = ff_slice_pos(noy, jobnr, nb_jobs);
         const int slice_end = ff_slice_pos(noy, jobnr + 1, nb_jobs);
 
-        if (!((1 << plane) & s->planesf) || ctx->is_disabled)
+        if (!((1 << plane) & s->planesf) || s->cur_disabled)
             continue;
 
         for (int y = slice_start; y < slice_end; y++) {
@@ -612,6 +613,10 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *in)
     AVFilterLink *outlink = ctx->outputs[0];
     int plane, ret;
     AVFrame *out;
+
+    /* with next, cur is the frame before in, so keep its timeline state */
+    s->cur_disabled  = s->nb_next > 0 ? s->next_disabled : ctx->is_disabled;
+    s->next_disabled = ctx->is_disabled;
 
     if (s->nb_next > 0 && s->nb_prev > 0) {
         av_frame_free(&s->prev);
@@ -664,7 +669,7 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *in)
     for (plane = 0; plane < s->nb_planes; plane++) {
         PlaneContext *p = &s->planes[plane];
 
-        if (!((1 << plane) & s->planesf) || ctx->is_disabled) {
+        if (!((1 << plane) & s->planesf) || s->cur_disabled) {
             av_image_copy_plane(out->data[plane], out->linesize[plane],
                                 s->cur->data[plane], s->cur->linesize[plane],
                                 p->planewidth * (1 + (s->depth > 8)), p->planeheight);

@@ -855,6 +855,10 @@ fate-filter-fftdnoiz-prev: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p,,0.6
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT SELECT FFTDNOIZ) += fate-filter-fftdnoiz-empty
 fate-filter-fftdnoiz-empty: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p),select=0,fftdnoiz=next=1"
 
+# frames 2 and 4 are denoised, the others pass through unchanged
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT FFTDNOIZ) += fate-filter-fftdnoiz-enable
+fate-filter-fftdnoiz-enable: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p,,1),fftdnoiz=sigma=20:next=1:enable=eq(n\,2)+eq(n\,4)"
+
 # ramps padded to [a,b,c,b] have no Nyquist term, so the output is
 # gray10 120+144*X+48*Y+16*N, Y 26+4*N, U 36+4*X, V 94+12*X+4*Y
 FFTFILT_WEIGHT = if(eq(X+Y\,0)\,0.5\,if(eq(Y\,0)\,0.75\,0.25))
