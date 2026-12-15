@@ -45,6 +45,12 @@
 
 struct MOVTrack;
 
+typedef enum {
+    MOV_ENC_CENC_VERSION_1 = 1,
+    MOV_ENC_CENC_VERSION_3 = 3,
+    MOV_ENC_CENC_VERSION_8 = 8,
+} MOVEncryptionVersion;
+
 typedef struct TileGroupInfo {
     uint32_t encrypted_bytes;
     uint32_t clear_bytes;
@@ -67,6 +73,7 @@ typedef struct WriteInfo {
 typedef struct {
     void *log_ctx;
 
+    MOVEncryptionVersion spec_version;
     struct AVAESCTR* aes_ctr;
     struct AVAES* aes_cbc;
     uint8_t iv_cbc[CBCS_IV_SIZE];
@@ -134,7 +141,7 @@ typedef struct {
 int ff_mov_cenc_init(MOVMuxCencContext* ctx, char* encryption_scheme, uint8_t* encryption_key, uint8_t* encryption_iv, int use_subsamples,
                      enum AVCodecID codec_id, int bitexact,  int total_info_needed, void *log_ctx);
 
-int ff_mov_cbcs_set_extradata(MOVMuxCencContext* ctx, enum AVMediaType codec_type, const AVCodecParameters* par);
+int ff_mov_cenc_set_extradata(MOVMuxCencContext* ctx, enum AVMediaType codec_type, const AVCodecParameters* par);
 
 /**
  * Free a CENC context

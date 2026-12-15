@@ -26,6 +26,7 @@ version <next>:
 - VVC decoder supports multilayer bitstreams
 - eac3_frame_merge bitstream filter
 - alphableed video filter
+- Add CBCS encryption for H264, HEVC, AV1 & VP9 in MP4 muxer
 
 version 9.1:
 - ASTC image encoding and decoding via libastcenc, with .astc and KTX 1.0 muxers and demuxers

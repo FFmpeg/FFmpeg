@@ -85,6 +85,9 @@ static const AVOption options[] = {
     { "brand",    "Override major brand", offsetof(MOVMuxContext, major_brand),   AV_OPT_TYPE_STRING, {.str = NULL}, .flags = AV_OPT_FLAG_ENCODING_PARAM },
     { "empty_hdlr_name", "write zero-length name string in hdlr atoms within mdia and minf atoms", offsetof(MOVMuxContext, empty_hdlr_name), AV_OPT_TYPE_BOOL, {.i64 = 0}, 0, 1, AV_OPT_FLAG_ENCODING_PARAM},
     { "encryption_scheme",    "Configures the encryption scheme, allowed values are none, cenc-aes-ctr or cenc-aes-cbc", offsetof(MOVMuxContext, encryption_scheme_str),   AV_OPT_TYPE_STRING, {.str = "none"}, .flags = AV_OPT_FLAG_ENCODING_PARAM },
+    { "encryption_version", "Set the version of ISO/IEC 23001-7 to use.", offsetof(MOVMuxContext, cenc_version), AV_OPT_TYPE_INT, {.i64 = MOV_ENC_CENC_VERSION_1}, MOV_ENC_CENC_VERSION_1, MOV_ENC_CENC_VERSION_3, AV_OPT_FLAG_ENCODING_PARAM, .unit = "encryption_version" },
+      { "cenc-v1", NULL, 0, AV_OPT_TYPE_CONST, {.i64 = MOV_ENC_CENC_VERSION_1}, 0, 0, AV_OPT_FLAG_ENCODING_PARAM, .unit = "encryption_version" },
+      { "cenc-v3", NULL, 0, AV_OPT_TYPE_CONST, {.i64 = MOV_ENC_CENC_VERSION_3}, 0, 0, AV_OPT_FLAG_ENCODING_PARAM, .unit = "encryption_version" },
     { "encryption_key", "The media encryption key (hex)", offsetof(MOVMuxContext, encryption_key), AV_OPT_TYPE_BINARY, .flags = AV_OPT_FLAG_ENCODING_PARAM },
     { "encryption_kid", "The media encryption key identifier (hex)", offsetof(MOVMuxContext, encryption_kid), AV_OPT_TYPE_BINARY, .flags = AV_OPT_FLAG_ENCODING_PARAM },
     { "encryption_iv", "The media encryption iv (hex)", offsetof(MOVMuxContext, encryption_iv), AV_OPT_TYPE_BINARY, .flags = AV_OPT_FLAG_ENCODING_PARAM },
@@ -8393,23 +8396,18 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
                 ret = ff_mov_cenc_write_units(&trk->cenc, 0, pb, pkt);
                 if (!ret)
                     goto end;
-                if (ret > 0) {
-                    size = ret;
-                    ret = 0;
-                }
             } else if(par->codec_id == AV_CODEC_ID_VP9) {
                 av_assert0(size == pkt->size);
                 ret = ff_mov_cenc_write_units(&trk->cenc, 0, pb, pkt);
-                if (ret > 0) {
-                    size = ret;
-                    ret = 0;
-                }
             } else {
                 ret = ff_mov_cenc_write_packet(&trk->cenc, pb, pkt->data, size);
             }
 
-            if (ret) {
+            if (ret < 0)
                 goto err;
+            if (ret > 0) {
+                size = ret;
+                ret = 0;
             }
         } else {
             avio_write(pb, pkt->data, size);
@@ -9623,25 +9621,44 @@ static int mov_init_track(AVFormatContext *s, MOVTrack *track,
             return ret;
     }
 
+    if (mov->encryption_scheme != MOV_ENC_NONE) {
+        track->cenc.spec_version = mov->cenc_version;
+        if (mov->encryption_scheme == MOV_ENC_CENC_AES_CTR && mov->cenc_version >= MOV_ENC_CENC_VERSION_3 && track->par->codec_type == AVMEDIA_TYPE_VIDEO &&
+            track->par->codec_id != AV_CODEC_ID_H264 && track->par->codec_id != AV_CODEC_ID_HEVC &&
+            track->par->codec_id != AV_CODEC_ID_AV1 && track->par->codec_id != AV_CODEC_ID_VP9) {
+            av_log(s, AV_LOG_ERROR, "%s is not supported with encryption_version %d\n", avcodec_get_name(track->par->codec_id), mov->cenc_version);
+            return AVERROR(EINVAL);
+        } else if ((mov->encryption_scheme == MOV_ENC_CENC_AES_CBC || track->par->codec_id == AV_CODEC_ID_VP9 || track->par->codec_id == AV_CODEC_ID_AV1) && mov->cenc_version < MOV_ENC_CENC_VERSION_3) {
+            track->cenc.spec_version = MOV_ENC_CENC_VERSION_3;
+        } else if (track->par->codec_id == AV_CODEC_ID_HEVC && mov->cenc_version < MOV_ENC_CENC_VERSION_3) {
+            av_log(s, AV_LOG_WARNING, "CENC v3 is preferable for HEVC. It can be set with encryption_version.\n");
+        }
+    }
+
     if (mov->encryption_scheme == MOV_ENC_CENC_AES_CTR) {
         ret = ff_mov_cenc_init(&track->cenc, mov->encryption_scheme_str, mov->encryption_key, NULL,
             (track->par->codec_id == AV_CODEC_ID_H264 || track->par->codec_id == AV_CODEC_ID_HEVC ||
-             track->par->codec_id == AV_CODEC_ID_VVC || track->par->codec_id == AV_CODEC_ID_AV1 ||
-             track->par->codec_id == AV_CODEC_ID_VP9), track->par->codec_id, s->flags & AVFMT_FLAG_BITEXACT,
-             (mov->flags & FF_MOV_FLAG_HYBRID_FRAGMENTED || !(mov->flags & FF_MOV_FLAG_FRAGMENT) || !(mov->flags & FF_MOV_FLAG_EMPTY_MOOV)), s);
+            track->par->codec_id == AV_CODEC_ID_VVC || track->par->codec_id == AV_CODEC_ID_AV1 ||
+            track->par->codec_id == AV_CODEC_ID_VP9), track->par->codec_id, s->flags & AVFMT_FLAG_BITEXACT,
+            (mov->flags & FF_MOV_FLAG_HYBRID_FRAGMENTED || !(mov->flags & FF_MOV_FLAG_FRAGMENT) || !(mov->flags & FF_MOV_FLAG_EMPTY_MOOV)), s);
         if (ret)
             return ret;
+        if (track->cenc.spec_version >= MOV_ENC_CENC_VERSION_3) {
+            ret = ff_mov_cenc_set_extradata(&track->cenc, track->par->codec_type, track->par);
+            if (ret)
+                return ret;
+        }
     } else if (mov->encryption_scheme == MOV_ENC_CENC_AES_CBC) {
         if (track->iamf) {
             av_log(s, AV_LOG_ERROR, "CBCS encryption is unsupported for IAMF tracks\n");
             return AVERROR(ENOSYS);
         }
         if ((track->par->codec_type != AVMEDIA_TYPE_AUDIO &&
-             track->par->codec_type != AVMEDIA_TYPE_VIDEO) ||
-             (track->par->codec_type == AVMEDIA_TYPE_AUDIO &&
+            track->par->codec_type != AVMEDIA_TYPE_VIDEO) ||
+            (track->par->codec_type == AVMEDIA_TYPE_AUDIO &&
                 track->par->codec_id >= AV_CODEC_ID_PCM_S16LE && track->par->codec_id <= AV_CODEC_ID_PCM_F64LE)) {
             av_log(s, AV_LOG_ERROR, "CBCS encryption is unsupported for %s tracks\n",
-                   avcodec_get_name(track->par->codec_id));
+                avcodec_get_name(track->par->codec_id));
             return AVERROR(ENOSYS);
         }
 
@@ -9650,7 +9667,7 @@ static int mov_init_track(AVFormatContext *s, MOVTrack *track,
             (mov->flags & FF_MOV_FLAG_HYBRID_FRAGMENTED || !(mov->flags & FF_MOV_FLAG_FRAGMENT) || !(mov->flags & FF_MOV_FLAG_EMPTY_MOOV)), s);
         if (ret)
             return ret;
-        ret = ff_mov_cbcs_set_extradata(&track->cenc, track->par->codec_type, track->par);
+        ret = ff_mov_cenc_set_extradata(&track->cenc, track->par->codec_type, track->par);
         if (ret)
             return ret;
     }
@@ -9665,6 +9682,11 @@ static int mov_init(AVFormatContext *s)
                    !strcmp(mov->encryption_scheme_str, "cenc-aes-ctr");
     int use_cbcs = mov->encryption_scheme_str &&
                    !strcmp(mov->encryption_scheme_str, "cenc-aes-cbc");
+    if ((use_cenc || use_cbcs) && mov->cenc_version != MOV_ENC_CENC_VERSION_1 &&
+        mov->cenc_version != MOV_ENC_CENC_VERSION_3 && mov->cenc_version != MOV_ENC_CENC_VERSION_8) {
+        av_log(s, AV_LOG_ERROR, "Unsupported encryption_version: %d\n", mov->cenc_version);
+        return AVERROR(EINVAL);
+    }
     int has_iamf = 0;
     int i, ret;
 

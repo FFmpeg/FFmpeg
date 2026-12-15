@@ -33,7 +33,7 @@
 
 #define AUXILIARY_INFO_ALLOC_SIZE(size, info, info_size, alloc_size) do { \
     size_t new_alloc_size; \
-    uint8_t *new_info; \
+    void *new_info; \
     if ((info_size) + (size) > (alloc_size)) { \
         new_alloc_size = FFMAX((info_size) + (size), (alloc_size) * 2); \
         new_info = av_realloc((info), new_alloc_size); \
@@ -294,7 +294,7 @@ fail:
     return 0;
 }
 
-int ff_mov_cbcs_set_extradata(MOVMuxCencContext* ctx, enum AVMediaType codec_type,  const AVCodecParameters* par)
+int ff_mov_cenc_set_extradata(MOVMuxCencContext* ctx, enum AVMediaType codec_type,  const AVCodecParameters* par)
 {
     int ret = 0;
     ctx->codec_type = codec_type;
@@ -463,6 +463,7 @@ static int mov_cenc_write_units(MOVMuxCencContext* ctx, AVIOContext *pb,
     int is_vcl = 1;
     int written = 0;
     int remaining_clear_bytes = 0;
+    int needs_tail_handling = 0;
 
     CodedBitstreamFragment *td = &ctx->temporal_unit;
     if (av_packet_get_side_data(avpkt, AV_PKT_DATA_NEW_EXTRADATA, NULL)) {
@@ -537,6 +538,7 @@ static int mov_cenc_write_units(MOVMuxCencContext* ctx, AVIOContext *pb,
                 cur_pos += initial_header_size;
                 written += offset;
             } else {
+                needs_tail_handling = 1;
                 ret = defer_write(ctx, pb, cur_pos, nal_length_size + initial_header_size, 1);
                 if (ret)
                     return ret;
@@ -672,6 +674,7 @@ static int mov_cenc_write_units(MOVMuxCencContext* ctx, AVIOContext *pb,
                     continue;
             }
         } else if (ctx->codec_id == AV_CODEC_ID_VP9) {
+            needs_tail_handling = 1;
             VP9RawFrame* vp9_frame = unit->content;
             slice_header_size = unit->data_size - vp9_frame->data_size + (vp9_frame->data_size & 0xFU);
             is_vcl = 1;
@@ -753,7 +756,20 @@ static int mov_cenc_write_units(MOVMuxCencContext* ctx, AVIOContext *pb,
         }
     }
 
-    if (ctx->codec_id == AV_CODEC_ID_VP9 && (td->data_size - (cur_pos - td->data) > 0)) {
+    if (needs_tail_handling && (td->data_size - (cur_pos - td->data) > 0)) {
+
+        if (ctx->h2645_context) {
+            int i = 0;
+            int nal_size = get_nalsize(ctx->h2645_context->nal_length_size, cur_pos,
+                              td->data_size - (cur_pos - td->data), &i, ctx->log_ctx);
+            if (nal_size < 0) {
+                return nal_size;
+            }
+            if (nal_size < initial_header_size || nal_size != (td->data_size - (cur_pos - td->data)) - i) {
+                return AVERROR_INVALIDDATA;
+            }
+        }
+
         ret = auxiliary_info_add_subsample(ctx, remaining_clear_bytes + td->data_size - (cur_pos - td->data), 0);
         if (ret) {
             return ret;
@@ -791,7 +807,7 @@ int ff_mov_cenc_avc_parse_nal_units(MOVMuxCencContext* ctx, AVIOContext *pb,
     }
 
     ctx->filter_ps = filter_ps;
-    if (ctx->aes_cbc) {
+    if (ctx->spec_version >= MOV_ENC_CENC_VERSION_3) {
         size = mov_cenc_write_units(ctx, pb, avpkt);
         if (size < 0) {
             auxiliary_info_reset(ctx);
@@ -854,7 +870,7 @@ int ff_mov_cenc_write_units(MOVMuxCencContext* ctx,
     }
 
     ctx->filter_ps = 0;
-    if (ctx->aes_cbc || ctx->codec_id == AV_CODEC_ID_AV1 || ctx->codec_id == AV_CODEC_ID_VP9) {
+    if (ctx->spec_version >= MOV_ENC_CENC_VERSION_3) {
         size = mov_cenc_write_units(ctx, pb, avpkt);
         if (size <= 0) {
             auxiliary_info_reset(ctx);
@@ -866,7 +882,7 @@ int ff_mov_cenc_write_units(MOVMuxCencContext* ctx,
             if (size < nal_length_size + 1) {
                 av_log(ctx->log_ctx, AV_LOG_ERROR, "CENC-AVC: remaining size %d smaller than nal length+type %d\n",
                     size, nal_length_size + 1);
-                ret = -1;
+                ret = AVERROR_INVALIDDATA;
                 goto fail;
             }
 
@@ -883,7 +899,7 @@ int ff_mov_cenc_write_units(MOVMuxCencContext* ctx,
             /* encrypt the nal body */
             if (nalsize <= 0 || nalsize > size) {
                 av_log(ctx->log_ctx, AV_LOG_ERROR, "CENC-AVC: nal size %d remaining %d\n", nalsize, size);
-                ret = -1;
+                ret = AVERROR_INVALIDDATA;
                 goto fail;
             }
 
@@ -909,11 +925,7 @@ fail:
         return ret;
     }
 
-    if (ctx->codec_id == AV_CODEC_ID_AV1) {
-        return size;
-    }
-
-    return 0;
+    return size;
 }
 
 /* TODO: reuse this function from movenc.c */
@@ -1062,7 +1074,29 @@ int ff_mov_cenc_write_sinf_tag(MOVTrack* track, AVIOContext *pb, uint8_t* kid)
     return update_size(pb, pos);
 }
 
-static const CodedBitstreamUnitType decompose_unit_types[] = {
+static const CodedBitstreamUnitType hevc_decompose_unit_types[] = {
+    HEVC_NAL_PPS,
+    HEVC_NAL_VPS,
+    HEVC_NAL_SPS,
+    HEVC_NAL_TRAIL_N,
+    HEVC_NAL_TRAIL_R,
+    HEVC_NAL_TSA_N,
+    HEVC_NAL_TSA_R,
+    HEVC_NAL_STSA_N,
+    HEVC_NAL_STSA_R,
+    HEVC_NAL_RADL_N,
+    HEVC_NAL_RADL_R,
+    HEVC_NAL_RASL_N,
+    HEVC_NAL_RASL_R,
+    HEVC_NAL_BLA_W_LP,
+    HEVC_NAL_BLA_W_RADL,
+    HEVC_NAL_BLA_N_LP,
+    HEVC_NAL_IDR_W_RADL,
+    HEVC_NAL_IDR_N_LP,
+    HEVC_NAL_CRA_NUT,
+};
+
+static const CodedBitstreamUnitType av1_decompose_unit_types[] = {
     AV1_OBU_TEMPORAL_DELIMITER,
     AV1_OBU_SEQUENCE_HEADER,
     AV1_OBU_METADATA,
@@ -1130,14 +1164,16 @@ int ff_mov_cenc_init(MOVMuxCencContext* ctx, char* encryption_scheme,
 
     ctx->total_info_needed = total_info_needed;
     ctx->codec_id = codec_id;
-    if (codec_id == AV_CODEC_ID_AV1 || codec_id == AV_CODEC_ID_VP9 ||
-         (ctx->aes_cbc && (codec_id == AV_CODEC_ID_H264 || codec_id == AV_CODEC_ID_HEVC))) {
+    if (ctx->spec_version >= MOV_ENC_CENC_VERSION_3 && (codec_id == AV_CODEC_ID_H264 || codec_id == AV_CODEC_ID_HEVC || codec_id == AV_CODEC_ID_AV1 || codec_id == AV_CODEC_ID_VP9)) {
         ret = ff_lavf_cbs_init(&ctx->cbc, codec_id, log_ctx);
         if (ret < 0)
             return ret;
         if (codec_id == AV_CODEC_ID_AV1) {
-            ctx->cbc->decompose_unit_types    = decompose_unit_types;
-            ctx->cbc->nb_decompose_unit_types = FF_ARRAY_ELEMS(decompose_unit_types);
+            ctx->cbc->decompose_unit_types    = av1_decompose_unit_types;
+            ctx->cbc->nb_decompose_unit_types = FF_ARRAY_ELEMS(av1_decompose_unit_types);
+        }else if (codec_id == AV_CODEC_ID_HEVC) {
+            ctx->cbc->decompose_unit_types    = hevc_decompose_unit_types;
+            ctx->cbc->nb_decompose_unit_types = FF_ARRAY_ELEMS(hevc_decompose_unit_types);
         }
     }
 
