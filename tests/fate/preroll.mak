@@ -233,6 +233,208 @@ fate-preroll-vorbis-ogg-seek-reconstruct: CMD = run libavformat/tests/seek$(EXES
 FATE_PREROLL_SEEK-$(call DEMDEC, OGG, VORBIS) += fate-preroll-vorbis-ogg-seek-byte
 fate-preroll-vorbis-ogg-seek-byte: CMD = run libavformat/tests/seek$(EXESUF) $(TARGET_SAMPLES)/vorbis/6.ogg -seekframe 1 -seekbyte 1 -seekforw 16018 -frames 2 -duration 0
 
+# Seeks on a Matroska stream with a cue every 320 ms: the skip of the packet
+# they land on gives where its output starts.
+PREROLL_MKV_CUES = "-i $(TARGET_SAMPLES)/caf/opus.caf -c copy"
+PREROLL_MKV_CUES_DEPS = CAF_DEMUXER MATROSKA_MUXER MATROSKA_DEMUXER OPUS_DECODER FILE_PROTOCOL
+
+# The cue before the target is inside the bounds, without and with the
+# pre-roll.
+FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_MKV_CUES_DEPS)) += fate-preroll-opus-mkv-seek-before-noflag
+fate-preroll-opus-mkv-seek-before-noflag: CMD = seek_output matroska $(PREROLL_MKV_CUES) -seekforw 500000 -seekmin 0 -frames 1 -duration 0
+FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_MKV_CUES_DEPS)) += fate-preroll-opus-mkv-seek-before
+fate-preroll-opus-mkv-seek-before: CMD = seek_output matroska $(PREROLL_MKV_CUES) -seekforw 500000 -seekmin 0 -frames 1 -duration 0 $(PREROLL_OPT)
+
+# The cue before the target is inside the bounds and the next one is past
+# the target.
+FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_MKV_CUES_DEPS)) += fate-preroll-opus-mkv-seek-inside-noflag
+fate-preroll-opus-mkv-seek-inside-noflag: CMD = seek_output matroska $(PREROLL_MKV_CUES) -seekforw 1200000 -seekmin 900000 -seekmax 3000000 -frames 1 -duration 0
+
+# The output of the cue before the target starts within the bounds after
+# the pre-roll, and the next cue is past the upper bound.
+FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_MKV_CUES_DEPS)) += fate-preroll-opus-mkv-seek-bounded
+fate-preroll-opus-mkv-seek-bounded: CMD = seek_output matroska $(PREROLL_MKV_CUES) -seekforw 1450000 -seekmin 900000 -seekmax 1650000 -frames 1 -duration 0 $(PREROLL_OPT)
+
+# The cue before the target is before the lower bound, and the next one is
+# within the bounds.
+FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_MKV_CUES_DEPS)) += fate-preroll-opus-mkv-seek-after
+fate-preroll-opus-mkv-seek-after: CMD = seek_output matroska $(PREROLL_MKV_CUES) -seekforw 1500000 -seekmin 1300000 -seekmax 2000000 -frames 1 -duration 0 $(PREROLL_OPT)
+
+# The first cue is before the lower bound, and the next one is within the
+# bounds, then past them.
+FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_MKV_CUES_DEPS)) += fate-preroll-opus-mkv-seek-start-next
+fate-preroll-opus-mkv-seek-start-next: CMD = seek_output matroska $(PREROLL_MKV_CUES) -seekforw 50000 -seekmin 10000 -seekmax 2000000 -frames 1 -duration 0 $(PREROLL_OPT)
+FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_MKV_CUES_DEPS)) += fate-preroll-opus-mkv-seek-start-next-none
+fate-preroll-opus-mkv-seek-start-next-none: CMD = seek_output matroska $(PREROLL_MKV_CUES) -seekforw 50000 -seekmin 10000 -seekmax 300000 -frames 1 -duration 0 $(PREROLL_OPT)
+
+# No cue is within the bounds, without and with the pre-roll: blocks
+# between two cues are.
+FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_MKV_CUES_DEPS)) += fate-preroll-opus-mkv-seek-none-noflag
+fate-preroll-opus-mkv-seek-none-noflag: CMD = seek_output matroska $(PREROLL_MKV_CUES) -seekforw 1100000 -seekmin 1000000 -seekmax 1200000 -frames 1 -duration 0
+FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_MKV_CUES_DEPS)) += fate-preroll-opus-mkv-seek-none
+fate-preroll-opus-mkv-seek-none: CMD = seek_output matroska $(PREROLL_MKV_CUES) -seekforw 1200000 -seekmin 1000000 -seekmax 1200000 -frames 1 -duration 0 $(PREROLL_OPT)
+
+# The blocks read before the seek are landings as well as the cues.
+FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_MKV_CUES_DEPS)) += fate-preroll-opus-mkv-seek-read-index
+fate-preroll-opus-mkv-seek-read-index: CMD = seek_output matroska $(PREROLL_MKV_CUES) -readfirst 300 -seekforw 1050000 -seekmin 1020000 -seekmax 1100000 -frames 1 -duration 0 $(PREROLL_OPT)
+
+# A target past the end of the stream.
+FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_MKV_CUES_DEPS)) += fate-preroll-opus-mkv-seek-end-past
+fate-preroll-opus-mkv-seek-end-past: CMD = seek_output matroska $(PREROLL_MKV_CUES) -seekforw 7000000 -frames 1 -duration 0
+
+# A byte seek to an offset inside the cluster that starts at 2.88 s.
+FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_MKV_CUES_DEPS)) += fate-preroll-opus-mkv-seek-byte
+fate-preroll-opus-mkv-seek-byte: CMD = seek_output matroska $(PREROLL_MKV_CUES) -seekforw 30000 -seekbyte 1 -frames 1 -duration 0
+
+# A byte seek to an offset inside the last block before the cluster that
+# starts at 3.19 s.
+FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_MKV_CUES_DEPS)) += fate-preroll-opus-mkv-seek-byte-block
+fate-preroll-opus-mkv-seek-byte-block: CMD = seek_output matroska $(PREROLL_MKV_CUES) -seekforw 32905 -seekbyte 1 -frames 1 -duration 0
+
+# A forward av_seek_frame() with the pre-roll set in the seek flags of the
+# context.
+FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_MKV_CUES_DEPS)) += fate-preroll-opus-mkv-seek-frame
+fate-preroll-opus-mkv-seek-frame: CMD = seek_output matroska $(PREROLL_MKV_CUES) -seekforw 1050000 -seekframe 1 -frames 1 -duration 0 $(PREROLL_OPT)
+
+# The output of the first block starts at the target after the codec delay,
+# with open bounds and with a pre-roll that moves the target onto the start.
+FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_MKV_CUES_DEPS)) += fate-preroll-opus-mkv-seek-start
+fate-preroll-opus-mkv-seek-start: CMD = seek_output matroska $(PREROLL_MKV_CUES) -seekforw 0 -seekmin 0 -frames 2 -duration 0
+FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_MKV_CUES_DEPS)) += fate-preroll-opus-mkv-seek-start-bounded
+fate-preroll-opus-mkv-seek-start-bounded: CMD = seek_output matroska $(PREROLL_MKV_CUES) -seekforw 50000 -seekmin 0 -seekmax 55000 -frames 2 -duration 0 $(PREROLL_OPT)
+
+# A seek before avformat_find_stream_info() has the cues only.
+FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_MKV_CUES_DEPS)) += fate-preroll-opus-mkv-seek-unprobed
+fate-preroll-opus-mkv-seek-unprobed: CMD = seek_output matroska $(PREROLL_MKV_CUES) -find_stream_info 0 -seekforw 1450000 -seekmin 900000 -seekmax 1650000 -frames 1 -duration 0 $(PREROLL_OPT)
+
+# No block starts at the target, which is also the upper bound.
+FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_MKV_CUES_DEPS)) += fate-preroll-opus-mkv-seek-any
+fate-preroll-opus-mkv-seek-any: CMD = seek_output matroska $(PREROLL_MKV_CUES) -seekforw 500000 -seekmin 0 -seekmax 500000 -seek_flags any -frames 1 -duration 0
+
+# The first block is before the target and its output starts on it.
+FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_MKV_CUES_DEPS)) += fate-preroll-opus-mkv-seek-any-start
+fate-preroll-opus-mkv-seek-any-start: CMD = seek_output matroska $(PREROLL_MKV_CUES) -seekforw 0 -seekmin 0 -seekmax 0 -seek_flags any -frames 1 -duration 0
+
+PREROLL_MKV_DELAYED = "-stream_loop 2 -i $(TARGET_SAMPLES)/caf/opus.caf -itsoffset 1 -i $(TARGET_SAMPLES)/caf/opus.caf -map 0:a -map 1:a -c copy"
+
+# A seek on the second stream, which starts a second later and has its own
+# cues: one before the target is inside the bounds.
+FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_MKV_CUES_DEPS)) += fate-preroll-opus-mkv-seek-delayed
+fate-preroll-opus-mkv-seek-delayed: CMD = seek_output matroska $(PREROLL_MKV_DELAYED) -stream_id 1 -seekmin 250000 -seekforw 300000 -seekmax 400000 -frames 2 -duration 0 $(PREROLL_OPT)
+
+# The first block of a delayed stream carries its priming.
+FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_MKV_CUES_DEPS)) += fate-preroll-opus-mkv-seek-delayed-start
+fate-preroll-opus-mkv-seek-delayed-start: CMD = seek_output matroska $(PREROLL_MKV_DELAYED) -stream_id 1 -seekmin 100000 -seekforw 100000 -seekmax 100000 -frames 2 -duration 0
+
+# Before avformat_find_stream_info(), with a cue past that block inside
+# the bounds.
+FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_MKV_CUES_DEPS)) += fate-preroll-opus-mkv-seek-delayed-start-unprobed
+fate-preroll-opus-mkv-seek-delayed-start-unprobed: CMD = seek_output matroska $(PREROLL_MKV_DELAYED) -find_stream_info 0 -stream_id 1 -seekmin 100000 -seekforw 100000 -seekmax 150000 -frames 4 -duration 0
+
+PREROLL_MKV_LATE = "-stream_loop 2 -i $(TARGET_SAMPLES)/caf/opus.caf -itsoffset 8 -i $(TARGET_SAMPLES)/caf/opus.caf -map 0:a -map 1:a -c copy"
+
+# The second stream starts past the data avformat_find_stream_info() reads.
+FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_MKV_CUES_DEPS)) += fate-preroll-opus-mkv-seek-late-start
+fate-preroll-opus-mkv-seek-late-start: CMD = seek_output matroska $(PREROLL_MKV_LATE) -stream_id 1 -seekmin 800000 -seekforw 800000 -seekmax 850000 -frames 2 -duration 0
+
+PREROLL_MKV_SPARSE = "-stream_loop 4 -i $(TARGET_SAMPLES)/caf/opus.caf -itsoffset 2 -i $(TARGET_SAMPLES)/caf/opus.caf -map 0:a -map 1:a -c copy -bsf:a:1 setts=ts=TS+192000*floor((TS-STARTPTS)/24000) -live 1 -cluster_time_limit 100"
+
+# Without cues and before avformat_find_stream_info(), a target at the first
+# block of the second stream, which starts 20 clusters in and then has 500 ms
+# of blocks every 4.5 s.
+FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_MKV_CUES_DEPS) SETTS_BSF) += fate-preroll-opus-mkv-seek-sparse-start
+fate-preroll-opus-mkv-seek-sparse-start: CMD = seek_output matroska $(PREROLL_MKV_SPARSE) -find_stream_info 0 -stream_id 1 -seekmin 199000 -seekforw 199000 -seekmax 199500 -frames 4 -duration 0
+
+PREROLL_MKV_LARGE = "-i $(TARGET_SAMPLES)/caf/opus-large-priming.caf -c copy -cluster_time_limit 100"
+
+# A seek to the start of a stream with a cue every 100 ms inside a priming
+# of 70000 samples, after and before avformat_find_stream_info().
+FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_MKV_CUES_DEPS)) += fate-preroll-opus-mkv-seek-large-priming
+fate-preroll-opus-mkv-seek-large-priming: CMD = seek_output matroska $(PREROLL_MKV_LARGE) -seekmin 0 -seekforw 0 -seekmax 0 -frames 1 -duration 0
+FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_MKV_CUES_DEPS)) += fate-preroll-opus-mkv-seek-large-priming-unprobed
+fate-preroll-opus-mkv-seek-large-priming-unprobed: CMD = seek_output matroska $(PREROLL_MKV_LARGE) -find_stream_info 0 -seekmin 0 -seekforw 0 -seekmax 0 -frames 1 -duration 0
+
+PREROLL_MKV_LIVE = "-i $(TARGET_SAMPLES)/caf/opus.caf -c copy -live 1"
+
+# Without cues, the blocks read up to the target are the landings, after
+# and before avformat_find_stream_info().
+FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_MKV_CUES_DEPS)) += fate-preroll-opus-mkv-seek-live
+fate-preroll-opus-mkv-seek-live: CMD = seek_output matroska $(PREROLL_MKV_LIVE) -seekforw 1450000 -seekmin 900000 -seekmax 1650000 -frames 1 -duration 0 $(PREROLL_OPT)
+FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_MKV_CUES_DEPS)) += fate-preroll-opus-mkv-seek-live-unprobed
+fate-preroll-opus-mkv-seek-live-unprobed: CMD = seek_output matroska $(PREROLL_MKV_LIVE) -find_stream_info 0 -seekforw 1450000 -seekmin 900000 -seekmax 1650000 -frames 1 -duration 0 $(PREROLL_OPT)
+
+# Without cues, a target past the end of the stream.
+FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_MKV_CUES_DEPS)) += fate-preroll-opus-mkv-seek-live-end-past
+fate-preroll-opus-mkv-seek-live-end-past: CMD = seek_output matroska $(PREROLL_MKV_LIVE) -seekforw 7000000 -frames 1 -duration 0
+
+# The file ends inside the Timestamp of its last cluster.
+FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_MKV_CUES_DEPS)) += fate-preroll-opus-mkv-seek-live-truncated
+fate-preroll-opus-mkv-seek-live-truncated: CMD = seek_cut_output 49581 matroska $(PREROLL_MKV_LIVE) -seekforw 5000000 -frames 1 -duration 0
+
+# Without cues and before avformat_find_stream_info(), a seek to the start
+# of a stream with a priming of 70000 samples.
+FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_MKV_CUES_DEPS)) += fate-preroll-opus-mkv-seek-large-priming-live-unprobed
+fate-preroll-opus-mkv-seek-large-priming-live-unprobed: CMD = seek_output matroska "-i $(TARGET_SAMPLES)/caf/opus-large-priming.caf -c copy -live 1" -find_stream_info 0 -seekmin 0 -seekforw 0 -seekmax 0 -frames 1 -duration 0
+
+# On a sample with cues at 0, 0.48, 0.92 and 1.52 s, the cue before the
+# target starts its output within the bounds after the pre-roll.
+FATE_PREROLL_SEEK-$(call DEMDEC, MATROSKA, OPUS) += fate-preroll-opus-mkv-landing-bounded
+fate-preroll-opus-mkv-landing-bounded: CMD = run libavformat/tests/seek$(EXESUF) $(TARGET_SAMPLES)/audiomatch/tones_opus_48000_stereo.mka -seekforw 1450000 -seekmin 900000 -seekmax 1650000 -frames 1 -duration 0 $(PREROLL_OPT)
+
+# The cue before the target is before the lower bound and starts its output
+# within the bounds, and the next cue is past the upper bound.
+FATE_PREROLL_SEEK-$(call DEMDEC, MATROSKA, OPUS) += fate-preroll-opus-mkv-landing-bounded-short
+fate-preroll-opus-mkv-landing-bounded-short: CMD = run libavformat/tests/seek$(EXESUF) $(TARGET_SAMPLES)/audiomatch/tones_opus_48000_stereo.mka -seekforw 1030000 -seekmin 930000 -seekmax 1500000 -frames 1 -duration 0 $(PREROLL_OPT)
+
+# The first cue is before the lower bound, and the next one starts its output
+# within the bounds.
+FATE_PREROLL_SEEK-$(call DEMDEC, MATROSKA, OPUS) += fate-preroll-opus-mkv-landing-cue-bounded
+fate-preroll-opus-mkv-landing-cue-bounded: CMD = run libavformat/tests/seek$(EXESUF) $(TARGET_SAMPLES)/audiomatch/tones_opus_48000_stereo.mka -seekforw 550000 -seekmin 50000 -seekmax 600000 -frames 1 -duration 0 $(PREROLL_OPT)
+
+# Seeks on the default video stream of a sample with keyframes at 0, 2 and
+# 3 s, and a cue at 1 s that names a damaged cluster.
+FATE_PREROLL_SEEK-$(call DEMDEC, MATROSKA, AAC H264) += fate-preroll-aac-mkv-seek-video-bounded
+fate-preroll-aac-mkv-seek-video-bounded: CMD = run libavformat/tests/seek$(EXESUF) $(TARGET_SAMPLES)/mkv/test7_cut.mkv -seekforw 2100000 -seekmin 2010000 -seekmax 3010000 -frames 1 -duration 0 $(PREROLL_OPT)
+FATE_PREROLL_SEEK-$(call DEMDEC, MATROSKA, AAC H264) += fate-preroll-aac-mkv-seek-active-audio
+fate-preroll-aac-mkv-seek-active-audio: CMD = run libavformat/tests/seek$(EXESUF) $(TARGET_SAMPLES)/mkv/test7_cut.mkv -seekforw 1900000 -seekmin 1600000 -seekmax 2025000 -frames 3 -duration 0 $(PREROLL_OPT)
+
+# The audio block before the target is the first of the next cluster, timed
+# before its Timestamp.
+FATE_PREROLL_SEEK-$(call DEMDEC, MATROSKA, AAC H264) += fate-preroll-aac-mkv-seek-negative-offset
+fate-preroll-aac-mkv-seek-negative-offset: CMD = run libavformat/tests/seek$(EXESUF) $(TARGET_SAMPLES)/mkv/test7_cut.mkv -stream_id 1 -seekmin 1988 -seekforw 1996 -seekmax 1996 -frames 1 -duration 0
+
+PREROLL_MKV_VIDEO_DEPS = MATROSKA_DEMUXER MATROSKA_MUXER H264_PARSER H264_DECODER AAC_DECODER FILE_PROTOCOL
+
+# Without cues, the keyframe before the target is inside the bounds.
+FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_MKV_VIDEO_DEPS)) += fate-preroll-aac-mkv-seek-live
+fate-preroll-aac-mkv-seek-live: CMD = seek_output matroska "-i $(TARGET_SAMPLES)/mkv/test7_cut.mkv -c copy -live 1" -seekforw 600000 -seekmin 0 -seekmax 1300000 -frames 3 -duration 0
+
+PREROLL_MKV_AAC_DEPS = MOV_DEMUXER MATROSKA_MUXER MATROSKA_DEMUXER AAC_DECODER FILE_PROTOCOL
+
+# A seek to the start of an AAC stream whose output starts at its third
+# block, after a priming of two frames: with a cluster and a cue at each
+# block, and without cues.
+FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_MKV_AAC_DEPS)) += fate-preroll-aac-mkv-seek-start-cue
+fate-preroll-aac-mkv-seek-start-cue: CMD = seek_output matroska "-i $(TARGET_SAMPLES)/mov/aac-2048-priming.mov -c copy -cluster_time_limit 10" -seekmin 0 -seekforw 0 -seekmax 0 -frames 1 -duration 0
+FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_MKV_AAC_DEPS)) += fate-preroll-aac-mkv-seek-start-live
+fate-preroll-aac-mkv-seek-start-live: CMD = seek_output matroska "-i $(TARGET_SAMPLES)/mov/aac-2048-priming.mov -c copy -live 1" -seekmin 0 -seekforw 0 -seekmax 0 -frames 1 -duration 0
+
+# A seek to the start with the pre-roll before avformat_find_stream_info(),
+# with cues and without.
+FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_MKV_CUES_DEPS)) += fate-preroll-opus-mkv-seek-start-unprobed
+fate-preroll-opus-mkv-seek-start-unprobed: CMD = seek_output matroska $(PREROLL_MKV_CUES) -find_stream_info 0 -seekmin 0 -seekforw 0 -seekmax 0 -frames 1 -duration 0 $(PREROLL_OPT)
+FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_MKV_CUES_DEPS)) += fate-preroll-opus-mkv-seek-start-live-unprobed
+fate-preroll-opus-mkv-seek-start-live-unprobed: CMD = seek_output matroska $(PREROLL_MKV_LIVE) -find_stream_info 0 -seekmin 0 -seekforw 0 -seekmax 0 -frames 1 -duration 0 $(PREROLL_OPT)
+
+PREROLL_MKV_UNCUED_AUDIO = "-i $(TARGET_SAMPLES)/mkv/test7_cut.mkv -i $(TARGET_SAMPLES)/caf/opus-large-priming.caf -map 0:v -map 1:a -c copy"
+PREROLL_MKV_UNCUED_AUDIO_DEPS = MATROSKA_DEMUXER CAF_DEMUXER MATROSKA_MUXER H264_PARSER H264_DECODER OPUS_DECODER FILE_PROTOCOL
+
+# The cues name the video stream only. Before avformat_find_stream_info(),
+# a seek on the video stream, 20 packets, then a seek on the audio stream to
+# 3.1 s, past its priming of 70000 samples.
+FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_MKV_UNCUED_AUDIO_DEPS)) += fate-preroll-opus-mkv-seek-uncued-audio
+fate-preroll-opus-mkv-seek-uncued-audio: CMD = seek_output matroska $(PREROLL_MKV_UNCUED_AUDIO) -find_stream_info 0 -preseek 3000000 -readfirst 20 -stream_id 1 -seekmin 300000 -seekforw 310000 -seekmax 320000 -frames 4 -duration 0
+
 $(FATE_PREROLL_SEEK-yes): libavformat/tests/seek$(EXESUF)
 
 FATE_SAMPLES_FFPROBE += $(FATE_PREROLL_FFPROBE-yes)

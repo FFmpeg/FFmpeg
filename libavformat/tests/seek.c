@@ -41,6 +41,7 @@ static const char *ret_str(int v)
     case AVERROR(EIO):    return "-EIO";
     case AVERROR(ENOMEM): return "-ENOMEM";
     case AVERROR(EINVAL): return "-EINVAL";
+    case AVERROR(ERANGE): return "-ERANGE";
     default:
         snprintf(buffer, sizeof(buffer), "%2d", v);
         return buffer;
@@ -109,6 +110,8 @@ int main(int argc, char **argv)
     int read_first = 0;
     int seek_frame = 0, seek_byte = 0;
     int find_stream_info = 1;
+    int64_t preseek = 0;
+    int has_preseek = 0;
 
     if (argc == 4 && !strcmp(argv[1], "-check-index-allocation"))
         return check_index_allocation(argv[3], atoi(argv[2]));
@@ -136,6 +139,9 @@ int main(int argc, char **argv)
             seekfirst_stream = atoi(argv[i+1]);
         } else if(!strcmp(argv[i], "-find_stream_info")){
             find_stream_info = atoi(argv[i+1]);
+        } else if(!strcmp(argv[i], "-preseek")){
+            preseek = strtoll(argv[i+1], NULL, 10);
+            has_preseek = 1;
         } else if(!strcmp(argv[i], "-readfirst")){
             read_first = atoi(argv[i+1]);
         } else if(!strcmp(argv[i], "-seekframe")){
@@ -181,6 +187,16 @@ int main(int argc, char **argv)
             fprintf(stderr, "%s: could not find codec parameters\n", filename);
             avformat_close_input(&ic);
             return 1;
+        }
+    }
+
+    // A seek on the default stream before the packets of -readfirst.
+    if (has_preseek) {
+        ret = avformat_seek_file(ic, -1, INT64_MIN, preseek, INT64_MAX, 0);
+        if (ret < 0) {
+            printf("ret:%-10s preseek\n", ret_str(ret));
+            avformat_close_input(&ic);
+            return 0;
         }
     }
 

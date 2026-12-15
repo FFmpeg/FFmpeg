@@ -855,6 +855,21 @@ seek_output(){
     run libavformat/tests/seek${EXECSUF} $(target_path $file) "$@"
 }
 
+# Seek in the first $1 bytes of the output.
+seek_cut_output(){
+    size=$1
+    format=$2
+    output_args=$3
+    shift 3
+
+    file="${outdir}/${test}.${format}"
+    cleanfiles="$cleanfiles $file ${file}.cut"
+
+    ffmpeg $output_args -fflags +bitexact -f $format -y $(target_path $file) || return
+    dd if=$file of=${file}.cut bs=$size count=1 2>/dev/null
+    run libavformat/tests/seek${EXECSUF} $(target_path ${file}.cut) "$@"
+}
+
 seek_chained_output(){
     output_args=$1
     shift
