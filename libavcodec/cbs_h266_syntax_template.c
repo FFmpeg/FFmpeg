@@ -404,6 +404,14 @@ static int FUNC(dpb_parameters) (CodedBitstreamContext *ctx, RWContext *rw,
             0, current->dpb_max_dec_pic_buffering_minus1[i], 1, i);
         ues(dpb_max_latency_increase_plus1[i], 0, UINT32_MAX - 1, 1, i);
     }
+
+    if (!sublayer_info_flag)
+        for (i = 0; i < max_sublayers_minus1; i++) {
+            infer(dpb_max_dec_pic_buffering_minus1[i], current->dpb_max_dec_pic_buffering_minus1[max_sublayers_minus1]);
+            infer(dpb_max_num_reorder_pics[i], current->dpb_max_num_reorder_pics[max_sublayers_minus1]);
+            infer(dpb_max_latency_increase_plus1[i], current->dpb_max_latency_increase_plus1[max_sublayers_minus1]);
+        }
+
     return 0;
 }
 
