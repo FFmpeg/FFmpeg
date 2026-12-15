@@ -851,6 +851,10 @@ fate-filter-fftdnoiz-temporal: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p,
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT FFTDNOIZ) += fate-filter-fftdnoiz-prev
 fate-filter-fftdnoiz-prev: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p,,0.6),fftdnoiz=sigma=20:prev=1"
 
+# EOF before any frame, no output expected
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT SELECT FFTDNOIZ) += fate-filter-fftdnoiz-empty
+fate-filter-fftdnoiz-empty: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p),select=0,fftdnoiz=next=1"
+
 # ramps padded to [a,b,c,b] have no Nyquist term, so the output is
 # gray10 120+144*X+48*Y+16*N, Y 26+4*N, U 36+4*X, V 94+12*X+4*Y
 FFTFILT_WEIGHT = if(eq(X+Y\,0)\,0.5\,if(eq(Y\,0)\,0.75\,0.25))

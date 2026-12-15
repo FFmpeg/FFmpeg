@@ -690,15 +690,10 @@ static int request_frame(AVFilterLink *outlink)
 
     ret = ff_request_frame(ctx->inputs[0]);
 
-    if (ret == AVERROR_EOF && (s->nb_next > 0)) {
-        AVFrame *buf;
+    /* no next frame means no input frame arrived */
+    if (ret == AVERROR_EOF && s->next) {
+        AVFrame *buf = av_frame_clone(s->next);
 
-        if (s->next && s->nb_next > 0)
-            buf = av_frame_clone(s->next);
-        else if (s->cur)
-            buf = av_frame_clone(s->cur);
-        else
-            buf = av_frame_clone(s->prev);
         if (!buf)
             return AVERROR(ENOMEM);
 
