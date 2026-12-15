@@ -88,6 +88,9 @@ static int nsp_read_header(AVFormatContext *s)
             break;
     }
 
+    if (!channels || rate <= 0)
+        return AVERROR_INVALIDDATA;
+
     st->codecpar->codec_type  = AVMEDIA_TYPE_AUDIO;
     st->codecpar->ch_layout.nb_channels = channels;
     st->codecpar->sample_rate = rate;
