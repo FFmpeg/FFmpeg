@@ -1019,12 +1019,15 @@ Don't parse chapters. This includes GoPro 'HiLight' tags/moments. Note that chap
 only parsed when input is seekable. Default is false.
 
 @item use_mfra_for
-For seekable fragmented input, set fragment's starting timestamp from media fragment random access box, if present.
+For seekable fragmented input, in the @code{pts} and @code{dts} modes, read the media fragment random access box,
+if present and consistent with the fragments, and use it as the index of the fragments, so that they do not all have
+to be read when the file is opened. Its timestamps set the starting timestamp of the listed fragments that have no
+@code{tfdt} box, and of all the listed fragments if @code{use_tfdt} is disabled.
 
 Following options are available:
 @table @samp
 @item auto
-Auto-detect whether to set mfra timestamps as PTS or DTS @emph{(default)}
+Use the @code{pts} mode for files written by Anevia muxers, and do not use the mfra box otherwise @emph{(default)}
 
 @item dts
 Set mfra timestamps as DTS
@@ -1033,14 +1036,14 @@ Set mfra timestamps as DTS
 Set mfra timestamps as PTS
 
 @item 0
-Don't use mfra box to set timestamps
+Don't use the mfra box
 @end table
 
 @item use_tfdt
 For fragmented input, set fragment's starting timestamp to @code{baseMediaDecodeTime} from the @code{tfdt} box.
 Default is enabled, which will prefer to use the @code{tfdt} box to set DTS. Disable to use the @code{earliest_presentation_time} from the @code{sidx} box.
-In either case, the timestamp from the @code{mfra} box will be used if it's available and @code{use_mfra_for} is
-set to pts or dts.
+If it is disabled, or for the fragments that have no @code{tfdt} box, the timestamp from the @code{mfra} box will
+be used if it's available and @code{use_mfra_for} is set to pts or dts.
 
 @item export_all
 Export unrecognized boxes within the @var{udta} box as metadata entries. The first four

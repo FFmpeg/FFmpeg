@@ -7071,20 +7071,24 @@ static int mov_read_trun(MOVContext *c, AVIOContext *pb, MOVAtom atom)
 
     frag_stream_info = get_current_frag_stream_info(&c->frag_index);
     if (frag_stream_info) {
+        int has_tfdt = frag_stream_info->tfdt_dts != AV_NOPTS_VALUE;
+        // The tfdt is the decode time of the fragment. The time of a tfra
+        // entry is a presentation time, which is only needed to place the
+        // fragments that have no tfdt.
+        int use_tfra = frag_stream_info->first_tfra_pts != AV_NOPTS_VALUE &&
+                       !(has_tfdt && c->use_tfdt);
+
         if (frag_stream_info->next_trun_dts != AV_NOPTS_VALUE) {
             dts = av_sat_sub64(frag_stream_info->next_trun_dts, sc->time_offset);
-        } else if (frag_stream_info->first_tfra_pts != AV_NOPTS_VALUE &&
-            c->use_mfra_for == FF_MOV_FLAG_MFRA_PTS) {
+        } else if (use_tfra && c->use_mfra_for == FF_MOV_FLAG_MFRA_PTS) {
             pts = frag_stream_info->first_tfra_pts;
             av_log(c->fc, AV_LOG_DEBUG, "found mfra time %"PRId64
                     ", using it for pts\n", pts);
-        } else if (frag_stream_info->first_tfra_pts != AV_NOPTS_VALUE &&
-            c->use_mfra_for == FF_MOV_FLAG_MFRA_DTS) {
+        } else if (use_tfra && c->use_mfra_for == FF_MOV_FLAG_MFRA_DTS) {
             dts = frag_stream_info->first_tfra_pts;
             av_log(c->fc, AV_LOG_DEBUG, "found mfra time %"PRId64
-                    ", using it for dts\n", pts);
+                    ", using it for dts\n", dts);
         } else {
-            int has_tfdt = frag_stream_info->tfdt_dts != AV_NOPTS_VALUE;
             int has_sidx = frag_stream_info->sidx_pts != AV_NOPTS_VALUE;
             int fallback_tfdt = !c->use_tfdt && !has_sidx && has_tfdt;
             int fallback_sidx =  c->use_tfdt && !has_tfdt && has_sidx;
@@ -14807,7 +14811,7 @@ static const AVOption mov_options[] = {
     {"ignore_chapters", "", OFFSET(ignore_chapters), AV_OPT_TYPE_BOOL, {.i64 = 0},
         0, 1, FLAGS},
     {"use_mfra_for",
-        "use mfra for fragment timestamps",
+        "use mfra as the fragment index and for fragment timestamps",
         OFFSET(use_mfra_for), AV_OPT_TYPE_INT, {.i64 = FF_MOV_FLAG_MFRA_AUTO},
         -1, FF_MOV_FLAG_MFRA_PTS, FLAGS,
         .unit = "use_mfra_for"},
