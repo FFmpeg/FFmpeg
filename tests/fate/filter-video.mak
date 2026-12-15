@@ -780,6 +780,17 @@ fate-filter-deflicker-short-median: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT NEGATE DEFLICKER) += fate-filter-deflicker-median
 fate-filter-deflicker-median: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p,,2),negate=components=y:enable=not(mod(n\,3)),deflicker=s=5:m=median" -frames:v 5
 
+# a full window of luma 16, where 16^32 overflows a float
+FATE_DEFLICKER_OVERFLOW = $(addprefix fate-filter-deflicker-overflow-, gm pm)
+FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC FORMAT GEQ DEFLICKER) += $(FATE_DEFLICKER_OVERFLOW)
+$(FATE_DEFLICKER_OVERFLOW): CMD = framecrc -lavfi "nullsrc=s=16x16:r=5:d=6.6,format=yuv420p,geq=lum=16:cb=128:cr=128,deflicker=s=32:m=$(call FATE_TARGET_WORD,5)" -frames:v 1
+$(FATE_DEFLICKER_OVERFLOW): REF = $(SRC_PATH)/tests/ref/fate/filter-deflicker-overflow
+
+# a black frame in the window, and powers of 1/255 that underflow a double
+FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC FORMAT GEQ DEFLICKER) += fate-filter-deflicker-zero-gm fate-filter-deflicker-underflow-pm
+fate-filter-deflicker-zero-gm: CMD = framecrc -lavfi "nullsrc=s=16x16:r=5:d=1,format=yuv420p,geq=lum=if(eq(N\,1)\,0\,16):cb=128:cr=128,deflicker=s=4:m=gm" -frames:v 1
+fate-filter-deflicker-underflow-pm: CMD = framecrc -lavfi "nullsrc=s=16x16:r=25:d=6,format=yuv420p,geq=lum=if(eq(N\,0)\,255\,1):cb=128:cr=128,deflicker=s=129:m=pm" -frames:v 1
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT SETPTS DEJUDDER) += fate-filter-dejudder
 fate-filter-dejudder: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p,,1,12),setpts=N+floor(N/4),dejudder"
 
