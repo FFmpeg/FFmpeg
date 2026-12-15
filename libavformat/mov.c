@@ -7237,12 +7237,7 @@ static int mov_read_trun(MOVContext *c, AVIOContext *pb, MOVAtom atom)
 
         mov_update_dts_shift(sc, ctts_duration, c->fc);
         if (pts != AV_NOPTS_VALUE) {
-            dts = av_sat_sub64(pts, sc->dts_shift);
-            if (flags & MOV_TRUN_SAMPLE_CTS) {
-                dts = av_sat_sub64(dts, ctts_duration);
-            } else {
-                dts = av_sat_sub64(dts, sc->time_offset);
-            }
+            dts = av_sat_sub64(pts, (int)ctts_duration);
             av_log(c->fc, AV_LOG_DEBUG,
                    "pts %"PRId64" calculated dts %"PRId64
                    " sc->dts_shift %d ctts.duration %d"
