@@ -50,6 +50,11 @@ typedef struct Test {
 #define LD_SINE BYTES(0x0a, 0xa0, 0x04, 0x21, 0x0f, 0xe8)
 #define LD_LOW  BYTES(0x0a, 0xa1, 0x04, 0x21, 0x0f, 0xe8)
 
+#define LC      BYTES(0x11, 0x88)
+#define COUPLED BYTES(0x01, 0x4c, 0x00, 0x84, 0x21, 0xfd, 0x00, 0x80, 0x00, 0x00, \
+                      0x82, 0x42, 0x0b, 0xaa, 0x00, 0x42, 0x10, 0xfe, 0x9f, 0xca, \
+                      0x19, 0x08, 0x2e, 0xa8, 0x01, 0x08, 0x43, 0xfc, 0x7f, 0x3c)
+
 static const Test tests[] = {
     { "LD 480 windows", 1920,
       UNITS({ LD_SINE, LD480 }, { LD_LOW }, { LD_SINE }, { LD_LOW }),
@@ -57,6 +62,14 @@ static const Test tests[] = {
     { "LD frame length change", 1504,
       UNITS({ LD_SINE, LD512 }, { BYTES(0, 1, 0, 0), LD480 }, { LD_SINE, LD512 }),
       SAMPLES({ 512 + 191, 0 }, { 512 + 480 + 200, -104 }) },
+    { "opposite independent coupling with a gain of 2^14", 3072,
+      UNITS({ COUPLED, BYTES(0x09, 0x80, 0x00, 0xc8, 0x00, 0x04, 0x00, 0x18, 0x44, 0x00) },
+            { COUPLED }, { COUPLED }),
+      SAMPLES({ 501, -4 }, { 1466, -271 }, { 2212, 90 }) },
+    { "TNS LPC coefficient above 32", 1024,
+      UNITS({ BYTES(0x01, 0x1e, 0x04, 0x04, 0x20, 0x72, 0xf1, 0x50,
+                    0x88, 0x88, 0x88, 0x88, 0x88, 0xfe, 0x9c), LC }),
+      SAMPLES({ 256, 33 }, { 820, 96 }) },
 };
 
 static int run_test(const AVCodec *codec, const Test *t)
@@ -91,7 +104,8 @@ static int run_test(const AVCodec *codec, const Test *t)
                 const uint8_t *data = frame->extended_data[t->samples[checked][2]];
                 double value = frame->format == AV_SAMPLE_FMT_S32P ? ((const int32_t *)data)[i] / 65536.0
                                                                    : ((const float *)data)[i] * 32768.0;
-                if (!(fabs(value - t->samples[checked][1]) <= 2))
+                /* Silence must be exact. */
+                if (!(fabs(value - t->samples[checked][1]) <= (t->samples[checked][1] ? 2 : 0)))
                     goto end;
             }
             pos += frame->nb_samples;

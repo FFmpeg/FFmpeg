@@ -184,9 +184,6 @@ static void AAC_RENAME(apply_tns)(void *_coef_param, TemporalNoiseShaping *tns,
             if (order == 0)
                 continue;
 
-            // tns_decode_coef
-            compute_lpc_coefs(tns->AAC_RENAME(coef)[w][filt], 0, order, lpc, 0, 0, 0, NULL);
-
             start = ics->swb_offset[FFMIN(bottom, mmm)];
             end   = ics->swb_offset[FFMIN(   top, mmm)];
             if ((size = end - start) <= 0)
@@ -199,6 +196,30 @@ static void AAC_RENAME(apply_tns)(void *_coef_param, TemporalNoiseShaping *tns,
             }
             start += w * 128;
 
+#if USE_FIXED
+            if (decode) {
+                /* The expanded LPC coefficients can exceed the Q26 range
+                 * (am05_16). Use Q24 reflection coefficients directly and
+                 * keep six extra fractional bits in the lattice state. */
+                int64_t state[TNS_MAX_ORDER + 1] = { 0 };
+
+                for (i = 0; i < order; i++)
+                    lpc[i] = (tns->coef_fixed[w][filt][i] + 64) >> 7;
+                for (m = 0; m < size; m++, start += inc) {
+                    int64_t x = (int64_t)coef_param[start] * 64;
+                    for (i = order - 1; i >= 0; i--) {
+                        const uint64_t k = lpc[i];
+                        x += (int64_t)(state[i] * k + (1 << 23)) >> 24;
+                        state[i + 1] = state[i] - ((int64_t)(x * k + (1 << 23)) >> 24);
+                    }
+                    state[0] = x;
+                    coef[start] = (x + 32) >> 6;
+                }
+                continue;
+            }
+#endif
+            // tns_decode_coef
+            compute_lpc_coefs(tns->AAC_RENAME(coef)[w][filt], 0, order, lpc, 0, 0, 0, NULL);
             if (decode) {
                 // ar filter
                 for (m = 0; m < size; m++, start += inc)
@@ -499,6 +520,11 @@ static void AAC_RENAME(imdct_and_windowing_960)(AACDecContext *ac, SingleChannel
     if (ics->window_sequence[0] == EIGHT_SHORT_SEQUENCE) {
         for (i = 0; i < 8; i++)
             ac->mdct120_fn(ac->mdct120, buf + i * 120, in + i * 128, sizeof(INTFLOAT));
+#if USE_FIXED
+        /* Restore the factor of two reserved in init_dsp(). */
+        for (i = 0; i < 960; i++)
+            buf[i] = av_sat_add32(buf[i], buf[i]);
+#endif
     } else {
         ac->mdct960_fn(ac->mdct960, buf, in, sizeof(INTFLOAT));
     }
@@ -648,13 +674,14 @@ static void AAC_RENAME(clip_output)(AACDecContext *ac, ChannelElement *che,
                                     int type, int samples)
 {
 #if USE_FIXED
-    /* preparation for resampler */
-    for (int j = 0; j < samples; j++){
-        che->ch[0].output_fixed[j] = (int32_t)av_clip64((int64_t)che->ch[0].output_fixed[j]*128,
-                                                    INT32_MIN, INT32_MAX-0x8000)+0x8000;
-        if (type == TYPE_CPE || (type == TYPE_SCE && ac->oc[1].m4ac.ps == 1))
-            che->ch[1].output_fixed[j] = (int32_t)av_clip64((int64_t)che->ch[1].output_fixed[j]*128,
-                                                        INT32_MIN, INT32_MAX-0x8000)+0x8000;
+    for (int ch = 0; ch <= (type == TYPE_CPE || (type == TYPE_SCE && ac->oc[1].m4ac.ps == 1)); ch++) {
+        int32_t *out = che->ch[ch].output_fixed;
+        for (int j = 0; j < samples; j++){
+            int64_t sample = out[j] * INT64_C(128);
+            /* Keep S16 rounding and map its negative half-LSB to digital silence. */
+            int32_t rounded = av_clip64(sample, INT32_MIN, INT32_MAX - 0x8000) + 0x8000;
+            out[j] = sample <= 0 ? FFMIN(rounded, 0) : rounded;
+        }
     }
 #endif
 }

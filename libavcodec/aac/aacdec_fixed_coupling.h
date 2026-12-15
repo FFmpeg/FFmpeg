@@ -34,6 +34,20 @@
 
 #include "aacdec.h"
 
+static void add_coupling(int32_t *dst, const int32_t *src, int gain, int len)
+{
+    const int shift = 30 - ((FFABS(gain) - 1024) >> 3);
+    const int scale = FFSIGN(gain) * cce_scale_fixed[FFABS(gain) & 7];
+    int64_t round;
+
+    if (shift > 62)
+        return;
+    round = (INT64_C(1) << shift) >> 1;
+    /* Large opposite contributions cancel in modular arithmetic. */
+    for (int i = 0; i < len; i++)
+        dst[i] += (unsigned)(((int64_t)src[i] * scale + round) >> shift);
+}
+
 /**
  * Apply dependent channel coupling (applied before IMDCT).
  *
@@ -47,7 +61,7 @@ static void AAC_RENAME(apply_dependent_coupling)(AACDecContext *ac,
     const uint16_t *offsets = ics->swb_offset;
     int *dest = target->coeffs_fixed;
     const int *src = cce->ch[0].coeffs_fixed;
-    int g, i, group, k, idx = 0;
+    int g, i, group, idx = 0;
     if (ac->oc[1].m4ac.object_type == AOT_AAC_LTP) {
         av_log(ac->avctx, AV_LOG_ERROR,
                "Dependent coupling is not supported together with LTP\n");
@@ -56,41 +70,9 @@ static void AAC_RENAME(apply_dependent_coupling)(AACDecContext *ac,
     for (g = 0; g < ics->num_window_groups; g++) {
         for (i = 0; i < ics->max_sfb; i++, idx++) {
             if (cce->ch[0].band_type[idx] != ZERO_BT) {
-                const int gain = cce->coup.gain[index][idx];
-                int shift, round, c, tmp;
-
-                if (gain < 0) {
-                    c = -cce_scale_fixed[-gain & 7];
-                    shift = (-gain-1024) >> 3;
-                }
-                else {
-                    c = cce_scale_fixed[gain & 7];
-                    shift = (gain-1024) >> 3;
-                }
-
-                if (shift < -31) {
-                    // Nothing to do
-                } else if (shift < 0) {
-                    shift = -shift;
-                    round = 1 << (shift - 1);
-
-                    for (group = 0; group < ics->group_len[g]; group++) {
-                        for (k = offsets[i]; k < offsets[i + 1]; k++) {
-                            tmp = (int)(((int64_t)src[group * 128 + k] * c + \
-                                       (int64_t)0x1000000000) >> 37);
-                            dest[group * 128 + k] += (tmp + (int64_t)round) >> shift;
-                        }
-                    }
-                }
-                else {
-                    for (group = 0; group < ics->group_len[g]; group++) {
-                        for (k = offsets[i]; k < offsets[i + 1]; k++) {
-                            tmp = (int)(((int64_t)src[group * 128 + k] * c + \
-                                        (int64_t)0x1000000000) >> 37);
-                            dest[group * 128 + k] += tmp * (1U << shift);
-                        }
-                    }
-                }
+                for (group = 0; group < ics->group_len[g]; group++)
+                    add_coupling(dest + group * 128 + offsets[i], src + group * 128 + offsets[i],
+                                 cce->coup.gain[index][idx], offsets[i + 1] - offsets[i]);
             }
         }
         dest += ics->group_len[g] * 128;
@@ -107,31 +89,8 @@ static void AAC_RENAME(apply_independent_coupling)(AACDecContext *ac,
                                                    SingleChannelElement *target,
                                                    ChannelElement *cce, int index)
 {
-    int i, c, shift, round, tmp;
-    const int gain = cce->coup.gain[index][0];
-    const int *src = cce->ch[0].output_fixed;
-    unsigned int *dest = target->output_fixed;
-    const int len = 1024 << (ac->oc[1].m4ac.sbr == 1);
-
-    c = cce_scale_fixed[gain & 7];
-    shift = (gain-1024) >> 3;
-    if (shift < -31) {
-        return;
-    } else if (shift < 0) {
-        shift = -shift;
-        round = 1 << (shift - 1);
-
-        for (i = 0; i < len; i++) {
-            tmp = (int)(((int64_t)src[i] * c + (int64_t)0x1000000000) >> 37);
-            dest[i] += (tmp + round) >> shift;
-        }
-    }
-    else {
-      for (i = 0; i < len; i++) {
-          tmp = (int)(((int64_t)src[i] * c + (int64_t)0x1000000000) >> 37);
-          dest[i] += tmp * (1U << shift);
-      }
-    }
+    add_coupling(target->output_fixed, cce->ch[0].output_fixed, cce->coup.gain[index][0],
+                 1024 << (ac->oc[1].m4ac.sbr == 1));
 }
 
 #endif /* AVCODEC_AAC_AACDEC_FIXED_COUPLING_H */

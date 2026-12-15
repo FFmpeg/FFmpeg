@@ -1316,7 +1316,8 @@ static av_cold int init_dsp(AVCodecContext *avctx)
         return ret
 
     MDCT_INIT(ac->mdct96,   ac->mdct96_fn,     96, 1.0/96);
-    MDCT_INIT(ac->mdct120,  ac->mdct120_fn,   120, 1.0/120);
+    /* 128/120 would clip the fixed-point rotation coefficients. */
+    MDCT_INIT(ac->mdct120,  ac->mdct120_fn,   120, (is_fixed ? 0.5 : 1.0)/120);
     MDCT_INIT(ac->mdct128,  ac->mdct128_fn,   128, 1.0/128);
     MDCT_INIT(ac->mdct480,  ac->mdct480_fn,   480, 1.0/480);
     MDCT_INIT(ac->mdct512,  ac->mdct512_fn,   512, 1.0/512);
@@ -2196,7 +2197,8 @@ static inline void finish_element(AACDecContext *ac, ChannelElement *che,
 {
     if (type <= TYPE_CCE)
         apply_channel_coupling(ac, che, type, id, AFTER_IMDCT, ac->dsp.apply_independent_coupling);
-    ac->dsp.clip_output(ac, che, type, samples);
+    if (type != TYPE_CCE)
+        ac->dsp.clip_output(ac, che, type, samples);
 }
 
 /**
