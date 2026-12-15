@@ -217,6 +217,7 @@ typedef struct MOVFragmentStreamInfo {
 
 typedef struct MOVFragmentIndexItem {
     int64_t moof_offset;
+    int64_t moof_end;
     int headers_read;
     int current;
     int nb_stream_info;
