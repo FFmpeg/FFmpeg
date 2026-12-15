@@ -1010,6 +1010,47 @@ verbose level.
 Default is disabled.
 @end table
 
+@subsection Seeking
+
+A timestamp seek lands the selected stream, or the default one, on its last
+keyframe block at or before the target; every block of an audio track is
+one. A search over the clusters finds it, narrowed by the cues and by the
+blocks already read, and reads at most 64 MiB on each side of the target.
+An index entry that meets the bounds may be used without a search.
+
+The search is best effort: it finds clusters by their ID and the elements
+around it. Data that looks like a cluster can be taken for one, and a
+cluster of an unusual layout can be passed over.
+
+The output of a landing starts at its block, after the pre-roll with
+@code{AVSEEK_FLAG_PREROLL}, and at the end of the priming for the first
+block of a track. If it starts before the minimum, the next landing is used.
+If that one starts after the maximum, the seek fails and reading goes on
+from where the demuxer was, without the packets buffered before the call.
+
+A target up to the end of the priming, or before the first block, lands on
+that block whatever the bounds. The first block is looked for in the first
+4 MiB of clusters. A track that starts later has no priming for a seek, and
+does not take part in a seek of another stream until one of its blocks has
+been read.
+
+The other audio and video tracks land in the same way, without bounds, on
+the earlier of the target and of the start of the output of the selected
+stream. Reading resumes at the earliest cluster a track lands in, and
+subtitle blocks are returned from there on. With @option{best_fit_ts}, an
+audio block up to one tick of the file before the landing counts as at it.
+
+With @code{AVSEEK_FLAG_ANY}, any block is a landing and the bounds are not
+used. Later blocks can have earlier presentation timestamps.
+
+An input that cannot be repositioned is read on until its keyframe blocks
+pass the target, for at most 64 MiB past it. Reading continues from there,
+with the block last read, when the input cannot go back to the landing or
+when the seek fails.
+
+A byte seek is best effort: reading resumes at the first top-level element
+ID found at or after the offset, even inside the data of another element.
+
 @section mov/mp4/3gp
 
 Demuxer for Quicktime File Format & ISO/IEC Base Media File Format (ISO/IEC 14496-12 or MPEG-4 Part 12, ISO/IEC 15444-12 or JPEG 2000 Part 12).
