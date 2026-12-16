@@ -23,127 +23,19 @@
 #include "libavutil/loongarch/loongson_intrinsics.h"
 
 
-/*Copy from libswscale/output.c*/
-static av_always_inline void
-yuv2rgb_write(uint8_t *_dest, int i, int Y1, int Y2,
-              unsigned A1, unsigned A2,
-              const void *_r, const void *_g, const void *_b, int y,
-              enum AVPixelFormat target, int hasAlpha)
-{
-    if (target == AV_PIX_FMT_ARGB || target == AV_PIX_FMT_RGBA ||
-        target == AV_PIX_FMT_ABGR || target == AV_PIX_FMT_BGRA) {
-        uint32_t *dest = (uint32_t *) _dest;
-        const uint32_t *r = (const uint32_t *) _r;
-        const uint32_t *g = (const uint32_t *) _g;
-        const uint32_t *b = (const uint32_t *) _b;
-
-#if CONFIG_SMALL
-        dest[i * 2 + 0] = r[Y1] + g[Y1] + b[Y1];
-        dest[i * 2 + 1] = r[Y2] + g[Y2] + b[Y2];
-#else
-#if defined(ASSERT_LEVEL) && ASSERT_LEVEL > 1
-        int sh = (target == AV_PIX_FMT_RGB32_1 ||
-                  target == AV_PIX_FMT_BGR32_1) ? 0 : 24;
-        av_assert2((((r[Y1] + g[Y1] + b[Y1]) >> sh) & 0xFF) == 0xFF);
-#endif
-        dest[i * 2 + 0] = r[Y1] + g[Y1] + b[Y1];
-        dest[i * 2 + 1] = r[Y2] + g[Y2] + b[Y2];
-#endif
-    } else if (target == AV_PIX_FMT_RGB24 || target == AV_PIX_FMT_BGR24) {
-        uint8_t *dest = (uint8_t *) _dest;
-        const uint8_t *r = (const uint8_t *) _r;
-        const uint8_t *g = (const uint8_t *) _g;
-        const uint8_t *b = (const uint8_t *) _b;
-
-#define r_b ((target == AV_PIX_FMT_RGB24) ? r : b)
-#define b_r ((target == AV_PIX_FMT_RGB24) ? b : r)
-
-        dest[i * 6 + 0] = r_b[Y1];
-        dest[i * 6 + 1] =   g[Y1];
-        dest[i * 6 + 2] = b_r[Y1];
-        dest[i * 6 + 3] = r_b[Y2];
-        dest[i * 6 + 4] =   g[Y2];
-        dest[i * 6 + 5] = b_r[Y2];
-#undef r_b
-#undef b_r
-    } else if (target == AV_PIX_FMT_RGB565 || target == AV_PIX_FMT_BGR565 ||
-               target == AV_PIX_FMT_RGB555 || target == AV_PIX_FMT_BGR555 ||
-               target == AV_PIX_FMT_RGB444 || target == AV_PIX_FMT_BGR444) {
-        uint16_t *dest = (uint16_t *) _dest;
-        const uint16_t *r = (const uint16_t *) _r;
-        const uint16_t *g = (const uint16_t *) _g;
-        const uint16_t *b = (const uint16_t *) _b;
-        int dr1, dg1, db1, dr2, dg2, db2;
-
-        if (target == AV_PIX_FMT_RGB565 || target == AV_PIX_FMT_BGR565) {
-            dr1 = ff_dither_2x2_8[ y & 1     ][0];
-            dg1 = ff_dither_2x2_4[ y & 1     ][0];
-            db1 = ff_dither_2x2_8[(y & 1) ^ 1][0];
-            dr2 = ff_dither_2x2_8[ y & 1     ][1];
-            dg2 = ff_dither_2x2_4[ y & 1     ][1];
-            db2 = ff_dither_2x2_8[(y & 1) ^ 1][1];
-        } else if (target == AV_PIX_FMT_RGB555 || target == AV_PIX_FMT_BGR555) {
-            dr1 = ff_dither_2x2_8[ y & 1     ][0];
-            dg1 = ff_dither_2x2_8[ y & 1     ][1];
-            db1 = ff_dither_2x2_8[(y & 1) ^ 1][0];
-            dr2 = ff_dither_2x2_8[ y & 1     ][1];
-            dg2 = ff_dither_2x2_8[ y & 1     ][0];
-            db2 = ff_dither_2x2_8[(y & 1) ^ 1][1];
-        } else {
-            dr1 = ff_dither_4x4_16[ y & 3     ][0];
-            dg1 = ff_dither_4x4_16[ y & 3     ][1];
-            db1 = ff_dither_4x4_16[(y & 3) ^ 3][0];
-            dr2 = ff_dither_4x4_16[ y & 3     ][1];
-            dg2 = ff_dither_4x4_16[ y & 3     ][0];
-            db2 = ff_dither_4x4_16[(y & 3) ^ 3][1];
-        }
-
-        dest[i * 2 + 0] = r[Y1 + dr1] + g[Y1 + dg1] + b[Y1 + db1];
-        dest[i * 2 + 1] = r[Y2 + dr2] + g[Y2 + dg2] + b[Y2 + db2];
-    } else { /* 8/4 bits */
-        uint8_t *dest = (uint8_t *) _dest;
-        const uint8_t *r = (const uint8_t *) _r;
-        const uint8_t *g = (const uint8_t *) _g;
-        const uint8_t *b = (const uint8_t *) _b;
-        int dr1, dg1, db1, dr2, dg2, db2;
-
-        if (target == AV_PIX_FMT_RGB8 || target == AV_PIX_FMT_BGR8) {
-            const uint8_t * const d64 = ff_dither_8x8_73[y & 7];
-            const uint8_t * const d32 = ff_dither_8x8_32[y & 7];
-            dr1 = dg1 = d32[(i * 2 + 0) & 7];
-            db1 =       d64[(i * 2 + 0) & 7];
-            dr2 = dg2 = d32[(i * 2 + 1) & 7];
-            db2 =       d64[(i * 2 + 1) & 7];
-        } else {
-            const uint8_t * const d64  = ff_dither_8x8_73 [y & 7];
-            const uint8_t * const d128 = ff_dither_8x8_220[y & 7];
-            dr1 = db1 = d128[(i * 2 + 0) & 7];
-            dg1 =        d64[(i * 2 + 0) & 7];
-            dr2 = db2 = d128[(i * 2 + 1) & 7];
-            dg2 =        d64[(i * 2 + 1) & 7];
-        }
-
-        if (target == AV_PIX_FMT_RGB4 || target == AV_PIX_FMT_BGR4) {
-            dest[i] = r[Y1 + dr1] + g[Y1 + dg1] + b[Y1 + db1] +
-                    ((r[Y2 + dr2] + g[Y2 + dg2] + b[Y2 + db2]) << 4);
-        } else {
-            dest[i * 2 + 0] = r[Y1 + dr1] + g[Y1 + dg1] + b[Y1 + db1];
-            dest[i * 2 + 1] = r[Y2 + dr2] + g[Y2 + dg2] + b[Y2 + db2];
-        }
-    }
-}
-
 #define WRITE_YUV2RGB_LSX(vec_y1, vec_y2, vec_u, vec_v, t1, t2, t3, t4) \
 {                                                                       \
     Y1 = __lsx_vpickve2gr_w(vec_y1, t1);                                \
     Y2 = __lsx_vpickve2gr_w(vec_y2, t2);                                \
     U  = __lsx_vpickve2gr_w(vec_u, t3);                                 \
     V  = __lsx_vpickve2gr_w(vec_v, t4);                                 \
+    if (clip_inputs)                                                    \
+        ff_yuv2rgb_clip_table_indices_loongarch(&Y1, &Y2, &U, &V);      \
     r  =  c->table_rV[V];                                               \
     g  = (c->table_gU[U] + c->table_gV[V]);                             \
     b  =  c->table_bU[U];                                               \
-    yuv2rgb_write(dest, count, Y1, Y2, 0, 0,                            \
-                  r, g, b, y, target, 0);                               \
+    ff_yuv2rgb_write_loongarch(c, dest, count, Y1, Y2,                  \
+                               r, g, b, y, target);                     \
     count++;                                                            \
 }
 
@@ -155,6 +47,7 @@ yuv2rgb_X_template_lsx(SwsInternal *c, const int16_t *lumFilter,
                        const int16_t **alpSrc, uint8_t *dest, int dstW,
                        int y, enum AVPixelFormat target, int hasAlpha)
 {
+    const int clip_inputs = 1;
     int i, j;
     int count = 0;
     int t     = 1 << 18;
@@ -454,24 +347,26 @@ yuv2rgb_X_template_lsx(SwsInternal *c, const int16_t *lumFilter,
         int V  = Y1;
 
         for (j = 0; j < lumFilterSize; j++) {
-            Y1 += lumSrc[j][count * 2]     * lumFilter[j];
-            Y2 += lumSrc[j][count * 2 + 1] * lumFilter[j];
+            Y1 += lumSrc[j][count * 2]     * (unsigned)lumFilter[j];
+            Y2 += lumSrc[j][count * 2 + 1] * (unsigned)lumFilter[j];
         }
         for (j = 0; j < chrFilterSize; j++) {
-            U += chrUSrc[j][count] * chrFilter[j];
-            V += chrVSrc[j][count] * chrFilter[j];
+            U += chrUSrc[j][count] * (unsigned)chrFilter[j];
+            V += chrVSrc[j][count] * (unsigned)chrFilter[j];
         }
         Y1 >>= 19;
         Y2 >>= 19;
         U  >>= 19;
         V  >>= 19;
-        r =  c->table_rV[V + YUVRGB_TABLE_HEADROOM];
-        g = (c->table_gU[U + YUVRGB_TABLE_HEADROOM] +
-             c->table_gV[V + YUVRGB_TABLE_HEADROOM]);
-        b =  c->table_bU[U + YUVRGB_TABLE_HEADROOM];
+        U += YUVRGB_TABLE_HEADROOM;
+        V += YUVRGB_TABLE_HEADROOM;
+        ff_yuv2rgb_clip_table_indices_loongarch(&Y1, &Y2, &U, &V);
+        r =  c->table_rV[V];
+        g = (c->table_gU[U] + c->table_gV[V]);
+        b =  c->table_bU[U];
 
-        yuv2rgb_write(dest, count, Y1, Y2, 0, 0,
-                      r, g, b, y, target, 0);
+        ff_yuv2rgb_write_loongarch(c, dest, count, Y1, Y2,
+                                   r, g, b, y, target);
     }
 }
 
@@ -482,6 +377,7 @@ yuv2rgb_2_template_lsx(SwsInternal *c, const int16_t *buf[2],
                        int yalpha, int uvalpha, int y,
                        enum AVPixelFormat target, int hasAlpha)
 {
+    const int clip_inputs = 0;
     const int16_t *buf0  = buf[0],  *buf1  = buf[1],
                   *ubuf0 = ubuf[0], *ubuf1 = ubuf[1],
                   *vbuf0 = vbuf[0], *vbuf1 = vbuf[1];
@@ -572,13 +468,13 @@ yuv2rgb_2_template_lsx(SwsInternal *c, const int16_t *buf[2],
         int U  = (ubuf0[count] * uvalpha1 + ubuf1[count] * uvalpha) >> 19;
         int V  = (vbuf0[count] * uvalpha1 + vbuf1[count] * uvalpha) >> 19;
 
-        r =  c->table_rV[V + YUVRGB_TABLE_HEADROOM],
+        r =  c->table_rV[V + YUVRGB_TABLE_HEADROOM];
         g = (c->table_gU[U + YUVRGB_TABLE_HEADROOM] +
-             c->table_gV[V + YUVRGB_TABLE_HEADROOM]),
+             c->table_gV[V + YUVRGB_TABLE_HEADROOM]);
         b =  c->table_bU[U + YUVRGB_TABLE_HEADROOM];
 
-        yuv2rgb_write(dest, count, Y1, Y2, 0, 0,
-                      r, g, b, y, target, 0);
+        ff_yuv2rgb_write_loongarch(c, dest, count, Y1, Y2,
+                                   r, g, b, y, target);
     }
 }
 
@@ -589,6 +485,7 @@ yuv2rgb_1_template_lsx(SwsInternal *c, const int16_t *buf0,
                        int uvalpha, int y, enum AVPixelFormat target,
                        int hasAlpha)
 {
+    const int clip_inputs = 0;
     const int16_t *ubuf0 = ubuf[0], *vbuf0 = vbuf[0];
     int i;
     int len       = (dstW - 7);
@@ -647,13 +544,13 @@ yuv2rgb_1_template_lsx(SwsInternal *c, const int16_t *buf0,
             int U  = (ubuf0[count]        + 64) >> 7;
             int V  = (vbuf0[count]        + 64) >> 7;
 
-            r =  c->table_rV[V + YUVRGB_TABLE_HEADROOM],
+            r =  c->table_rV[V + YUVRGB_TABLE_HEADROOM];
             g = (c->table_gU[U + YUVRGB_TABLE_HEADROOM] +
-                 c->table_gV[V + YUVRGB_TABLE_HEADROOM]),
+                 c->table_gV[V + YUVRGB_TABLE_HEADROOM]);
             b =  c->table_bU[U + YUVRGB_TABLE_HEADROOM];
 
-            yuv2rgb_write(dest, count, Y1, Y2, 0, 0,
-                          r, g, b, y, target, 0);
+            ff_yuv2rgb_write_loongarch(c, dest, count, Y1, Y2,
+                                       r, g, b, y, target);
         }
     } else {
         const int16_t *ubuf1 = ubuf[1], *vbuf1 = vbuf[1];
@@ -706,13 +603,13 @@ yuv2rgb_1_template_lsx(SwsInternal *c, const int16_t *buf0,
             int U  = (ubuf0[count] + ubuf1[count] + 128) >> 8;
             int V  = (vbuf0[count] + vbuf1[count] + 128) >> 8;
 
-            r =  c->table_rV[V + YUVRGB_TABLE_HEADROOM],
+            r =  c->table_rV[V + YUVRGB_TABLE_HEADROOM];
             g = (c->table_gU[U + YUVRGB_TABLE_HEADROOM] +
-                 c->table_gV[V + YUVRGB_TABLE_HEADROOM]),
+                 c->table_gV[V + YUVRGB_TABLE_HEADROOM]);
             b =  c->table_bU[U + YUVRGB_TABLE_HEADROOM];
 
-            yuv2rgb_write(dest, count, Y1, Y2, 0, 0,
-                          r, g, b, y, target, 0);
+            ff_yuv2rgb_write_loongarch(c, dest, count, Y1, Y2,
+                                       r, g, b, y, target);
         }
     }
 }
