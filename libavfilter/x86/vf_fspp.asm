@@ -33,11 +33,11 @@ pw_5A82: times 8 dw 0x5A82 ; FIX(1.414213562, 14)
 pw_7642: times 8 dw 0x7642 ; FIX(1.847759065, 13)*2
 pw_AC62: times 8 dw 0xAC62 ; FIX(-2.613125930, 13)
 pw_2:    times 8 dw 2
-pw_187E: times 4 dw 0x187E ; FIX64(0.382683433, 14)
-pw_22A3: times 4 dw 0x22A3 ; FIX64(1.082392200, 13)
-pw_2D41: times 4 dw 0x2D41 ; FIX64(1.414213562, 13)
-pw_3B21: times 4 dw 0x3B21 ; FIX64(1.847759065, 13)
-pw_4:    times 4 dw 4
+pw_187E: times 8 dw 0x187E ; FIX64(0.382683433, 14)
+pw_22A3: times 8 dw 0x22A3 ; FIX64(1.082392200, 13)
+pw_2D41: times 8 dw 0x2D41 ; FIX64(1.414213562, 13)
+pw_3B21: times 8 dw 0x3B21 ; FIX64(1.847759065, 13)
+pw_4:    times 8 dw 4
 
 SECTION .text
 
@@ -456,6 +456,127 @@ cglobal column_fidct, 4, 5, 8+5*ARCH_X86_64, 64*!ARCH_X86_64, thr, src, out, cnt
     COLUMN_IDCT
     sub    cntd, 2
     jg .fdct
+    RET
+
+;void ff_fsppdsp_row_idct_sse2(int16_t *workspace, int16_t *output_adr, ptrdiff_t output_stride, int cnt);
+cglobal fsppdsp_row_idct, 4, 6, 9, ARCH_X86_32*mmsize, src, dst, stride, cnt, stride3, dst4
+    add        strideq, strideq
+    lea          dst4q, [dstq+4*strideq]
+    lea       stride3q, [strideq+2*strideq]
+
+.loop:
+    mova            m0, [srcq+DCTSIZE*0*2]
+    mova            m1, [srcq+DCTSIZE*1*2]
+    mova            m2, [srcq+DCTSIZE*2*2]
+    mova            m3, [srcq+DCTSIZE*3*2]
+    SBUTTERFLY      wd, 0, 1, 7
+    mova            m4, [srcq+DCTSIZE*4*2]
+    mova            m5, [srcq+DCTSIZE*5*2]
+    SBUTTERFLY      wd, 2, 3, 7
+    mova            m6, [srcq+DCTSIZE*6*2]
+    SBUTTERFLY      wd, 4, 5, 7
+%if ARCH_X86_64
+    SWAP             8, 2, 7
+%else
+    mova         [esp], m2
+%endif
+    mova            m2, [srcq+DCTSIZE*7*2]
+    SBUTTERFLY      wd, 6, 2, 7
+    SBUTTERFLY      dq, 1, 3, 7
+    SBUTTERFLY      dq, 5, 2, 7
+    SBUTTERFLY     qdq, 1, 5, 7  ; m1: wsptr[4], m5: wsptr[5]
+    SUMSUB_BA        w, 5, 1, 7  ; m5: z13, m1: z10
+    SBUTTERFLY     qdq, 3, 2, 7  ; m3: wsptr[6], m2: wsptr[7]
+    SUMSUB_BA        w, 2, 3, 7  ; m2: z11, m3: z12
+    SBUTTERFLY      dq, 4, 6, 7
+    paddw           m7, m1, m3   ; z10+z12, part of z5
+    add           srcq, 8*2*DCTSIZE
+    pmulhw          m1, [pw_AC62] ; part of tmp12
+    pmulhw          m7, [pw_3B21] ; z5
+    pmulhw          m3, [pw_22A3] ; part of tmp10
+    paddw           m1, m7        ; tmp12
+    psubw           m3, m7        ; tmp10
+%if ARCH_X86_64
+    SBUTTERFLY      dq, 0, 8, 7
+%else
+    punpckhdq       m7, m0, [esp]
+    punpckldq       m0, [esp]
+    mova         [esp], m6
+    SWAP             6, 7
+%endif
+    psllw           m1, 3
+    SUMSUB_BA        w, 5, 2, 7   ; m5: tmp7, m2: z11 - z13
+    pmulhw          m2, [pw_2D41] ; tmp11
+    psubw           m1, m5        ; tmp6
+    SBUTTERFLY     qdq, 0, 4, 7   ; m0: wsptr[0], m4: wsptr[1]
+    psllw           m2, 3
+    SUMSUB_BA        w, 4, 0, 7   ; m4: tmp13, m0: wsptr[0] - wsptr[1]
+    psubw           m2, m1        ; tmp5
+    pmulhw          m0, [pw_5A82]
+    psllw           m3, 3
+%if ARCH_X86_64
+    SBUTTERFLY     qdq, 8, 6, 7   ; m8: wsptr[2], m6: wsptr[3]
+    paddw           m3, m2        ; tmp4
+    SWAP             3, 8         ; m3: wsptr[2], m8: tmp4
+%else
+    punpcklqdq      m7, m6, [esp] ; wsptr[2]
+    punpckhqdq      m6, [esp]     ; wsptr[3]
+    paddw           m3, m2        ; tmp4
+    mova         [esp], m3
+    SWAP             3, 7         ; m3: wsptr[2]
+%endif
+    paddw           m3, [pw_4]
+    psllw           m0, 2
+    SUMSUB_BA        w, 6, 3, 7   ; m3: tmp10 + 4, m6: tmp11 + 4
+    SWAP 3,6
+    psubw           m0, m4        ; tmp12
+    SUMSUB_BA        w, 4, 3, 7   ; m4: tmp0 + 4, m3: tmp3 + 4
+    SUMSUB_BA        w, 5, 4, 7   ; m5: tmp0 + tmp7 + 4, m4: tmp0 - tmp7 + 4
+    movu            m7, [dstq]
+    psraw           m5, 3
+    paddw           m5, m7
+    SUMSUB_BA        w, 0, 6, 7   ; m0: tmp1 + 4, m6: tmp2 + 4
+    movu        [dstq], m5
+    movu            m5, [dstq+strideq]
+    SUMSUB_BA        w, 1, 0, 7   ; m1: tmp1 + tmp6 + 4, m0: tmp1 - tmp6 + 4
+    psraw           m1, 3
+    paddw           m1, m5
+    movu            m5, [dstq+2*strideq]
+    SUMSUB_BA        w, 2, 6, 7   ; m2: tmp2 + tmp5 + 4, m6: tmp2 - tmp5 + 4
+    movu [dstq+strideq], m1
+    psraw           m2, 3
+    movu            m7, [dstq+stride3q]
+%if ARCH_X86_64
+    SWAP             1, 8         ; m1: tmp4
+%else
+    mova            m1, [esp]     ; tmp4
+%endif
+    paddw           m2, m5
+    SUMSUB_BA        w, 1, 3, 5   ; m1: tmp3 + tmp4 + 4, m3: tmp3 - tmp4 + 4
+    movu [dstq+2*strideq], m2
+    movu            m5, [dst4q]
+    psraw           m3, 3
+    paddw           m3, m7
+    movu [dstq+stride3q], m3
+    movu            m7, [dst4q+strideq]
+    psraw           m1, 3
+    add           dstq, 16
+    paddw           m1, m5
+    movu       [dst4q], m1
+    movu            m5, [dst4q+2*strideq]
+    psraw           m6, 3
+    paddw           m6, m7
+    movu [dst4q+strideq], m6
+    movu            m7, [dst4q+stride3q]
+    psraw           m0, 3
+    paddw           m0, m5
+    movu [dst4q+2*strideq], m0
+    psraw           m4, 3
+    paddw           m4, m7
+    movu [dst4q+stride3q], m4
+    add          dst4q, 16
+    sub           cntd, 2
+    jg           .loop
     RET
 
 INIT_MMX mmx
