@@ -1114,6 +1114,19 @@ FATE_FILTER-$(call ALLYES, SCALE_FILTER COLOR_FILTER LAVFI_INDEV WRAPPED_AVFRAME
 fate-filter-scale-zero-dim: CMD = ! run $(FFMPEG) -nostdin -hide_banner -f lavfi -i "color=c=red:s=3000x2:d=1" -vf "scale=iw/2:-2,scale=iw/3:-2,scale=iw/2:-2" -f null none
 fate-filter-scale-zero-dim: CMP = null
 
+# output sizes of a 160x90 input, one output stream per case
+FATE_SCALE_SIZE = $(addprefix fate-filter-scale-size-, negative aspect expr)
+FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER SPLIT_FILTER SCALE_FILTER) += $(FATE_SCALE_SIZE)
+FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER SETSAR_FILTER SPLIT_FILTER SCALE_FILTER) += fate-filter-scale-size-sar
+SCALE_SIZE_PROBE = probe -of compact=p=0 -show_entries stream=width,height,sample_aspect_ratio -f lavfi
+# -1 keeps the aspect ratio, -n also rounds to a multiple of n,
+# two negative values keep the input size
+fate-filter-scale-size-negative: CMD = $(SCALE_SIZE_PROBE) "testsrc2=s=160x90:r=1:d=1,split=5[a][b][c][d][e];[a]scale=-1:60[out0];[b]scale=-2:60[out1];[c]scale=100:-16[out2];[d]scale=-1:-1[out3];[e]scale=-7:-8[out4]"
+fate-filter-scale-size-aspect: CMD = $(SCALE_SIZE_PROBE) "testsrc2=s=160x90:r=1:d=1,split=7[a][b][c][d][e][f][g];[a]scale=100:100:force_original_aspect_ratio=decrease[out0];[b]scale=100:100:force_original_aspect_ratio=decrease:force_divisible_by=16[out1];[c]scale=100:100:force_original_aspect_ratio=increase[out2];[d]scale=100:100:force_original_aspect_ratio=increase:force_divisible_by=16[out3];[e]scale=90:70:force_original_aspect_ratio=decrease:force_divisible_by=4[out4];[f]scale=90:70:force_original_aspect_ratio=increase:force_divisible_by=4[out5];[g]scale=200:50:force_original_aspect_ratio=decrease:force_divisible_by=16[out6]"
+fate-filter-scale-size-expr: CMD = $(SCALE_SIZE_PROBE) "testsrc2=s=160x90:r=1:d=1,split=5[a][b][c][d][e];[a]scale=50*a:50[out0];[b]scale=100:ow/2[out1];[c]scale=0:45[out2];[d]scale=iw/hsub:ih/vsub[out3];[e]scale=in_w/2:out_w*2[out4]"
+# reset_sar scales the width by the input sample aspect ratio
+fate-filter-scale-size-sar: CMD = $(SCALE_SIZE_PROBE) "testsrc2=s=160x90:r=1:d=1,setsar=4/3,split=5[a][b][c][d][e];[a]scale=-1:90:reset_sar=1[out0];[b]scale=-1:90[out1];[c]scale=-2:45:reset_sar=1[out2];[d]scale=ih*dar:100*sar[out3];[e]scale=100:100:force_original_aspect_ratio=decrease:reset_sar=1[out4]"
+
 # Regression test: for a video narrower than one block and a reduced overlap,
 # dctdnoiz computed a processing width beyond the frame and accessed memory
 # outside of it. Verify that such a video is rejected for both block sizes,
