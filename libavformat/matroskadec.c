@@ -287,6 +287,13 @@ typedef struct MatroskaTrack {
     EbmlList encodings;
     uint64_t codec_delay;
     uint64_t codec_delay_in_track_tb;
+    int priming_frames_read; ///< AAC access units parsed since the initial CodecDelay
+    int sbr_core_rate;       ///< AAC rate that SBR may double after probing, or 0
+    struct MatroskaPadding {
+        int64_t ns;
+        int lace, laces;
+    } *padding;              ///< Block padding of each packet read while probing
+    int nb_padding;
 
     AVStream *stream;
     int64_t end_timecode;
@@ -2960,6 +2967,8 @@ static int mka_parse_audio(MatroskaTrack *track, AVStream *st,
         sti->need_parsing = AVSTREAM_PARSE_FULL;
     else if (par->codec_id != AV_CODEC_ID_AAC)
         sti->need_parsing = AVSTREAM_PARSE_HEADERS;
+    if (par->codec_id == AV_CODEC_ID_AAC && track->audio.out_samplerate == track->audio.samplerate)
+        track->sbr_core_rate = par->sample_rate;
     if (track->codec_delay > 0) {
         par->initial_padding = av_rescale_q(track->codec_delay,
                                             (AVRational){1, 1000000000},
@@ -4350,14 +4359,43 @@ static int matroska_parse_block_additional(MatroskaDemuxContext *matroska,
     return 0;
 }
 
+static uint32_t padding_samples(int64_t ns, int rate)
+{
+    int64_t samples = av_rescale(ns, rate, 1000000000);
+    return FFMIN(FFABS64U(samples), UINT32_MAX);
+}
+
+/* HE-AAC whose decoder doubled the core rate. */
+static int matroska_sbr_doubled(const MatroskaTrack *track, const AVCodecParameters *par)
+{
+    return track->sbr_core_rate > 0 && par->sample_rate == 2LL * track->sbr_core_rate &&
+           (par->profile == AV_PROFILE_AAC_HE || par->profile == AV_PROFILE_AAC_HE_V2);
+}
+
+/* Share a block's signed sample padding from the corresponding edge. */
+static int64_t lace_padding(int64_t count, int frame_samples, int lace, int laces,
+                            int initial_skip, int frame_index)
+{
+    if (frame_samples <= 0)
+        return count;
+    if (laces > 1)
+        count = count < 0 ? av_clip64(count + (int64_t)lace * frame_samples, -frame_samples, 0)
+                          : av_clip64(count - (int64_t)(laces - 1 - lace) * frame_samples, 0, frame_samples);
+    /* A smaller leading skip would replace the delay still pending in the decoder. */
+    if (frame_index && count < 0 && count >= (int64_t)frame_index * frame_samples - initial_skip)
+        return 0;
+    return count;
+}
+
 static int matroska_parse_frame(MatroskaDemuxContext *matroska,
                                 MatroskaTrack *track, AVStream *st,
                                 AVBufferRef *buf, uint8_t *data, int pkt_size,
                                 uint64_t timecode, uint64_t lace_duration,
                                 int64_t pos, int flags,
                                 MatroskaBlockMore *blockmore, int nb_blockmore,
-                                int64_t discard_padding)
+                                int64_t discard_padding, int lace, int laces)
 {
+    struct MatroskaPadding padding = { discard_padding, lace, laces };
     uint8_t *pkt_data = data;
     int res = 0;
     AVPacket *pkt = matroska->pkt;
@@ -4442,6 +4480,10 @@ static int matroska_parse_frame(MatroskaDemuxContext *matroska,
         discard_padding = av_rescale_q(discard_padding,
                                             (AVRational){1, 1000000000},
                                             (AVRational){1, st->codecpar->sample_rate});
+        if (matroska_sbr_doubled(track, st->codecpar))
+            discard_padding = lace_padding(discard_padding, st->codecpar->frame_size, lace, laces,
+                                           st->codecpar->initial_padding,
+                                           av_sat_add32(track->priming_frames_read, lace));
         if (discard_padding > 0) {
             AV_WL32A(side_data + 4, discard_padding);
         } else {
@@ -4460,6 +4502,11 @@ static int matroska_parse_frame(MatroskaDemuxContext *matroska,
     if (res < 0) {
         av_packet_unref(pkt);
         return AVERROR(ENOMEM);
+    }
+
+    if (track->sbr_core_rate && ffstream(st)->info && ffstream(st)->avctx_inited) {
+        if (!av_dynarray2_add((void **)&track->padding, &track->nb_padding, sizeof(padding), (const uint8_t *)&padding))
+            return AVERROR(ENOMEM);
     }
 
     return 0;
@@ -4641,6 +4688,8 @@ static int matroska_parse_block(MatroskaDemuxContext *matroska, AVBufferRef *buf
         track->end_timecode =
             FFMAX(track->end_timecode, timecode + block_duration);
 
+    if (track->codec_delay && track->sbr_core_rate && ffstream(st)->seek_discard)
+        track->priming_frames_read = timecode != AV_NOPTS_VALUE && timecode == ffstream(st)->first_dts ? 0 : INT_MAX;
     for (n = 0; n < laces; n++) {
         int64_t lace_duration = laces_in_samples ? lace_samples[n] :
                                 block_duration*(n+1) / laces -
@@ -4681,7 +4730,7 @@ static int matroska_parse_block(MatroskaDemuxContext *matroska, AVBufferRef *buf
                                        out_size, timecode, lace_duration,
                                        pos, is_keyframe | is_discardable,
                                        blockmore, nb_blockmore,
-                                       discard_padding);
+                                       discard_padding, n, laces);
             if (res)
                 return res;
         }
@@ -4690,6 +4739,8 @@ static int matroska_parse_block(MatroskaDemuxContext *matroska, AVBufferRef *buf
             timecode = lace_duration ? timecode + lace_duration : AV_NOPTS_VALUE;
         data += lace_size[n];
     }
+    if (track->codec_delay && track->sbr_core_rate)
+        track->priming_frames_read = av_sat_add32(track->priming_frames_read, laces);
 
     return 0;
 }
@@ -4863,10 +4914,80 @@ static int matroska_read_close(AVFormatContext *s)
     matroska_clear_queue(matroska);
 
     for (n = 0; n < matroska->tracks.nb_elem; n++)
-        if (tracks[n].type == MATROSKA_TRACK_TYPE_AUDIO)
+        if (tracks[n].type == MATROSKA_TRACK_TYPE_AUDIO) {
             av_freep(&tracks[n].audio.buf);
+            av_freep(&tracks[n].padding);
+        }
     ebml_free(matroska_segment, matroska);
 
+    return 0;
+}
+
+/* Convert the trims and padding read while probing to the SBR rate. */
+static int matroska_rescale_probed_trims(AVFormatContext *s, AVStream *st, int from)
+{
+    MatroskaDemuxContext *matroska = s->priv_data;
+    MatroskaTrack *track = matroska_find_track_by_stream(matroska, st);
+    const PacketList *queues[] = { &ffformatcontext(s)->packet_buffer, &matroska->queue };
+    int to = st->codecpar->sample_rate;
+    int64_t delay;
+    int entry, initial_skip;
+
+    if (!track)
+        return 0;
+    if (from != track->sbr_core_rate || !matroska_sbr_doubled(track, st->codecpar))
+        goto done;
+    delay = FFMIN(track->codec_delay, INT64_MAX);
+    initial_skip = FFMIN(padding_samples(delay, to), INT_MAX);
+    /* The queued packets are the last ones read while probing. */
+    entry = track->nb_padding;
+    for (int q = 0; q < FF_ARRAY_ELEMS(queues); q++)
+        for (PacketListEntry *e = queues[q]->head; e; e = e->next)
+            entry -= e->pkt.stream_index == st->index;
+    for (int q = 0; q < FF_ARRAY_ELEMS(queues); q++) {
+        for (PacketListEntry *e = queues[q]->head; e; e = e->next) {
+            int64_t padding, local_padding, initial;
+            size_t size;
+            uint8_t *p;
+
+            if (e->pkt.stream_index != st->index || entry++ < 0)
+                continue;
+            padding = track->padding[entry - 1].ns;
+            local_padding = lace_padding(av_rescale(padding, to, 1000000000), st->codecpar->frame_size,
+                                         track->padding[entry - 1].lace, track->padding[entry - 1].laces,
+                                         initial_skip, entry - 1);
+            p = av_packet_get_side_data(&e->pkt, AV_PKT_DATA_SKIP_SAMPLES, &size);
+            initial = q == 0 ? delay : 0;
+            if (initial)
+                delay = 0;
+            if (!p && initial && !padding_samples(initial, from) && padding_samples(initial, to)) {
+                p = av_packet_new_side_data(&e->pkt, AV_PKT_DATA_SKIP_SAMPLES, 10);
+                if (!p)
+                    return AVERROR(ENOMEM);
+                size = 10;
+            }
+            if (!p || size < 8)
+                continue;
+            for (int i = 0; i < 8; i += 4) {
+                int64_t count = AV_RL32(p + i);
+                /* The leading field takes the larger of CodecDelay and block padding. */
+                int64_t ns = i ? FFMAX(padding, 0) : FFMIN(padding, -initial);
+                if (ns && count == padding_samples(ns, from))
+                    count = i ? FFMAX(local_padding, 0) :
+                                FFMAX(padding_samples(initial, to), FFABS64U(FFMIN(local_padding, 0)));
+                else
+                    count = av_rescale(count, to, from);
+                AV_WL32(p + i, FFMIN(count, UINT32_MAX));
+            }
+        }
+    }
+    /* Only CodecDelay sets the initial padding. */
+    st->codecpar->initial_padding = initial_skip;
+    if (delay && (ffstream(st)->skip_samples || !ffstream(st)->codec_info_nb_frames))
+        ffstream(st)->skip_samples = initial_skip;
+done:
+    av_freep(&track->padding);
+    track->nb_padding = 0;
     return 0;
 }
 
@@ -5364,4 +5485,5 @@ const FFInputFormat ff_matroska_demuxer = {
     .read_packet    = matroska_read_packet,
     .read_close     = matroska_read_close,
     .read_seek      = matroska_read_seek,
+    .rescale_probed_trims = matroska_rescale_probed_trims,
 };

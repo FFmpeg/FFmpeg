@@ -3427,7 +3427,7 @@ int avformat_find_stream_info(AVFormatContext *ic, AVDictionary **options)
             if (ret < 0)
                 goto find_stream_info_err;
             if (ffifmt(ic->iformat)->rescale_probed_trims && sample_rate > 0 &&
-                st->codecpar->sample_rate > 0 && sample_rate != st->codecpar->sample_rate) {
+                st->codecpar->sample_rate > 0) {
                 ret = ffifmt(ic->iformat)->rescale_probed_trims(ic, st, sample_rate);
                 if (ret < 0)
                     goto find_stream_info_err;

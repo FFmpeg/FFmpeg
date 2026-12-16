@@ -36,6 +36,27 @@ fate-matroska-aac-eld-best-fit-ts: CMD = transcode mov $(TARGET_SAMPLES)/aac/er_
 FATE_MATROSKA-$(call REMUX, MATROSKA, MOV_DEMUXER) += fate-matroska-aac-eld-dual-rate-best-fit-ts
 fate-matroska-aac-eld-dual-rate-best-fit-ts: CMD = transcode mov $(TARGET_SAMPLES)/mov/aac-eld-dual-rate.mp4 matroska "-c copy -timestamp_scale 1000000" "-c copy" "" "" "-nofind_stream_info -best_fit_ts 1" "-nofind_stream_info -ignore_editlist 1"
 
+# Four laced AAC blocks share a rounded timestamp. At the 48 kHz SBR rate,
+# CodecDelay skips 5000 samples, covering the first two blocks' leading pads.
+# The third skips 2100 samples independently. The fourth trims 201 at its end.
+tests/data/matroska-aac-sbr-lace-padding.mka: TAG = GEN
+tests/data/matroska-aac-sbr-lace-padding.mka: $(SAMPLES)/aac/sbr_edit_end.mp4 | tests/data
+	$(M){ printf '%b' '\0032\0105\0337\0243\0213\0102\0202\0210matroska\0030\0123\0200\0147\0377' \
+	          '\0025\0111\0251\0146\0226\0052\0327\0261\0204\0073\0232\0312\0000\0115\0200\0204FATE\0127\0101\0204FATE' \
+	          '\0026\0124\0256\0153\0262\0256\0260\0327\0201\0001\0163\0305\0201\0001\0203\0201\0002\0043\0343\0203\0204\0002\0213\0012\0253\0126\0252\0204\0006\0065\0165\0013\0206\0205A_AAC\0143\0242\0202\0023\0020\0341\0211\0265\0204\0106\0273\0200\0000\0237\0201\0002' \
+	          '\0037\0103\0266\0165\0104\0272\0347\0201\0000\0240\0101\0245\0241\0101\0233\0201\0000\0000\0002\0001\0032' && \
+	      dd if="$<" bs=1 skip=4096 count=405 2>/dev/null && \
+	      printf '%b' '\0165\0242\0204\0375\0144\0155\0220\0240\0101\0113\0241\0101\0102\0201\0000\0000\0002\0001\0333' && \
+	      dd if="$<" bs=1 skip=4501 count=316 2>/dev/null && \
+	      printf '%b' '\0165\0242\0203\0340\0065\0373\0240\0100\0334\0241\0100\0322\0201\0000\0000\0002\0001\0154' && \
+	      dd if="$<" bs=1 skip=4817 count=204 2>/dev/null && \
+	      printf '%b' '\0165\0242\0204\0375\0144\0155\0220\0240\0100\0337\0241\0100\0326\0201\0000\0000\0002\0001\0147' && \
+	      dd if="$<" bs=1 skip=5021 count=208 2>/dev/null && \
+	      printf '%b' '\0165\0242\0203\0077\0345\0154'; } > $@
+FATE_MATROSKA_FFPROBE-$(call DEMDEC, MATROSKA, AAC, FFPROBE) += fate-matroska-aac-sbr-lace-padding
+fate-matroska-aac-sbr-lace-padding: tests/data/matroska-aac-sbr-lace-padding.mka
+fate-matroska-aac-sbr-lace-padding: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -bitexact -v error -read_intervals %,0% -show_entries frame=nb_samples -of csv=p=0 $(TARGET_PATH)/tests/data/matroska-aac-sbr-lace-padding.mka
+
 FATE_MATROSKA-$(call FRAMECRC, MATROSKA,, VORBIS_PARSER) += fate-matroska-vorbis-best-fit-ts
 fate-matroska-vorbis-best-fit-ts: CMD = framecrc -best_fit_ts 1 -i $(TARGET_SAMPLES)/vp8/RRSF49-short.webm -map 0:a -c copy -frames:a 50
 

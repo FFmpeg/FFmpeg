@@ -11859,6 +11859,9 @@ static int mov_rescale_probed_trims(AVFormatContext *s, AVStream *st, int from)
     const PacketList *packets = &ffformatcontext(s)->packet_buffer;
     int to = par->sample_rate;
 
+    if (from == to)
+        return 0;
+
     /* A real configuration switch can itself explain the rate change.
      * Equivalent descriptions share the decoder's probed output clock. */
     if (sc->stsd_count > 1) {

@@ -212,8 +212,8 @@ typedef struct FFInputFormat {
     int (*read_flush)(struct AVFormatContext *s);
 
     /**
-     * Update the trims of packets read while probing, after the decoder
-     * changed the stream's sample rate from from_rate.
+     * Finalize trims after probing. The rate may be unchanged, in which
+     * case the demuxer can release any temporary packet data.
      *
      * @return >= 0 on success, a negative AVERROR code on failure
      */
