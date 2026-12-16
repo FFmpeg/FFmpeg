@@ -5356,12 +5356,16 @@ static int build_open_gop_key_points(AVStream *st)
 {
     int k;
     int sample_id = 0;
+    int open_key_samples_count = 0;
     uint32_t cra_index;
     MOVStreamContext *sc = st->priv_data;
 
     if (st->codecpar->codec_id != AV_CODEC_ID_HEVC || !sc->sync_group_count ||
         sc->tts_count)
         return 0;
+
+    av_freep(&sc->open_key_samples);
+    sc->open_key_samples_count = 0;
 
     /* The following HEVC NAL type reveal the use of open GOP sync points
      * (TODO: BLA types may also be concerned) */
@@ -5370,27 +5374,30 @@ static int build_open_gop_key_points(AVStream *st)
         return 0;
 
     /* Build a list of open-GOP key samples */
-    sc->open_key_samples_count = 0;
     for (uint32_t i = 0; i < sc->sync_group_count; i++)
         if (sc->sync_group[i].index == cra_index) {
-            if (sc->sync_group[i].count > INT_MAX - sc->open_key_samples_count)
+            if (sc->sync_group[i].count > INT_MAX - open_key_samples_count)
                 return AVERROR(ENOMEM);
-            sc->open_key_samples_count += sc->sync_group[i].count;
+            open_key_samples_count += sc->sync_group[i].count;
         }
-    av_freep(&sc->open_key_samples);
-    sc->open_key_samples = av_calloc(sc->open_key_samples_count, sizeof(*sc->open_key_samples));
-    if (!sc->open_key_samples)
-        return AVERROR(ENOMEM);
+    if (open_key_samples_count) {
+        sc->open_key_samples = av_calloc(open_key_samples_count, sizeof(*sc->open_key_samples));
+        if (!sc->open_key_samples)
+            return AVERROR(ENOMEM);
+    }
     k = 0;
     for (uint32_t i = 0; i < sc->sync_group_count; i++) {
         const MOVSbgp *sg = &sc->sync_group[i];
         if (sg->index == cra_index)
             for (uint32_t j = 0; j < sg->count; j++)
                 sc->open_key_samples[k++] = sample_id;
-        if (sg->count > INT_MAX - sample_id)
+        if (sg->count > INT_MAX - sample_id) {
+            av_freep(&sc->open_key_samples);
             return AVERROR_PATCHWELCOME;
+        }
         sample_id += sg->count;
     }
+    sc->open_key_samples_count = open_key_samples_count;
 
     /* Identify the minimal time step between samples */
     sc->min_sample_duration = UINT_MAX;
