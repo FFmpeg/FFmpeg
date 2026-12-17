@@ -19,10 +19,10 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
-#include "libavutil/channel_layout.h"
 #include "libavutil/intreadwrite.h"
 #include "libavformat/avformat.h"
 #include "libavformat/demux.h"
+#include "libavformat/dsf.h"
 #include "libavformat/internal.h"
 #include "libavformat/id3v2.h"
 
@@ -38,17 +38,6 @@ static int dsf_probe(const AVProbeData *p)
         return 0;
     return AVPROBE_SCORE_MAX;
 }
-
-static const AVChannelLayout dsf_channel_layout[] = {
-    { .order = AV_CHANNEL_ORDER_UNSPEC },
-    AV_CHANNEL_LAYOUT_MONO,
-    AV_CHANNEL_LAYOUT_STEREO,
-    AV_CHANNEL_LAYOUT_SURROUND,
-    AV_CHANNEL_LAYOUT_QUAD,
-    AV_CHANNEL_LAYOUT_3POINT1,
-    AV_CHANNEL_LAYOUT_5POINT0_BACK,
-    AV_CHANNEL_LAYOUT_5POINT1_BACK,
-};
 
 static void read_id3(AVFormatContext *s, uint64_t id3pos)
 {
