@@ -2015,6 +2015,12 @@ static int parse_ext_ele(AACDecContext *ac, AACUsacElemConfig *e,
         return AVERROR_INVALIDDATA;
     }
 
+    if (!(pl_frag_start && pl_frag_end) &&
+        e->ext.type != ID_EXT_ELE_AUDIOPREROLL) {
+        skip_bits_long(gb, 8 * len);
+        return 0;
+    }
+
     if (pl_frag_start)
         e->ext.pl_data_offset = 0;
 
