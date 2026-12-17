@@ -30,6 +30,7 @@
 #include "csputils.h"
 #include "format.h"
 
+/* Update x86/ops_include.asm as well when changing these */
 enum {
     /* Input LUT size. This is only calculated once. */
     INPUT_LUT_BITS = 6,

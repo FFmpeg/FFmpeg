@@ -138,6 +138,37 @@ struc SwsOpImpl
     .priv resb 0
 endstruc
 
+; Must match lut3d.h
+%assign LUT_IN_BITS         6
+%assign LUT_IN_SIZE         (1 << LUT_IN_BITS) + 1
+%assign LUT_TONE_BITS       8
+%assign LUT_TONE_SIZE       (1 << LUT_TONE_BITS) + 1
+%assign LUT_OUT_BITS_I      6
+%assign LUT_OUT_BITS_PT     7
+%assign LUT_OUT_SIZE_I      (1 << LUT_OUT_BITS_I) + 1
+%assign LUT_OUT_SIZE_PT     (1 << LUT_OUT_BITS_PT) + 1
+
+%assign SIZEOF_V3U16_T      6
+%assign SIZEOF_V2U16_T      4
+%assign TONE_MAP_SHIFT      15 ; must match cms.h
+
+%assign LUT_IN_STRIDE_R     SIZEOF_V3U16_T
+%assign LUT_IN_STRIDE_G     LUT_IN_STRIDE_R * LUT_IN_SIZE
+%assign LUT_IN_STRIDE_B     LUT_IN_STRIDE_G * LUT_IN_SIZE
+%assign LUT_TONE_STRIDE     SIZEOF_V2U16_T
+%assign LUT_TONE_LAST       LUT_TONE_SIZE - 1
+%assign LUT_OUT_STRIDE_I    SIZEOF_V3U16_T
+%assign LUT_OUT_STRIDE_P    LUT_OUT_STRIDE_I * LUT_OUT_SIZE_I
+%assign LUT_OUT_STRIDE_T    LUT_OUT_STRIDE_P * LUT_OUT_SIZE_PT
+%assign LUT_OUT_LAST_I      LUT_OUT_SIZE_I  - 1
+%assign LUT_OUT_LAST_PT     LUT_OUT_SIZE_PT - 1
+
+struc SwsLut3D
+    .input    resb LUT_IN_STRIDE_B  * (LUT_IN_SIZE + 2)
+    .output   resb LUT_OUT_STRIDE_T * (LUT_OUT_SIZE_PT + 2)
+    .tone_map resb LUT_TONE_STRIDE  * (LUT_TONE_SIZE + 1)
+endstruc
+
 %define SWS_COMP_NONE           0
 %define SWS_COMP_ALL            0xF
 %define SWS_COMP(X)             (1 << (X))

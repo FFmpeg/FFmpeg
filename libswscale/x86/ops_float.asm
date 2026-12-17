@@ -25,6 +25,7 @@
 %define FILTER_SIZE  (FILTER_WIDTH * BYTES) ; in source bytes
 
 SECTION_RODATA
+%define TOFLOAT(x) x %+ .0
 
 align 32
 bias16: times 16 dw 0x8000 ; shift unsigned to signed range
@@ -32,6 +33,37 @@ bias16: times 16 dw 0x8000 ; shift unsigned to signed range
 align 16
 bias32:    times 4 dd 0x8000 * SWS_FILTER_SCALE
 scale_inv: times 4 dd 0x38800000 ; 1.0f / SWS_FILTER_SCALE
+
+align 32
+mask16d:   times 8 dd 0xFFFF
+const1ps:  times 8 dd 1.0
+
+; LUT offsets as exact floats biased by 2^23, so the mantissa holds the offset
+%define LUT_BIAS 0x4b000000 ; 2^23
+assert SwsLut3D.output   - SwsLut3D.input  < (1 << 23)
+assert SwsLut3D.tone_map - SwsLut3D.output < (1 << 23)
+
+lut_bias:           times 8 dd LUT_BIAS
+lut_in_stride_x:    times 8 dd TOFLOAT(LUT_IN_STRIDE_R)
+lut_in_stride_y:    times 8 dd TOFLOAT(LUT_IN_STRIDE_G)
+lut_in_stride_z:    times 8 dd TOFLOAT(LUT_IN_STRIDE_B)
+
+assert LUT_OUT_STRIDE_I == LUT_IN_STRIDE_R
+lut_out_stride_x    equ lut_in_stride_x
+lut_out_stride_y:   times 8 dd TOFLOAT(LUT_OUT_STRIDE_P)
+lut_out_stride_z:   times 8 dd TOFLOAT(LUT_OUT_STRIDE_T)
+
+lut_out_last_i:     times 8 dd TOFLOAT(LUT_OUT_LAST_I)
+lut_out_last_pt:    times 8 dd TOFLOAT(LUT_OUT_LAST_PT)
+
+; float constants, must match the (float) divisions in uops_tmpl.c
+lut_tone_scale:     times 8 dd 0x3b800080 ; LUT_TONE_LAST   / UINT16_MAX
+lut_out_scale_i:    times 8 dd 0x3a800080 ; LUT_OUT_LAST_I  / UINT16_MAX
+lut_out_scale_pt:   times 8 dd 0x3b000080 ; LUT_OUT_LAST_PT / UINT16_MAX
+
+assert TONE_MAP_SHIFT == 15
+lut_tone_base:      times 8 dd 32768.0    ; 1 << 15
+lut_tone_shift:     times 8 dd 0x38000000 ; 1.0f / (1 << 15)
 
 SECTION .text
 
@@ -684,6 +716,224 @@ IF W,   addps mw2, m11
 %endmacro
 
 ;---------------------------------------------------------
+; 3DLUT (tetrahedral / trilinear interpolation)
+
+; dst = a + w * (b - a), clobbers b
+%macro LERP 4 ; dst, a, b, w
+        subps   %3, %2
+        mulps   %3, %4
+        addps   %1, %2, %3
+%endmacro
+
+%macro LERP3 7 ; a1, a2, a3, b1, b2, b3, weight
+        LERP    %1, %1, %4, %7
+        LERP    %2, %2, %5, %7
+        LERP    %3, %3, %6, %7
+%endmacro
+
+; aX = fn(bX, c)
+%macro ACCUM3 8 ; fn, a1, a2, a3, b1, b2, b3, c
+        %1      %2, %5, %8
+        %1      %3, %6, %8
+        %1      %4, %7, %8
+%endmacro
+
+; Sort (x, y) pairs descending by x
+%macro SORT2PS 5 ; xa, xb, ya, yb, tmp
+        cmpps   %5, %1, %2, 1 ; xa < xb
+        pxor    %3, %4
+        pand    %5, %3
+        pxor    %4, %5
+        pxor    %3, %4
+        minps   %5, %1, %2
+        maxps   %1, %2
+        mova    %2, %5
+%endmacro
+
+; Gather one qword per lane from [base + offset], in split lanes
+%macro GATHER2XQQ 6 ; lo, hi, base, offset, tmp, tmp2
+        psrlq       %5, %4, 32
+        vpblendd    %6, %4, %5, 0xAA
+        pcmpeqb     %2, %2
+        vpgatherqq  %1, [%3 + %6], %2 ; even lanes
+        pcmpeqb     %6, %6
+        vpgatherqq  %2, [%3 + %5], %6 ; odd lanes
+        psllq       %5, %2, 32
+        psrlq       %6, %1, 32
+        vpblendd    %1, %1, %5, 0xAA
+        vpblendd    %2, %6, %2, 0xAA
+%endmacro
+
+; Unpack the low and high u16 of each dword to float
+%macro UNPACK2XPS 3 ; lo, hi, src
+        psrld       %2, %3, 16
+        pand        %1, %3, [mask16d]
+        cvtdq2ps    %1, %1
+        cvtdq2ps    %2, %2
+%endmacro
+
+; Gather an entry from [base + offset] and split into R,G,B
+%macro GATHER3XPS 6 ; r, g, b, base, offset, tmp
+        GATHER2XQQ  %1, %3, %4, %5, %2, %6 ; R | G << 16, B | X << 16
+        UNPACK2XPS  %1, %2, %1
+        pand        %3, [mask16d]
+        cvtdq2ps    %3, %3
+%endmacro
+
+; Calculate the (biased) base index and the fractional offsets
+%macro lut3d_idx 8 ; x, y, z, lut, out_base, tmp1, tmp2, tmp3
+        roundps %6, %1, 3
+        roundps %7, %2, 3
+        roundps %8, %3, 3
+        ; get fractional parts of x/y/z
+        subps %1, %6
+        subps %2, %7
+        subps %3, %8
+        ; out_base = bias + x * stride_x + y * stride_y + z * stride_z
+        mova  %5, [lut_bias]
+        mulps %6, [%4 %+ _stride_x]
+        mulps %7, [%4 %+ _stride_y]
+        mulps %8, [%4 %+ _stride_z]
+        addps %5, %6
+        addps %7, %8
+        addps %5, %7
+%endmacro
+
+%macro lut3d_tetrahedral 3 ; r, g, b
+        lut3d_idx %1, %2, %3, lut_in, m10, m13, m14, m15
+        ; offset to the next entry along each axis
+        mova m13, [lut_in_stride_x]
+        mova m14, [lut_in_stride_y]
+        mova m15, [lut_in_stride_z]
+        ; sort (frac, offset) pairs by frac
+        SORT2PS %1, %2, m13, m14, m8
+        SORT2PS %1, %3, m13, m15, m8
+        SORT2PS %2, %3, m14, m15, m8
+        ; compute vertex offsets (barycentric coordinates)
+        addps m13, m10
+        addps m14, m13
+        mova [lut_base], m10
+        mova m11, %1 ; f0
+        mova m12, %2 ; f1
+        mova m9,  %3 ; f2
+        ; sample from each vertex and mix according to its weight
+    %xdefine LUT_BASE lutq + SwsLut3D.input - LUT_BIAS
+        ; vertex 0 (black, no offset)
+        GATHER3XPS %1, %2, %3, LUT_BASE, m10, m10
+        mova m8, [const1ps]
+        subps m8, m11 ; (1 << shift) - x
+        ACCUM3 mulps, %1, %2, %3, %1, %2, %3, m8
+        ; vertex 1
+        GATHER3XPS m8, m10, m15, LUT_BASE, m13, m13
+        subps m11, m12 ; x - y
+        ACCUM3 ACCUM_MULADD, %1, %2, %3, m8, m10, m15, m11
+        ; vertex 2
+        GATHER3XPS m8, m10, m11, LUT_BASE, m14, m14
+        subps m12, m9 ; y - z
+        ACCUM3 ACCUM_MULADD, %1, %2, %3, m8, m10, m11, m12
+        ; vertex 3 (white, constant offset)
+    %assign OFF_WHITE LUT_IN_STRIDE_R + LUT_IN_STRIDE_G + LUT_IN_STRIDE_B
+        mova m13, [lut_base]
+        GATHER3XPS m8, m10, m11, LUT_BASE + OFF_WHITE, m13, m13
+        ACCUM3 ACCUM_MULADD, %1, %2, %3, m8, m10, m11, m9
+%endmacro
+
+%macro lut3d_tonemap 3 ; I, P, T
+        ; linear interpolation between tone_map[Ix] and tone_map[Ix + 1]
+        mulps       %1, [lut_tone_scale]
+        cvttps2dq   m8, %1 ; Ix
+        cvtdq2ps    m9, m8
+        subps       %1, m9 ; If
+        ; gather v2u16_t w0, w1
+        assert      LUT_TONE_STRIDE == 4
+        pslld       m8, 2
+        GATHER2XQQ m10, m11, lutq + SwsLut3D.tone_map, m8, m9, m12
+        UNPACK2XPS  m8,  m9, m10    ; w0.x, w0.y
+        UNPACK2XPS m11, m10, m11    ; w1.x, w1.y
+        ; v2u16_t w = lerp2u16(w0, w1, If)
+        LERP       m10, m9, m10, %1 ; w.y
+        LERP        %1, m8, m11, %1 ; w.x
+        mova       m12, [lut_tone_base]
+        subps      m12, m10              ; bias  = (1 << TONE_MAP_SHIFT) - w.y
+        mulps      m10, [lut_tone_shift] ; scale = w.y / (1 << TONE_MAP_SHIFT)
+        mulps       %2, m10
+        mulps       %3, m10
+        addps       %2, m12 ; bias + (scale * ipt.y)
+        addps       %3, m12 ; bias + (scale * ipt.z)
+%endmacro
+
+%macro lut3d_bilinear 4-5 0 ; r, g, b, lut_base (clobbered), offset
+    %xdefine BASE lutq + SwsLut3D.output - LUT_BIAS + %5
+    %xdefine DX   LUT_OUT_STRIDE_I
+    %xdefine DY   LUT_OUT_STRIDE_P
+        GATHER3XPS  %1,  %2,  %3, BASE,           %4, m8    ; c00
+        GATHER3XPS  m8,  m9, m10, BASE + DX,      %4, m11   ; c01
+        LERP3   %1,  %2,  %3,  m8,  m9, m10, m15            ; c0
+        GATHER3XPS  m8,  m9, m10, BASE + DY,      %4, m11   ; c10
+        GATHER3XPS m11, m12, m13, BASE + DY + DX, %4, %4    ; c11
+        LERP3   m8,  m9, m10, m11, m12, m13, m15            ; c1
+        mova   m11, [weight1]
+        LERP3   %1,  %2,  %3,  m8,  m9, m10, m11
+%endmacro
+
+%macro lut3d_trilinear 3 ; I, P, T
+        ; rescale to the output LUT size
+        mova m8,  [lut_out_scale_pt]
+        mulps %1, [lut_out_scale_i]
+        mulps %2, m8
+        mulps %3, m8
+        ; the output of the tone mapping stage can slightly overflow
+        mova m9,  [lut_out_last_pt]
+        minps %1, [lut_out_last_i]
+        minps %2, m9
+        minps %3, m9
+        lut3d_idx %1, %2, %3, lut_out, m14, m8, m9, m10
+        mova [lut_base], m14
+        mova m15, %1 ; weight0
+        mova [weight1], %2
+        mova [weight2], %3
+
+        lut3d_bilinear %1, %2, %3, m14
+        mova [tmp_c0x], %1
+        mova [tmp_c0y], %2
+        mova [tmp_c0z], %3
+        mova m14, [lut_base]
+        lut3d_bilinear %1, %2, %3, m14, LUT_OUT_STRIDE_T
+        mova  m8, [weight2]
+        LERP  %1, [tmp_c0x], %1, m8
+        LERP  %2, [tmp_c0y], %2, m8
+        LERP  %3, [tmp_c0z], %3, m8
+%endmacro
+
+%macro LUT_3D 1 ; dynamic
+%assign DYNAMIC     %1
+%assign PRIV_SIZE   gprsize
+%assign STACK_SIZE  (DYNAMIC ? 6 : 1) * mmsize
+
+        %xdefine lutq tmp1q
+        mov lutq, [implq + SwsOpImpl.priv]
+        sub rsp, STACK_SIZE
+        %xdefine lut_base   (rsp + 0 * mmsize)
+        %xdefine weight1    (rsp + 1 * mmsize)
+        %xdefine weight2    (rsp + 2 * mmsize)
+        %xdefine tmp_c0x    (rsp + 3 * mmsize)
+        %xdefine tmp_c0y    (rsp + 4 * mmsize)
+        %xdefine tmp_c0z    (rsp + 5 * mmsize)
+
+        LOAD_CONT tmp0q
+        lut3d_tetrahedral mx,  my,  mz
+        lut3d_tetrahedral mx2, my2, mz2
+    %if DYNAMIC
+        lut3d_tonemap     mx,  my,  mz
+        lut3d_tonemap     mx2, my2, mz2
+        lut3d_trilinear   mx,  my,  mz
+        lut3d_trilinear   mx2, my2, mz2
+    %endif
+        add rsp, STACK_SIZE
+        CONTINUE tmp0q
+%endmacro
+
+;---------------------------------------------------------
 ; Instantiate above macros to generate all uop kernels
 
 %macro decl_filter_ops 1 ; type
@@ -702,6 +952,7 @@ IF W,   addps mw2, m11
     DECL_%1_LINEAR          LINEAR
     DECL_%1_LINEAR_FMA      LINEAR_FMA
     DECL_%1_DITHER          DITHER
+    DECL_%1_LUT_3D          LUT_3D
 %endmacro
 
 INIT_YMM avx2
