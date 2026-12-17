@@ -1,0 +1,10 @@
+#extradata 0:       18, 0x047c0159
+#tb 0: 1/1000
+#media_type 0: audio
+#codec_id 0: wmapro
+#sample_rate 0: 32000
+#channel_layout_name 0: stereo
+0,          0,          0,        0,     1536, 0x4a7bc102
+0,        384,        384,        0,     1536, 0x1f8eb2d2
+0,        576,        576,        0,     1536, 0x84d201b8
+0,       1152,       1152,       96,     1536, 0xddc2ca3f

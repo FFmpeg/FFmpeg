@@ -77,6 +77,7 @@ typedef struct ASFStream {
 typedef struct ASFContext {
     const AVClass *class;
     int asfid2avid[128];                 ///< conversion table from asf ID 2 AVStream ID
+    int nb_data_streams;                 ///< ASF streams with a mapped stream ID
     ASFStream streams[128];              ///< it's max number and it's not that big
     uint32_t stream_bitrates[128];       ///< max number of streams, bitrate for each (for streaming)
     AVRational dar[128];
@@ -91,6 +92,7 @@ typedef struct ASFContext {
     int index_read;
 
     ASFMainHeader hdr;
+    int64_t play_end;                   ///< validated file play end in milliseconds, or 0
 
     int packet_flags;
     int packet_property;
@@ -310,7 +312,7 @@ static int asf_read_stream_properties(AVFormatContext *s, int64_t size)
     enum AVMediaType type;
     int type_specific_size, sizeX;
     unsigned int tag1;
-    int64_t pos1, pos2, start_time;
+    int64_t pos1, pos2;
     int test_for_ext_stream_audio, is_dvr_ms_audio = 0;
 
     pos1 = avio_tell(pb);
@@ -320,15 +322,6 @@ static int asf_read_stream_properties(AVFormatContext *s, int64_t size)
         return AVERROR(ENOMEM);
     sti = ffstream(st);
     avpriv_set_pts_info(st, 32, 1, 1000); /* 32 bit pts in ms */
-    start_time     = asf->hdr.preroll;
-
-    if (!(asf->hdr.flags & 0x01)) { // if we aren't streaming...
-        int64_t fsize = avio_size(pb);
-        if (fsize <= 0 || (int64_t)asf->hdr.file_size <= 0 ||
-            FFABS(fsize - (int64_t)asf->hdr.file_size) < FFMIN(fsize, asf->hdr.file_size)/20)
-            st->duration = asf->hdr.play_time /
-                       (10000000 / 1000) - start_time;
-    }
     ff_get_guid(pb, &g);
 
     test_for_ext_stream_audio = 0;
@@ -818,6 +811,15 @@ static int asf_read_header(AVFormatContext *s)
     asf->data_offset      = avio_tell(pb);
     asf->packet_size_left = 0;
 
+    /* File Properties may follow Stream Properties inside the Header Object. */
+    if (!(asf->hdr.flags & 0x01)) {
+        int64_t fsize = avio_size(pb);
+        int64_t end = asf->hdr.play_time / (10000000 / 1000) - (int64_t)asf->hdr.preroll;
+        if (end > 0 && (fsize <= 0 || (int64_t)asf->hdr.file_size <= 0 ||
+            FFABS(fsize - (int64_t)asf->hdr.file_size) < FFMIN(fsize, asf->hdr.file_size) / 20))
+            asf->play_end = end;
+    }
+
     for (i = 0; i < 128; i++) {
         int stream_num = asf->asfid2avid[i];
         if (stream_num >= 0) {
@@ -825,6 +827,9 @@ static int asf_read_header(AVFormatContext *s)
             int ret = av_dict_copy(&st->metadata, asf->streams[i].metadata, 0);
             if (ret < 0)
                 return ret;
+            asf->nb_data_streams++;
+            if (asf->play_end)
+                st->duration = asf->play_end;
             ff_metadata_conv(&st->metadata, NULL, ff_asf_metadata_conv);
             if (!st->codecpar->bit_rate)
                 st->codecpar->bit_rate = asf->stream_bitrates[i];
@@ -1138,6 +1143,42 @@ static int asf_read_frame_header(AVFormatContext *s, AVIOContext *pb)
 }
 
 /**
+ * Shorten estimated audio packet durations to the declared play end.
+ * For a single stream, use the remaining play time for the final payload
+ * if its duration is unknown.
+ */
+static void set_packet_duration(AVFormatContext *s, AVStream *st, AVPacket *pkt)
+{
+    ASFContext *asf = s->priv_data;
+    AVCodecParameters *par = st->codecpar;
+    int64_t ts = pkt->pts != AV_NOPTS_VALUE ? pkt->pts : pkt->dts;
+    int64_t left;
+    int samples;
+
+    if (s->flags & AVFMT_FLAG_NOFILLIN ||
+        par->codec_type != AVMEDIA_TYPE_AUDIO || par->sample_rate <= 0 ||
+        !asf->play_end || ts == AV_NOPTS_VALUE || ts >= asf->play_end)
+        return;
+    left = asf->play_end - ts;
+
+    samples = av_get_audio_frame_duration2(par, pkt->size);
+    if (samples > 0) {
+        /* Only the WMAv1/2 bitrate estimate can overstate the last packet.
+         * A sample count from the payload or frame size takes precedence. */
+        if ((par->codec_id == AV_CODEC_ID_WMAV1 || par->codec_id == AV_CODEC_ID_WMAV2) &&
+            par->frame_size <= 1 &&
+            av_rescale(samples, 1000, par->sample_rate) > left)
+            pkt->duration = left;
+    } else if (asf->nb_data_streams == 1 && asf->packet_segments < 1 &&
+               (asf->packet_replic_size != 1 || !asf->packet_multi_size) &&
+               asf->data_object_size != (uint64_t)-1 &&
+               avio_tell(s->pb) + asf->packet_size_left + asf->packet_padsize >=
+               asf->data_object_offset + asf->data_object_size) {
+        pkt->duration = left;
+    }
+}
+
+/**
  * Parse data from individual ASF packets (which were previously loaded
  * with asf_get_packet()).
  * @param s demux context
@@ -1364,6 +1405,7 @@ static int asf_parse_packet(AVFormatContext *s, AVIOContext *pb, AVPacket *pkt)
                     }
                 }
             }
+            set_packet_duration(s, s->streams[asf->stream_index], &asf_st->pkt);
             asf_st->frag_offset         = 0;
             *pkt                        = asf_st->pkt;
             asf_st->pkt.buf             = 0;
