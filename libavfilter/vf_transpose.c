@@ -356,11 +356,11 @@ static int filter_slice(AVFilterContext *ctx, void *arg, int jobnr,
                                  dst + (y - start) * dstlinesize + x * pixstep,
                                  dstlinesize);
             }
-            if (outw - x > 0 && end - y > 0)
+            if (outw - x > 0)
                 v->transpose_block(src + x * srclinesize + y * pixstep,
                                    srclinesize,
                                    dst + (y - start) * dstlinesize + x * pixstep,
-                                   dstlinesize, outw - x, end - y);
+                                   dstlinesize, outw - x, 8);
         }
 
         if (end - y > 0)
