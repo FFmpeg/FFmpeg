@@ -110,8 +110,8 @@ fate-preroll-opus-ogg-seek-start-pages-bounded: CMD = seek_output ogg $(PREROLL_
 PREROLL_OGG_SECONDS = "-i $(TARGET_SAMPLES)/caf/opus.caf -c copy"
 PREROLL_OGG_SECONDS_DEPS = CAF_DEMUXER OGG_MUXER OGG_DEMUXER OPUS_DECODER FILE_PROTOCOL
 
-# The first packet of the first page is before the minimum, so the seek
-# lands on the next page, without and with the pre-roll.
+# The first packet of the first page is before the minimum, but its output
+# starts with the stream, inside the bounds, without and with the pre-roll.
 FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_OGG_SECONDS_DEPS)) += fate-preroll-opus-ogg-seek-before-noflag
 fate-preroll-opus-ogg-seek-before-noflag: CMD = seek_output ogg $(PREROLL_OGG_SECONDS) -seekforw 500000 -seekmin 0 -frames 1 -duration 0
 FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_OGG_SECONDS_DEPS)) += fate-preroll-opus-ogg-seek-before

@@ -1248,9 +1248,10 @@ not after the maximum. If neither is inside the bounds, the seek still
 succeeds on the earlier page. If the target precedes the first landing, the
 seek uses that first landing.
 
-The bounds apply to the timestamp of that first packet. Decoded output can
-start later, after the samples the decoder discards. A seek into the last
-packet of an audio stream can succeed and decode no samples.
+The bounds apply to the timestamp of that first packet, or to the start time
+of the stream when the packet is before it. Decoded output can start later,
+after the samples the decoder discards. A seek into the last packet of an
+audio stream can succeed and decode no samples.
 
 When the landing is at or before the start time of a stream that starts
 with the file, the demuxer reads from the start of the file. This can return

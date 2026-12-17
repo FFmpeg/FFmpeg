@@ -1024,18 +1024,22 @@ struct ogg_seek_candidate {
 
 /**
  * The timestamp a landing on c is worth. Under a pre-roll seek, it is where
- * the decoder output starts.
+ * the decoder output starts. It is at least the start time of the stream:
+ * the samples before it are priming.
  */
 static int64_t ogg_seek_value(AVFormatContext *s, int stream_index,
                               const struct ogg_seek_candidate *c)
 {
     struct ogg *ogg = s->priv_data;
     const struct ogg_codec *codec = ogg->streams[stream_index].codec;
+    int64_t v = c->pts;
 
-    if (c->pts != AV_NOPTS_VALUE && ffformatcontext(s)->seek_has_preroll_flag &&
-        codec && codec->priming_packets)
-        return av_sat_add64(c->pts, c->duration);
-    return c->pts;
+    if (v == AV_NOPTS_VALUE)
+        return v;
+    if (ffformatcontext(s)->seek_has_preroll_flag && codec &&
+        codec->priming_packets)
+        v = av_sat_add64(v, c->duration);
+    return FFMAX(v, s->streams[stream_index]->start_time);
 }
 
 /** Landings a read from the anchor passes before the search aims again. */
