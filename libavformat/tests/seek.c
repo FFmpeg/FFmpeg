@@ -218,11 +218,10 @@ int main(int argc, char **argv)
         else
             ret = avformat_seek_file(ic, seekfirst_stream, min_ts, seekfirst,
                                      max_ts, seek_byte);
-        if (ret < 0) {
+        // Read on after a failed seek: the packets show where it resumes.
+        if (ret < 0)
             printf("ret:%-10s first seek\n", ret_str(ret));
-            avformat_close_input(&ic);
-            return 0;
-        }
+        ret = 0;
     }
     for(i=0; ; i++){
         AVPacket pkt = { 0 };

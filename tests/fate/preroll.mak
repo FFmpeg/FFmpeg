@@ -145,6 +145,10 @@ fate-preroll-opus-ogg-seek-none-noflag: CMD = seek_output ogg $(PREROLL_OGG_SECO
 FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_OGG_SECONDS_DEPS)) += fate-preroll-opus-ogg-seek-none
 fate-preroll-opus-ogg-seek-none: CMD = seek_output ogg $(PREROLL_OGG_SECONDS) -seekforw 1900000 -seekmin 1100000 -seekmax 1900000 -frames 1 -duration 0 $(PREROLL_OPT)
 
+# A seek between two pages, after 60 packets, and the packets read next.
+FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_OGG_SECONDS_DEPS)) += fate-preroll-opus-ogg-seek-none-resume
+fate-preroll-opus-ogg-seek-none-resume: CMD = seek_output ogg $(PREROLL_OGG_SECONDS) -readfirst 60 -seekforw 1450000 -seekmin 1000000 -seekmax 1500000 -frames 2 -duration 0
+
 # A generic index filled by reading packets leaves the landing unchanged.
 FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_OGG_SECONDS_DEPS)) += fate-preroll-opus-ogg-seek-after-index
 fate-preroll-opus-ogg-seek-after-index: CMD = seek_output ogg $(PREROLL_OGG_SECONDS) -readfirst 300 -seekforw 1050000 -seekmin 1020000 -seekmax 1100000 -frames 1 -duration 0 $(PREROLL_OPT)
@@ -179,6 +183,10 @@ fate-preroll-opus-ogg-seek-unprobed: CMD = seek_output ogg $(PREROLL_OGG_DELAYED
 FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_OGG_SECONDS_DEPS)) += fate-preroll-opus-ogg-seek-delayed-start
 fate-preroll-opus-ogg-seek-delayed-start: CMD = seek_output ogg $(PREROLL_OGG_DELAYED) -stream_id 1 -seekmin 47688 -seekforw 47688 -seekmax 47688 -frames 2 -duration 0
 
+# The output of the first packet of a delayed stream starts at its start time.
+FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_OGG_SECONDS_DEPS)) += fate-preroll-opus-ogg-seek-delayed-start-time
+fate-preroll-opus-ogg-seek-delayed-start-time: CMD = seek_output ogg $(PREROLL_OGG_DELAYED) -stream_id 1 -seekmin 48000 -seekforw 48000 -seekmax 48000 -frames 1 -duration 0
+
 # Without stream-info probing, the earlier FLAC track has no public start time.
 PREROLL_OGG_FLAC_OPUS = "-f lavfi -i anullsrc=r=48000:cl=stereo:d=15 -itsoffset 1 -i $(TARGET_SAMPLES)/caf/opus.caf -map 0:a -map 1:a -auto_conversion_filters -c:a:0 flac -frame_size:a:0 960 -flags:a:0 +bitexact -c:a:1 copy -page_duration 20000"
 FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_OGG_SECONDS_DEPS) LAVFI_INDEV ANULLSRC_FILTER ARESAMPLE_FILTER PCM_U8_DECODER FLAC_ENCODER FLAC_DECODER FLAC_PARSER) += fate-preroll-opus-ogg-seek-unprobed-delayed-start
@@ -197,6 +205,11 @@ fate-preroll-opus-ogg-concat-seek-bounded: CMD = seek_concat_output $(PREROLL_OG
 FATE_PREROLL_SEEK-$(call ALLYES, CONCAT_DEMUXER $(PREROLL_OGG_SECONDS_DEPS)) += fate-preroll-opus-ogg-concat-seek-boundary
 fate-preroll-opus-ogg-concat-seek-boundary: CMD = seek_concat_output $(PREROLL_OGG_SECONDS) -seekforw 5000000 -seekmin 4999000 -seekmax 5030000 -frames 1 -duration 0 $(PREROLL_OPT)
 
+# A seek that lands on the first packet of the second segment discards its
+# priming only.
+FATE_PREROLL_SEEK-$(call ALLYES, CONCAT_DEMUXER $(PREROLL_OGG_SECONDS_DEPS)) += fate-preroll-opus-ogg-concat-seek-second-start
+fate-preroll-opus-ogg-concat-seek-second-start: CMD = seek_concat_output $(PREROLL_OGG_SECONDS) -seekforw 5080000 -seekmin 4993500 -seekmax 6000000 -frames 1 -duration 0 $(PREROLL_OPT)
+
 # No Theora keyframe is within the bounds, then one is.
 FATE_PREROLL_SEEK-$(call DEMDEC, OGG, THEORA) += fate-preroll-theora-ogg-seek-keyframe
 fate-preroll-theora-ogg-seek-keyframe: CMD = run libavformat/tests/seek$(EXESUF) $(TARGET_SAMPLES)/ogg/bear.ogv -seekforw 500000 -seekmin 460000 -seekmax 540000 -frames 1 -duration 0
@@ -207,10 +220,32 @@ fate-preroll-theora-ogg-seek-keyframe-bounded: CMD = run libavformat/tests/seek$
 FATE_PREROLL_SEEK-$(call DEMDEC, OGG, THEORA) += fate-theora-ogg-seek-between-ticks
 fate-theora-ogg-seek-between-ticks: CMD = run libavformat/tests/seek$(EXESUF) $(TARGET_SAMPLES)/ogg/bear.ogv -seekmin 500501 -seekforw 500501 -seekmax 500501 -seek_flags any -frames 1 -duration 0
 
+# Bounds that hold no tick of the stream, before its first packet.
+FATE_PREROLL_SEEK-$(call DEMDEC, OGG, THEORA) += fate-theora-ogg-seek-no-tick-before-start
+fate-theora-ogg-seek-no-tick-before-start: CMD = run libavformat/tests/seek$(EXESUF) $(TARGET_SAMPLES)/ogg/bear.ogv -seekmin -34000 -seekforw -34000 -seekmax -34000 -frames 1 -duration 0
+
+# A seek on the Vorbis stream between two of its pages, after ten packets of
+# both streams, and the packets read next.
+FATE_PREROLL_SEEK-$(call DEMDEC, OGG, VORBIS THEORA) += fate-preroll-vorbis-ogg-seek-none-resume
+fate-preroll-vorbis-ogg-seek-none-resume: CMD = run libavformat/tests/seek$(EXESUF) $(TARGET_SAMPLES)/ogg/bear.ogv -stream_id 1 -readfirst 10 -seekmin 4150 -seekforw 4151 -seekmax 4152 -frames 2 -duration 0
+
+# A seek to a tick no packet starts on, after a page that only holds the
+# middle of a packet, and the packets read next.
+FATE_PREROLL_SEEK-$(call DEMDEC, OGG, VORBIS) += fate-preroll-vorbis-ogg-seek-none-resume-continued
+fate-preroll-vorbis-ogg-seek-none-resume-continued: CMD = run libavformat/tests/seek$(EXESUF) $(TARGET_SAMPLES)/vorbis/beta4-test_small.ogg -stream_id 0 -readfirst 268 -seekmin 200000 -seekforw 200000 -seekmax 200000 -frames 2 -duration 0
+
 # The output of the page before the target starts after the upper bound: the
 # Vorbis decoder outputs nothing for the first packet of that page.
 FATE_PREROLL_SEEK-$(call DEMDEC, OGG, VORBIS) += fate-preroll-vorbis-ogg-seek-primer
 fate-preroll-vorbis-ogg-seek-primer: CMD = run libavformat/tests/seek$(EXESUF) $(TARGET_SAMPLES)/ogg-vorbis/tos.ogg -seekforw 1012500 -seekmin 0 -seekmax 1012500 -frames 1 -duration 0 $(PREROLL_OPT)
+
+# A FLAC frame, which has no duration in the demuxer, starts on one page and
+# ends on the next: a seek to the frame after it, and a seek past the end
+# once the first of these pages is read, with the packets read next.
+PREROLL_OGG_FLAC = "-i $(TARGET_SAMPLES)/filter/hdcd.flac -c copy"
+FATE_PREROLL_SEEK-$(call ALLYES, FLAC_DEMUXER FLAC_DECODER FLAC_PARSER OGG_MUXER OGG_DEMUXER FILE_PROTOCOL) += fate-preroll-flac-ogg-seek-continued fate-preroll-flac-ogg-seek-none-resume
+fate-preroll-flac-ogg-seek-continued: CMD = seek_output ogg $(PREROLL_OGG_FLAC) -stream_id 0 -seekmin 262144 -seekforw 262144 -seekmax 262144 -frames 2 -duration 0
+fate-preroll-flac-ogg-seek-none-resume: CMD = seek_output ogg $(PREROLL_OGG_FLAC) -stream_id 0 -readfirst 58 -seekmin 500000 -seekforw 500000 -seekmax 500000 -frames 2 -duration 0
 
 # The target page starts with the tail of a packet from the previous page.
 FATE_PREROLL_SEEK-$(call DEMDEC, OGG, VORBIS) += fate-preroll-vorbis-ogg-seek-continued
