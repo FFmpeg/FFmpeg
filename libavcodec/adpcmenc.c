@@ -606,6 +606,8 @@ static int adpcm_encode_frame(AVCodecContext *avctx, AVPacket *avpkt,
     if ((ret = ff_get_encode_buffer(avctx, avpkt, pkt_size, 0)) < 0)
         return ret;
     dst = avpkt->data;
+    if (frame->nb_samples & 1)
+        dst[pkt_size - 1] = 0;
 
     switch(avctx->codec->id) {
     CASE(ADPCM_IMA_WAV,
