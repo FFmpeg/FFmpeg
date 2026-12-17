@@ -140,6 +140,9 @@ fate-sacd-dsd-lsbf-planar: CMD = framecrc -request_sample_fmt dsd -i $(TARGET_SA
 FATE_SAMPLES_AUDIO-$(call FRAMECRC, SACD, DSD_MSBF, DSD_MSBF_PLANAR_ENCODER) += fate-sacd-dsd-msbf-planar
 fate-sacd-dsd-msbf-planar: CMD = framecrc -area stereo -request_sample_fmt dsd -i $(TARGET_SAMPLES)/sacd/2ch-dsd_5ch-dst.iso -c:a dsd_msbf_planar
 
+FATE_SAMPLES_AUDIO_FFMPEG_FFPROBE-$(call REMUX, DSF, SACD_DEMUXER DST_DECODER DSD_LSBF_PLANAR_ENCODER FFPROBE) += fate-sacd-dsf
+fate-sacd-dsf: CMD = transcode sacd $(TARGET_SAMPLES)/sacd/2ch-dsd_5ch-dst.iso dsf "-map 0:p:1 -c:a dsd_lsbf_planar -metadata title=DSF" "-c copy" "-show_entries format_tags:stream=codec_name,channel_layout,sample_rate,duration_ts" "" "" "-request_sample_fmt dsd"
+
 FATE_SAMPLES_AUDIO-$(call FRAMECRC, VMD, VMDAUDIO, ARESAMPLE_FILTER) += fate-sierra-vmd-audio
 fate-sierra-vmd-audio: CMD = framecrc -i $(TARGET_SAMPLES)/vmd/12.vmd -vn -af aresample
 
@@ -162,4 +165,5 @@ FATE_SAMPLES_AUDIO_FFPROBE += $(FATE_SAMPLES_AUDIO_FFPROBE-yes)
 
 FATE_SAMPLES_FFMPEG += $(FATE_SAMPLES_AUDIO)
 FATE_SAMPLES_FFPROBE += $(FATE_SAMPLES_AUDIO_FFPROBE)
-fate-audio: $(FATE_SAMPLES_AUDIO) $(FATE_SAMPLES_AUDIO_FFPROBE)
+FATE_SAMPLES_FFMPEG_FFPROBE += $(FATE_SAMPLES_AUDIO_FFMPEG_FFPROBE-yes)
+fate-audio: $(FATE_SAMPLES_AUDIO) $(FATE_SAMPLES_AUDIO_FFPROBE) $(FATE_SAMPLES_AUDIO_FFMPEG_FFPROBE-yes)

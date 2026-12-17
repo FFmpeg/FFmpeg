@@ -1463,6 +1463,20 @@ filter to limit the muxed packet size, because this format does not support
 muxing packets larger than 65535 bytes (3640 samples). For newer ffmpeg
 versions audio is automatically packetized to 36000 byte (2000 sample) packets.
 
+@section dsf
+DSD Stream File (DSF) muxer.
+
+It accepts a single @code{dsd_lsbf_planar} or @code{dsd_msbf_planar} audio
+stream, in packets of 4096 bytes per channel. Only the last packet may be
+shorter. The output must be seekable. Side surround channels are written as the
+back channels that DSF defines, in the same order.
+
+When converting from another DSD format, the decoder must be asked for DSD
+output:
+@example
+ffmpeg -request_sample_fmt dsd -i input.dff output.dsf
+@end example
+
 @section dv
 DV (Digital Video) muxer.
 
