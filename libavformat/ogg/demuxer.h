@@ -84,6 +84,7 @@ struct ogg_stream {
     int64_t lastdts;
     int64_t sync_pos;   ///< file offset of the first page needed to reconstruct the current packet
     int64_t page_pos;   ///< file offset of the current page
+    int64_t replay_pos; ///< file offset of the page where the first packet that ends on the last page that ended one starts
     int flags;
     const struct ogg_codec *codec;
     int header;
@@ -94,6 +95,7 @@ struct ogg_stream {
     int page_start; ///< current packet is the first one starting in the page
     int page_end;   ///< current packet is the last one completed in the page
     int keyframe_seek;
+    int64_t land_dts;   ///< timestamp the last seek that landed gave the stream in lavf, until it returns a packet
     int got_start;
     int at_start;   ///< no packet was timed yet since a read that began at the start of the stream
     int got_data;   ///< 1 if the stream got some data (non-initial packets), 0 otherwise
@@ -126,6 +128,7 @@ struct ogg {
     struct ogg_state *state;
     int seek_probe;                     ///< set while a seek reads packets: a page of a new link ends the read
     int64_t land_pos;                   ///< a seek landed here from the page before: earlier packets are dropped
+    int64_t resume_pos;                 ///< after a seek that failed, packets that end before this page are dropped
     int seek_error;                     ///< first read or allocation error of the running seek
 };
 

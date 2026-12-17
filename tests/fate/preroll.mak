@@ -149,12 +149,12 @@ fate-preroll-opus-ogg-seek-none: CMD = seek_output ogg $(PREROLL_OGG_SECONDS) -s
 FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_OGG_SECONDS_DEPS)) += fate-preroll-opus-ogg-seek-none-resume
 fate-preroll-opus-ogg-seek-none-resume: CMD = seek_output ogg $(PREROLL_OGG_SECONDS) -readfirst 60 -seekforw 1450000 -seekmin 1000000 -seekmax 1500000 -frames 2 -duration 0
 
-# A generic index filled by reading packets leaves the landing unchanged.
+# A generic index filled by reading packets leaves the result unchanged.
 FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_OGG_SECONDS_DEPS)) += fate-preroll-opus-ogg-seek-after-index
 fate-preroll-opus-ogg-seek-after-index: CMD = seek_output ogg $(PREROLL_OGG_SECONDS) -readfirst 300 -seekforw 1050000 -seekmin 1020000 -seekmax 1100000 -frames 1 -duration 0 $(PREROLL_OPT)
 
 # The page at the target outputs before the bounds, which are inside the
-# stream, and a target past the end of the stream lands on the last page.
+# stream, and a target past the end of the stream: both seeks fail.
 FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_OGG_SECONDS_DEPS)) += fate-preroll-opus-ogg-seek-end-inside
 fate-preroll-opus-ogg-seek-end-inside: CMD = seek_output ogg $(PREROLL_OGG_SECONDS) -seekforw 4500000 -seekmin 4200000 -seekmax 4800000 -frames 1 -duration 0
 FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_OGG_SECONDS_DEPS)) += fate-preroll-opus-ogg-seek-end-past
@@ -200,8 +200,8 @@ fate-preroll-opus-ogg-seek-one-page: CMD = seek_output ogg "-i $(TARGET_SAMPLES)
 FATE_PREROLL_SEEK-$(call ALLYES, CONCAT_DEMUXER $(PREROLL_OGG_SECONDS_DEPS)) += fate-preroll-opus-ogg-concat-seek-bounded
 fate-preroll-opus-ogg-concat-seek-bounded: CMD = seek_concat_output $(PREROLL_OGG_SECONDS) -seekforw 1140000 -seekmin 1050000 -seekmax 1141000 -frames 1 -duration 0 $(PREROLL_OPT)
 
-# The pre-roll of a target at the start of the second segment lands on
-# the last page of the first one.
+# The first segment has no landing within the bounds, so concat retries
+# at the start of the second segment.
 FATE_PREROLL_SEEK-$(call ALLYES, CONCAT_DEMUXER $(PREROLL_OGG_SECONDS_DEPS)) += fate-preroll-opus-ogg-concat-seek-boundary
 fate-preroll-opus-ogg-concat-seek-boundary: CMD = seek_concat_output $(PREROLL_OGG_SECONDS) -seekforw 5000000 -seekmin 4999000 -seekmax 5030000 -frames 1 -duration 0 $(PREROLL_OPT)
 

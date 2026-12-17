@@ -1244,9 +1244,13 @@ Ogg demuxer.
 Seeking by timestamp lands on a page. The landing is the last page from
 which the first packet of the stream is at or before the target. If that
 packet is before the minimum, the next page is used when its first packet is
-not after the maximum. If neither is inside the bounds, the seek still
-succeeds on the earlier page. If the target precedes the first landing, the
-seek uses that first landing.
+not after the maximum. If neither is inside the bounds, the seek fails with
+@code{AVERROR(ERANGE)}. If the target precedes the first landing, the seek
+uses that first landing.
+
+After a seek that fails, reading goes on from the first page that had not
+been read. The packets left in the page that was being read are lost, with
+the ones buffered before the call.
 
 The bounds apply to the timestamp of that first packet, or to the start time
 of the stream when the packet is before it. Decoded output can start later,
@@ -1258,7 +1262,8 @@ with the file, the demuxer reads from the start of the file. This can return
 priming packets with timestamps before the minimum.
 
 The rule is applied in the time base of the selected stream. A target given
-in microseconds can round to a later tick of that stream.
+in microseconds can round to a later tick of that stream, and bounds with no
+tick between them make the seek fail.
 
 With @code{AVSEEK_FLAG_PREROLL}, a Vorbis landing counts from the end of its
 first packet, which the decoder does not output.

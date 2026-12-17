@@ -175,6 +175,7 @@ static int ogg_reset(AVFormatContext *s)
         os->lastdts    = AV_NOPTS_VALUE;
         os->sync_pos   = -1;
         os->page_pos   = 0;
+        os->replay_pos = 0;
         os->nsegs      = 0;
         os->segp       = 0;
         os->incomplete = 0;
@@ -194,6 +195,7 @@ static int ogg_reset(AVFormatContext *s)
     ogg->page_pos = -1;
     ogg->curidx = -1;
     ogg->land_pos = 0;
+    ogg->resume_pos = 0;
 
     return 0;
 }
@@ -279,6 +281,7 @@ static int ogg_new_stream(AVFormatContext *s, uint32_t serial)
     os->header        = -1;
     os->at_start      = 1;
     os->start_granule = OGG_NOGRANULE_VALUE;
+    os->land_dts      = AV_NOPTS_VALUE;
     if (!os->buf)
         return AVERROR(ENOMEM);
 
@@ -546,7 +549,12 @@ static int ogg_read_page(AVFormatContext *s, int *sid, int probing)
         os->sync_pos = os->page_pos;
     }
 
-    os->first_seg = os->segp;
+    os->first_seg  = os->segp;
+    /* A page that ends no packet times none: the one before is needed,
+     * unless it is a header. */
+    if (page.granule != -1 ||
+        os->replay_pos < ffformatcontext(s)->data_offset)
+        os->replay_pos = os->sync_pos;
 
     /* This function is always called with sid != NULL */
     *sid = idx;
@@ -928,13 +936,13 @@ retry:
     pts = ogg_calc_pts(s, idx, &dts);
     ogg_validate_keyframe(s, idx, pstart, psize);
 
-    if (fpos < ogg->land_pos) {
+    if (fpos < ogg->land_pos || os->page_pos < ogg->resume_pos ||
+        (os->keyframe_seek && !(os->pflags & AV_PKT_FLAG_KEY))) {
         os->start_trimming = os->end_trimming = 0;
         goto retry;
     }
-    if (os->keyframe_seek && !(os->pflags & AV_PKT_FLAG_KEY))
-        goto retry;
     os->keyframe_seek = 0;
+    os->land_dts      = AV_NOPTS_VALUE;
 
     //Alloc a pkt
     ret = av_new_packet(pkt, psize);
@@ -1395,25 +1403,28 @@ static int ogg_seek_fits(AVFormatContext *s, int stream_index,
 }
 
 /**
- * The landing at or before ts if it fits the bounds, else the one after it
- * if that fits, else the one at or before ts. NULL when the stream has no
- * timestamped packet.
+ * Set *c to the landing at or before ts if it fits the bounds, else to the
+ * one after it if that fits. A target before the first landing takes that
+ * landing whatever the bounds, as no data is before it. *c is NULL when the
+ * stream has no timestamped packet.
+ *
+ * @return AVERROR(ERANGE) if no landing fits the bounds, else 0
  */
-static const struct ogg_seek_candidate *
-ogg_seek_choose(AVFormatContext *s, int stream_index,
-                const struct ogg_seek_candidate *back,
-                const struct ogg_seek_candidate *forw,
-                int64_t min_ts, int64_t max_ts)
+static int ogg_seek_choose(AVFormatContext *s, int stream_index,
+                           const struct ogg_seek_candidate *back,
+                           const struct ogg_seek_candidate *forw,
+                           int64_t min_ts, int64_t max_ts,
+                           const struct ogg_seek_candidate **c)
 {
+    *c = NULL;
     if (ogg_seek_fits(s, stream_index, back, min_ts, max_ts))
-        return back;
-    if (ogg_seek_fits(s, stream_index, forw, min_ts, max_ts))
-        return forw;
-    if (back->pts != AV_NOPTS_VALUE)
-        return back;
-    if (forw->pts != AV_NOPTS_VALUE)
-        return forw;
-    return NULL;
+        *c = back;
+    else if ((back->pts == AV_NOPTS_VALUE && forw->pts != AV_NOPTS_VALUE) ||
+             ogg_seek_fits(s, stream_index, forw, min_ts, max_ts))
+        *c = forw;
+    else if (back->pts != AV_NOPTS_VALUE)
+        return AVERROR(ERANGE);
+    return 0;
 }
 
 /**
@@ -1438,8 +1449,6 @@ static int ogg_seek_land(AVFormatContext *s, const struct ogg_seek *k,
     const AVStream *st = s->streams[k->stream_index];
     int64_t ret;
 
-    if (ogg->seek_error)
-        return ogg->seek_error;
     /* A landing on the start of the link is a read from there, which also
      * returns what precedes the landing in any stream. */
     if (c && ogg_seek_starts_link(s, st, c->pts))
@@ -1448,17 +1457,55 @@ static int ogg_seek_land(AVFormatContext *s, const struct ogg_seek *k,
     if (ret < 0)
         return ret;
     ogg_reset(s);
-    ogg->streams[k->stream_index].keyframe_seek = k->keyframes;
-    if (c) {
-        ogg->land_pos = c->pos;
+    /* A landing on the start drops nothing. */
+    ogg->land_pos = c ? c->pos : k->lo;
+    if (c)
         avpriv_update_cur_dts(s, s->streams[k->stream_index], c->pts);
-    } else
+    else
         ogg_seek_restore_first_dts(s);
+    for (int i = 0; i < ogg->nstreams; i++) {
+        ogg->streams[i].keyframe_seek = i == k->stream_index && k->keyframes;
+        ogg->streams[i].land_dts      = ffstream(s->streams[i])->cur_dts;
+    }
+    return 0;
+}
+
+/**
+ * Go on after a seek that failed, from the first page that had not been
+ * read. The pages the streams were on are read again to time it, and their
+ * packets are dropped.
+ *
+ * A stream that returned no packet since the seek before gets back the
+ * timestamp that seek gave it, which lavf has dropped.
+ *
+ * @param from       the earliest page needed to read again the page each
+ *                   stream was on
+ * @param resume_pos first page that had not been read
+ * @param land_pos   the landing of the seek before, if any
+ * @return 0 if reading is back where it was, an error code if the input
+ *         cannot go back
+ */
+static int ogg_seek_resume(AVFormatContext *s, int64_t from,
+                           int64_t resume_pos, int64_t land_pos)
+{
+    struct ogg *ogg = s->priv_data;
+    int64_t ret = avio_seek(s->pb, from, SEEK_SET);
+
+    ogg_reset(s);
+    /* An input that cannot go back goes on from where the search read to. */
+    if (ret < 0)
+        return ret;
+    ogg->land_pos   = land_pos;
+    ogg->resume_pos = resume_pos;
+    for (int i = 0; land_pos && i < ogg->nstreams; i++)
+        if (ogg->streams[i].land_dts != AV_NOPTS_VALUE)
+            ffstream(s->streams[i])->cur_dts = ogg->streams[i].land_dts;
     return 0;
 }
 
 static int ogg_seek_byte(AVFormatContext *s, int64_t pos)
 {
+    struct ogg *ogg = s->priv_data;
     int64_t ret, size = avio_size(s->pb);
 
     if (size > 0)
@@ -1468,6 +1515,8 @@ static int ogg_seek_byte(AVFormatContext *s, int64_t pos)
     if (ret < 0)
         return ret;
     ogg_reset(s);
+    for (int i = 0; i < ogg->nstreams; i++)
+        ogg->streams[i].keyframe_seek = 0;
     return 0;
 }
 
@@ -1496,10 +1545,12 @@ static int ogg_read_seek2(AVFormatContext *s, int stream_index, int64_t min_ts,
     struct ogg_seek_candidate back, forw;
     const struct ogg_seek_candidate *c = NULL;
     struct ogg_seek k;
-    int64_t size;
+    int64_t size, from = avio_tell(s->pb);
+    int64_t resume_pos = FFMAX(from, ogg->resume_pos);
+    int64_t land_pos = ogg->land_pos;
+    int caller_error = s->pb->error;
+    int ret;
 
-    for (int i = 0; i < ogg->nstreams; i++)
-        ogg->streams[i].keyframe_seek = 0;
     /* A read error before the seek does not fail it. */
     ogg->seek_error = 0;
     s->pb->error    = 0;
@@ -1518,10 +1569,6 @@ static int ogg_read_seek2(AVFormatContext *s, int stream_index, int64_t min_ts,
     /* An input that cannot be repositioned is searched like one without a
      * size: by reading on. */
     size = s->pb->seekable & AVIO_SEEKABLE_NORMAL ? avio_size(s->pb) : -1;
-    /* No stream tick lies within the rescaled window: fall back to the page
-     * at or before the caller's target. */
-    if (min_ts > max_ts)
-        ts = max_ts;
     k = (struct ogg_seek){
         .stream_index = stream_index,
         .serial       = ogg->streams[stream_index].serial,
@@ -1529,27 +1576,58 @@ static int ogg_read_seek2(AVFormatContext *s, int stream_index, int64_t min_ts,
         .hi           = size < 0 ? INT64_MAX : size,
         .ts           = ts,
     };
+    /* A seek that fails reads again the page each stream was on, from the
+     * start of the first packet that ends on it, unless the stream has
+     * ended. */
+    for (int i = 0; i < ogg->nstreams; i++) {
+        const struct ogg_stream *os = &ogg->streams[i];
 
+        if (os->replay_pos >= k.lo && !(os->flags & OGG_FLAG_EOS))
+            from = FFMIN(from, os->replay_pos);
+    }
+
+    /* No tick of the stream is inside the bounds. */
+    if (min_ts > max_ts) {
+        ret = AVERROR(ERANGE);
+        goto end;
+    }
     ogg_reset(s);
-    if (ogg_seek_stream_start(s, &k) < 0)
-        return ogg->seek_error;
+    ret = ogg_seek_stream_start(s, &k);
+    if (ret < 0)
+        goto end;
     if (k.hi != INT64_MAX) {
         k.body = av_malloc(255 * 255);
-        if (!k.body)
-            return AVERROR(ENOMEM);
+        if (!k.body) {
+            ret = AVERROR(ENOMEM);
+            goto end;
+        }
     }
     k.keyframes = !(flags & AVSEEK_FLAG_ANY) &&
                   s->streams[stream_index]->codecpar->codec_type == AVMEDIA_TYPE_VIDEO;
     ogg_seek_refine(s, &k, &back, &forw);
-    c = ogg_seek_choose(s, stream_index, &back, &forw, min_ts, max_ts);
-    if (!c && k.keyframes) {
+    ret = ogg_seek_choose(s, stream_index, &back, &forw, min_ts, max_ts, &c);
+    if (!ret && !c && k.keyframes) {
         /* No keyframe has a timestamp: land on any packet. */
         k.keyframes = 0;
         ogg_seek_refine(s, &k, &back, &forw);
-        c = ogg_seek_choose(s, stream_index, &back, &forw, min_ts, max_ts);
+        ret = ogg_seek_choose(s, stream_index, &back, &forw, min_ts, max_ts, &c);
     }
+    if (ogg->seek_error)
+        ret = ogg->seek_error;
+    else if (!ret)
+        ret = ogg_seek_land(s, &k, c);
+end:
     av_free(k.body);
-    return ogg_seek_land(s, &k, c);
+    if (ret < 0) {
+        int seek_error = s->pb->error;
+
+        /* The seek returns the error of its own reads. Once reading is back
+         * where it was, only an error of an earlier read stays. */
+        if (ogg_seek_resume(s, from, resume_pos, land_pos) >= 0)
+            seek_error = 0;
+        s->pb->error = seek_error ? seek_error : caller_error;
+    }
+    return ret;
 }
 
 static int ogg_read_flush(AVFormatContext *s)

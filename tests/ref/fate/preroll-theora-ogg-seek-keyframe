@@ -1,1 +1,2 @@
-ret: 0         st: 0 flags:1 dts: 0.400400 pts: 0.400400 pos:  27948 size:  5660
+ret:-ERANGE    first seek
+ret: 0         st: 1 flags:1 dts: 0.015964 pts: 0.015964 pos:  12746 size:   160
