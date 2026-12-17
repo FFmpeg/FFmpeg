@@ -1,0 +1,15 @@
+826ca372177ab9374b23edac43c325f4 *tests/data/fate/mov-seek-audio-rounding.mp4
+56130 tests/data/fate/mov-seek-audio-rounding.mp4
+#extradata 0:       31, 0x64c405ed
+#tb 0: 1/1000
+#media_type 0: video
+#codec_id 0: mpeg4
+#dimensions 0: 64x64
+#sar 0: 1/1
+0,        -40,          0,       40,     2863, 0x2d06080c
+packet|stream_index=1|pts=3072|dts=3072
+packet|stream_index=0|pts=160|dts=80
+packet|stream_index=1|pts=4096|dts=4096
+packet|stream_index=0|pts=160|dts=80
+packet|stream_index=0|pts=120|dts=120
+packet|stream_index=1|pts=6144|dts=6144

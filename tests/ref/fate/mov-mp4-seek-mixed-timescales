@@ -1,0 +1,13 @@
+7b15dd820fbdac72fe224c88871e3e7d *tests/data/fate/mov-mp4-seek-mixed-timescales.mp4
+38789 tests/data/fate/mov-mp4-seek-mixed-timescales.mp4
+#extradata 0:       31, 0x66f5061a
+#tb 0: 1/16000
+#media_type 0: video
+#codec_id 0: mpeg4
+#dimensions 0: 64x64
+#sar 0: 1/1
+0,       -640,          0,      640,     2864, 0xbc690076
+packet|stream_index=1|pts=0|dts=-640|flags=K__
+packet|stream_index=1|pts=1920|dts=0|flags=___
+packet|stream_index=1|pts=640|dts=640|flags=___
+packet|stream_index=0|pts=10240|dts=5120|flags=K__

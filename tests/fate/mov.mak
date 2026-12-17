@@ -341,6 +341,67 @@ FATE_MOV_FFMPEG_FFPROBE_SAMPLES-$(call REMUX, MP4 MOV, H264_DEMUXER H264_PARSER 
                           += fate-mov-mp4-h264-intra-refresh-seek-two-tracks
 fate-mov-mp4-h264-intra-refresh-seek-two-tracks: CMD = transcode h264 $(TARGET_SAMPLES)/h264/intra_refresh.h264 mp4 "-map 0:v -map 0:v -c copy" "-map 0:v:1 -frames:v 2" "-seek_flags preroll -read_intervals 4.5%+\#4 -show_entries packet=stream_index,pts,flags -print_format compact" "" "-seek_flags preroll -ss 4.5"
 
+# The same with B-frames: both tracks land on the 4.2 s key sample.
+FATE_MOV_FFMPEG_FFPROBE_SAMPLES-$(call REMUX, MP4 MOV) \
+                          += fate-mov-mp4-h264-bframes-seek-two-tracks
+fate-mov-mp4-h264-bframes-seek-two-tracks: CMD = transcode mov $(TARGET_SAMPLES)/mov/buck480p30_na.mp4 mp4 "-t 5 -map 0:v -map 0:v -c copy" "-map 0:v:1 -c copy -frames:v 1" "-seek_flags preroll -read_intervals 4.5%+\#4 -show_entries packet=stream_index,pts,flags -print_format compact"
+
+# A backward seek just before 0.24 s must not round up to the secondary key.
+FATE_MOV_FFMPEG_FFPROBE-$(call TRANSCODE, MPEG4, MP4 MOV, LAVFI_INDEV TESTSRC2_FILTER WRAPPED_AVFRAME_DECODER) \
+                        += fate-mov-mp4-seek-mixed-timescales
+fate-mov-mp4-seek-mixed-timescales: CMD = transcode lavfi "testsrc2=s=64x64:r=25:d=0.48" mp4 \
+    "-map 0:v -map 0:v -c:v mpeg4 -g:v:0 4 -bf:v:0 1 -g:v:1 6 -bf:v:1 2 -enc_time_base:v:0 1/64000 -enc_time_base:v:1 1/16000" \
+    "-map 0:v:1 -c copy -frames:v 1" \
+    "-read_intervals 0.239999%+\#4 -show_entries packet=stream_index,pts,dts,flags -print_format compact"
+
+# The key at 4.48 s still falls in the subtitle ending at 4.5 s.
+FATE_MOV_FFMPEG_FFPROBE_SAMPLES-$(call DEMMUX, MOV, MP4, LAVFI_INDEV COLOR_FILTER WRAPPED_AVFRAME_DECODER \
+    MPEG4_ENCODER SRT_DEMUXER SUBRIP_DECODER MOVTEXT_ENCODER) += fate-mov-seek-subtitle-rounding
+fate-mov-seek-subtitle-rounding: CMD = run_with_temp \
+    "$(FFMPEG) -nostdin -v error -f lavfi -i color=s=16x16:r=25:d=5 -i $(TARGET_SAMPLES)/sub/SubRip_capability_tester.srt \
+    -t 5 -map 0:v -map 1:s -c:v mpeg4 -threads:v 1 -g 4 -bf 1 -c:s mov_text -time_base:s 1/10 -y" \
+    "ffprobe$(PROGSSUF)$(EXESUF) -v error -nofind_stream_info -read_intervals 4.48%+\#1 \
+    -show_entries packet=stream_index,pts,duration -of compact" mp4
+
+# The video time base rounds 0.1596 s to a key at 0.160 s. Only at the
+# exact key time may the audio seek use that key's PTS and declared preroll.
+FATE_MOV_FFMPEG_FFPROBE_SAMPLES-$(call TRANSCODE, MPEG4, MP4 MOV, LAVFI_INDEV TESTSRC2_FILTER WRAPPED_AVFRAME_DECODER AAC_DECODER) \
+                        += fate-mov-seek-audio-rounding
+fate-mov-seek-audio-rounding: CMD = transcode lavfi "testsrc2=s=64x64:r=25:d=1" mp4 \
+    "-t 1 -map 0:v -map 1:a -c:v mpeg4 -bf:v 1 -g:v 4 -video_track_timescale 1000 -c:a copy" \
+    "-map 0:v -c copy -frames:v 1" \
+    "-read_intervals 0.159600%+\#3,0.160000%+\#3 -show_entries packet=stream_index,pts,dts -print_format compact" \
+    "-i $(TARGET_SAMPLES)/h264/twofields_packet.mp4"
+
+# The secondary key is in an intervening fragment that has not been read.
+FATE_MOV_FFMPEG_FFPROBE-$(call TRANSCODE, MPEG4, MP4 MOV, LAVFI_INDEV TESTSRC2_FILTER WRAPPED_AVFRAME_DECODER) \
+                        += fate-mov-frag-seek-secondary-key
+fate-mov-frag-seek-secondary-key: CMD = transcode lavfi "testsrc2=s=48x32:r=25:d=2" mp4 \
+    "-map 0:v -map 0:v -c:v mpeg4 -threads:v 1 -g:v:0 4 -bf:v:0 2 -g:v:1 11 -bf:v:1 1 -movflags empty_moov+frag_keyframe" \
+    "-map 0:v:1 -frames:v 5 -fps_mode passthrough" \
+    "-nofind_stream_info -use_mfra_for dts -read_intervals 0.64%+\#4 -show_entries packet=stream_index,pts,dts,flags -of compact" \
+    "" "-analyzeduration 1 -fpsprobesize 0 -probesize 32 -copyts -use_mfra_for dts -seek_timestamp 1 -ss 0.64"
+
+# Keep only the first and third primary tfra entries, filling the rest with
+# a free box. Both seeks must read the middle fragment after the cached key.
+FATE_MOV_FFMPEG_FFPROBE-$(call DEMMUX, MOV, MP4, COLOR_FILTER SPLIT_FILTER MPEG4_ENCODER) += fate-mov-seek-sparse-secondary
+fate-mov-seek-sparse-secondary: CMD = run_with_patched_temp \
+    "$(FFMPEG) -nostdin -v error -filter_complex color=s=2x2:r=25:d=0.4,split=2 \
+    -c:v mpeg4 -threads:v 1 -g:v:0 4 -bf:v:0 2 -g:v:1 11 -bf:v:1 1 -flags +bitexact -fflags +bitexact \
+    -movflags empty_moov+frag_keyframe+default_base_moof -y" \
+    "ffprobe$(PROGSSUF)$(EXESUF) -v error -nofind_stream_info -use_mfra_for pts -read_intervals 0.4%,0.4% \
+    -count_packets -show_entries stream=index,nb_read_packets -of compact" mp4 \
+    2274 "\\0076" 2294 "\\0002" 2320 "\\0024" 2328 "\\0007\\0275" 2336 "\\0144free"
+
+# An AAC frame of preroll is shorter than one tick of the video clock.
+FATE_MOV_FFMPEG_FFPROBE_SAMPLES-$(call TRANSCODE, MPEG4, MP4 MOV, LAVFI_INDEV TESTSRC2_FILTER WRAPPED_AVFRAME_DECODER AAC_DECODER) \
+                        += fate-mov-seek-aac-coarse-video-clock
+fate-mov-seek-aac-coarse-video-clock: CMD = transcode lavfi "testsrc2=s=48x32:r=10:d=1" mp4 \
+    "-t 1 -map 0:v -map 1:a -c:v mpeg4 -g:v 4 -bf:v 1 -video_track_timescale 10 -c:a copy" \
+    "-map 0:v -c copy -frames:v 1" \
+    "-read_intervals 0.8%+\#4 -show_entries packet=stream_index,pts,dts -of compact" \
+    "-i $(TARGET_SAMPLES)/h264/twofields_packet.mp4"
+
 # Seek both tracks to the same key sample despite the composition offsets.
 FATE_MOV_FFMPEG_FFPROBE_SAMPLES-$(call ALLYES, MOV_DEMUXER MP4_MUXER FILE_PROTOCOL) += fate-mov-mp4-ctts-seek-two-tracks
 fate-mov-mp4-ctts-seek-two-tracks: CMD = run_with_temp \

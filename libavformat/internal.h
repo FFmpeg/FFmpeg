@@ -140,10 +140,10 @@ typedef struct FFFormatContext {
      */
     int seek_has_preroll_flag;
     /**
-     * The requested timestamp of that seek, before the pre-roll moves it
-     * back, and its lower bound, INT64_MIN when it has none, in the time
-     * base of the seek. The first whole picture decoded from the keyframe
-     * must come between them.
+     * The requested timestamp of the current seek, before the pre-roll moves
+     * it back, in the time base of the seek. With the pre-roll, seek_min_ts
+     * is its lower bound, INT64_MIN when it has none, and the first whole
+     * picture decoded from the keyframe must come between them.
      */
     int64_t seek_ts;
     int64_t seek_min_ts;

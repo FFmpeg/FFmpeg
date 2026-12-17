@@ -738,16 +738,18 @@ int av_seek_frame(AVFormatContext *s, int stream_index,
                                   flags & ~AVSEEK_FLAG_BACKWARD);
     }
 
+    // Keep what avformat_seek_file() set when the seek comes from it.
+    if (!si->seek_has_preroll_flag) {
+        si->seek_ts = timestamp;
+        si->seek_time_base = stream_index < 0 ? AV_TIME_BASE_Q :
+                             s->streams[stream_index]->time_base;
+    }
     flags &= ~AVSEEK_FLAG_PREROLL;
     if (preroll_flag && !(flags & (AVSEEK_FLAG_BYTE | AVSEEK_FLAG_FRAME))) {
         target = preroll_target(s, stream_index, INT64_MIN, timestamp);
-        // Keep what avformat_seek_file() set when the seek comes from it.
         if (!si->seek_has_preroll_flag) {
             si->seek_has_preroll_flag = 1;
-            si->seek_ts        = timestamp;
-            si->seek_min_ts    = INT64_MIN;
-            si->seek_time_base = stream_index < 0 ? AV_TIME_BASE_Q :
-                                 s->streams[stream_index]->time_base;
+            si->seek_min_ts = INT64_MIN;
         }
     }
     ret = seek_frame_internal(s, stream_index, target, flags);

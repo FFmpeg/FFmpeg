@@ -1,0 +1,16 @@
+3614a8fe05971f44bf5fbb8ba786f349 *tests/data/fate/mov-frag-seek-secondary-key.mp4
+32144 tests/data/fate/mov-frag-seek-secondary-key.mp4
+#tb 0: 1/25
+#media_type 0: video
+#codec_id 0: rawvideo
+#dimensions 0: 48x32
+#sar 0: 1/1
+0,         17,         17,        1,     2304, 0xc6f9f9e9
+0,         18,         18,        1,     2304, 0xae8dfa13
+0,         19,         19,        1,     2304, 0xc709f9e9
+0,         20,         20,        1,     2304, 0x12c3f9e7
+0,         21,         21,        1,     2304, 0xf3e1f9ca
+packet|stream_index=1|pts=6656|dts=5632|flags=K__
+packet|stream_index=1|pts=6144|dts=6144|flags=___
+packet|stream_index=0|pts=8192|dts=6656|flags=K__
+packet|stream_index=0|pts=7168|dts=7168|flags=___

@@ -14535,6 +14535,19 @@ have_packet:
     return 0;
 }
 
+/* A sparse index can omit the next fragment. Restore the read position
+ * even on a cache hit, and return positive only for newly read headers. */
+static int mov_load_fragment(AVFormatContext *s, int index)
+{
+    MOVContext *mov = s->priv_data;
+
+    if (!mov->frag_index.item[index].headers_read)
+        return mov_switch_root(s, -1, index);
+    mov_set_next_root_atom(mov, index);
+
+    return 0;
+}
+
 /* MFRA in decode time locates media samples. SIDX already uses the
  * presentation timeline. A later edit can start beyond the indexed samples. */
 static int64_t mov_fragment_seek_time(const MOVContext *mov, const MOVStreamContext *sc,
@@ -14572,7 +14585,7 @@ static int mov_seek_fragment(AVFormatContext *s, AVStream *st, int64_t timestamp
     MOVStreamContext *sc = st->priv_data;
     int index, ret;
 
-    if (!mov->frag_index.complete)
+    if (!mov->frag_index.complete || !mov->frag_index.nb_items)
         return 0;
 
     /* For an open video edit, use the same reorder correction for the
@@ -14590,11 +14603,8 @@ static int mov_seek_fragment(AVFormatContext *s, AVStream *st, int64_t timestamp
         const MOVFragmentStreamInfo *info;
         int64_t media_time;
 
-        if (!mov->frag_index.item[index].headers_read) {
-            if ((ret = mov_switch_root(s, -1, index)) < 0)
-                return ret;
-        } else
-            mov_set_next_root_atom(mov, index);
+        if ((ret = mov_load_fragment(s, index)) < 0)
+            return ret;
 
         /* TFRA locates the fragment, but its TFDT can put the first
          * audio sample after the requested media time. */
@@ -14608,7 +14618,7 @@ static int mov_seek_fragment(AVFormatContext *s, AVStream *st, int64_t timestamp
             break;
         index--;
     }
-    return 0;
+    return index;
 }
 
 static int is_open_key_sample(const MOVStreamContext *sc, int sample)
@@ -14902,24 +14912,30 @@ static MOVSampleCursor mov_search_edit_index(AVStream *st, int64_t timestamp,
 /**
  * @param target the presentation time a recovery point must recover by, the
  *               requested one for every stream
+ * @param check_pts whether a video key must also be presented by target
  */
 static int mov_seek_stream(AVFormatContext *s, AVStream *st, int64_t timestamp,
-                           int64_t presentation, int64_t target, int flags)
+                           int64_t presentation, int64_t target, int flags, int check_pts)
 {
+    MOVContext *mov = s->priv_data;
     MOVStreamContext *sc = st->priv_data;
     FFStream *const sti = ffstream(st);
+    const int key_seek = (flags & AVSEEK_FLAG_BACKWARD) && !(flags & AVSEEK_FLAG_ANY) &&
+                         st->codecpar->codec_type == AVMEDIA_TYPE_VIDEO && st->discard < AVDISCARD_ALL;
     MOVSampleCursor sample;
-    int ret;
+    int fragment, ret;
+    int64_t dts;
 
-    // Here we consider timestamp to be PTS, hence try to offset it so that we
-    // can search over the DTS timeline.
-    const int64_t dts = timestamp - (sc->min_corrected_pts + sc->dts_shift);
+    check_pts &= key_seek;
+retry:
+    dts = av_sat_sub64(timestamp, av_sat_add64(sc->min_corrected_pts, sc->dts_shift));
+    fragment = mov_seek_fragment(s, st, sc->index_ranges ? timestamp : dts, presentation);
+    if (fragment < 0)
+        return fragment;
 
-    ret = mov_seek_fragment(s, st, sc->index_ranges ? timestamp : dts, presentation);
-    if (ret < 0)
-        return ret;
-    /* The edits map the samples the fragment added, and offset the search. */
-    ret = mov_update_edit_timeline(s->priv_data, st);
+search:
+    /* Rebuild the edit map before searching newly indexed samples. */
+    ret = mov_update_edit_timeline(mov, st);
     if (ret < 0)
         return ret;
     if (!sc->index_ranges)
@@ -14928,6 +14944,16 @@ static int mov_seek_stream(AVFormatContext *s, AVStream *st, int64_t timestamp,
         presentation = timestamp;
 
     sample = mov_search_edit_index(st, timestamp, presentation, flags);
+    /* An earlier indexed key can hide one in an unread fragment. */
+    while (check_pts && fragment > 0 &&
+           (sample.index < 0 || sti->index_entries[sample.index].pos <
+                                mov->frag_index.item[fragment].moof_offset)) {
+        ret = mov_load_fragment(s, --fragment);
+        if (ret < 0)
+            return ret;
+        if (ret > 0)
+            goto search;
+    }
     av_log(s, AV_LOG_TRACE, "stream %d, timestamp %"PRId64", sample %d\n", st->index, timestamp, sample.index);
     /* With edits, the search already handles targets before the start. */
     if (sample.index < 0 && !sc->index_ranges && sti->nb_index_entries &&
@@ -14957,12 +14983,22 @@ static int mov_seek_stream(AVFormatContext *s, AVStream *st, int64_t timestamp,
             break;
     }
 
+    /* A later key can lose leading pictures of the preceding GOP. */
+    if (check_pts && sample.index > 0) {
+        const MOVIndexRange *edit = sample.range && sample.range->end ? sample.range : sc->open_edit;
+        int64_t pts = mov_edit_dts(sc, edit, mov_sample_pts(sc, sti, sample.index));
+        int64_t before = av_sat_sub64(mov_edit_dts(sc, edit, sti->index_entries[sample.index].timestamp), 1);
+
+        if (pts > target && before < timestamp && before < presentation) {
+            timestamp = av_sat_add64(before, av_sat_add64(sc->min_corrected_pts, sc->dts_shift));
+            presentation = before;
+            goto retry;
+        }
+    }
+
     mov_set_current(sc, sample);
     sc->seek_pending = 1;
-    if (ffformatcontext(s)->seek_has_preroll_flag && sample.index > 0 &&
-        (flags & AVSEEK_FLAG_BACKWARD) &&
-        st->codecpar->codec_type == AVMEDIA_TYPE_VIDEO &&
-        st->discard < AVDISCARD_ALL && !(flags & AVSEEK_FLAG_ANY))
+    if (ffformatcontext(s)->seek_has_preroll_flag && sample.index > 0 && key_seek)
         sc->current.index = mov_recovery_seek(s, st, sample.index, target);
     av_log(s, AV_LOG_TRACE, "stream %d, found sample %d\n", st->index, sc->current.index);
 
@@ -14987,6 +15023,27 @@ static int64_t mov_get_skip_samples(AVStream *st, int sample)
     return FFMAX(st->codecpar->initial_padding - off, 0);
 }
 
+static int64_t mov_seek_anchor(const AVStream *st, AVRational time_base,
+                               int64_t dts, int64_t pts, int preroll)
+{
+    const AVCodecParameters *par = st->codecpar;
+    int64_t delay = 0;
+
+    if (par->codec_type == AVMEDIA_TYPE_AUDIO && pts > dts) {
+        /* A seek with explicit preroll has already moved the primary DTS. */
+        if (preroll || par->seek_preroll <= 0 || par->sample_rate <= 0)
+            pts = dts;
+        else
+            delay = av_rescale_q_rnd(par->seek_preroll, (AVRational){ 1, par->sample_rate },
+                                     st->time_base, AV_ROUND_UP);
+    }
+    if (pts == dts)
+        return av_rescale_q(dts, time_base, st->time_base);
+
+    /* Rounding the PTS up can skip a cue still active at the seek point. */
+    return av_sat_sub64(av_rescale_q_rnd(pts, time_base, st->time_base, AV_ROUND_DOWN), delay);
+}
+
 static int mov_read_seek(AVFormatContext *s, int stream_index, int64_t sample_time, int flags)
 {
     MOVContext *mc = s->priv_data;
@@ -15006,7 +15063,7 @@ static int mov_read_seek(AVFormatContext *s, int stream_index, int64_t sample_ti
     if (si->seek_has_preroll_flag)
         recovery_target = av_rescale_q(si->seek_ts, si->seek_time_base,
                                        st->time_base);
-    sample = mov_seek_stream(s, st, sample_time, AV_NOPTS_VALUE, recovery_target, flags);
+    sample = mov_seek_stream(s, st, sample_time, AV_NOPTS_VALUE, recovery_target, flags, 0);
     if (sample < 0)
         return sample;
 
@@ -15019,17 +15076,21 @@ static int mov_read_seek(AVFormatContext *s, int stream_index, int64_t sample_ti
     }
 
     if (mc->seek_individually) {
-        /* adjust seek timestamp to found sample timestamp */
+        const AVRational time_base = st->time_base;
         const MOVStreamContext *sc = st->priv_data;
         const MOVIndexRange *edit = mov_current_edit(sc);
-        int64_t seek_timestamp = mov_edit_dts(sc, edit, sti->index_entries[sample].timestamp);
+        int64_t seek_dts = mov_edit_dts(sc, edit, sti->index_entries[sample].timestamp);
         int64_t next_root_atom = mc->next_root_atom;
         int64_t presentation = AV_NOPTS_VALUE;
         const enum AVMediaType seek_type = st->codecpar->codec_type;
+        int64_t seek_pts = seek_dts;
 
         if (seek_type == AVMEDIA_TYPE_VIDEO)
             presentation = FFMAX(edit ? edit->presentation_start : INT64_MIN,
                                  mov_edit_dts(sc, edit, mov_sample_pts(sc, sti, sample)));
+        if ((flags & AVSEEK_FLAG_BACKWARD) && presentation != AV_NOPTS_VALUE &&
+            av_compare_ts(presentation, time_base, si->seek_ts, si->seek_time_base) <= 0)
+            seek_pts = presentation;
         sti->skip_samples = mov_get_skip_samples(st, sample);
 
         for (i = 0; i < s->nb_streams; i++) {
@@ -15042,14 +15103,14 @@ static int mov_read_seek(AVFormatContext *s, int stream_index, int64_t sample_ti
                 continue;
 
             mc->next_root_atom = 0;
-            timestamp = av_rescale_q(seek_timestamp, s->streams[stream_index]->time_base, st->time_base);
+            timestamp = mov_seek_anchor(st, time_base, seek_dts, seek_pts, si->seek_has_preroll_flag);
             /* the video search takes a presentation time, undo its offset */
-            if (seek_type == AVMEDIA_TYPE_VIDEO && st->codecpar->codec_type == seek_type)
+            if (seek_pts == seek_dts && seek_type == AVMEDIA_TYPE_VIDEO && st->codecpar->codec_type == seek_type)
                 timestamp = av_sat_add64(timestamp, av_sat_add64(sc->min_corrected_pts, sc->dts_shift));
             if (presentation != AV_NOPTS_VALUE &&
                 (st->codecpar->codec_type == AVMEDIA_TYPE_VIDEO || st->codecpar->codec_type == AVMEDIA_TYPE_AUDIO))
-                edit_time = av_rescale_q(presentation, s->streams[stream_index]->time_base, st->time_base);
-            target    = av_rescale_q(recovery_target, s->streams[stream_index]->time_base, st->time_base);
+                edit_time = av_rescale_q(presentation, time_base, st->time_base);
+            target = av_rescale_q_rnd(si->seek_ts, si->seek_time_base, st->time_base, AV_ROUND_DOWN);
             /* Next to seeked audio, its discarded pre-roll must come before. */
             if (si->seek_has_preroll_flag && seek_type == AVMEDIA_TYPE_AUDIO &&
                 st->codecpar->codec_type == seek_type &&
@@ -15057,7 +15118,7 @@ static int mov_read_seek(AVFormatContext *s, int stream_index, int64_t sample_ti
                 timestamp = av_sat_sub64(timestamp, av_rescale_q(st->codecpar->seek_preroll,
                                                                  (AVRational){ 1, st->codecpar->sample_rate },
                                                                  st->time_base));
-            sample = mov_seek_stream(s, st, timestamp, edit_time, target, flags);
+            sample = mov_seek_stream(s, st, timestamp, edit_time, target, flags, seek_pts != seek_dts);
             if (sample >= 0)
                 sti->skip_samples = mov_get_skip_samples(st, sample);
 
