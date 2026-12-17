@@ -858,6 +858,12 @@ static int concat_read_packet(AVFormatContext *avf, AVPacket *pkt)
            av_ts2str(pkt->pts), av_ts2timestr(pkt->pts, &st->time_base),
            av_ts2str(pkt->dts), av_ts2timestr(pkt->dts, &st->time_base));
 
+    /* The first packet of a file starts a decode. Its own demuxer gave it
+     * the discard of its priming, and the pre-roll of a seek adds nothing. */
+    if (pkt->dts != AV_NOPTS_VALUE && sti->first_dts != AV_NOPTS_VALUE &&
+        pkt->dts <= sti->first_dts)
+        ffstream(avf->streams[cs->out_stream_index])->seek_discard = 0;
+
     delta = av_rescale_q(cat->cur_file->start_time - cat->cur_file->file_inpoint,
                          AV_TIME_BASE_Q,
                          cat->avf->streams[pkt->stream_index]->time_base);
