@@ -22,6 +22,8 @@
 #ifndef AVCODEC_WMA_H
 #define AVCODEC_WMA_H
 
+#include <stdbool.h>
+
 #include "libavutil/float_dsp.h"
 #include "libavutil/mem_internal.h"
 #include "libavutil/tx.h"
@@ -30,6 +32,7 @@
 #include "avcodec.h"
 #include "get_bits.h"
 #include "put_bits.h"
+#include "wma_common.h"
 
 /* size of blocks */
 #define BLOCK_MIN_BITS 7
@@ -137,7 +140,15 @@ typedef struct WMACodecContext {
     float lsp_pow_m_table2[(1 << LSP_POW_BITS)];
     AVFloatDSPContext *fdsp;
 
-    int eof_done; /* decode flag to output remaining samples after EOF */
+    int check_initial_skip; /* identify a leading empty transform after opening or flushing */
+    int pending_samples;    /* decoded reservoir output awaiting a buffer */
+    AVFrame *pending_props, *packet_props; /* packet_props can hold the second frame of a recovery split */
+    int superframe_index;   /* index of the last superframe, -1 if none */
+    unsigned update_skip;   /* leading skip awaiting audio */
+    uint8_t update_reason;
+    int recovery_skip;      /* samples left to prime the overlap after packet loss */
+    bool priming;           /* no audio output since a packet loss */
+    int64_t clock;          /* timestamp of the next output sample, in samples */
 
     AudioFrameQueue afq; /* encoder */
     AVFrame *encode_frame;

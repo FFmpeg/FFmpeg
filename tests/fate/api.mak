@@ -79,6 +79,23 @@ fate-api-h264-flush: CMD = run $(APITESTSDIR)/api-h264-flush-test$(EXESUF) $(if 
                               $(TARGET_SAMPLES)/h264/reference-b-reorder.h264 \
                               $(TARGET_SAMPLES)/h264-conformance/MR7_BT_B.h264
 
+FATE_API_SAMPLES-$(call DEMDEC, ASF, WMAV2) += fate-api-skip-samples-wmav2 fate-api-wmav2-skip-drain
+fate-api-wmav2-skip-drain: $(APITESTSDIR)/api-skip-samples-test$(EXESUF)
+fate-api-wmav2-skip-drain: CMD = run $(APITESTSDIR)/api-skip-samples-test$(EXESUF) skip-drain $(TARGET_SAMPLES)/wmav2/wma2-22050-stereo.wma
+fate-api-wmav2-skip-drain: CMP = oneline
+fate-api-wmav2-skip-drain: REF = held 1024+412 manual held 1024+512 skip 100
+
+FATE_API_SAMPLES-$(call DEMDEC, XWMA, WMAV2) += fate-api-wmav2-skip-next
+fate-api-wmav2-skip-next: $(APITESTSDIR)/api-skip-samples-test$(EXESUF)
+fate-api-wmav2-skip-next: CMD = run $(APITESTSDIR)/api-skip-samples-test$(EXESUF) skip-next $(TARGET_SAMPLES)/xwma/ergon.xwma
+fate-api-wmav2-skip-next: CMP = oneline
+fate-api-wmav2-skip-next: REF = held 3008+5596 manual held 3008+5696 skip 100 batched 3008 skip 0 5596 skip 0 batched manual 3008 skip 0 5696 skip 100
+
+fate-api-skip-samples-wmav2: $(APITESTSDIR)/api-skip-samples-test$(EXESUF)
+fate-api-skip-samples-wmav2: CMD = run $(APITESTSDIR)/api-skip-samples-test$(EXESUF) empty $(TARGET_SAMPLES)/wmav2/wma2-8000-mono.wma
+fate-api-skip-samples-wmav2: CMP = oneline
+fate-api-skip-samples-wmav2: REF = first 2560 empty 0 after flush 0 recovery 1536 flagged resumed 128 trimmed 1500 tail 512+448 manual 1664 trim 388 coded 1536+448 overlap 2560+64 drain 128 damaged drain 128
+
 FATE_API_SAMPLES-$(call DEMDEC, ASF, WMAPRO) += fate-api-wmapro-recovery-pts
 fate-api-wmapro-recovery-pts: $(APITESTSDIR)/api-skip-samples-test$(EXESUF)
 fate-api-wmapro-recovery-pts: CMD = run $(APITESTSDIR)/api-skip-samples-test$(EXESUF) recovery-pts $(TARGET_SAMPLES)/wmapro/Classical_96_24_6_Q75_2_13_cut.wma

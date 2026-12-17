@@ -51,6 +51,8 @@ int ff_wma_get_frame_len_bits(int sample_rate, int version,
 void ff_wma_set_frame_pts(const struct AVCodecContext *avctx, struct AVFrame *frame,
                           int64_t *clock, enum AVRounding rounding);
 
+uint8_t *ff_wma_packet_padding(const struct AVCodecContext *avctx);
+
 typedef struct WMAEndPadding {
     uint32_t samples;
     uint8_t reason;

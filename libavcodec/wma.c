@@ -369,6 +369,8 @@ av_cold int ff_wma_end(AVCodecContext *avctx)
     WMACodecContext *s = avctx->priv_data;
     int i;
 
+    av_frame_free(&s->pending_props);
+    av_frame_free(&s->packet_props);
     for (i = 0; i < s->nb_block_sizes; i++)
         av_tx_uninit(&s->mdct_ctx[i]);
 
@@ -422,7 +424,7 @@ unsigned int ff_wma_get_large_val(GetBitContext *gb)
  * @param block_len input buffer length (2^n)
  * @param frame_len_bits number of bits for escaped run codes
  * @param coef_nb_bits number of bits for escaped level codes
- * @return 0 on success, -1 otherwise
+ * @return end offset of the decoded coefficients, or a negative error
  */
 int ff_wma_run_level_decode(AVCodecContext *avctx, GetBitContext *gb,
                             const VLCElem *vlc, const float *level_table,
@@ -481,5 +483,5 @@ int ff_wma_run_level_decode(AVCodecContext *avctx, GetBitContext *gb,
         return AVERROR_INVALIDDATA;
     }
 
-    return 0;
+    return offset;
 }

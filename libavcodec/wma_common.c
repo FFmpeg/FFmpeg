@@ -24,6 +24,7 @@
 #include "libavutil/intreadwrite.h"
 #include "libavutil/mathematics.h"
 #include "avcodec.h"
+#include "internal.h"
 #include "put_bits.h"
 
 #include "wma_common.h"
@@ -92,6 +93,16 @@ int64_t ff_wma_packet_pts(const AVCodecContext *avctx, const AVPacket *pkt,
     if (pts == AV_NOPTS_VALUE || avctx->pkt_timebase.num <= 0 || avctx->pkt_timebase.den <= 0)
         return AV_NOPTS_VALUE;
     return av_rescale_q_rnd(pts, avctx->pkt_timebase, (AVRational){ 1, avctx->sample_rate }, rounding);
+}
+
+/* The generic decoder clears the leading skip in last_pkt_props after
+ * delivering the first output of a partially consumed packet. */
+uint8_t *ff_wma_packet_padding(const AVCodecContext *avctx)
+{
+    size_t size;
+    uint8_t *data = av_packet_get_side_data(avctx->internal->last_pkt_props,
+                                            AV_PKT_DATA_SKIP_SAMPLES, &size);
+    return size >= 10 ? data : NULL;
 }
 
 void ff_wma_set_frame_pts(const AVCodecContext *avctx, AVFrame *frame,

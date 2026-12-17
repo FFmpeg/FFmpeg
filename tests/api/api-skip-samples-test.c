@@ -21,7 +21,8 @@
  * samples are output, for skips at the start and padding at the end of the
  * frame, alone, together and overlapping.
  * With a file, decode it with a skip on its first packet and an end discard
- * on each packet or just the first.
+ * on each packet or just the first. Also check that a side-data-only packet
+ * does not drain the decoder and that flushing clears the overlap.
  */
 
 #include <stdio.h>
@@ -62,15 +63,23 @@ static int decode(AVCodecContext *ctx, AVPacket *pkt, AVFrame *frame,
     while ((ret = avcodec_receive_frame(ctx, frame)) >= 0) {
         const AVFrameSideData *sd =
             av_frame_get_side_data(frame, AV_FRAME_DATA_SKIP_SAMPLES);
+        uint32_t skip = 0;
 
+        if (ctx->codec_id == AV_CODEC_ID_WMAV2 && !(frame->flags & AV_FRAME_FLAG_KEY))
+            return AVERROR_INVALIDDATA;
         if (sd && sd->size >= 10) {
-            uint32_t skip = AV_RL32(sd->data);
             uint32_t discard = AV_RL32(sd->data + 4);
+            skip = AV_RL32(sd->data);
 
-            if (ctx->codec_id == AV_CODEC_ID_WMALOSSLESS && skip && sd->data[8] != 1)
+            /* Only WMAv2's initial decoder delay has no packet reason. */
+            if (skip && sd->data[8] != 1 &&
+                (ctx->codec_id != AV_CODEC_ID_WMAV2 || ctx->frame_num > 1))
                 return AVERROR_INVALIDDATA;
             *trim += skip + discard;
         }
+        /* A batched recovery must leave the held frame untouched. */
+        if (ctx->codec_id == AV_CODEC_ID_WMAV2 && pkt && pkt->size > ctx->block_align)
+            printf(" %d skip %"PRIu32, frame->nb_samples, skip);
         nb_samples += frame->nb_samples;
         av_frame_unref(frame);
     }
@@ -78,8 +87,10 @@ static int decode(AVCodecContext *ctx, AVPacket *pkt, AVFrame *frame,
 }
 
 enum Test {
-    TRIM_ALL, TRIM_FIRST, DISCARD_DRAIN, DISCARD_SECOND, RECOVERY_PTS, RETRY_PACKET,
-    TRIM_BATCH,
+    TRIM_ALL, TRIM_FIRST, EMPTY_PACKET, DISCARD_PACKET, DISCARD_RESUMED, TRIM_RECOVERY,
+    TRIM_OVERLAP, TRIM_CODED, FAILED_PACKET, DISCARD_DRAIN, DISCARD_SECOND,
+    RECOVERY_PTS, RETRY_PACKET, TRIM_BATCH, SKIP_DRAIN, SKIP_NEXT, SKIP_BATCH,
+    DAMAGED_PACKET,
 };
 
 static int get_buffer(AVCodecContext *ctx, AVFrame *frame, int flags)
@@ -91,18 +102,21 @@ static int get_buffer(AVCodecContext *ctx, AVFrame *frame, int flags)
 
 static int decode_file(const char *url, enum Test test, int manual)
 {
+    const int failure = test == FAILED_PACKET ? AVERROR(ENOMEM) :
+                        test == DAMAGED_PACKET ? AVERROR_INVALIDDATA : 0;
+    const int batched = test == TRIM_BATCH || test == SKIP_BATCH;
     const int first_only = test == TRIM_FIRST;
     const int skip = 100, discard = first_only ? 256 : 1;
     AVFormatContext *fmt = NULL;
     AVCodecContext *ctx = NULL;
     AVPacket *pkt = av_packet_alloc();
-    AVPacket *batch = test == TRIM_BATCH ? av_packet_alloc() : NULL;
+    AVPacket *batch = batched ? av_packet_alloc() : NULL;
     AVFrame *frame = av_frame_alloc();
     const AVCodec *codec;
     int64_t trim = 0;
     int packets = 0, ret, st;
 
-    if (!pkt || !frame || (test == TRIM_BATCH && !batch)) {
+    if (!pkt || !frame || (batched && !batch)) {
         ret = AVERROR(ENOMEM);
         goto end;
     }
@@ -117,7 +131,7 @@ static int decode_file(const char *url, enum Test test, int manual)
     if ((ret = avcodec_parameters_to_context(ctx, fmt->streams[st]->codecpar)) < 0)
         goto end;
     ctx->pkt_timebase = fmt->streams[st]->time_base;
-    if (test == RECOVERY_PTS || test == RETRY_PACKET)
+    if (test == FAILED_PACKET || test == RECOVERY_PTS || test == RETRY_PACKET)
         ctx->get_buffer2 = get_buffer;
     if (manual)
         ctx->flags2 |= AV_CODEC_FLAG2_SKIP_MANUAL;
@@ -146,6 +160,134 @@ static int decode_file(const char *url, enum Test test, int manual)
                 goto end;
         }
         ret = AVERROR_INVALIDDATA;
+        goto end;
+    }
+
+    if (test == EMPTY_PACKET) {
+        if ((ret = av_read_frame(fmt, pkt)) < 0 ||
+            (ret = decode(ctx, pkt, frame, &trim)) < 0)
+            goto end;
+        printf("first %d", ret);
+        av_packet_unref(pkt);
+        if ((ret = add_trim(pkt, 0, 0)) < 0)
+            goto end;
+        if ((ret = decode(ctx, pkt, frame, &trim)) < 0)
+            goto end;
+        printf(" empty %d", ret);
+        avcodec_flush_buffers(ctx);
+        if ((ret = decode(ctx, NULL, frame, &trim)) < 0)
+            goto end;
+        printf(" after flush %d", ret);
+        ret = 0;
+        goto end;
+    }
+
+    if (test == TRIM_OVERLAP || test == TRIM_CODED || test == SKIP_DRAIN ||
+        test == SKIP_NEXT || test == SKIP_BATCH) {
+        /* The mono packets leave a coded frame plus overlap or just overlap.
+         * In the stereo cases the resumed packet outputs only the held tail.
+         * Its own skip belongs to the drain or the next coded packet. */
+        const int drop = test == SKIP_DRAIN ? 27 :
+                         test == SKIP_NEXT || test == SKIP_BATCH ? 2 : 0;
+        const int last = drop ? drop + 1 : test == TRIM_CODED ? 1 : 17;
+        const int padding = test == TRIM_CODED ? 192 : test == TRIM_OVERLAP ? 64 : 0;
+
+        for (int i = 1; i <= last; i++) {
+            if ((ret = av_read_frame(fmt, pkt)) < 0)
+                goto end;
+            if (i == last && test == SKIP_BATCH) {
+                /* Submit the same two recovery blocks in one packet. */
+                if ((ret = av_read_frame(fmt, batch)) < 0 ||
+                    (ret = av_grow_packet(pkt, batch->size)) < 0)
+                    goto end;
+                memcpy(pkt->data + pkt->size - batch->size, batch->data, batch->size);
+                printf(" batched%s", manual ? " manual" : "");
+            }
+            if (i == last && (ret = add_trim(pkt, drop ? skip : 0, padding)) < 0)
+                goto end;
+            if (i != drop)
+                ret = decode(ctx, pkt, frame, &trim);
+            av_packet_unref(pkt);
+            if (ret < 0)
+                goto end;
+        }
+        if (test != SKIP_BATCH) {
+            if (drop)
+                printf("%sheld %d", manual ? " manual " : "", ret);
+            else
+                printf(" %s %d", test == TRIM_CODED ? "coded" : "overlap", ret);
+            trim = 0;
+            if (test == SKIP_NEXT && (ret = av_read_frame(fmt, pkt)) < 0)
+                goto end;
+            if ((ret = decode(ctx, test == SKIP_NEXT ? pkt : NULL, frame, &trim)) < 0)
+                goto end;
+            printf("+%d", ret);
+            if (manual)
+                printf(" skip %"PRId64, trim);
+        }
+        if (manual && test != SKIP_NEXT)
+            printf("\n");
+        goto end;
+    }
+
+    if (test == DISCARD_PACKET || test == DISCARD_RESUMED || test == TRIM_RECOVERY || failure) {
+        const int check_tail = test == TRIM_RECOVERY && !manual;
+
+        /* Drop packet 6. Packet 5 owns the first 128 recovered samples. */
+        for (int i = 1; i <= (check_tail ? 18 : 7); i++) {
+            if ((ret = av_read_frame(fmt, pkt)) < 0)
+                goto end;
+            if (test == TRIM_RECOVERY && (i == 5 || i == 7 || i == 18)) {
+                if ((ret = add_trim(pkt, i == 7 ? skip : 0, i == 7 ? 0 : 64)) < 0)
+                    goto end;
+                trim = 0;
+            } else if (i == (test == DISCARD_PACKET ? 5 : 7))
+                pkt->flags |= AV_PKT_FLAG_DISCARD;
+            if (i == 7 && test == FAILED_PACKET)
+                ctx->opaque = pkt;
+            if (i == 7 && test == DAMAGED_PACKET && pkt->size > 3) {
+                /* Keep the superframe header and fail in block decoding. */
+                if ((ret = av_packet_make_writable(pkt)) < 0)
+                    goto end;
+                memset(pkt->data + 3, 0xff, pkt->size - 3);
+            }
+            if (i != 6)
+                ret = decode(ctx, pkt, frame, &trim);
+            av_packet_unref(pkt);
+            if (ret < 0)
+                break;
+            if (test == TRIM_RECOVERY && manual && i == 5) {
+                /* Replace packet 5's end discard and skip the next 256 samples. */
+                if ((ret = add_trim(pkt, 256, 32)) < 0 ||
+                    (ret = decode(ctx, pkt, frame, &trim)) < 0)
+                    goto end;
+                av_packet_unref(pkt);
+            }
+            if (check_tail && i == 7)
+                printf(" trimmed %d", ret);
+        }
+        if (failure) {
+            if (ret != failure) {
+                ret = AVERROR_INVALIDDATA;
+                goto end;
+            }
+            ctx->opaque = NULL;
+            ret = decode(ctx, NULL, frame, &trim);
+        }
+        if (ret < 0)
+            goto end;
+        if (manual)
+            printf(" manual %d trim %"PRId64, ret, trim);
+        else if (check_tail) {
+            /* All 64 discarded samples must come from the drain. */
+            printf(" tail %d", ret);
+            if ((ret = decode(ctx, NULL, frame, &trim)) < 0)
+                goto end;
+            printf("+%d", ret);
+        } else
+            printf(test == DAMAGED_PACKET ? " damaged drain %d\n" :
+                   test == FAILED_PACKET ? " drain %d" :
+                   test == DISCARD_RESUMED ? " flagged resumed %d" : " recovery %d", ret);
         goto end;
     }
 
@@ -242,6 +384,24 @@ static int test_wma(const char *mode, const char *url)
 {
     if (!strcmp(mode, "recovery-pts"))
         return decode_file(url, RECOVERY_PTS, 0) < 0;
+    if (!strcmp(mode, "skip-drain"))
+        return decode_file(url, SKIP_DRAIN, 0) < 0 ||
+               decode_file(url, SKIP_DRAIN, 1) < 0;
+    if (!strcmp(mode, "skip-next"))
+        return decode_file(url, SKIP_NEXT, 0) < 0 ||
+               decode_file(url, SKIP_NEXT, 1) < 0 ||
+               decode_file(url, SKIP_BATCH, 0) < 0 ||
+               decode_file(url, SKIP_BATCH, 1) < 0;
+    if (!strcmp(mode, "empty"))
+        return decode_file(url, EMPTY_PACKET, 1) < 0 ||
+               decode_file(url, DISCARD_PACKET, 0) < 0 ||
+               decode_file(url, DISCARD_RESUMED, 0) < 0 ||
+               decode_file(url, TRIM_RECOVERY, 0) < 0 ||
+               decode_file(url, TRIM_RECOVERY, 1) < 0 ||
+               decode_file(url, TRIM_CODED, 0) < 0 ||
+               decode_file(url, TRIM_OVERLAP, 0) < 0 ||
+               decode_file(url, FAILED_PACKET, 0) < 0 ||
+               decode_file(url, DAMAGED_PACKET, 0) < 0;
     if (!strcmp(mode, "wmalossless")) {
         static const enum Test trims[] = { TRIM_ALL, TRIM_FIRST, TRIM_BATCH };
         for (int manual = 0; manual < 2; manual++) {
