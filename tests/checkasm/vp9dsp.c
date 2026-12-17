@@ -24,7 +24,6 @@
 #include "libavcodec/vp9data.h"
 #include "libavcodec/vp9.h"
 #include "libavutil/common.h"
-#include "libavutil/emms.h"
 #include "libavutil/internal.h"
 #include "libavutil/intreadwrite.h"
 #include "libavutil/mathematics.h"
@@ -234,7 +233,6 @@ static void ftx(int16_t *buf, enum TxfmMode tx,
     double ind[1024], outd[1024];
     int n;
 
-    emms_c();
     for (n = 0; n < sz * sz; n++) {
         if (bit_depth == 8)
             ind[n] = buf[n];
