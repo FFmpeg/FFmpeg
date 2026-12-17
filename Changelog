@@ -15,6 +15,7 @@ version <next>:
 - AC-4 parser
 - Add vf_pad_d3d12 filter
 - cc_dec: CEA-608 conformance fixes and a data_channel option
+- DSD planar (dsd_lsbf_planar, dsd_msbf_planar) encoders
 
 version 9.1:
 - ASTC image encoding and decoding via libastcenc, with .astc and KTX 1.0 muxers and demuxers

@@ -134,6 +134,12 @@ fate-rhetorex: CMD = framecrc -i $(TARGET_SAMPLES)/rhetorex/rhetorex-mono-4bit-8
 FATE_SAMPLES_AUDIO-$(call FRAMECRC, SACD, DST, DSD_MSBF_ENCODER) += fate-sacd-dst
 fate-sacd-dst: CMD = framecrc -request_sample_fmt dsd -i $(TARGET_SAMPLES)/sacd/2ch-dsd_5ch-dst.iso -map 0:p:1 -c:a dsd_msbf
 
+FATE_SAMPLES_AUDIO-$(call FRAMECRC, SACD, DST, DSD_LSBF_PLANAR_ENCODER) += fate-sacd-dsd-lsbf-planar
+fate-sacd-dsd-lsbf-planar: CMD = framecrc -request_sample_fmt dsd -i $(TARGET_SAMPLES)/sacd/2ch-dsd_5ch-dst.iso -map 0:p:1 -c:a dsd_lsbf_planar
+
+FATE_SAMPLES_AUDIO-$(call FRAMECRC, SACD, DSD_MSBF, DSD_MSBF_PLANAR_ENCODER) += fate-sacd-dsd-msbf-planar
+fate-sacd-dsd-msbf-planar: CMD = framecrc -area stereo -request_sample_fmt dsd -i $(TARGET_SAMPLES)/sacd/2ch-dsd_5ch-dst.iso -c:a dsd_msbf_planar
+
 FATE_SAMPLES_AUDIO-$(call FRAMECRC, VMD, VMDAUDIO, ARESAMPLE_FILTER) += fate-sierra-vmd-audio
 fate-sierra-vmd-audio: CMD = framecrc -i $(TARGET_SAMPLES)/vmd/12.vmd -vn -af aresample
 

@@ -1443,8 +1443,8 @@ following image formats are supported:
 @item DPCM Xilam DERF        @tab     @tab  X
 @item DSD (Direct Stream Digital), least significant bit first  @tab  @tab  X
 @item DSD (Direct Stream Digital), most significant bit first   @tab  X  @tab  X
-@item DSD (Direct Stream Digital), least significant bit first, planar  @tab  @tab  X
-@item DSD (Direct Stream Digital), most significant bit first, planar   @tab  @tab  X
+@item DSD (Direct Stream Digital), least significant bit first, planar  @tab  X  @tab  X
+@item DSD (Direct Stream Digital), most significant bit first, planar   @tab  X  @tab  X
 @item DSP Group TrueSpeech   @tab     @tab  X
 @item DST (Direct Stream Transfer) @tab  @tab  X
 @item DV audio               @tab     @tab  X
