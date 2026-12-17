@@ -966,8 +966,8 @@ vec3_t fn(lut3d_dynamic)(const SwsLut3D *restrict lut3d, vec3_t rgb)
     const v2u16_t b = lut3d->tone_map[Ix + 1];
 
     const pixel_t k     = lerp(a.y, b.y, If);
-    const pixel_t bias  = (1 << 15) - k;
-    const pixel_t scale = k / (pixel_t) (1 << 15);
+    const pixel_t bias  = (1 << TONE_MAP_SHIFT) - k;
+    const pixel_t scale = k / (pixel_t) (1 << TONE_MAP_SHIFT);
 
     rgb.x = lerp(a.x, b.x, If);
     rgb.y = bias + (pixel_t) (scale * rgb.y);

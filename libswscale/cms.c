@@ -766,7 +766,7 @@ void ff_sws_tone_map_generate(v2u16_t *lut, int size, const SwsColorMap *map)
         IPT ipt = tone_map_apply(&ctx, (IPT) { I, 1.0f });
         lut[i] = (v2u16_t) {
             round_unorm16(dst_scale * ipt.I + dst_offset),
-            av_clip_uint16(ipt.P * (1 << 15) + 0.5f),
+            av_clip_uint16(ipt.P * (1 << TONE_MAP_SHIFT) + 0.5f),
         };
     }
 }

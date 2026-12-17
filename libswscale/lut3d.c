@@ -189,11 +189,11 @@ static av_always_inline v3u16_t apply_tone_map(const SwsLut3D *lut3d, v3u16_t ip
     const v2u16_t w0 = lut3d->tone_map[Ix];
     const v2u16_t w1 = lut3d->tone_map[Ix + 1];
     const v2u16_t w  = lerp2u16(w0, w1, If, shift);
-    const int base   = (1 << 15) - w.y;
+    const int base   = (1 << TONE_MAP_SHIFT) - w.y;
 
     ipt.x = w.x;
-    ipt.y = base + (ipt.y * w.y >> 15);
-    ipt.z = base + (ipt.z * w.y >> 15);
+    ipt.y = base + (ipt.y * w.y >> TONE_MAP_SHIFT);
+    ipt.z = base + (ipt.z * w.y >> TONE_MAP_SHIFT);
     return ipt;
 }
 

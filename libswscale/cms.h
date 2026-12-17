@@ -101,5 +101,6 @@ int ff_sws_color_map_generate_dynamic(v3u16_t *input, v3u16_t *output,
  * Returns 0 on success, or a negative error code on failure.
  */
 void ff_sws_tone_map_generate(v2u16_t *lut, int size, const SwsColorMap *map);
+#define TONE_MAP_SHIFT 15
 
 #endif // SWSCALE_GAMUT_MAPPING_H
