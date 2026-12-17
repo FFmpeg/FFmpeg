@@ -450,8 +450,8 @@ function uyvyToUV_lsx
 2:
     beqz         t0,    4f
 3:
-    ld.b         t1,    a3,    1
-    ld.b         t2,    a3,    3
+    ld.b         t1,    a3,    0
+    ld.b         t2,    a3,    2
     addi.d       a3,    a3,    4
     addi.d       t0,    t0,    -1
     st.b         t1,    a0,    0
@@ -485,8 +485,8 @@ function uyvyToUV_lasx
 2:
     beqz         t0,    4f
 3:
-    ld.b         t1,    a3,    1
-    ld.b         t2,    a3,    3
+    ld.b         t1,    a3,    0
+    ld.b         t2,    a3,    2
     addi.d       a3,    a3,    4
     addi.d       t0,    t0,    -1
     st.b         t1,    a0,    0
