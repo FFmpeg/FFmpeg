@@ -52,9 +52,11 @@ enum {
  * these fields.
  */
 typedef struct SwsLut3D {
-    /* Gamut mapping 3DLUT(s) */
-    v3u16_t  input[INPUT_LUT_SIZE][INPUT_LUT_SIZE][INPUT_LUT_SIZE];
-    v3u16_t output[OUTPUT_LUT_SIZE_PT][OUTPUT_LUT_SIZE_PT][OUTPUT_LUT_SIZE_I];
+    /**
+     * Gamut mapping 3DLUT(s), plus over-read padding.
+     */
+    v3u16_t  input[INPUT_LUT_SIZE + 2][INPUT_LUT_SIZE][INPUT_LUT_SIZE];
+    v3u16_t output[OUTPUT_LUT_SIZE_PT + 2][OUTPUT_LUT_SIZE_PT][OUTPUT_LUT_SIZE_I];
 
     /* Split tone mapping LUT (for dynamic tone mapping) */
     v2u16_t tone_map[TONE_LUT_SIZE + 1]; /* new luma, desaturation */

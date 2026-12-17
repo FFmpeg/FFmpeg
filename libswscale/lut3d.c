@@ -37,6 +37,8 @@ SwsLut3D *ff_sws_lut3d_alloc(void)
     if (!lut3d)
         return NULL;
 
+    memset(lut3d->input[INPUT_LUT_SIZE],      0, 2 * sizeof(lut3d->input[0]));
+    memset(lut3d->output[OUTPUT_LUT_SIZE_PT], 0, 2 * sizeof(lut3d->output[0]));
     lut3d->map = (SwsColorMap) {0};
     lut3d->dynamic = false;
     return lut3d;
