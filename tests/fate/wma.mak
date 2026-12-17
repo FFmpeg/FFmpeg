@@ -27,6 +27,12 @@ fate-wmapro-phantom-center: REF = $(SAMPLES)/wmapro/phantom_center.pcm
 
 $(FATE_WMAPRO-yes): CMP = oneoff
 
+# Volume of a decoded sample range.
+wma-volume = ffmpeg -auto_conversion_filters $(3) -i $(1) \
+    -map 0:a:0 -af atrim=start_sample=$(2),volumedetect -c:a pcm_s16le -f null - 2>&1 | \
+    sed -n -e "s/.*] \(n_samples: [1-9].*\)/\1/p" -e "s/.*] \(mean_volume: .*\)/\1/p" -e "s/.*] \(max_volume: .*\)/\1/p"
+WMA_VOLUME_DEPS = ATRIM_FILTER VOLUMEDETECT_FILTER ARESAMPLE_FILTER NULL_MUXER PCM_S16LE_ENCODER
+
 FATE_SAMPLES_AVCONV += $(FATE_WMAPRO-yes)
 fate-wmapro: $(FATE_WMAPRO-yes)
 
@@ -52,6 +58,22 @@ $(FATE_WMAVOICE-yes): CMP = stddev
 
 FATE_SAMPLES_AVCONV += $(FATE_WMAVOICE-yes)
 fate-wmavoice: $(FATE_WMAVOICE-yes)
+
+# Two identical 64-byte WMAv1 blocks, 8 kHz mono. The only nonzero
+# coefficient is bin 13 (run 10 after three uncoded bins), where the
+# exponent increases from 10 to 11. Pad each block after the end code.
+FATE_FFMPEG-$(call ALLYES, PIPE_PROTOCOL WAV_DEMUXER WMAV1_DECODER $(WMA_VOLUME_DEPS)) += fate-wmav1-exponents
+fate-wmav1-exponents: CMD = { printf "RIFF\252\000\000\000WAVEfmt \026\000\000\000\140\001\001\000\100\037\000\000" && \
+    printf "\350\003\000\000\100\000\020\000\004\000\000\002\001\000data\200\000\000\000" && \
+    printf "\337\005\000\000\163\170%058d" 0 0; } | $(call wma-volume,pipe:,0)
+
+FATE_WMAV2-$(call PCM, ASF, WMAV2, ARESAMPLE_FILTER) += fate-wmav2-lsp
+fate-wmav2-lsp: CMD = pcm -i $(TARGET_SAMPLES)/wmav2/wma2-8000-mono.wma
+fate-wmav2-lsp: CMP = oneoff
+fate-wmav2-lsp: REF = $(SAMPLES)/wmav2/wma2-8000-mono.pcm
+
+FATE_SAMPLES_AVCONV += $(FATE_WMAV2-yes)
+fate-wmav2: $(if $(CONFIG_FFMPEG),$(FATE_WMAV2-yes))
 
 FATE_WMA_ENCODE-$(call ENCDEC, WMAV1, ASF, ARESAMPLE_FILTER PIPE_PROTOCOL) += fate-wmav1-encode
 fate-wmav1-encode: CMD = enc_dec_pcm asf wav s16le $(subst $(SAMPLES),$(TARGET_SAMPLES),$(REF)) -c:a wmav1 -b:a 128k

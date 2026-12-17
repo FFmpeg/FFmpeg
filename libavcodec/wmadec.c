@@ -206,6 +206,8 @@ static av_cold void wma_lsp_to_curve_init(WMACodecContext *s, int frame_len)
 static void wma_lsp_to_curve(WMACodecContext *s, float *out, float *val_max_ptr,
                              int n, float *lsp)
 {
+    /* the cosine table has frame_len entries */
+    const int shift = s->frame_len_bits - s->block_len_bits;
     int i, j;
     float p, q, w, v, val_max;
 
@@ -213,7 +215,7 @@ static void wma_lsp_to_curve(WMACodecContext *s, float *out, float *val_max_ptr,
     for (i = 0; i < n; i++) {
         p = 0.5f;
         q = 0.5f;
-        w = s->lsp_cos_table[i];
+        w = s->lsp_cos_table[i << shift];
         for (j = 1; j < NB_LSP_COEFS; j += 2) {
             q *= w - lsp[j - 1];
             p *= w - lsp[j];
@@ -735,7 +737,7 @@ static int wma_decode_block(WMACodecContext *s)
                     *coefs++ = 0.0;
                 n = nb_coefs[ch];
                 for (int i = 0; i < n; i++)
-                    *coefs++ = coefs1[i] * exponents[i << bsize >> esize] * mult;
+                    *coefs++ = coefs1[i] * exponents[(i + s->coefs_start) << bsize >> esize] * mult;
                 n = s->block_len - s->coefs_end[bsize];
                 for (int i = 0; i < n; i++)
                     *coefs++ = 0.0;
