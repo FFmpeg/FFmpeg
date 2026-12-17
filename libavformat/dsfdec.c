@@ -70,6 +70,7 @@ static int dsf_read_header(AVFormatContext *s)
     AVIOContext *pb = s->pb;
     AVStream *st;
     uint64_t id3pos;
+    int64_t filesize;
     unsigned int channel_type;
     int channels;
 
@@ -151,6 +152,14 @@ static int dsf_read_header(AVFormatContext *s)
         return AVERROR_INVALIDDATA;
     dsf->data_size = avio_rl64(pb) - 12;
     dsf->data_end += dsf->data_size + 12;
+
+    filesize = avio_size(pb);
+    if (dsf->data_size - dsf->audio_size < st->codecpar->block_align &&
+        (filesize < 0 || dsf->data_end <= filesize))
+        st->duration = dsf->audio_size / channels;
+    else
+        av_log(s, AV_LOG_WARNING, "Sample count does not match the file size, "
+               "estimating the duration\n");
 
     return 0;
 }
