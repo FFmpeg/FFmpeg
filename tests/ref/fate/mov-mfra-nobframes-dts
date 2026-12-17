@@ -8,6 +8,12 @@ packet|pts=2048|dts=2048|pos=960|flags=___
 packet|pts=3072|dts=3072|pos=967|flags=___
 packet|pts=4096|dts=4096|pos=974|flags=___
 packet|pts=5120|dts=5120|pos=981|flags=___
+packet|pts=6144|dts=6144|pos=1132|flags=K__
+packet|pts=7168|dts=7168|pos=1150|flags=___
+packet|pts=8192|dts=8192|pos=1157|flags=___
+packet|pts=9216|dts=9216|pos=1164|flags=___
+packet|pts=10240|dts=10240|pos=1171|flags=___
+packet|pts=11264|dts=11264|pos=1179|flags=___
 packet|pts=12288|dts=12288|pos=1330|flags=K__
 packet|pts=13312|dts=13312|pos=1348|flags=___
 packet|pts=14336|dts=14336|pos=1355|flags=___

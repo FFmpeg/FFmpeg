@@ -7095,7 +7095,10 @@ static int mov_read_trun(MOVContext *c, AVIOContext *pb, MOVAtom atom)
                     sc->cenc.sample_frags + index_entry_pos,
                     sizeof(*sc->cenc.sample_frags) *
                     (sti->nb_index_entries - index_entry_pos));
-        if (index_entry_pos <= sc->current.index)
+        /* Preserve a pending seek. Otherwise samples inserted at the
+         * cursor are the next ones to read. */
+        if (index_entry_pos < sc->current.index ||
+            (index_entry_pos == sc->current.index && sc->seek_pending))
             sc->current.index += entries;
         if (sc->index_tail && index_entry_pos < sc->index_tail->start)
             sc->elst_samples = -1;
@@ -14211,6 +14214,7 @@ static int mov_read_packet(AVFormatContext *s, AVPacket *pkt)
             ff_packet_list_free(&msc->edit_preroll);
             // The new fragments start at coded sample 0
             mov_set_current(msc, (MOVSampleCursor){ msc->index_ranges, 0 });
+            msc->seek_pending = 0;
             msc->stbl_index_entries = 0;
             msc->stsc_count = 0;
             msc->stsc_fragment_count = 0;
@@ -14287,6 +14291,7 @@ static int mov_read_packet(AVFormatContext *s, AVPacket *pkt)
     }
     projected.timestamp = mov_edit_dts(sc, decode_edit, projected.timestamp);
     sample = &projected;
+    sc->seek_pending = 0;
     mov_current_sample_inc(sc);
 
     // Multi-extent items must not be clipped at the next root atom: their
@@ -14953,6 +14958,7 @@ static int mov_seek_stream(AVFormatContext *s, AVStream *st, int64_t timestamp,
     }
 
     mov_set_current(sc, sample);
+    sc->seek_pending = 1;
     if (ffformatcontext(s)->seek_has_preroll_flag && sample.index > 0 &&
         (flags & AVSEEK_FLAG_BACKWARD) &&
         st->codecpar->codec_type == AVMEDIA_TYPE_VIDEO &&
@@ -15071,6 +15077,7 @@ static int mov_read_seek(AVFormatContext *s, int stream_index, int64_t sample_ti
             st = s->streams[i];
             sc = st->priv_data;
             mov_rewind_samples(sc);
+            sc->seek_pending = 1;
         }
         while (1) {
             MOVStreamContext *sc;

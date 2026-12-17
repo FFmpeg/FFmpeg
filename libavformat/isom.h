@@ -308,6 +308,7 @@ typedef struct MOVStreamContext {
     int64_t first_frag_offset; ///< earliest fragment indexed for this track by SIDX or decode-time TFRA
     int64_t edit_read_end; ///< latest finite edit media end
     MOVSampleCursor current;
+    int seek_pending; ///< The sample selected by a seek has not been read yet.
     int tfra_uses_edit_offset;  ///< TFRA + time_offset agreed with the fragment decode time
     int64_t last_edit_dts;      ///< last video DTS returned while the fragment edit map grows
     int64_t last_shown_dts;     ///< DTS of the last video packet not discarded

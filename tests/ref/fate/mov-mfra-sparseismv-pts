@@ -5,6 +5,12 @@ packet|pts=2000000|dts=2000000|pos=988|flags=___
 packet|pts=3000000|dts=3000000|pos=995|flags=___
 packet|pts=4000000|dts=4000000|pos=1002|flags=___
 packet|pts=5000000|dts=5000000|pos=1009|flags=___
+packet|pts=6000000|dts=6000000|pos=1192|flags=K__
+packet|pts=7000000|dts=7000000|pos=1210|flags=___
+packet|pts=8000000|dts=8000000|pos=1217|flags=___
+packet|pts=9000000|dts=9000000|pos=1224|flags=___
+packet|pts=10000000|dts=10000000|pos=1231|flags=___
+packet|pts=11000000|dts=11000000|pos=1239|flags=___
 packet|pts=12000000|dts=12000000|pos=1422|flags=K__
 packet|pts=13000000|dts=13000000|pos=1440|flags=___
 packet|pts=14000000|dts=14000000|pos=1447|flags=___
