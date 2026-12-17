@@ -95,11 +95,14 @@ static av_cold int raw_init_decoder(AVCodecContext *avctx)
     }
 
     if (desc->flags & AV_PIX_FMT_FLAG_PAL) {
-        context->palette = av_buffer_alloc(AVPALETTE_SIZE);
+        const AVPacketSideData *palette = ff_get_coded_side_data(avctx, AV_PKT_DATA_PALETTE);
+
+        context->palette = av_buffer_allocz(AVPALETTE_SIZE);
         if (!context->palette)
             return AVERROR(ENOMEM);
-        memset(context->palette->data, 0, AVPALETTE_SIZE);
-        if (avctx->bits_per_coded_sample == 1)
+        if (palette && palette->size == AVPALETTE_SIZE)
+            memcpy(context->palette->data, palette->data, AVPALETTE_SIZE);
+        else if (avctx->bits_per_coded_sample == 1)
             memset(context->palette->data, 0xff, 4);
     }
 
