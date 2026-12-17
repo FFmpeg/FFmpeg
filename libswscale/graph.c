@@ -565,7 +565,8 @@ static int init_legacy_subpass(SwsGraph *graph, SwsContext *sws,
 }
 
 static int add_legacy_3dlut_pass(SwsGraph *graph, const SwsFormat *src,
-                                 SwsPass *input, SwsPass **output);
+                                 SwsPass *input, SwsPass **output,
+                                 SwsFormat *out_fmt);
 
 static int add_legacy_sws_pass(SwsGraph *graph, const SwsFormat *src,
                                const SwsFormat *dst, const SwsLut3D *lut3d,
@@ -586,13 +587,11 @@ static int add_legacy_sws_pass(SwsGraph *graph, const SwsFormat *src,
 
     /* If we need to apply a 3D LUT, add it as an explicit input prepass */
     if (lut3d) {
-        ret = add_legacy_3dlut_pass(graph, src, input, &input);
+        SwsFormat tmp;
+        ret = add_legacy_3dlut_pass(graph, src, input, &input, &tmp);
         if (ret < 0)
             return ret;
 
-        SwsFormat tmp = *src;
-        tmp.format = input->format;
-        tmp.color  = lut3d->map.dst;
         return add_legacy_sws_pass(graph, &tmp, dst, NULL, input, output);
     }
 
@@ -673,7 +672,8 @@ static int add_legacy_sws_pass(SwsGraph *graph, const SwsFormat *src,
 }
 
 static int add_legacy_3dlut_pass(SwsGraph *graph, const SwsFormat *src,
-                                 SwsPass *input, SwsPass **output)
+                                 SwsPass *input, SwsPass **output,
+                                 SwsFormat *out_fmt)
 {
     int ret;
 
@@ -681,21 +681,22 @@ static int add_legacy_3dlut_pass(SwsGraph *graph, const SwsFormat *src,
     if (!lut3d)
         return 0;
 
-    const enum AVPixelFormat fmt = AV_PIX_FMT_RGBA64;
-    if (src->format != fmt) {
-        SwsFormat tmp = *src;
-        tmp.format = fmt;
+    SwsFormat tmp = *src;
+    tmp.format = AV_PIX_FMT_RGBA64;
+    if (src->format != tmp.format) {
         ret = add_legacy_sws_pass(graph, src, &tmp, NULL, input, &input);
         if (ret < 0)
             return ret;
     }
 
-    ret = ff_sws_graph_add_pass(graph, fmt, src->width, src->height,
+    ret = ff_sws_graph_add_pass(graph, tmp.format, src->width, src->height,
                                 input, 0, 1, run_legacy_lut3d, NULL, NULL, NULL,
                                 output);
     if (ret < 0)
         return ret;
 
+    tmp.color = lut3d->map.dst;
+    *out_fmt = tmp;
     return 0;
 }
 
