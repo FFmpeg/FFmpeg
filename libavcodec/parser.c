@@ -231,6 +231,13 @@ int ff_combine_frame(ParseContext *pc, int next,
     if (!*buf_size && next == END_NOT_FOUND)
         next = 0;
 
+    if ((next == END_NOT_FOUND ? *buf_size : next) >
+        INT_MAX - AV_INPUT_BUFFER_PADDING_SIZE - pc->index) {
+        av_log(NULL, AV_LOG_ERROR, "Parser buffer too large\n");
+        pc->index = 0;
+        return AVERROR(ENOMEM);
+    }
+
     pc->last_index = pc->index;
 
     /* copy into buffer end return */
