@@ -326,7 +326,10 @@ endstruc
 %endmacro
 
 ;---------------------------------------------------------
-; Miscellaneous helpers
+; Miscellaneous helpers and definitions
+
+; Stack alignment inside op kernels. `rsp` will always be a multiple of this
+%assign STACK_ALIGN 64 ; zmmsize
 
 ; Helper for inline conditionals; used to conditionally include single lines
 %macro IF 2+ ; cond, body
