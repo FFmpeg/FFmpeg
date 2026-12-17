@@ -957,7 +957,7 @@ static int real_seek(AVFormatContext *avf, int stream,
     if (ret < 0 &&
         left < cat->nb_files - 1 &&
         cat->files[left + 1].start_time < max_ts) {
-        if (cat->cur_file == &cat->files[left])
+        if (cat->avf == cur_avf)
             cat->avf = NULL;
         if ((ret = open_file(avf, left + 1)) < 0)
             return ret;
@@ -978,16 +978,13 @@ static int concat_seek(AVFormatContext *avf, int stream,
         return AVERROR(ENOSYS);
     cat->avf = NULL;
     if ((ret = real_seek(avf, stream, min_ts, ts, max_ts, flags, cur_avf_saved)) < 0) {
-        if (cat->cur_file != cur_file_saved) {
-            if (cat->avf)
-                avformat_close_input(&cat->avf);
-        }
+        if (cat->avf != cur_avf_saved)
+            avformat_close_input(&cat->avf);
         cat->avf      = cur_avf_saved;
         cat->cur_file = cur_file_saved;
     } else {
-        if (cat->cur_file != cur_file_saved) {
+        if (cat->avf != cur_avf_saved)
             avformat_close_input(&cur_avf_saved);
-        }
         cat->eof = 0;
     }
     return ret;
