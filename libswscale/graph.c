@@ -681,8 +681,14 @@ static int add_legacy_3dlut_pass(SwsGraph *graph, const SwsFormat *src,
     if (!lut3d)
         return 0;
 
-    SwsFormat tmp = *src;
-    tmp.format = AV_PIX_FMT_RGBA64;
+    SwsFormat tmp;
+    ff_fmt_from_pixfmt(AV_PIX_FMT_RGBA64, &tmp);
+    tmp.width      = src->width;
+    tmp.height     = src->height;
+    tmp.interlaced = src->interlaced;
+    tmp.field      = src->field;
+    tmp.color      = src->color;
+
     if (src->format != tmp.format) {
         ret = add_legacy_sws_pass(graph, src, &tmp, NULL, input, &input);
         if (ret < 0)
