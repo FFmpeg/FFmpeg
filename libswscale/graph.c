@@ -689,7 +689,7 @@ static int add_legacy_3dlut_pass(SwsGraph *graph, const SwsFormat *src,
     tmp.field      = src->field;
     tmp.color      = src->color;
 
-    if (src->format != tmp.format) {
+    if (!ff_fmt_equal(src, &tmp)) {
         ret = add_legacy_sws_pass(graph, src, &tmp, NULL, input, &input);
         if (ret < 0)
             return ret;
