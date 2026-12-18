@@ -314,14 +314,25 @@ switching from HE-AAC to LC, the overlap can have the wrong gain.
 
 @table @option
 @item drc_scale
-Scale the signalled MPEG-4 AAC dynamic range gain in dB. The default of 0
-disables the gain, 0.5 halves the change in dB, and 1 applies the full gain.
+Scale both cuts and boosts signalled by MPEG-4 AAC dynamic range control.
+The default of 0 disables them, 0.5 halves the change in dB, and 1 applies
+the full gain.
 
 @item target_level
 Set the target output level in dBFS from -70 to 0. The default of 0 disables
 normalization. When a program reference level is present, normalization
 applies independently of @option{drc_scale}. For xHE-AAC the decoder uses
 the signalled loudness metadata.
+
+@item dual_mono_mode
+Choose which dual-mono channels to play. The default @samp{auto} follows
+the channel recommendation in the packet side data when available.
+Use @samp{main} or @samp{sub} to copy the first or second channel to both
+output channels. Use @samp{both} to keep the channels separate.
+
+For Japanese ADTS that starts with channel configuration 0 and no program
+configuration element, any explicit choice, including @samp{both}, assumes
+dual mono. The @samp{auto} mode does so only with a channel recommendation.
 @end table
 
 @section ac3

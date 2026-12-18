@@ -473,6 +473,7 @@ static int push_output_configuration(AACDecContext *ac)
 static void pop_output_configuration(AACDecContext *ac)
 {
     if (ac->oc[1].status != OC_LOCKED && ac->oc[0].status != OC_NONE) {
+        memset(ac->tag_che_map, 0, sizeof(ac->tag_che_map));
         copy_oc(&ac->oc[1], &ac->oc[0]);
 
         ff_aac_output_configure(ac, ac->oc[1].layout_map, ac->oc[1].layout_map_tags,
@@ -500,7 +501,12 @@ int ff_aac_output_configure(AACDecContext *ac,
     if (get_new_frame && !ac->frame)
         return AVERROR_INVALIDDATA;
 
-    if (ac->oc[1].layout_map != layout_map) {
+    /* A new layout invalidates old tags. Reconfiguring the same layout
+     * for implicit PS must keep the tags already decoded in this frame. */
+    if (ac->oc[1].layout_map != layout_map &&
+        (tags != ac->oc[1].layout_map_tags ||
+         memcmp(ac->oc[1].layout_map, layout_map, tags * sizeof(layout_map[0])))) {
+        memset(ac->tag_che_map, 0, sizeof(ac->tag_che_map));
         memcpy(ac->oc[1].layout_map, layout_map, tags * sizeof(layout_map[0]));
         ac->oc[1].layout_map_tags = tags;
     }
@@ -547,6 +553,7 @@ int ff_aac_output_configure(AACDecContext *ac,
     }
 
     av_channel_layout_copy(&avctx->ch_layout, &ac->oc[1].ch_layout);
+    memcpy(ac->oc[1].nb_che, type_counts, sizeof(ac->oc[1].nb_che));
     ac->oc[1].status = oc_type;
 
     if (get_new_frame) {
@@ -2212,7 +2219,7 @@ static void apply_channel_coupling(AACDecContext *ac, ChannelElement *cc,
 {
     int i, c;
 
-    for (i = 0; i < MAX_ELEM_ID; i++) {
+    for (i = 0; i < ac->oc[1].nb_che[TYPE_CCE]; i++) {
         ChannelElement *cce = ac->che[TYPE_CCE][i];
         int index = 0;
 
@@ -2393,7 +2400,7 @@ static void spectral_to_sample(AACDecContext *ac, int samples)
             imdct_and_window = ac->dsp.imdct_and_windowing;
     }
     for (type = 3; type >= 0; type--) {
-        for (i = 0; i < MAX_ELEM_ID; i++) {
+        for (i = 0; i < ac->oc[1].nb_che[type]; i++) {
             ChannelElement *che = ac->che[type][i];
             if (che && che->present) {
                 if (type <= TYPE_CPE)
@@ -2456,13 +2463,13 @@ static int drain_held(AACDecContext *ac, AVFrame *frame, int preserve_sbr);
 static int aac_layout_changed(const AACDecContext *ac,
                               const uint8_t (*layout_map)[3], int tags, int pce)
 {
+    const OutputConfiguration *oc = &ac->oc[1];
     uint8_t old_map[MAX_ELEM_ID * 4][3], new_map[MAX_ELEM_ID * 4][3];
     size_t size = tags * sizeof(old_map[0]);
-    int count[TYPE_END] = { 0 };
 
-    if (tags != ac->oc[1].layout_map_tags)
+    if (tags != oc->layout_map_tags)
         return 1;
-    memcpy(old_map, ac->oc[1].layout_map, size);
+    memcpy(old_map, oc->layout_map, size);
     memcpy(new_map, layout_map, size);
     if (ac->output_channel_order == CHANNEL_ORDER_DEFAULT) {
         sniff_channel_order(old_map, tags);
@@ -2470,13 +2477,10 @@ static int aac_layout_changed(const AACDecContext *ac,
     }
     /* Indexed layouts have placeholder tags. Only two explicit PCEs can
      * reassign elements of the same type by changing their tags. */
-    if (pce && ac->oc[1].pce_tag)
-        for (int i = 0; i < tags; i++)
-            count[old_map[i][0]]++;
     for (int i = 0; i < tags; i++) {
         int type = old_map[i][0];
-        if (type == new_map[i][0] && count[type] <= 1 &&
-            (type == TYPE_SCE || type == TYPE_CPE || type == TYPE_LFE))
+        if ((type == TYPE_SCE || type == TYPE_CPE || type == TYPE_LFE) &&
+            (!pce || !oc->pce_tag || oc->nb_che[type] == 1))
             old_map[i][1] = new_map[i][1];
     }
     return memcmp(old_map, new_map, size) != 0;
@@ -2505,7 +2509,7 @@ static int parse_adts_frame_header(AACDecContext *ac, GetBitContext *gb, int *co
     int size;
     AACADTSHeaderInfo hdr_info;
     uint8_t layout_map[MAX_ELEM_ID*4][3];
-    int layout_map_tags, ret, reset_sbr;
+    int layout_map_tags = 0, ret, reset_sbr;
 
     size = ff_adts_header_parse(gb, &hdr_info);
     if (size > 0) {
@@ -2535,30 +2539,27 @@ static int parse_adts_frame_header(AACDecContext *ac, GetBitContext *gb, int *co
             (ret = drain_held(ac, ac->frame, 1)) < 0)
             return ret;
         push_output_configuration(ac);
-        if (!*core_changed && keep_inband_pce(&ac->oc[1], hdr_info.chan_config)) {
-            ac->oc[1].status = OC_TRIAL_FRAME;
-        } else if (hdr_info.chan_config) {
+        if (layout_map_tags && (*core_changed || !keep_inband_pce(&ac->oc[1], hdr_info.chan_config))) {
             ac->oc[1].pce_tag = 0;
-            if ((ret = ff_aac_output_configure(ac, layout_map, layout_map_tags,
-                                              FFMAX(ac->oc[1].status,
-                                              OC_TRIAL_FRAME), 0)) < 0)
+            if ((ret = ff_aac_output_configure(ac, layout_map, layout_map_tags, OC_TRIAL_FRAME, 0)) < 0)
                 return ret;
-        } else {
+        } else if (!hdr_info.chan_config && ac->dmono_mode && ac->oc[0].status == OC_NONE) {
             /**
              * dual mono frames in Japanese DTV can have chan_config 0
              * WITHOUT specifying PCE.
              *  thus, set dual mono as default.
              */
-            if (ac->dmono_mode && ac->oc[0].status == OC_NONE) {
-                layout_map_tags = 2;
-                layout_map[0][0] = layout_map[1][0] = TYPE_SCE;
-                layout_map[0][2] = layout_map[1][2] = AAC_CHANNEL_FRONT;
-                layout_map[0][1] = 0;
-                layout_map[1][1] = 1;
-                if (ff_aac_output_configure(ac, layout_map, layout_map_tags,
-                                            OC_TRIAL_FRAME, 0))
-                    return -7;
-            }
+            layout_map_tags = 2;
+            layout_map[0][0] = layout_map[1][0] = TYPE_SCE;
+            layout_map[0][2] = layout_map[1][2] = AAC_CHANNEL_FRONT;
+            layout_map[0][1] = 0;
+            layout_map[1][1] = 1;
+            if (ff_aac_output_configure(ac, layout_map, layout_map_tags,
+                                        OC_TRIAL_FRAME, 0))
+                return -7;
+        } else if (ac->oc[1].layout_map_tags) {
+            /* The layout can stay the same while the sample rate changes. */
+            ac->oc[1].status = OC_TRIAL_FRAME;
         }
         ac->oc[1].m4ac.chan_config     = hdr_info.chan_config;
         ac->oc[1].m4ac.sample_rate     = hdr_info.sample_rate;
@@ -2917,7 +2918,7 @@ static int drain_held(AACDecContext *ac, AVFrame *frame, int preserve_sbr)
 
         memset(ac->buf_mdct, 0, sizeof(ac->buf_mdct));
         for (int type = TYPE_LFE; type >= TYPE_SCE; type--) {
-            for (int id = 0; id < MAX_ELEM_ID; id++) {
+            for (int id = 0; id < ac->oc[1].nb_che[type]; id++) {
                 ChannelElement *che = ac->che[type][id];
                 if (!che)
                     continue;
@@ -3230,7 +3231,9 @@ static void set_dual_mono_mode(AACDecContext *ac, const AVPacket *pkt)
     size_t size;
     const uint8_t *mode = av_packet_get_side_data(pkt, AV_PKT_DATA_JP_DUALMONO, &size);
 
-    ac->dmono_mode = ac->force_dmono_mode >= 0 ? ac->force_dmono_mode :
+    /* Match the packet's 1-based recommendation, including 3 for both. */
+    ac->dmono_mode = ac->force_dmono_mode == 0 ? 3 :
+                     ac->force_dmono_mode > 0 ? ac->force_dmono_mode :
                      mode && size ? 1 + *mode : 0;
 }
 

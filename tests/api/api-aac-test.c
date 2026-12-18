@@ -41,6 +41,7 @@ typedef struct Test {
     int nb_samples;
     const char *opts;
     int latm;
+    int rate; ///< Final sample rate, or 0
 } Test;
 
 #define ELEMS(type, ...) (const type[]){ __VA_ARGS__ }, FF_ARRAY_ELEMS(((const type[]){ __VA_ARGS__ }))
@@ -70,6 +71,8 @@ typedef struct Test {
                         0x21, 0x08, 0x7f, 0x40, 0x35, 0x80, 0x08, 0x42, 0x1f, 0xd3, 0x80)
 #define LATM_PCE(size, tag, elem, ...) BYTES(0x56, 0xe0, size, 0x20, 0x00, 0x11, 0x80, tag, 0xc4, \
                                              0x00, 0x00, elem, 0x00, 0x1f, 0xe0, __VA_ARGS__)
+#define DUAL(rate) BYTES(0xff, 0xf9, rate, 0x00, 0x02, 0x9f, 0xfc, 0x01, 0x4c, 0x00, \
+                         0x84, 0x21, 0xfd, 0x00, 0xd6, 0x00, 0x21, 0x08, 0x7f, 0x4e)
 
 static const Test tests[] = {
     { "LD 480 windows", 1920,
@@ -102,6 +105,8 @@ static const Test tests[] = {
             { LATM_PCE(0x14, 0x14, 2, 0x38, 0x1a, 0xa0, 0x04, 0x21, 0x0f, 0xe9, 0xc0) },
             { LATM_PCE(0x18, 0x24, 2, 0x58, 0x1a, 0xa0, 0x04, 0x21, 0x0f, 0xe9, 0x8e, 0xe4, 0x02, 0x63, 0x80) }),
       SAMPLES({ 1488, -551 }, { 2952, -25 }), "drc_scale=1", .latm = 1 },
+    { "ADTS dual mono rate change", 2048, UNITS({ DUAL(0x4c) }, { DUAL(0x54) }),
+      SAMPLES({ 1524, -264 }, { 1524, -747, 1 }), "dual_mono_mode=both", .rate = 32000 },
 };
 
 static int run_test(const AVCodec *codec, const Test *t)
@@ -155,7 +160,7 @@ static int run_test(const AVCodec *codec, const Test *t)
         if (err != (u ? AVERROR(EAGAIN) : AVERROR_EOF))
             goto end;
     }
-    ret = checked != t->nb_samples || pos != t->length;
+    ret = checked != t->nb_samples || pos != t->length || (t->rate && ctx->sample_rate != t->rate);
 end:
     av_frame_free(&frame);
     av_packet_free(&pkt);

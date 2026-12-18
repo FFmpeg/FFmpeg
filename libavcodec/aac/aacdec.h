@@ -426,6 +426,7 @@ typedef struct OutputConfiguration {
     MPEG4AudioConfig m4ac;
     uint8_t layout_map[MAX_ELEM_ID*4][3];
     int layout_map_tags;
+    uint8_t nb_che[4]; ///< Number of configured elements of each channel type.
     int pce_tag; ///< Element instance tag + 1, zero without an accepted PCE.
     uint8_t pce_order[MAX_CHANNELS][2]; /* PCE order before height and speaker remapping */
     AVChannelLayout ch_layout;
