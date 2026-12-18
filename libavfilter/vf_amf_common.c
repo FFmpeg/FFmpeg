@@ -357,6 +357,39 @@ static int amf_drain_component(AVFilterContext *avctx, AMFComponent *component,
     return ret == AVERROR_EOF ? 0 : ret;
 }
 
+static int amf_crop_is_valid(const AVFrame *frame)
+{
+    return frame->crop_right  < frame->width &&
+           frame->crop_left   < frame->width  - frame->crop_right &&
+           frame->crop_bottom < frame->height &&
+           frame->crop_top    < frame->height - frame->crop_bottom;
+}
+
+static int amf_align_crop(AVFilterContext *avctx, AVFrame *frame)
+{
+    const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(amf_inlink_sw_format(avctx->inputs[0]));
+    size_t mask_w, mask_h, w, h;
+
+    if (!desc || !(frame->crop_left || frame->crop_right ||
+                   frame->crop_top  || frame->crop_bottom) ||
+        !amf_crop_is_valid(frame))
+        return 0;
+    mask_w = (1 << desc->log2_chroma_w) - 1;
+    mask_h = (1 << desc->log2_chroma_h) - 1;
+    w = (frame->width  - frame->crop_right  - frame->crop_left) & ~mask_w;
+    h = (frame->height - frame->crop_bottom - frame->crop_top)  & ~mask_h;
+    if (!w || !h) {
+        av_log(avctx, AV_LOG_ERROR, "The crop is smaller than a chroma sample of %s\n",
+               desc->name);
+        return AVERROR(EINVAL);
+    }
+    frame->crop_left  &= ~mask_w;
+    frame->crop_top   &= ~mask_h;
+    frame->crop_right  = frame->width  - frame->crop_left - w;
+    frame->crop_bottom = frame->height - frame->crop_top  - h;
+    return 0;
+}
+
 int amf_filter_filter_frame(AVFilterLink *inlink, AVFrame *in)
 {
     AVFilterContext             *avctx = inlink->dst;
@@ -369,6 +402,11 @@ int amf_filter_filter_frame(AVFilterLink *inlink, AVFrame *in)
         return AVERROR(EINVAL);
     }
 
+    if (ctx->apply_crop) {
+        ret = amf_align_crop(avctx, in);
+        if (ret < 0)
+            goto fail;
+    }
     ret = amf_avframe_to_amfsurface(avctx, in, &surface_in);
     if (ret < 0)
         goto fail;
@@ -869,10 +907,7 @@ int amf_avframe_to_amfsurface(AVFilterContext *avctx, const AVFrame *frame, AMFS
     AMFSurfaceObserver *observer;
 #endif
 
-    if (frame->crop_right  >= frame->width ||
-        frame->crop_left   >= frame->width  - frame->crop_right ||
-        frame->crop_bottom >= frame->height ||
-        frame->crop_top    >= frame->height - frame->crop_bottom)
+    if (!amf_crop_is_valid(frame))
         return AVERROR(EINVAL);
 
     switch (frame->format) {
