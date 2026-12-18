@@ -69,6 +69,7 @@ typedef struct AMFEncoderContext {
     int64_t             encoded_frame;
     AMFBuffer          *retry_output;
     AMFSurface         *pending_input;
+    AVFrame            *pending_input_frame;
     int64_t             pending_input_pts;
     enum AVPictureType  pending_input_pict_type;
     int                 pending_input_crop_width;
