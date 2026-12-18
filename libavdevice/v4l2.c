@@ -1006,9 +1006,10 @@ static int v4l2_read_header(AVFormatContext *ctx)
         s->frame_size = av_image_get_buffer_size(st->codecpar->format,
                                                  s->width, s->height, 1);
 
-    if ((res = mmap_init(ctx)) ||
-        (res = mmap_start(ctx)) < 0)
-            goto fail;
+    if ((res = mmap_init(ctx)) < 0)
+        goto fail;
+    if ((res = mmap_start(ctx)) < 0)
+        goto fail_mmap;
 
     s->top_field_first = first_field(s);
 
@@ -1031,6 +1032,8 @@ static int v4l2_read_header(AVFormatContext *ctx)
 
     return 0;
 
+fail_mmap:
+    mmap_close(s);
 fail:
     v4l2_close(s->fd);
     return res;
