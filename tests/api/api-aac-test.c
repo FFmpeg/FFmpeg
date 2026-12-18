@@ -99,6 +99,11 @@ static int run_test(const AVCodec *codec, const Test *t)
             goto end;
         av_packet_unref(pkt);
         while ((err = avcodec_receive_frame(ctx, frame)) >= 0) {
+            /* A writable stereo frame must allow independent in-place edits. */
+            if (frame->ch_layout.nb_channels == 2 &&
+                (av_frame_make_writable(frame) < 0 ||
+                 frame->extended_data[0] == frame->extended_data[1]))
+                goto end;
             for (; checked < t->nb_samples && t->samples[checked][0] < pos + frame->nb_samples; checked++) {
                 int i = t->samples[checked][0] - pos;
                 const uint8_t *data = frame->extended_data[t->samples[checked][2]];

@@ -2643,10 +2643,9 @@ static int decode_frame_ga(AVCodecContext *avctx, AACDecContext *ac,
 
 static void apply_dmono(AVFrame *frame, int mode)
 {
-    if (mode == 1)
-        frame->data[1] = frame->data[0];
-    else if (mode == 2)
-        frame->data[0] = frame->data[1];
+    if (mode == 1 || mode == 2)
+        av_samples_copy(frame->extended_data + 2 - mode, frame->extended_data + mode - 1,
+                        0, 0, frame->nb_samples, 1, frame->format);
 }
 
 /* Complete the held access unit with the first samples of the next one,
