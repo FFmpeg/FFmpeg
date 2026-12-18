@@ -1,6 +1,6 @@
-f91fd99dbbc5c7c74c4edab915b9c29c *tests/data/fate/mov-metadata-lang-mov.mov
+7d5a46101d90fd7758ea8466d9c2c175 *tests/data/fate/mov-metadata-lang-mov.mov
 857 tests/data/fate/mov-metadata-lang-mov.mov
-#extradata 0:       30, 0x4299048c
+#extradata 0:       30, 0x42cd048e
 #tb 0: 1/16384
 #media_type 0: video
 #codec_id 0: mpeg4

@@ -1,4 +1,4 @@
-b696a70d12c1b1231a1c29986df8b1a6 *tests/data/fate/vsynth2-mpeg4-qpel.avi
+c2edec5acb37d2ebe4157df3226ee849 *tests/data/fate/vsynth2-mpeg4-qpel.avi
 209218 tests/data/fate/vsynth2-mpeg4-qpel.avi
 464728d853a349e8a5ff88b29b1c1c36 *tests/data/fate/vsynth2-mpeg4-qpel.out.rawvideo
 stddev:    4.42 PSNR: 35.21 MAXDIFF:   57 bytes:  7603200/  7603200

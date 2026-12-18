@@ -1,4 +1,4 @@
-6dc3aa46f03175d54f83496f2cdb1b5c *tests/data/fate/vsynth1-mpeg4-error.avi
+2d3d4e554ad4c10ef1a7821a37b8c011 *tests/data/fate/vsynth1-mpeg4-error.avi
 725150 tests/data/fate/vsynth1-mpeg4-error.avi
 65a96b6a8d662ff3261a7a2982baab80 *tests/data/fate/vsynth1-mpeg4-error.out.rawvideo
 stddev:   15.27 PSNR: 24.45 MAXDIFF:  246 bytes:  7603200/  7603200

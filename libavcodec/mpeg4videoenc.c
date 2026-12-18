@@ -77,6 +77,7 @@ typedef struct Mpeg4EncContext {
     MPVMainEncContext m;
     /// number of bits to represent the fractional part of time
     int time_increment_bits;
+    int vo_type;
 } Mpeg4EncContext;
 
 static inline Mpeg4EncContext *mainctx_to_mpeg4(MPVMainEncContext *m)
@@ -880,35 +881,103 @@ static void mpeg4_encode_gop_header(MPVMainEncContext *const m)
     ff_mpeg4_stuffing(&s->pb);
 }
 
+static av_cold int mpeg4_guess_level(const MPVMainEncContext *m)
+{
+    /* ISO/IEC 14496-2 Annex N, in increasing order of capability.
+     * Levels 0 and 0b have additional coding restrictions. */
+    static const struct MPEG4Level {
+        uint8_t profile_level;
+        uint8_t interlaced;
+        uint16_t max_mbs;
+        int max_mbs_per_sec;
+        uint16_t max_kbps;
+        uint16_t vbv_units; // 16384 bits
+    } levels[] = {
+        // Simple
+        { 0x01, 0,   99,   1485,    64,  10 },
+        { 0x02, 0,  396,   5940,   128,  40 },
+        { 0x03, 0,  396,  11880,   384,  40 },
+        { 0x04, 0, 1200,  36000,  4000,  80 }, // 4a
+        { 0x05, 0, 1620,  40500,  8000, 112 },
+        { 0x06, 0, 3600, 108000, 12000, 248 },
+        // Advanced Simple
+        { 0xf1, 0,   99,   2970,   128,  10 },
+        { 0xf2, 0,  396,   5940,   384,  40 },
+        { 0xf3, 0,  396,  11880,   768,  40 },
+        { 0xf7, 0,  396,  11880,  1500,  65 }, // 3b
+        { 0xf4, 1,  792,  23760,  3000,  80 },
+        { 0xf5, 1, 1620,  48600,  8000, 112 },
+        // Core
+        { 0x21, 0,   99,   5940,   384,  16 },
+        { 0x22, 0,  396,  23760,  2000,  80 },
+        // Main
+        { 0x32, 1,  594,  23760,  2000,  80 },
+        { 0x33, 1, 1620,  97200, 15000, 320 },
+        { 0x34, 1, 8160, 489600, 38400, 760 },
+    };
+    const MPVEncContext *s = &m->s;
+    AVCodecContext *avctx = s->c.avctx;
+    // The target bitrate alone does not bound the encoded rate.
+    const int64_t bit_rate = FFMAX(avctx->bit_rate, avctx->rc_max_rate);
+    const int have_fps = avctx->framerate.num > 0 && avctx->framerate.den > 0;
+    const AVRational fps = have_fps ? avctx->framerate : av_inv_q(avctx->time_base);
+    int64_t initial_bits = 0, headroom = 0;
+    int id = 0;
+
+    if (avctx->rc_buffer_size) {
+        const int64_t actual = m->rc_context.buffer_index;
+        // The MPEG encoder can choose a buffer size after generic encoder preinit.
+        const int64_t requested = avctx->rc_initial_buffer_occupancy ?
+                                  avctx->rc_initial_buffer_occupancy :
+                                  avctx->rc_buffer_size * 3LL / 4;
+
+        // Pass 2 starts with the fill left by the rate control simulation.
+        // Account for both that starting point and the requested one.
+        initial_bits = FFMAX(actual, requested);
+
+        // Allow room for incoming bits until stuffing starts, including
+        // up to 256 bytes for the in-band headers and quantization matrices.
+        if (avctx->rc_min_rate) {
+            headroom = avctx->rc_buffer_size - FFMIN(actual, requested);
+            if (!(avctx->flags & AV_CODEC_FLAG_GLOBAL_HEADER))
+                headroom += 256 * 8;
+        }
+    }
+
+    /* With no VOL VBV parameters, the initial occupancy is 170 units
+     * of 64 bits per unit of buffer size (ISO/IEC 14496-2 D.2). */
+    for (int i = 0; i < FF_ARRAY_ELEMS(levels); i++) {
+        const struct MPEG4Level *level = &levels[i];
+
+        if (level->profile_level >> 4 != avctx->profile)
+            continue;
+        id = level->profile_level & 15;
+        if (s->c.mb_num <= level->max_mbs &&
+            av_cmp_q(fps, (AVRational){ level->max_mbs_per_sec, s->c.mb_num }) <= 0 &&
+            bit_rate <= level->max_kbps * 1000 &&
+            avctx->rc_buffer_size <= level->vbv_units * 16384 &&
+            initial_bits <= level->vbv_units * 170 * 64 &&
+            headroom <= level->vbv_units * (16384 - 170 * 64) &&
+            (s->c.progressive_sequence || level->interlaced))
+            return id;
+    }
+
+    if (!id)
+        return 1; // Preserve the default for other profiles.
+    av_log(avctx, AV_LOG_WARNING, "No matching MPEG-4 level at %d/%d fps%s, using level %d\n",
+           fps.num, fps.den, have_fps ? "" : " (assuming one frame per time base tick)", id);
+    return id;
+}
+
 static void mpeg4_encode_visual_object_header(MPVMainEncContext *const m)
 {
     MPVEncContext *const s = &m->s;
-    int profile_and_level_indication;
-    int vo_ver_id;
-
-    if (s->c.avctx->profile != AV_PROFILE_UNKNOWN) {
-        profile_and_level_indication = s->c.avctx->profile << 4;
-    } else if (m->max_b_frames || s->c.quarter_sample) {
-        profile_and_level_indication = 0xF0;  // adv simple
-    } else {
-        profile_and_level_indication = 0x00;  // simple
-    }
-
-    if (s->c.avctx->level != AV_LEVEL_UNKNOWN)
-        profile_and_level_indication |= s->c.avctx->level;
-    else
-        profile_and_level_indication |= 1;   // level 1
-
-    if (profile_and_level_indication >> 4 == 0xF)
-        vo_ver_id = 5;
-    else
-        vo_ver_id = 1;
-
-    // FIXME levels
+    const AVCodecContext *avctx = s->c.avctx;
+    const int vo_ver_id = avctx->profile == AV_PROFILE_MPEG4_ADVANCED_SIMPLE ? 5 : 1;
 
     put_bits32(&s->pb, VOS_STARTCODE);
 
-    put_bits(&s->pb, 8, profile_and_level_indication);
+    put_bits(&s->pb, 8, ff_mpeg4_profile_level(avctx->profile, avctx->level));
 
     put_bits32(&s->pb, VISUAL_OBJ_STARTCODE);
 
@@ -928,21 +997,14 @@ static void mpeg4_encode_vol_header(Mpeg4EncContext *const m4,
                                     int vol_number)
 {
     MPVEncContext *const s = &m4->m.s;
-    int vo_ver_id, vo_type, aspect_ratio_info;
-
-    if (m4->m.max_b_frames || s->c.quarter_sample) {
-        vo_ver_id  = 5;
-        vo_type = ADV_SIMPLE_VO_TYPE;
-    } else {
-        vo_ver_id  = 1;
-        vo_type = SIMPLE_VO_TYPE;
-    }
+    const int vo_ver_id = m4->vo_type == ADV_SIMPLE_VO_TYPE ? 5 : 1;
+    int aspect_ratio_info;
 
     put_bits32(&s->pb, 0x100 + vo_number);        /* video obj */
     put_bits32(&s->pb, 0x120 + vol_number);       /* video obj layer */
 
     put_bits(&s->pb, 1, 0);             /* random access vol */
-    put_bits(&s->pb, 8, vo_type);       /* video obj type indication */
+    put_bits(&s->pb, 8, m4->vo_type);   /* video obj type indication */
     put_bits(&s->pb, 1, 1);             /* is obj layer id= yes */
     put_bits(&s->pb, 4, vo_ver_id);     /* is obj layer ver id */
     put_bits(&s->pb, 3, 1);             /* is obj layer priority */
@@ -1265,6 +1327,35 @@ static av_cold int encode_init(AVCodecContext *avctx)
                (1 << 16) - 1);
         return AVERROR(EINVAL);
     }
+
+    if (!m->max_b_frames && !s->c.quarter_sample && s->c.progressive_sequence && !s->mpeg_quant)
+        m4->vo_type = SIMPLE_VO_TYPE;
+    else if (avctx->profile == AV_PROFILE_MPEG4_MAIN && !s->c.quarter_sample)
+        m4->vo_type = MAIN_VO_TYPE;
+    else if (avctx->profile == AV_PROFILE_MPEG4_CORE &&
+             !s->c.quarter_sample && s->c.progressive_sequence)
+        m4->vo_type = CORE_VO_TYPE;
+    else
+        m4->vo_type = ADV_SIMPLE_VO_TYPE;
+
+    if (avctx->profile == AV_PROFILE_UNKNOWN)
+        avctx->profile = m4->vo_type == SIMPLE_VO_TYPE ? AV_PROFILE_MPEG4_SIMPLE
+                                                       : AV_PROFILE_MPEG4_ADVANCED_SIMPLE;
+    else if (m4->vo_type == ADV_SIMPLE_VO_TYPE &&
+             (avctx->profile == AV_PROFILE_MPEG4_SIMPLE ||
+              avctx->profile == AV_PROFILE_MPEG4_CORE ||
+              avctx->profile == AV_PROFILE_MPEG4_MAIN))
+        av_log(avctx, AV_LOG_WARNING, "Selected coding tools are incompatible with the requested profile\n");
+
+    if (avctx->profile == AV_PROFILE_MPEG4_ADVANCED_SIMPLE && s->mpeg_quant &&
+        avctx->intra_matrix && avctx->inter_matrix)
+        av_log(avctx, AV_LOG_WARNING, "Advanced Simple does not allow both custom intra and inter matrices. "
+               "Use one matrix%s.\n", s->c.quarter_sample ? "" :
+               s->c.progressive_sequence ? " or explicitly select Core or Main if a level fits these settings"
+                                         : " or explicitly select Main if a level fits these settings");
+
+    if (avctx->level == AV_LEVEL_UNKNOWN)
+        avctx->level = mpeg4_guess_level(m);
 
     m4->time_increment_bits     = av_log2(avctx->time_base.den - 1) + 1;
 

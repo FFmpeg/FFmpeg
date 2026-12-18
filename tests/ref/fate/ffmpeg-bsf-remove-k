@@ -1,12 +1,12 @@
-6196f1d6b59d16c045de627221d8685f *tests/data/fate/ffmpeg-bsf-remove-k.avi
+c30536bf5d10ee6858feb4c42b1b3912 *tests/data/fate/ffmpeg-bsf-remove-k.avi
 130072 tests/data/fate/ffmpeg-bsf-remove-k.avi
-#extradata 0:       30, 0x4a4d065a
+#extradata 0:       30, 0x4a9b065d
 #tb 0: 1/25
 #media_type 0: video
 #codec_id 0: mpeg4
 #dimensions 0: 716x236
 #sar 0: 1/1
-0,          0,          0,        1,    20194, 0x174f64ac
+0,          0,          0,        1,    20194, 0x03f864af
 0,          1,          1,        1,    17878, 0xc081a405, F=0x0
 0,          2,          2,        1,    22723, 0x60935d28, F=0x0
 0,          3,          3,        1,    18655, 0xe5c33ada, F=0x0
@@ -18,7 +18,7 @@
 0,          9,          9,        1,     1300, 0x0d3c9c74, F=0x0
 0,         10,         10,        1,     1081, 0xbfb0365c, F=0x0
 0,         11,         11,        1,     1011, 0x9d310f90, F=0x0
-0,         12,         12,        1,     2543, 0x64500a0f
+0,         12,         12,        1,     2543, 0x82110a12
 0,         13,         13,        1,      881, 0x7492d262, F=0x0
 0,         14,         14,        1,      896, 0x1ff1d335, F=0x0
 0,         15,         15,        1,      973, 0x72c1fc04, F=0x0
@@ -30,4 +30,4 @@
 0,         21,         21,        1,      990, 0x9cd4ff25, F=0x0
 0,         22,         22,        1,     1093, 0x98712e2e, F=0x0
 0,         23,         23,        1,     1200, 0x37957156, F=0x0
-0,         24,         24,        1,     2881, 0xbb1feefb
+0,         24,         24,        1,     2881, 0xdcd6eefe

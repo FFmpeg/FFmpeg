@@ -65,4 +65,10 @@
 /* smaller packets likely don't contain a real frame */
 #define MAX_NVOP_SIZE 19
 
+/* Simple Profile Level 0 is coded as 0x08 (ISO/IEC 14496-2, Table G.1). */
+static inline int ff_mpeg4_profile_level(int profile, int level)
+{
+    return !profile && !level ? 8 : (profile << 4) | level;
+}
+
 #endif /* AVCODEC_MPEG4VIDEODEFS_H */

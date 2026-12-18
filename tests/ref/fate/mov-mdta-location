@@ -1,6 +1,6 @@
-ff05a0a1852d10d744c1fbbfe08991cf *tests/data/fate/mov-mdta-location.mov
+952200b3f16340e682ea072b1f1e0891 *tests/data/fate/mov-mdta-location.mov
 1136 tests/data/fate/mov-mdta-location.mov
-#extradata 0:       30, 0x434804d7
+#extradata 0:       30, 0x437c04d9
 #tb 0: 1/16384
 #media_type 0: video
 #codec_id 0: mpeg4

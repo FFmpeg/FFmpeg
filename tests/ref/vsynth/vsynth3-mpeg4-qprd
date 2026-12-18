@@ -1,4 +1,4 @@
-ce31241473d28da93a0f4e3dc6c1817c *tests/data/fate/vsynth3-mpeg4-qprd.avi
+7a0275903eac4c3114d1c027cfd868ef *tests/data/fate/vsynth3-mpeg4-qprd.avi
 61522 tests/data/fate/vsynth3-mpeg4-qprd.avi
 a76a64cfcf713a3504e685e70341401b *tests/data/fate/vsynth3-mpeg4-qprd.out.rawvideo
 stddev:    3.36 PSNR: 37.59 MAXDIFF:   34 bytes:    86700/    86700

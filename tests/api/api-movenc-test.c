@@ -716,7 +716,7 @@ static int test_direct_mov(const char *path)
     par = demuxer->streams[0]->codecpar;
     /* Bitexact encoding omits the encoder version string from the config. */
     if (par->extradata_size != 30 ||
-        av_adler32_update(0, par->extradata, par->extradata_size) != 0x4299048c ||
+        av_adler32_update(0, par->extradata, par->extradata_size) != 0x42cd048e ||
         avcodec_parameters_to_context(decoder, par) < 0 ||
         avcodec_open2(decoder, avcodec_find_decoder(AV_CODEC_ID_MPEG4), NULL) < 0 ||
         av_read_frame(demuxer, packet) < 0 || avcodec_send_packet(decoder, packet) < 0 ||

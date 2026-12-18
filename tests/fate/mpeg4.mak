@@ -47,7 +47,26 @@ fate-mpeg4-reserved-color-tags: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -v error \
     -show_entries frame=color_primaries,color_transfer,color_space -of default=nw=1 \
     $(TARGET_SAMPLES)/mpeg4/reserved-color-tags.m4v
 
+FATE_MPEG4_LEVEL-$(call ENCDEC, MPEG4, M4V, RAWVIDEO_DEMUXER RAWVIDEO_DECODER MPEG4VIDEO_PARSER EXTRACT_EXTRADATA_BSF) += fate-mpeg4-encoder-level
+fate-mpeg4-encoder-level: tests/data/vsynth1.yuv
+MPEG4_LEVEL_PROBE = run_with_temp \
+    "$(FFMPEG) -v error -y -f rawvideo -s 352x288 -pix_fmt yuv420p -r 25 \
+     -i $(TARGET_PATH)/tests/data/vsynth1.yuv -frames:v 3 -c:v mpeg4 -threads:v 1 -flags +bitexact $(1) -f m4v" \
+    "ffprobe$(PROGSSUF)$(EXESUF) -v error -bitexact -f m4v -count_frames \
+     -show_entries stream=profile,level,nb_read_frames,extradata_hash -show_data_hash adler32 -of csv=p=0" m4v
+fate-mpeg4-encoder-level: CMD = \
+    $(call MPEG4_LEVEL_PROBE,-b:v 128k) && \
+    $(call MPEG4_LEVEL_PROBE,-b:v 1M) && \
+    $(call MPEG4_LEVEL_PROBE,-b:v 1M -bf 1) && \
+    $(call MPEG4_LEVEL_PROBE,-b:v 3M -profile:v mpeg4_main -bf 1) && \
+    $(call MPEG4_LEVEL_PROBE,-b:v 1M -level:v 3) && \
+    $(call MPEG4_LEVEL_PROBE,-b:v 250k -maxrate 300k -bufsize 655360 -rc_init_occupancy 435200) && \
+    $(call MPEG4_LEVEL_PROBE,-b:v 250k -maxrate 300k -bufsize 655360 -rc_init_occupancy 435201) && \
+    $(call MPEG4_LEVEL_PROBE,-b:v 250k -maxrate 300k) && \
+    $(call MPEG4_LEVEL_PROBE,-b:v 250k -minrate 250k -maxrate 250k -bufsize 800000 -rc_init_occupancy 300000)
+
+FATE_FFMPEG_FFPROBE += $(FATE_MPEG4_LEVEL-yes)
 FATE_SAMPLES_AVCONV += $(FATE_MPEG4-yes)
 FATE_FFMPEG += $(FATE_MPEG4_FFMPEG-yes)
 FATE_SAMPLES_FFPROBE += $(FATE_MPEG4_FFPROBE-yes)
-fate-mpeg4: $(FATE_MPEG4-yes) $(FATE_MPEG4_FFPROBE-yes) $(FATE_MPEG4_FFMPEG-yes)
+fate-mpeg4: $(FATE_MPEG4-yes) $(FATE_MPEG4_FFPROBE-yes) $(FATE_MPEG4_FFMPEG-yes) $(FATE_MPEG4_LEVEL-yes)

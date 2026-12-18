@@ -1,6 +1,6 @@
-3d5849ad6cfb704e148b5b1b6f62a9ed *tests/data/fate/matroska-stereo3d-sbs.matroska
+d3838db7966b799ddae484320e19f508 *tests/data/fate/matroska-stereo3d-sbs.matroska
 38213 tests/data/fate/matroska-stereo3d-sbs.matroska
-#extradata 0:       30, 0x47ab0576
+#extradata 0:       30, 0x47df0578
 #tb 0: 1/1000
 #media_type 0: video
 #codec_id 0: mpeg4

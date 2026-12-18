@@ -1,4 +1,4 @@
-9e5596c26b54ce46bd6f0d951504d798 *tests/data/fate/mov-mp4-iamf-7_1_4-video-last.mp4
+f0b6ebbecf1cd821f4d06601b36305c7 *tests/data/fate/mov-mp4-iamf-7_1_4-video-last.mp4
 416424 tests/data/fate/mov-mp4-iamf-7_1_4-video-last.mp4
 #extradata 0:       34, 0xa77c0cd6
 #extradata 1:       34, 0xa77c0cd6
@@ -7,7 +7,7 @@
 #extradata 4:       34, 0xa77c0cd6
 #extradata 5:       34, 0xa77c0cd6
 #extradata 6:       34, 0xa77c0cd6
-#extradata 7:       30, 0x47ab0576
+#extradata 7:       30, 0x47df0578
 #tb 0: 1/44100
 #media_type 0: audio
 #codec_id 0: flac

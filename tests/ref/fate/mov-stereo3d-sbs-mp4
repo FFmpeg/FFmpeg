@@ -1,6 +1,6 @@
-d99da829e0903b1492c511a1978999dc *tests/data/fate/mov-stereo3d-sbs-mp4.mp4
+6bde32847c4bb030273bc8c0de5cc990 *tests/data/fate/mov-stereo3d-sbs-mp4.mp4
 38520 tests/data/fate/mov-stereo3d-sbs-mp4.mp4
-#extradata 0:       30, 0x47ab0576
+#extradata 0:       30, 0x47df0578
 #tb 0: 1/12800
 #media_type 0: video
 #codec_id 0: mpeg4

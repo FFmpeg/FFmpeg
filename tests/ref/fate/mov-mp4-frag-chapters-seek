@@ -1,6 +1,6 @@
-fedf7cfb021fb5100f541a9e4331c95d *tests/data/fate/mov-mp4-frag-chapters-seek.mp4
+4f0474b1d6e9a2448ab3a852575179cb *tests/data/fate/mov-mp4-frag-chapters-seek.mp4
 1363411 tests/data/fate/mov-mp4-frag-chapters-seek.mp4
-#extradata 0:       31, 0x64c405ed
+#extradata 0:       31, 0x64df05ee
 #tb 0: 1/12800
 #media_type 0: video
 #codec_id 0: mpeg4

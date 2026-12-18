@@ -1,4 +1,4 @@
-ccf5e280130afb0c7e789b502b7a2da8 *tests/data/fate/vsynth1-mpeg4-adap.avi
+6eb2135ee55602bfe20e6101593faf4d *tests/data/fate/vsynth1-mpeg4-adap.avi
 260028 tests/data/fate/vsynth1-mpeg4-adap.avi
 aff47e30099964464b21a84d5f39b094 *tests/data/fate/vsynth1-mpeg4-adap.out.rawvideo
 stddev:   13.99 PSNR: 25.21 MAXDIFF:  178 bytes:  7603200/  7603200

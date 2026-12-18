@@ -1,4 +1,4 @@
-e625034e15e062e50a88651c623a8184 *tests/data/fate/vsynth_lena-mpeg4-nsse.avi
+5134421afcc8718871b04fa305065913 *tests/data/fate/vsynth_lena-mpeg4-nsse.avi
 198258 tests/data/fate/vsynth_lena-mpeg4-nsse.avi
 e44c698f26c324311fdb5534b66d5590 *tests/data/fate/vsynth_lena-mpeg4-nsse.out.rawvideo
 stddev:    4.33 PSNR: 35.40 MAXDIFF:   60 bytes:  7603200/  7603200

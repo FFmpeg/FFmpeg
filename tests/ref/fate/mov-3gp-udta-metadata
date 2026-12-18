@@ -1,6 +1,6 @@
-c54ffc694bb90669ef7a16af4573d14a *tests/data/fate/mov-3gp-udta-metadata.3gp
+9ff5f2e85e2f4d783b4d213bfc96962d *tests/data/fate/mov-3gp-udta-metadata.3gp
 967 tests/data/fate/mov-3gp-udta-metadata.3gp
-#extradata 0:       30, 0x4299048c
+#extradata 0:       30, 0x42cd048e
 #tb 0: 1/16384
 #media_type 0: video
 #codec_id 0: mpeg4

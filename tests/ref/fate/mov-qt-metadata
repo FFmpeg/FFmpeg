@@ -1,6 +1,6 @@
-100e6c37c2eb68965d30c09192ecb9aa *tests/data/fate/mov-qt-metadata.mov
+7914b8199241eeb687993d5f64ec2c50 *tests/data/fate/mov-qt-metadata.mov
 1327 tests/data/fate/mov-qt-metadata.mov
-#extradata 0:       30, 0x434804d7
+#extradata 0:       30, 0x437c04d9
 #tb 0: 1/16384
 #media_type 0: video
 #codec_id 0: mpeg4

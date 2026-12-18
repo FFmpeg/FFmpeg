@@ -1,6 +1,6 @@
-556b5151c7fbf4cbc1ac1b106749d44a *tests/data/fate/mov-mdta-numeric.mov
+c9ac2c68ff6a88ce0e4787f363d03b55 *tests/data/fate/mov-mdta-numeric.mov
 1415 tests/data/fate/mov-mdta-numeric.mov
-#extradata 0:       30, 0x434804d7
+#extradata 0:       30, 0x437c04d9
 #tb 0: 1/16384
 #media_type 0: video
 #codec_id 0: mpeg4

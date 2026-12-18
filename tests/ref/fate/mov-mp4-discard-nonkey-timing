@@ -1,6 +1,6 @@
-ac5b214103f4bc10a79131ce7a42033b *tests/data/fate/mov-mp4-discard-nonkey-timing.mp4
+e1e684f3aaa6d6c529129f95db3d17b3 *tests/data/fate/mov-mp4-discard-nonkey-timing.mp4
 19716 tests/data/fate/mov-mp4-discard-nonkey-timing.mp4
-#extradata 0:       31, 0x64c405ed
+#extradata 0:       31, 0x64df05ee
 #tb 0: 1/12800
 #media_type 0: video
 #codec_id 0: mpeg4

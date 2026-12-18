@@ -1,4 +1,4 @@
-fcc9c9df57ee26ff4ff7ca1498e0dca4 *tests/data/fate/vsynth3-mpeg4-nsse.avi
+9a61a43847c9054da56469882ac0409d *tests/data/fate/vsynth3-mpeg4-nsse.avi
 41256 tests/data/fate/vsynth3-mpeg4-nsse.avi
 dec17f30928a273aacbd9db779404d85 *tests/data/fate/vsynth3-mpeg4-nsse.out.rawvideo
 stddev:    7.08 PSNR: 31.13 MAXDIFF:   68 bytes:    86700/    86700

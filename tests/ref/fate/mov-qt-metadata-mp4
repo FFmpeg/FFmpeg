@@ -1,6 +1,6 @@
-d13ec54bd8a28b27288fccd0fa5f806f *tests/data/fate/mov-qt-metadata-mp4.mp4
+a2a193bf36d037a88a5e22a1873e54f9 *tests/data/fate/mov-qt-metadata-mp4.mp4
 1154 tests/data/fate/mov-qt-metadata-mp4.mp4
-#extradata 0:       30, 0x434804d7
+#extradata 0:       30, 0x437c04d9
 #tb 0: 1/16384
 #media_type 0: video
 #codec_id 0: mpeg4

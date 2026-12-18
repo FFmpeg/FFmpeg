@@ -1752,6 +1752,8 @@ static int estimate_best_b_count(MPVMainEncContext *const m)
         c->pix_fmt      = AV_PIX_FMT_YUV420P;
         c->time_base    = s->c.avctx->time_base;
         c->max_b_frames = m->max_b_frames;
+        if (s->c.codec_id == AV_CODEC_ID_MPEG4)
+            c->level = s->c.avctx->level;
 
         ret = avcodec_open2(c, s->c.avctx->codec, NULL);
         if (ret < 0)
