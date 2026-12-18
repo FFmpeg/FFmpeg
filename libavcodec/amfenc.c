@@ -397,8 +397,10 @@ int ff_amf_init_encoder_component(AVCodecContext *avctx, const wchar_t *pa_enabl
         if (set_b_frames) {
             int adaptive_disabled = 0;
             if (AMF_IFACE_CALL(ctx->encoder, HasProperty, adaptive_minigop)) {
-                adaptive_disabled = AMF_IFACE_CALL(ctx->encoder, GetProperty, adaptive_minigop, &var) == AMF_OK &&
-                                    var.type == AMF_VARIANT_BOOL && var.boolValue;
+                res = AMF_IFACE_CALL(ctx->encoder, GetProperty, adaptive_minigop, &var);
+                if (res != AMF_OK)
+                    av_log(avctx, AV_LOG_WARNING, "Reading adaptive mini-GOP failed with error %d\n", res);
+                adaptive_disabled = res == AMF_OK && var.type == AMF_VARIANT_BOOL && var.boolValue;
                 AMF_ASSIGN_PROPERTY_BOOL(res, ctx->encoder, adaptive_minigop, false);
                 AMF_RETURN_IF_FALSE(ctx, res == AMF_OK, AVERROR_EXTERNAL,
                                     "Disabling adaptive mini-GOP failed with error %d\n", res);

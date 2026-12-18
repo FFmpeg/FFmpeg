@@ -263,6 +263,8 @@ static void amf_h264_set_b_frames(AVCodecContext *avctx, int adaptive_disabled)
             const amf_int64 pattern = var.int64Value;
             AMF_ASSIGN_PROPERTY_INT64(res, ctx->encoder, AMF_VIDEO_ENCODER_MAX_CONSECUTIVE_BPICTURES, pattern);
         }
+        if (res != AMF_OK)
+            av_log(avctx, AV_LOG_WARNING, "Resetting the maximum number of consecutive B-pictures failed with error %d\n", res);
     }
 
     res = AMF_IFACE_CALL(ctx->encoder, GetProperty, AMF_VIDEO_ENCODER_B_PIC_PATTERN, &var);
