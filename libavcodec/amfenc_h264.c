@@ -259,8 +259,10 @@ static void amf_h264_set_b_frames(AVCodecContext *avctx, int adaptive_disabled)
 
     if (adaptive_disabled && ctx->max_b_frames == -1) {
         res = AMF_IFACE_CALL(ctx->encoder, GetProperty, AMF_VIDEO_ENCODER_B_PIC_PATTERN, &var);
-        if (res == AMF_OK)
-            AMF_ASSIGN_PROPERTY_INT64(res, ctx->encoder, AMF_VIDEO_ENCODER_MAX_CONSECUTIVE_BPICTURES, var.int64Value);
+        if (res == AMF_OK) {
+            const amf_int64 pattern = var.int64Value;
+            AMF_ASSIGN_PROPERTY_INT64(res, ctx->encoder, AMF_VIDEO_ENCODER_MAX_CONSECUTIVE_BPICTURES, pattern);
+        }
     }
 
     res = AMF_IFACE_CALL(ctx->encoder, GetProperty, AMF_VIDEO_ENCODER_B_PIC_PATTERN, &var);
