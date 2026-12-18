@@ -3433,7 +3433,7 @@ static int send_frame(FilterGraph *fg, FilterGraphThread *fgt,
                 av_bprintf(&reason, "hwaccel changed, ");
             if (force_reinit)
                 av_bprintf(&reason, "reinitialization arguments were provided, ");
-            if (reason.len > 1)
+            if (av_bprint_is_complete(&reason) && reason.len > 1)
                 reason.str[reason.len - 2] = '\0'; // remove last comma
             av_log(fg, AV_LOG_INFO, "Reconfiguring filter graph%s%s\n", reason.len ? " because " : "", reason.str);
         } else {
