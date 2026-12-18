@@ -253,8 +253,10 @@ SCALE_FUNCS_SSE(sse2);
 SCALE_FUNCS_SSE(ssse3);
 SCALE_FUNCS_SSE(sse4);
 
-SCALE_FUNC(4, 8, 15, avx2);
-SCALE_FUNC(X4, 8, 15, avx2);
+SCALE_FUNC(4,   8, 15, avx2);
+SCALE_FUNC(X4,  8, 15, avx2);
+SCALE_FUNCS(4,  avx512icl);
+SCALE_FUNCS(X4, avx512icl);
 
 #define VSCALEX_FUNC(size, opt) \
 void ff_yuv2planeX_ ## size ## _ ## opt(const int16_t *filter, int filterSize, \
@@ -565,6 +567,47 @@ static int shuffle_filter_avx2(int32_t *filterPos, int filterSize,
     av_free(filterCopy);
     return 0;
 }
+
+/* Checks if all taps would fit into a 64 byte window */
+static int check_hscale_avx512(int src_bits, const int32_t *filterPos,
+                               int filterSize, int dstW)
+{
+    const int bpp   = src_bits > 8 ? 2 : 1;
+    const int range = 64 / bpp - 2; /* -2 because taps are loaded in pairs */
+    if (filterSize & 3 || filterPos[dstW - 1] < range)
+        return 0;
+
+    for (int i = 0; i < dstW; i += 16) {
+        const int end = FFMIN(i + 16, dstW) - 1;
+        if (filterPos[end] - filterPos[i] > range)
+            return 0;
+    }
+    return 1;
+}
+
+static int shuffle_filter_avx512(int32_t *filterPos, int filterSize,
+                                 int16_t *filter, int dstW)
+{
+    /* Duplicate unshuffled input filter */
+    static_assert(FILTER_PADDING >= 15, "Filters must be padded to 16 entries");
+    const int w = FFALIGN(dstW, 16);
+    int16_t *copy = av_memdup(filter, w * filterSize * sizeof(*filter));
+    if (!copy)
+        return AVERROR(ENOMEM);
+
+    /* Shuffle into blocks of 16, in pairs of two taps (for pmaddwd) */
+    for (int i = 0; i < w; i += 16) {
+        int16_t *dst = &filter[i * filterSize];
+        for (int k = 0; k < filterSize; k += 2) {
+            for (int j = 0; j < 16; j++) {
+                *dst++ = copy[(i + j) * filterSize + k + 0];
+                *dst++ = copy[(i + j) * filterSize + k + 1];
+            }
+        }
+    }
+    av_free(copy);
+    return 0;
+}
 #endif
 
 #define ASSIGN_AVX2_SCALE_FUNC(dsp, filtersize) \
@@ -579,6 +622,24 @@ static int shuffle_filter_avx2(int32_t *filterPos, int filterSize,
         break; \
              break; \
     }
+
+#define ASSIGN_AVX512_SCALE_FUNC(dsp, src_bits, dst_bits, filtersize) \
+    if (filtersize == 4) { \
+        SWS_HSCALE_ASSIGN(dsp, ff_hscale ## src_bits ## to ## dst_bits ## _4_avx512icl, \
+                          .shuffle = shuffle_filter_avx512); \
+    } else { \
+        SWS_HSCALE_ASSIGN(dsp, ff_hscale ## src_bits ## to ## dst_bits ## _X4_avx512icl, \
+                          .shuffle = shuffle_filter_avx512); \
+    }
+
+#define ASSIGN_AVX512_SCALE_CASE(dsp, src_bits, dst_bits, filtersize) \
+    case src_bits: \
+        if (dst_bits == 15) { \
+            ASSIGN_AVX512_SCALE_FUNC(dsp, src_bits, 15, filtersize); \
+        } else if (dst_bits == 19) { \
+            ASSIGN_AVX512_SCALE_FUNC(dsp, src_bits, 19, filtersize); \
+        } \
+        break
 
 av_cold void ff_sws_hscale_dsp_init_x86(SwsHScaleDSP *dsp, int src_bits, int dst_bits,
                                         const int32_t *filter_pos, int filter_size,
@@ -597,6 +658,15 @@ av_cold void ff_sws_hscale_dsp_init_x86(SwsHScaleDSP *dsp, int src_bits, int dst
     if (EXTERNAL_AVX2_FAST(cpu_flags) && !(cpu_flags & AV_CPU_FLAG_SLOW_GATHER)) {
         if (src_bits == 8 && dst_bits == 15) {
             ASSIGN_AVX2_SCALE_FUNC(dsp, filter_size);
+        }
+    }
+    if (EXTERNAL_AVX512ICL(cpu_flags) && check_hscale_avx512(src_bits, filter_pos, filter_size, dst_w)) {
+        switch (src_bits) {
+        ASSIGN_AVX512_SCALE_CASE(dsp,  8, dst_bits, filter_size);
+        ASSIGN_AVX512_SCALE_CASE(dsp,  9, dst_bits, filter_size);
+        ASSIGN_AVX512_SCALE_CASE(dsp, 10, dst_bits, filter_size);
+        ASSIGN_AVX512_SCALE_CASE(dsp, 12, dst_bits, filter_size);
+        ASSIGN_AVX512_SCALE_CASE(dsp, 14, dst_bits, filter_size);
         }
     }
 #endif
