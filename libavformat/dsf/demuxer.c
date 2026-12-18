@@ -58,7 +58,7 @@ static int dsf_read_header(AVFormatContext *s)
     DSFContext *dsf = s->priv_data;
     AVIOContext *pb = s->pb;
     AVStream *st;
-    uint64_t id3pos;
+    uint64_t id3pos, sample_bytes, chunk_size;
     int64_t filesize;
     unsigned int channel_type;
     int channels;
@@ -122,7 +122,10 @@ static int dsf_read_header(AVFormatContext *s)
     }
     st->codecpar->format = AV_SAMPLE_FMT_DSD;
 
-    dsf->audio_size = avio_rl64(pb) / 8 * st->codecpar->ch_layout.nb_channels;
+    sample_bytes = avio_rl64(pb) / 8;
+    if (sample_bytes > INT64_MAX / channels)
+        return AVERROR_INVALIDDATA;
+    dsf->audio_size = sample_bytes * channels;
     st->codecpar->block_align = avio_rl32(pb);
     if (st->codecpar->block_align > INT_MAX / st->codecpar->ch_layout.nb_channels ||
         st->codecpar->block_align <= 0) {
@@ -139,11 +142,15 @@ static int dsf_read_header(AVFormatContext *s)
     dsf->data_end = avio_tell(pb);
     if (avio_rl32(pb) != MKTAG('d', 'a', 't', 'a'))
         return AVERROR_INVALIDDATA;
-    dsf->data_size = avio_rl64(pb) - 12;
-    dsf->data_end += dsf->data_size + 12;
+    chunk_size = avio_rl64(pb);
+    if (chunk_size < 12 || chunk_size > INT64_MAX - dsf->data_end)
+        return AVERROR_INVALIDDATA;
+    dsf->data_size = chunk_size - 12;
+    dsf->data_end += chunk_size;
 
     filesize = avio_size(pb);
-    if (dsf->data_size - dsf->audio_size < st->codecpar->block_align &&
+    if (dsf->data_size >= dsf->audio_size &&
+        dsf->data_size - dsf->audio_size < st->codecpar->block_align &&
         (filesize < 0 || dsf->data_end <= filesize))
         st->duration = dsf->audio_size / channels;
     else
@@ -171,12 +178,20 @@ static int dsf_read_packet(AVFormatContext *s, AVPacket *pkt)
 
         if (last_packet) {
             int64_t data_pos = pos - si->data_offset;
-            int64_t packet_size = dsf->audio_size - data_pos;
-            int64_t skip_size = dsf->data_size - data_pos - packet_size;
+            int64_t packet_size, skip_size;
             uint8_t *dst;
             int ch;
 
-            if (packet_size <= 0 || skip_size <= 0)
+            if (data_pos < 0)
+                return AVERROR_INVALIDDATA;
+
+            packet_size = (int64_t)dsf->audio_size - data_pos;
+            if (packet_size <= 0 || packet_size > st->codecpar->block_align ||
+                packet_size % channels)
+                return AVERROR_INVALIDDATA;
+
+            skip_size = (int64_t)dsf->data_size - data_pos - packet_size;
+            if (skip_size <= 0)
                 return AVERROR_INVALIDDATA;
 
             if ((ret = av_new_packet(pkt, packet_size)) < 0)
