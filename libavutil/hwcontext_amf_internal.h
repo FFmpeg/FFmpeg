@@ -21,6 +21,35 @@
 #define AVUTIL_HWCONTEXT_AMF_INTERNAL_H
 #include <AMF/core/Factory.h>
 #include <AMF/core/Context.h>
+#include <AMF/core/Surface.h>
+
+#include "buffer.h"
+
+static inline void ff_amf_surface_buffer_free(void *opaque, uint8_t *data)
+{
+    AVBufferRef *device_ref = opaque;
+    AMFSurface *surface = (AMFSurface *)data;
+
+    if (surface && surface->pVtbl)
+        surface->pVtbl->Release(surface);
+    av_buffer_unref(&device_ref);
+}
+
+static inline AVBufferRef *ff_amf_surface_buffer_create(const AVBufferRef *device,
+                                                       AMFSurface *surface, int flags)
+{
+    AVBufferRef *device_ref = av_buffer_ref(device);
+    AVBufferRef *buf;
+
+    if (!device_ref)
+        return NULL;
+
+    buf = av_buffer_create((uint8_t *)surface, sizeof(surface),
+                           ff_amf_surface_buffer_free, device_ref, flags);
+    if (!buf)
+        av_buffer_unref(&device_ref);
+    return buf;
+}
 
 /**
 * Error handling helper

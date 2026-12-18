@@ -105,31 +105,6 @@ static void amf_restore_timer_precision(AMFGrabContext *ctx)
 }
 #endif
 
-static void amf_release_surface(void *opaque, uint8_t *data)
-{
-    AMFInterface *surface = (AMFInterface*)data;
-    AVBufferRef *device_ref = opaque;
-
-    if (surface && surface->pVtbl)
-        surface->pVtbl->Release(surface);
-    av_buffer_unref(&device_ref);
-}
-
-static int amf_wrap_surface(AMFGrabContext *ctx, AVFrame *frame, AMFSurface *surface, int flags)
-{
-    AVBufferRef *device_ref = av_buffer_ref(ctx->device_ctx_ref);
-
-    if (!device_ref)
-        return AVERROR(ENOMEM);
-    frame->buf[0] = av_buffer_create((uint8_t *)surface, sizeof(surface),
-                                     amf_release_surface, device_ref, flags);
-    if (!frame->buf[0]) {
-        av_buffer_unref(&device_ref);
-        return AVERROR(ENOMEM);
-    }
-    return 0;
-}
-
 static av_cold void amf_uninit(AVFilterContext *avctx)
 {
     AMFGrabContext *ctx = avctx->priv;
@@ -365,9 +340,11 @@ static int amf_capture_frame(AVFilterLink *outlink)
     if (fl->hw_frames_ctx) {
         frame->format =  AV_PIX_FMT_AMF_SURFACE;
         frame->data[0] = (uint8_t*)surface;
-        ret = amf_wrap_surface(ctx, frame, surface, 0);
-        if (ret < 0)
+        frame->buf[0] = ff_amf_surface_buffer_create(ctx->device_ctx_ref, surface, 0);
+        if (!frame->buf[0]) {
+            ret = AVERROR(ENOMEM);
             goto fail;
+        }
         frame->hw_frames_ctx = av_buffer_ref(fl->hw_frames_ctx);
         if (!frame->hw_frames_ctx) {
             ret = AVERROR(ENOMEM);
@@ -387,9 +364,12 @@ static int amf_capture_frame(AVFilterLink *outlink)
             frame->linesize[i] = plane->pVtbl->GetHPitch(plane);
         }
 
-        ret = amf_wrap_surface(ctx, frame, surface, AV_BUFFER_FLAG_READONLY);
-        if (ret < 0)
+        frame->buf[0] = ff_amf_surface_buffer_create(ctx->device_ctx_ref, surface,
+                                                     AV_BUFFER_FLAG_READONLY);
+        if (!frame->buf[0]) {
+            ret = AVERROR(ENOMEM);
             goto fail;
+        }
 
         format_amf = surface->pVtbl->GetFormat(surface);
         frame->format = av_amf_to_av_format(format_amf);
