@@ -747,12 +747,16 @@ static int ogg_get_length(AVFormatContext *s)
             ogg->streams[i].codec) {
             s->streams[i]->duration =
                 ogg_gptopts(s, i, ogg->streams[i].granule, NULL);
-            if (s->streams[i]->start_time != AV_NOPTS_VALUE) {
-                s->streams[i]->duration -= s->streams[i]->start_time;
-                streams_left-= (ogg->streams[i].got_start==-1);
-                ogg->streams[i].got_start= 1;
-            } else if(!ogg->streams[i].got_start) {
-                ogg->streams[i].got_start= -1;
+            if (s->streams[i]->duration == AV_NOPTS_VALUE) {
+                streams_left -= (ogg->streams[i].got_start == -1);
+                ogg->streams[i].got_start = 0;
+            } else if (s->streams[i]->start_time != AV_NOPTS_VALUE) {
+                s->streams[i]->duration =
+                    av_sat_sub64(s->streams[i]->duration, s->streams[i]->start_time);
+                streams_left -= (ogg->streams[i].got_start == -1);
+                ogg->streams[i].got_start = 1;
+            } else if (!ogg->streams[i].got_start) {
+                ogg->streams[i].got_start = -1;
                 streams_left++;
             }
         }
@@ -773,8 +777,8 @@ static int ogg_get_length(AVFormatContext *s)
         if (s->streams[i]->duration == AV_NOPTS_VALUE)
             continue;
         if (pts != AV_NOPTS_VALUE && s->streams[i]->start_time == AV_NOPTS_VALUE && !ogg->streams[i].got_start) {
-            s->streams[i]->duration -= pts;
-            ogg->streams[i].got_start= 1;
+            s->streams[i]->duration = av_sat_sub64(s->streams[i]->duration, pts);
+            ogg->streams[i].got_start = 1;
             streams_left--;
         }else if(s->streams[i]->start_time != AV_NOPTS_VALUE && !ogg->streams[i].got_start) {
             ogg->streams[i].got_start= 1;
