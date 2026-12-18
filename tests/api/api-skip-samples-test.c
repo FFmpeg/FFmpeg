@@ -88,7 +88,7 @@ static int decode(AVCodecContext *ctx, AVPacket *pkt, AVFrame *frame,
 
 enum Test {
     TRIM_ALL, TRIM_FIRST, TRIM_METADATA, EMPTY_PACKET, DISCARD_PACKET, DISCARD_RESUMED, TRIM_RECOVERY,
-    TRIM_OVERLAP, TRIM_CODED, FAILED_PACKET, DISCARD_DRAIN, DISCARD_SECOND,
+    TRIM_OVERLAP, TRIM_CODED, FAILED_PACKET, DISCARD_DRAIN, DISCARD_SECOND, SKIP_LOST,
     RECOVERY_PTS, RETRY_PACKET, TRIM_BATCH, SKIP_DRAIN, SKIP_NEXT, SKIP_BATCH,
     DAMAGED_PACKET,
 };
@@ -297,7 +297,9 @@ static int decode_file(const char *url, enum Test test, int manual)
     else if (test == RETRY_PACKET)
         printf("retry packet:");
     else if (test == DISCARD_SECOND)
-        printf("flagged second packet:");
+        printf("flagged second packet skip %d%s:", skip, manual ? " manual" : "");
+    else if (test == SKIP_LOST)
+        printf("lost and continuation skip %d%s:", skip, manual ? " manual" : "");
     else if (test == DISCARD_DRAIN)
         printf("flagged packet:");
     else
@@ -317,9 +319,20 @@ static int decode_file(const char *url, enum Test test, int manual)
             continue;
         }
         packets++;
-        if (test == DISCARD_DRAIN || test == DISCARD_SECOND) {
+        if (test == SKIP_LOST) {
+            /* Losing packet 2 invalidates packet 1. Packet 5 only completes
+             * packet 4. Neither skip belongs to the recovered frames. */
+            if (packets == 2) {
+                av_packet_unref(pkt);
+                continue;
+            }
+            if ((packets == 1 || packets == 5) && (ret = add_trim(pkt, skip, 0)) < 0)
+                goto end;
+        } else if (test == DISCARD_DRAIN || test == DISCARD_SECOND) {
             if (test == DISCARD_DRAIN || packets == 2)
                 pkt->flags |= AV_PKT_FLAG_DISCARD;
+            if (test == DISCARD_SECOND && packets == 2 && (ret = add_trim(pkt, skip, 0)) < 0)
+                goto end;
         } else if (!metadata_only && (packets == 1 || !first_only) &&
                    (ret = add_trim(pkt, packets == 1 ? skip : 0, discard)) < 0)
             goto end;
@@ -338,6 +351,11 @@ static int decode_file(const char *url, enum Test test, int manual)
         if (ret < 0)
             goto end;
         printf(" %d", ret);
+        /* Packet 2's frames are returned while processing packet 3. */
+        if (test == DISCARD_SECOND && manual && trim != (packets >= 3 ? skip : 0)) {
+            ret = AVERROR_INVALIDDATA;
+            goto end;
+        }
         if (metadata_only && packets == 1) {
             if ((ret = add_trim(pkt, skip, 0)) < 0)
                 goto end;
@@ -429,6 +447,9 @@ static int test_wma(const char *mode, const char *url)
         }
         return decode_file(url, DISCARD_DRAIN, 0) < 0 ||
                decode_file(url, DISCARD_SECOND, 0) < 0 ||
+               decode_file(url, DISCARD_SECOND, 1) < 0 ||
+               decode_file(url, SKIP_LOST, 0) < 0 ||
+               decode_file(url, SKIP_LOST, 1) < 0 ||
                decode_file(url, RETRY_PACKET, 0) < 0;
     }
     return 1;

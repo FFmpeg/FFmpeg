@@ -1861,20 +1861,14 @@ static int wmapro_decode_packet(AVCodecContext *avctx, AVFrame *frame,
     int ret, consumed = 0;
 
     if (!avpkt->size && avpkt->side_data_elems) {
-        ff_wma_save_end_padding(&s->end_padding, avpkt);
-        ff_wma_save_leading_skip(avctx, &s->skip_reason, avpkt);
+        ff_wma_save_padding(avctx, avpkt, &s->end_padding, &s->skip_reason);
         return 0;
     }
 
-    /* get output buffer, on drain for the samples past the last frame */
-    frame->nb_samples = avpkt->size ? s->samples_per_frame : s->flush_samples;
-    if (!frame->nb_samples)
+    if (!avpkt->size && !s->flush_samples)
         return 0;
-    ret = ff_get_buffer(avctx, frame, 0);
-    if (ret >= 0 && !avpkt->size)
-        ret = ff_wma_restore_end_padding(&s->end_padding, frame);
-    if (ret >= 0)
-        ret = ff_wma_restore_skip_reason(avctx, s->skip_reason, frame);
+    ret = ff_wma_get_buffer(avctx, frame, avpkt->size ? s->samples_per_frame : s->flush_samples,
+                            s->skip_reason, avpkt->size ? NULL : &s->end_padding);
     if (ret >= 0 && avpkt->size && (avctx->flags & AV_CODEC_FLAG_COPY_OPAQUE))
         ret = av_buffer_replace(&ref, avpkt->opaque_ref);
     if (ret < 0) {
@@ -1897,7 +1891,7 @@ static int wmapro_decode_packet(AVCodecContext *avctx, AVFrame *frame,
         av_buffer_unref(&ref);
         if (consumed < 0)
             return consumed;
-        ff_wma_save_end_padding(&s->end_padding, avpkt);
+        ff_wma_save_padding(avctx, avpkt, &s->end_padding, &s->skip_reason);
         if (!*got_frame_ptr)
             return consumed;
     } else {
@@ -1908,12 +1902,6 @@ static int wmapro_decode_packet(AVCodecContext *avctx, AVFrame *frame,
         frame->duration = 0;
         frame->flags    = (frame->flags & ~AV_FRAME_FLAG_DISCARD) | s->overlap_discard_flag;
         *got_frame_ptr  = 1;
-    }
-
-    ff_wma_frame_padding(frame, !avpkt->size);
-    frame->pkt_dts = avpkt->dts;
-    ff_wma_set_frame_pts(avctx, frame, &s->clock, AV_ROUND_NEAR_INF);
-    if (!avpkt->size) {
         if (avctx->flags & AV_CODEC_FLAG_COPY_OPAQUE) {
             frame->opaque = s->overlap_opaque;
             av_buffer_unref(&frame->opaque_ref);
@@ -1922,6 +1910,10 @@ static int wmapro_decode_packet(AVCodecContext *avctx, AVFrame *frame,
         }
         s->flush_samples = 0;
     }
+
+    ff_wma_frame_padding(frame, !avpkt->size);
+    frame->pkt_dts = avpkt->dts;
+    ff_wma_set_frame_pts(avctx, frame, &s->clock, AV_ROUND_NEAR_INF);
     return consumed;
 }
 

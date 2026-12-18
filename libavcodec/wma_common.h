@@ -44,28 +44,26 @@ int ff_wma_get_frame_len_bits(int sample_rate, int version,
 
 /**
  * Set the timestamp and duration of an output frame and advance the clock.
- * Like Microsoft's decoders, decoders set the clock, the timestamp of the
- * next output sample in 1/sample_rate or AV_NOPTS_VALUE, from each packet
- * timestamp and count the samples output since.
+ * The clock is the position of the next sample in 1/sample_rate units,
+ * or AV_NOPTS_VALUE until a packet supplies a timestamp.
  */
 void ff_wma_set_frame_pts(const struct AVCodecContext *avctx, struct AVFrame *frame,
                           int64_t *clock, enum AVRounding rounding);
-
-uint8_t *ff_wma_packet_padding(const struct AVCodecContext *avctx);
 
 typedef struct WMAEndPadding {
     uint32_t samples;
     uint8_t reason;
 } WMAEndPadding;
 
-/* Save a leading skip for the next output, including its manual trim reason. */
-void ff_wma_save_leading_skip(struct AVCodecContext *avctx, uint8_t *reason,
-                              const struct AVPacket *pkt);
-int ff_wma_restore_skip_reason(struct AVCodecContext *avctx, uint8_t reason,
-                               struct AVFrame *frame);
+uint8_t *ff_wma_packet_padding(const struct AVCodecContext *avctx);
 
-/* Only coded packets and explicit trim updates change the end padding. */
-void ff_wma_save_end_padding(WMAEndPadding *padding, const struct AVPacket *pkt);
+/* A metadata-only packet without trim leaves pending padding unchanged. */
+void ff_wma_save_padding(struct AVCodecContext *avctx, const struct AVPacket *pkt,
+                         WMAEndPadding *end, uint8_t *skip_reason);
+
+/* Reserve output and any deferred trim. Pass end_padding only on drain. */
+int ff_wma_get_buffer(struct AVCodecContext *avctx, struct AVFrame *frame, int samples,
+                      uint8_t skip_reason, const WMAEndPadding *end_padding);
 
 /* Reserve writable skip side data before consuming input. */
 uint8_t *ff_wma_get_padding(struct AVFrame *frame);
@@ -73,7 +71,7 @@ uint8_t *ff_wma_get_padding(struct AVFrame *frame);
 /* Restore end padding before decoding the drain frame. */
 int ff_wma_restore_end_padding(const WMAEndPadding *padding, struct AVFrame *frame);
 
-/* Leading skip belongs to packet output, end padding to the drained tail. */
+/* Keep packet skip on the first output and end padding on the tail. */
 void ff_wma_frame_padding(struct AVFrame *frame, int tail);
 
 #endif /* AVCODEC_WMA_COMMON_H */

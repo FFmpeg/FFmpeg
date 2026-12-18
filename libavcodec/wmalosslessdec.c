@@ -26,6 +26,7 @@
 
 #include "libavutil/attributes.h"
 #include "libavutil/avassert.h"
+#include "libavutil/intreadwrite.h"
 #include "libavutil/mem.h"
 #include "libavutil/mem_internal.h"
 
@@ -162,6 +163,10 @@ typedef struct WmallDecodeCtx {
     int64_t packet_pts;                             ///< timestamp of the packet being decoded, in samples
     WMAEndPadding end_padding;
     uint8_t skip_reason;
+    struct LeadingSkip {
+        int samples;
+        uint8_t reason;
+    } packet_skip, reservoir_skip;
     int reservoir_discard_flag;
     void *reservoir_opaque;
     AVBufferRef *reservoir_opaque_ref;
@@ -959,28 +964,22 @@ static int decode_subframe(WmallDecodeCtx *s, AVFrame *frame)
     return channels;
 }
 
-static int get_frame_buffer(WmallDecodeCtx *s, AVFrame *frame, int drain)
+static int get_frame_buffer(WmallDecodeCtx *s, AVFrame *frame, struct LeadingSkip *skip,
+                            const WMAEndPadding *end)
 {
     AVCodecContext *avctx = s->avctx;
+    const int pending = avctx->internal->skip_samples;
     int ret;
 
-    frame->nb_samples = s->samples_per_frame;
-    ret = ff_get_buffer(avctx, frame, 0);
+    /* Reserve manual side data with the skip of the frame's owner. */
+    if (skip->samples)
+        avctx->internal->skip_samples = skip->samples;
+    ret = ff_wma_get_buffer(avctx, frame, s->samples_per_frame,
+                            skip->samples ? skip->reason : s->skip_reason, end);
     if (ret < 0)
-        return ret;
-    if (drain) {
-        ret = ff_wma_restore_end_padding(&s->end_padding, frame);
-        if (ret < 0)
-            goto fail;
-    }
-
-    ret = ff_wma_restore_skip_reason(avctx, s->skip_reason, frame);
-    if (ret < 0)
-        goto fail;
-    return 0;
-
-fail:
-    av_frame_unref(frame);
+        avctx->internal->skip_samples = pending;
+    else
+        skip->samples = 0;
     return ret;
 }
 
@@ -997,7 +996,7 @@ static int decode_frame(WmallDecodeCtx *s, AVFrame *frame, AVBufferRef **reservo
     int channel_subframes = 0;
 
     if (!frame->buf[0]) {
-        ret = get_frame_buffer(s, frame, 0);
+        ret = get_frame_buffer(s, frame, reservoir_ref ? &s->reservoir_skip : &s->packet_skip, NULL);
         if (ret < 0) {
             s->packet_loss = 1;
             return ret;
@@ -1129,8 +1128,10 @@ static int decode_packet(AVCodecContext *avctx, AVFrame *frame,
     AVBufferRef *ref = NULL, *reservoir_ref = NULL;
 
     if (!buf_size && avpkt->side_data_elems) {
-        ff_wma_save_end_padding(&s->end_padding, avpkt);
-        ff_wma_save_leading_skip(avctx, &s->skip_reason, avpkt);
+        const uint8_t *padding = ff_wma_packet_padding(avctx);
+        if (padding && AV_RL32(padding))
+            s->reservoir_skip.samples = 0;
+        ff_wma_save_padding(avctx, avpkt, &s->end_padding, &s->skip_reason);
         return 0;
     }
 
@@ -1155,7 +1156,7 @@ static int decode_packet(AVCodecContext *avctx, AVFrame *frame,
     }
     if (!buf_size) {
         /* Reserve the output and its padding before consuming reservoir bits. */
-        ret = get_frame_buffer(s, frame, 1);
+        ret = get_frame_buffer(s, frame, &s->reservoir_skip, &s->end_padding);
         if (ret < 0)
             goto end;
         last = !decode_frame(s, frame, &reservoir_ref);
@@ -1165,6 +1166,9 @@ static int decode_packet(AVCodecContext *avctx, AVFrame *frame,
         if (last || !frame->nb_samples)
             s->num_saved_bits = 0;
     } else if (s->packet_done || s->packet_loss) {
+        uint8_t *padding = ff_wma_packet_padding(avctx);
+        int skip = padding ? FFMIN(AV_RL32(padding), INT_MAX) : 0;
+
         buf_size = FFMIN(avctx->block_align, buf_size);
 
         /* parse packet header */
@@ -1187,21 +1191,27 @@ static int decode_packet(AVCodecContext *avctx, AVFrame *frame,
                    "Packet loss detected! seq %"PRIx8" vs %x\n",
                    s->packet_sequence_number, packet_sequence_number);
         }
+        /* Claim the skip once, even if the packet contains several blocks.
+         * It must not be copied to frames allocated for the reservoir. */
+        if (skip)
+            AV_WL32(padding, 0);
+
         /* Reserve output before accepting a packet that completes a frame.
          * The caller can then resubmit it without appending its bits twice. */
         if (!s->packet_loss && num_bits_prev_frame > 0 &&
             num_bits_prev_frame < get_bits_left(gb)) {
-            ret = get_frame_buffer(s, frame, 0);
+            ret = get_frame_buffer(s, frame, &s->reservoir_skip, NULL);
             if (ret < 0)
                 goto end;
         }
-        ff_wma_save_leading_skip(avctx, &s->skip_reason, avctx->internal->last_pkt_props);
 
         s->next_packet_start = avpkt->size - buf_size;
         s->packet_done = 0;
         s->packet_sequence_number = packet_sequence_number;
         s->packet_pts = ff_wma_packet_pts(avctx, avpkt, AV_ROUND_ZERO);
-        ff_wma_save_end_padding(&s->end_padding, avpkt);
+        if (skip)
+            s->packet_skip = (struct LeadingSkip){ skip, padding[8] };
+        ff_wma_save_padding(avctx, avpkt, &s->end_padding, &s->skip_reason);
 
         if (num_bits_prev_frame > 0) {
             int remaining_packet_bits = get_bits_left(gb);
@@ -1230,6 +1240,7 @@ static int decode_packet(AVCodecContext *avctx, AVFrame *frame,
             /* Reset number of saved bits so that the decoder does not start
              * to decode incomplete frames in the s->len_prefix == 0 case. */
             s->num_saved_bits = 0;
+            s->reservoir_skip.samples = 0;
             s->packet_loss    = 0;
             init_put_bits(&s->pb, s->frame_data, s->max_frame_size);
             /* timestamps restart from the packet decoding resumes at */
@@ -1287,6 +1298,8 @@ static int decode_packet(AVCodecContext *avctx, AVFrame *frame,
     }
     if (s->packet_done && !s->packet_loss && get_bits_left(gb) > 0) {
         save_bits(s, gb, get_bits_left(gb), 0);
+        s->reservoir_skip = s->packet_skip;
+        s->packet_skip.samples = 0;
         s->reservoir_discard_flag = avpkt->flags & AV_PKT_FLAG_DISCARD ? AV_FRAME_FLAG_DISCARD : 0;
         if (!s->packet_loss && (avctx->flags & AV_CODEC_FLAG_COPY_OPAQUE)) {
             s->reservoir_opaque = avpkt->opaque;
@@ -1299,6 +1312,9 @@ static int decode_packet(AVCodecContext *avctx, AVFrame *frame,
     s->packet_offset = get_bits_count(gb) & 7;
     ret = s->packet_loss ? AVERROR_INVALIDDATA : get_bits_count(gb) >> 3;
 end:
+    /* A continuation-only block may be followed by new audio in this packet. */
+    if (ret < 0 || ret == avpkt->size)
+        s->packet_skip.samples = 0;
     av_buffer_unref(&reservoir_ref);
     av_buffer_unref(&ref);
     return ret;
@@ -1315,6 +1331,7 @@ static av_cold void flush(AVCodecContext *avctx)
     s->cdlms[0][0].order = 0;
     avctx->internal->skip_samples = 0;
     s->skip_reason = 0;
+    s->packet_skip.samples = s->reservoir_skip.samples = 0;
     s->end_padding = (WMAEndPadding){ 0 };
     av_buffer_unref(&s->reservoir_opaque_ref);
     s->reservoir_opaque = NULL;

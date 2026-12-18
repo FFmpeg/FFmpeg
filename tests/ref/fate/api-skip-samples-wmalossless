@@ -7,5 +7,8 @@ skip 100 discard 256 first manual: 0 4096 2048 2048 0 drain 1951, trim 100
 skip 100 discard 0 metadata manual: 0 4096 2048 2048 0 drain 1951, trim 100
 batched skip 100 manual: 8192 drain 1951, trim 100
 flagged packet: 0 drain 0
-flagged second packet: 0 4096 0 2048 0 drain 1951
+flagged second packet skip 100: 0 4096 0 2048 0 drain 1951
+flagged second packet skip 100 manual: 0 4096 2048 2048 0 drain 1951, trim 100
+lost and continuation skip 100: 0 0 2048 0 drain 1951
+lost and continuation skip 100 manual: 0 0 2048 0 drain 1951, trim 0
 retry packet: 0 3996 2048 2048 0 drain 1950

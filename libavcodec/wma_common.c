@@ -24,6 +24,7 @@
 #include "libavutil/intreadwrite.h"
 #include "libavutil/mathematics.h"
 #include "avcodec.h"
+#include "decode.h"
 #include "internal.h"
 #include "put_bits.h"
 
@@ -95,16 +96,6 @@ int64_t ff_wma_packet_pts(const AVCodecContext *avctx, const AVPacket *pkt,
     return av_rescale_q_rnd(pts, avctx->pkt_timebase, (AVRational){ 1, avctx->sample_rate }, rounding);
 }
 
-/* The generic decoder clears the leading skip in last_pkt_props after
- * delivering the first output of a partially consumed packet. */
-uint8_t *ff_wma_packet_padding(const AVCodecContext *avctx)
-{
-    size_t size;
-    uint8_t *data = av_packet_get_side_data(avctx->internal->last_pkt_props,
-                                            AV_PKT_DATA_SKIP_SAMPLES, &size);
-    return size >= 10 ? data : NULL;
-}
-
 void ff_wma_set_frame_pts(const AVCodecContext *avctx, AVFrame *frame,
                           int64_t *clock, enum AVRounding rounding)
 {
@@ -126,44 +117,53 @@ void ff_wma_set_frame_pts(const AVCodecContext *avctx, AVFrame *frame,
                       0 : av_sat_sub64(next_pts, frame->pts);
 }
 
-/* Keep the skip if this packet produces no frame. Once a frame takes
- * the skip, the generic decoder clears it from last_pkt_props. */
-void ff_wma_save_leading_skip(AVCodecContext *avctx, uint8_t *reason, const AVPacket *pkt)
+/* The generic decoder clears the leading skip in last_pkt_props after
+ * delivering the first output of a partially consumed packet. */
+uint8_t *ff_wma_packet_padding(const AVCodecContext *avctx)
 {
     size_t size;
-    const uint8_t *padding = av_packet_get_side_data(pkt, AV_PKT_DATA_SKIP_SAMPLES, &size);
+    uint8_t *data = av_packet_get_side_data(avctx->internal->last_pkt_props,
+                                            AV_PKT_DATA_SKIP_SAMPLES, &size);
+    return size >= 10 ? data : NULL;
+}
 
-    if (size >= 10 && AV_RL32(padding)) {
-        avctx->internal->skip_samples = FFMIN(AV_RL32(padding), INT_MAX);
-        *reason = padding[8];
+void ff_wma_save_padding(AVCodecContext *avctx, const AVPacket *pkt,
+                         WMAEndPadding *end, uint8_t *skip_reason)
+{
+    const uint8_t *data = ff_wma_packet_padding(avctx);
+
+    if (data) {
+        if (AV_RL32(data)) {
+            avctx->internal->skip_samples = FFMIN(AV_RL32(data), INT_MAX);
+            *skip_reason = data[8];
+        }
+        end->samples = AV_RL32(data + 4);
+        end->reason  = data[9];
+    } else if (pkt->size) {
+        *end = (WMAEndPadding){ 0 };
     }
 }
 
-int ff_wma_restore_skip_reason(AVCodecContext *avctx, uint8_t reason, AVFrame *frame)
+int ff_wma_get_buffer(AVCodecContext *avctx, AVFrame *frame, int samples,
+                      uint8_t skip_reason, const WMAEndPadding *end_padding)
 {
-    /* A skip deferred from a packet without output keeps its own reason.
-     * Reserve side data before consuming the buffered frame. */
-    if ((avctx->flags2 & AV_CODEC_FLAG2_SKIP_MANUAL) && avctx->internal->skip_samples) {
+    int ret;
+
+    frame->nb_samples = samples;
+    ret = ff_get_buffer(avctx, frame, 0);
+    if (ret >= 0 && end_padding)
+        ret = ff_wma_restore_end_padding(end_padding, frame);
+    /* Reserve manual skip data before consuming any buffered bits. */
+    if (ret >= 0 && (avctx->flags2 & AV_CODEC_FLAG2_SKIP_MANUAL) && avctx->internal->skip_samples) {
         uint8_t *data = ff_wma_get_padding(frame);
         if (!data)
-            return AVERROR(ENOMEM);
-        if (!AV_RL32(data))
-            data[8] = reason;
+            ret = AVERROR(ENOMEM);
+        else if (!AV_RL32(data))
+            data[8] = skip_reason;
     }
-    return 0;
-}
-
-void ff_wma_save_end_padding(WMAEndPadding *padding, const AVPacket *pkt)
-{
-    size_t size;
-    const uint8_t *sd = av_packet_get_side_data(pkt, AV_PKT_DATA_SKIP_SAMPLES, &size);
-
-    if (size >= 10) {
-        padding->samples = AV_RL32(sd + 4);
-        padding->reason = sd[9];
-    } else if (pkt->size) {
-        *padding = (WMAEndPadding){ 0 };
-    }
+    if (ret < 0)
+        av_frame_unref(frame);
+    return ret;
 }
 
 uint8_t *ff_wma_get_padding(AVFrame *frame)
