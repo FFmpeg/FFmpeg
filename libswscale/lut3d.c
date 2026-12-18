@@ -45,8 +45,8 @@ SwsLut3D *ff_sws_lut3d_alloc(void)
 }
 
 /**
- * v0 and v1 are 'black' and 'white'
- * v2 and v3 are closest RGB/CMY vertices
+ * v0 and v3 are 'black' and 'white'
+ * v1 and v2 are closest RGB/CMY vertices
  * x >= y >= z are relative weights
  */
 static av_always_inline
