@@ -22,6 +22,10 @@
 
 %include "libavutil/x86/x86util.asm"
 
+SECTION_RODATA 64
+
+perm_pack8: dq 0, 2, 4, 6, 1, 3, 5, 7
+
 SECTION .text
 
 ;-----------------------------------------------------------------------------
@@ -116,7 +120,11 @@ cglobal yuv2yuvX, 7, 7, 6+2*cpuflag(sse3), filter, filterSize, src, dest, dstW, 
     packuswb             m3, m3
 %endif
     mov                  srcq, [filterq]
-%if cpuflag(avx2)
+%if mmsize == 64
+    mova                 m2, [perm_pack8]
+    vpermq               m3, m2, m3
+    vpermq               m6, m2, m6
+%elif cpuflag(avx2)
     vpermq               m3, m3, 216
     vpermq               m6, m6, 216
 %endif
@@ -137,5 +145,9 @@ INIT_XMM sse3
 YUV2YUVX_FUNC
 %if HAVE_AVX2_EXTERNAL
 INIT_YMM avx2
+YUV2YUVX_FUNC
+%endif
+%if HAVE_AVX512ICL_EXTERNAL
+INIT_ZMM avx512icl
 YUV2YUVX_FUNC
 %endif

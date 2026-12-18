@@ -214,6 +214,9 @@ YUV2YUVX_FUNC(sse3, 32)
 #if HAVE_AVX2_EXTERNAL
 YUV2YUVX_FUNC(avx2, 64)
 #endif
+#if HAVE_AVX512ICL_EXTERNAL
+YUV2YUVX_FUNC(avx512icl, 128)
+#endif
 #endif
 
 #define SCALE_FUNC(filter_n, from_bpc, to_bpc, opt) \
@@ -712,6 +715,10 @@ av_cold void ff_sws_init_swscale_x86(SwsInternal *c)
 #if HAVE_AVX2_EXTERNAL
                     if (EXTERNAL_AVX2_FAST(cpu_flags))
                         c->yuv2planeX = yuv2yuvX_avx2;
+#endif
+#if HAVE_AVX512ICL_EXTERNAL
+                    if (EXTERNAL_AVX512ICL(cpu_flags))
+                        c->yuv2planeX = yuv2yuvX_avx512icl;
 #endif
                 }
 #endif /* HAVE_SSE2_EXTERNAL */
