@@ -565,8 +565,8 @@ static av_always_inline void mpeg_motion_lowres(MpegEncContext *s,
 
     av_assert2(op_index <= 3);
 
-    linesize   = s->cur_pic.linesize[0] << field_based;
-    uvlinesize = s->cur_pic.linesize[1] << field_based;
+    linesize   = s->cur_pic.linesize[0] * (1 << field_based);
+    uvlinesize = s->cur_pic.linesize[1] * (1 << field_based);
 
     // FIXME obviously not perfect but qpel will not work in lowres anyway
     if (s->quarter_sample) {
@@ -970,7 +970,7 @@ void mpv_reconstruct_mb_internal(MpegEncContext *s, int16_t block[12][64],
     const int uvlinesize = s->cur_pic.linesize[1];
     const int block_size = lowres_flag ? 8 >> s->avctx->lowres : 8;
 
-    dct_linesize = linesize << s->interlaced_dct;
+    dct_linesize = linesize * (1 << s->interlaced_dct);
     dct_offset   = s->interlaced_dct ? linesize : linesize * block_size;
 
     if (!s->mb_intra) {
@@ -1055,7 +1055,7 @@ void mpv_reconstruct_mb_internal(MpegEncContext *s, int16_t block[12][64],
                     add_dct(s, block, 5, dest_cr, uvlinesize);
                 } else {
                     //chroma422
-                    dct_linesize = uvlinesize << s->interlaced_dct;
+                    dct_linesize = uvlinesize * (1 << s->interlaced_dct);
                     dct_offset   = s->interlaced_dct ? uvlinesize : uvlinesize*block_size;
 
                     add_dct(s, block, 4, dest_cb, dct_linesize);
@@ -1112,7 +1112,7 @@ void mpv_reconstruct_mb_internal(MpegEncContext *s, int16_t block[12][64],
                     s->idsp.idct_put(dest_cb, uvlinesize, block[4]);
                     s->idsp.idct_put(dest_cr, uvlinesize, block[5]);
                 } else {
-                    dct_linesize = uvlinesize << s->interlaced_dct;
+                    dct_linesize = uvlinesize * (1 << s->interlaced_dct);
                     dct_offset   = s->interlaced_dct ? uvlinesize : uvlinesize*block_size;
 
                     s->idsp.idct_put(dest_cb,              dct_linesize, block[4]);

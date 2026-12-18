@@ -100,8 +100,8 @@ void mpeg_motion_internal(MpegEncContext *s,
     ptrdiff_t uvlinesize, linesize;
 
     v_edge_pos = s->v_edge_pos >> field_based;
-    linesize   = s->cur_pic.linesize[0] << field_based;
-    uvlinesize = s->cur_pic.linesize[1] << field_based;
+    linesize   = s->cur_pic.linesize[0] * (1 << field_based);
+    uvlinesize = s->cur_pic.linesize[1] * (1 << field_based);
     block_y_half = (field_based | is_16x8);
 
     dxy   = ((motion_y & 1) << 1) | (motion_x & 1);
@@ -360,8 +360,8 @@ static inline void qpel_motion(MpegEncContext *s,
     src_y = s->mb_y * (16 >> field_based) + (motion_y >> 2);
 
     v_edge_pos = s->v_edge_pos >> field_based;
-    linesize   = s->linesize   << field_based;
-    uvlinesize = s->uvlinesize << field_based;
+    linesize   = s->linesize   * (1 << field_based);
+    uvlinesize = s->uvlinesize * (1 << field_based);
 
     if (field_based) {
         mx = motion_x / 2;

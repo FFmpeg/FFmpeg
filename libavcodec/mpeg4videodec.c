@@ -271,7 +271,7 @@ void ff_mpeg4_decode_studio(MpegEncContext *s, uint8_t *dest_y, uint8_t *dest_cb
         s->idsp.idct_put(dest_y + dct_offset,                  dct_linesize, (int16_t*)ctx->block32[2]);
         s->idsp.idct_put(dest_y + dct_offset + act_block_size, dct_linesize, (int16_t*)ctx->block32[3]);
 
-        dct_linesize = uvlinesize << s->interlaced_dct;
+        dct_linesize = uvlinesize * (1 << s->interlaced_dct);
         dct_offset   = s->interlaced_dct ? uvlinesize : uvlinesize*block_size;
 
         s->idsp.idct_put(dest_cb,              dct_linesize, (int16_t*)ctx->block32[4]);

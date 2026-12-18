@@ -670,10 +670,10 @@ static void x8_init_block_index(IntraX8Context *w, AVFrame *frame)
     w->dest[1] = frame->data[1];
     w->dest[2] = frame->data[2];
 
-    w->dest[0] +=  w->mb_y       * linesize   << 3;
+    w->dest[0] +=  w->mb_y       * linesize   * 8;
     // chroma blocks are on add rows
-    w->dest[1] += (w->mb_y & ~1) * uvlinesize << 2;
-    w->dest[2] += (w->mb_y & ~1) * uvlinesize << 2;
+    w->dest[1] += (w->mb_y & ~1) * uvlinesize * 4;
+    w->dest[2] += (w->mb_y & ~1) * uvlinesize * 4;
 }
 
 av_cold int ff_intrax8_common_init(AVCodecContext *avctx,

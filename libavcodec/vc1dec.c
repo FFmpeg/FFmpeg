@@ -1221,11 +1221,11 @@ static int vc1_decode_frame(AVCodecContext *avctx, AVFrame *pict,
 
         v->end_mb_x = s->mb_width;
         if (v->field_mode) {
-            s->cur_pic.linesize[0] <<= 1;
-            s->cur_pic.linesize[1] <<= 1;
-            s->cur_pic.linesize[2] <<= 1;
-            s->linesize                      <<= 1;
-            s->uvlinesize                    <<= 1;
+            s->cur_pic.linesize[0] *= 2;
+            s->cur_pic.linesize[1] *= 2;
+            s->cur_pic.linesize[2] *= 2;
+            s->linesize            *= 2;
+            s->uvlinesize          *= 2;
         }
         mb_height = s->mb_height >> v->field_mode;
 
