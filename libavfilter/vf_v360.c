@@ -1064,13 +1064,21 @@ static void offset_vector(float *vec, float h_offset, float v_offset)
  *
  * @param vec vector
  */
-static void normalize_vector(float *vec)
+static int normalize_vector(float *vec)
 {
     const float norm = sqrtf(vec[0] * vec[0] + vec[1] * vec[1] + vec[2] * vec[2]);
+
+    /* An off-axis offset can cancel the entire ray. */
+    if (norm == 0.f) {
+        vec[0] = vec[1] = 0.f;
+        vec[2] = 1.f;
+        return 0;
+    }
 
     vec[0] /= norm;
     vec[1] /= norm;
     vec[2] /= norm;
+    return 1;
 }
 
 /**
@@ -4294,11 +4302,11 @@ static int v360_slice(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
                     vec[2] = 1.f;
                 }
                 offset_vector(vec, s->h_offset, s->v_offset);
-                normalize_vector(vec);
+                out_mask &= normalize_vector(vec);
                 av_assert1(!isnan(vec[0]) && !isnan(vec[1]) && !isnan(vec[2]));
                 rotate(s->rot_quaternion, vec);
                 av_assert1(!isnan(vec[0]) && !isnan(vec[1]) && !isnan(vec[2]));
-                normalize_vector(vec);
+                out_mask &= normalize_vector(vec);
                 mirror(s->output_mirror_modifier, vec);
                 if (s->in_transpose)
                     in_mask = s->in_transform(s, vec, in_height, in_width, rmap.v, rmap.u, &du, &dv);

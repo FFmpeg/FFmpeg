@@ -2422,6 +2422,10 @@ fate-filter-yaepblur-%: CMD = framecrc -lavfi "$(YAEPBLUR_IN),yaepblur=planes=5,
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT SPLIT NULL YAEPBLUR) += fate-filter-yaepblur-shared
 fate-filter-yaepblur-shared: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p,46x34),split[a][b];[a]yaepblur=planes=5;[b]null;$(call FATE_TSRC2,yuv420p,46x34)"
 
+FATE_FILTER-$(call FILTERFRAMECRC, COLOR FORMAT V360 ALPHAEXTRACT) += fate-filter-v360-zero-ray
+# The horizontal offset cancels the ray at the center of the right face.
+fate-filter-v360-zero-ray: CMD = framecrc -filter_complex "color=s=8x8:r=1:d=1,format=yuva444p,v360=e:c3x2:w=3:h=2:h_offset=-1:alpha_mask=1,alphaextract"
+
 # Top-bottom stereo with an odd view height: the second view has to stay inside
 # the chroma planes of the input and of the output frame. With vflip, a row
 # written past the end of a plane is in front of the buffer.
