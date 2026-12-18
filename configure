@@ -8210,6 +8210,11 @@ enable frame_thread_encoder
 
 enabled asm || { arch=c; disable $ARCH_LIST $ARCH_EXT_LIST; }
 
+# Resolving library dependencies may disable more libraries. Disable their
+# components too before checking the remaining dependencies.
+check_deps $LIBRARY_LIST
+map 'disable_components $v' $LIBRARY_LIST
+
 check_deps $CONFIG_LIST       \
            $CONFIG_EXTRA      \
            $HAVE_LIST         \
