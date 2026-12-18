@@ -32,6 +32,7 @@
 #endif
 #include "libavutil/mem.h"
 #include "libavutil/pixdesc.h"
+#include "libavutil/thread.h"
 #include "libavutil/time.h"
 
 #include "amfenc.h"
@@ -76,7 +77,8 @@ const enum AVPixelFormat ff_amf_pix_fmts[] = {
     AV_PIX_FMT_NONE
 };
 
-static int64_t next_encoder_index = 0;
+static AVMutex encoder_index_mutex = AV_MUTEX_INITIALIZER;
+static unsigned long long next_encoder_index;
 
 static int amf_init_encoder(AVCodecContext *avctx)
 {
@@ -88,19 +90,21 @@ static int amf_init_encoder(AVCodecContext *avctx)
     AVAMFDeviceContext *amf_device_ctx = (AVAMFDeviceContext *)hw_device_ctx->hwctx;
     int                 alloc_size;
     wchar_t             name[512];
+    unsigned long long  encoder_index;
 
+    ff_mutex_lock(&encoder_index_mutex);
+    encoder_index = next_encoder_index++;
+    ff_mutex_unlock(&encoder_index_mutex);
 
-    alloc_size = swprintf(name, amf_countof(name), L"%s%lld",PTS_PROP, next_encoder_index) + 1;
+    alloc_size = swprintf(name, amf_countof(name), L"%ls%llu", PTS_PROP, encoder_index) + 1;
     ctx->pts_property_name = av_memdup(name, alloc_size * sizeof(wchar_t));
     if(!ctx->pts_property_name)
         return AVERROR(ENOMEM);
 
-    alloc_size = swprintf(name, amf_countof(name), L"%s%lld",AMF_AV_FRAME_REF, next_encoder_index) + 1;
+    alloc_size = swprintf(name, amf_countof(name), L"%ls%llu", AMF_AV_FRAME_REF, encoder_index) + 1;
     ctx->av_frame_property_name = av_memdup(name, alloc_size * sizeof(wchar_t));
     if(!ctx->av_frame_property_name)
         return AVERROR(ENOMEM);
-
-    next_encoder_index++;
 
     switch (avctx->codec->id) {
         case AV_CODEC_ID_H264:
