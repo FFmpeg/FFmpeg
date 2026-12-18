@@ -126,6 +126,33 @@ void ff_wma_set_frame_pts(const AVCodecContext *avctx, AVFrame *frame,
                       0 : av_sat_sub64(next_pts, frame->pts);
 }
 
+/* Keep the skip if this packet produces no frame. Once a frame takes
+ * the skip, the generic decoder clears it from last_pkt_props. */
+void ff_wma_save_leading_skip(AVCodecContext *avctx, uint8_t *reason, const AVPacket *pkt)
+{
+    size_t size;
+    const uint8_t *padding = av_packet_get_side_data(pkt, AV_PKT_DATA_SKIP_SAMPLES, &size);
+
+    if (size >= 10 && AV_RL32(padding)) {
+        avctx->internal->skip_samples = FFMIN(AV_RL32(padding), INT_MAX);
+        *reason = padding[8];
+    }
+}
+
+int ff_wma_restore_skip_reason(AVCodecContext *avctx, uint8_t reason, AVFrame *frame)
+{
+    /* A skip deferred from a packet without output keeps its own reason.
+     * Reserve side data before consuming the buffered frame. */
+    if ((avctx->flags2 & AV_CODEC_FLAG2_SKIP_MANUAL) && avctx->internal->skip_samples) {
+        uint8_t *data = ff_wma_get_padding(frame);
+        if (!data)
+            return AVERROR(ENOMEM);
+        if (!AV_RL32(data))
+            data[8] = reason;
+    }
+    return 0;
+}
+
 void ff_wma_save_end_padding(WMAEndPadding *padding, const AVPacket *pkt)
 {
     size_t size;

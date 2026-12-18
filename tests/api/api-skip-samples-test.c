@@ -87,7 +87,7 @@ static int decode(AVCodecContext *ctx, AVPacket *pkt, AVFrame *frame,
 }
 
 enum Test {
-    TRIM_ALL, TRIM_FIRST, EMPTY_PACKET, DISCARD_PACKET, DISCARD_RESUMED, TRIM_RECOVERY,
+    TRIM_ALL, TRIM_FIRST, TRIM_METADATA, EMPTY_PACKET, DISCARD_PACKET, DISCARD_RESUMED, TRIM_RECOVERY,
     TRIM_OVERLAP, TRIM_CODED, FAILED_PACKET, DISCARD_DRAIN, DISCARD_SECOND,
     RECOVERY_PTS, RETRY_PACKET, TRIM_BATCH, SKIP_DRAIN, SKIP_NEXT, SKIP_BATCH,
     DAMAGED_PACKET,
@@ -105,8 +105,9 @@ static int decode_file(const char *url, enum Test test, int manual)
     const int failure = test == FAILED_PACKET ? AVERROR(ENOMEM) :
                         test == DAMAGED_PACKET ? AVERROR_INVALIDDATA : 0;
     const int batched = test == TRIM_BATCH || test == SKIP_BATCH;
-    const int first_only = test == TRIM_FIRST;
-    const int skip = 100, discard = first_only ? 256 : 1;
+    const int metadata_only = test == TRIM_METADATA;
+    const int first_only = test == TRIM_FIRST || metadata_only;
+    const int skip = 100, discard = metadata_only ? 0 : first_only ? 256 : 1;
     AVFormatContext *fmt = NULL;
     AVCodecContext *ctx = NULL;
     AVPacket *pkt = av_packet_alloc();
@@ -301,7 +302,8 @@ static int decode_file(const char *url, enum Test test, int manual)
         printf("flagged packet:");
     else
         printf("skip %d discard %d%s%s:", skip, discard,
-               first_only ? " first" : "", manual ? " manual" : "");
+               metadata_only ? " metadata" : first_only ? " first" : "",
+               manual ? " manual" : "");
     while ((ret = av_read_frame(fmt, pkt)) >= 0) {
         if (pkt->stream_index != st) {
             av_packet_unref(pkt);
@@ -318,7 +320,7 @@ static int decode_file(const char *url, enum Test test, int manual)
         if (test == DISCARD_DRAIN || test == DISCARD_SECOND) {
             if (test == DISCARD_DRAIN || packets == 2)
                 pkt->flags |= AV_PKT_FLAG_DISCARD;
-        } else if ((packets == 1 || !first_only) &&
+        } else if (!metadata_only && (packets == 1 || !first_only) &&
                    (ret = add_trim(pkt, packets == 1 ? skip : 0, discard)) < 0)
             goto end;
         if (test == RETRY_PACKET && packets == 2) {
@@ -336,6 +338,18 @@ static int decode_file(const char *url, enum Test test, int manual)
         if (ret < 0)
             goto end;
         printf(" %d", ret);
+        if (metadata_only && packets == 1) {
+            if ((ret = add_trim(pkt, skip, 0)) < 0)
+                goto end;
+            ret = decode(ctx, pkt, frame, &trim);
+            av_packet_unref(pkt);
+            if (ret < 0)
+                goto end;
+            if (ret) {
+                ret = AVERROR_INVALIDDATA;
+                goto end;
+            }
+        }
         if (test == DISCARD_DRAIN)
             break;
     }
@@ -403,7 +417,7 @@ static int test_wma(const char *mode, const char *url)
                decode_file(url, FAILED_PACKET, 0) < 0 ||
                decode_file(url, DAMAGED_PACKET, 0) < 0;
     if (!strcmp(mode, "wmalossless")) {
-        static const enum Test trims[] = { TRIM_ALL, TRIM_FIRST, TRIM_BATCH };
+        static const enum Test trims[] = { TRIM_ALL, TRIM_FIRST, TRIM_METADATA, TRIM_BATCH };
         for (int manual = 0; manual < 2; manual++) {
             for (int i = 0; i < FF_ARRAY_ELEMS(trims); i++) {
                 int ret = decode_file(url, trims[i], manual);

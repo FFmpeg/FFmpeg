@@ -1,8 +1,10 @@
 skip 100 discard 1: 0 3996 2048 2048 0 drain 1950
 skip 100 discard 256 first: 0 3996 2048 2048 0 drain 1951
+skip 100 discard 0 metadata: 0 3996 2048 2048 0 drain 1951
 batched skip 100: 8092 drain 1951
 skip 100 discard 1 manual: 0 4096 2048 2048 0 drain 1951, trim 101
 skip 100 discard 256 first manual: 0 4096 2048 2048 0 drain 1951, trim 100
+skip 100 discard 0 metadata manual: 0 4096 2048 2048 0 drain 1951, trim 100
 batched skip 100 manual: 8192 drain 1951, trim 100
 flagged packet: 0 drain 0
 flagged second packet: 0 4096 0 2048 0 drain 1951

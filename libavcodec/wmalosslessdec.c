@@ -974,17 +974,9 @@ static int get_frame_buffer(WmallDecodeCtx *s, AVFrame *frame, int drain)
             goto fail;
     }
 
-    /* A skip deferred from a packet without output keeps its own reason.
-     * Reserve side data before consuming the buffered frame. */
-    if ((avctx->flags2 & AV_CODEC_FLAG2_SKIP_MANUAL) && avctx->internal->skip_samples) {
-        uint8_t *data = ff_wma_get_padding(frame);
-        if (!data) {
-            ret = AVERROR(ENOMEM);
-            goto fail;
-        }
-        if (!AV_RL32(data))
-            data[8] = s->skip_reason;
-    }
+    ret = ff_wma_restore_skip_reason(avctx, s->skip_reason, frame);
+    if (ret < 0)
+        goto fail;
     return 0;
 
 fail:
@@ -1138,6 +1130,7 @@ static int decode_packet(AVCodecContext *avctx, AVFrame *frame,
 
     if (!buf_size && avpkt->side_data_elems) {
         ff_wma_save_end_padding(&s->end_padding, avpkt);
+        ff_wma_save_leading_skip(avctx, &s->skip_reason, avpkt);
         return 0;
     }
 
@@ -1172,9 +1165,6 @@ static int decode_packet(AVCodecContext *avctx, AVFrame *frame,
         if (last || !frame->nb_samples)
             s->num_saved_bits = 0;
     } else if (s->packet_done || s->packet_loss) {
-        size_t size;
-        const uint8_t *padding;
-
         buf_size = FFMIN(avctx->block_align, buf_size);
 
         /* parse packet header */
@@ -1205,14 +1195,7 @@ static int decode_packet(AVCodecContext *avctx, AVFrame *frame,
             if (ret < 0)
                 goto end;
         }
-        /* Keep the skip if this packet produces no frame. Once a frame
-         * takes it, the generic decoder clears it from last_pkt_props. */
-        padding = av_packet_get_side_data(avctx->internal->last_pkt_props,
-                                          AV_PKT_DATA_SKIP_SAMPLES, &size);
-        if (size >= 10 && AV_RL32(padding)) {
-            avctx->internal->skip_samples = FFMIN(AV_RL32(padding), INT_MAX);
-            s->skip_reason = padding[8];
-        }
+        ff_wma_save_leading_skip(avctx, &s->skip_reason, avctx->internal->last_pkt_props);
 
         s->next_packet_start = avpkt->size - buf_size;
         s->packet_done = 0;

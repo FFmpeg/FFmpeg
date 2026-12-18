@@ -58,6 +58,12 @@ typedef struct WMAEndPadding {
     uint8_t reason;
 } WMAEndPadding;
 
+/* Save a leading skip for the next output, including its manual trim reason. */
+void ff_wma_save_leading_skip(struct AVCodecContext *avctx, uint8_t *reason,
+                              const struct AVPacket *pkt);
+int ff_wma_restore_skip_reason(struct AVCodecContext *avctx, uint8_t reason,
+                               struct AVFrame *frame);
+
 /* Only coded packets and explicit trim updates change the end padding. */
 void ff_wma_save_end_padding(WMAEndPadding *padding, const struct AVPacket *pkt);
 

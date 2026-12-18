@@ -236,6 +236,7 @@ typedef struct WMAProDecodeCtx {
     int64_t          clock;                         ///< timestamp of the next output sample, in samples
     int64_t          anchor_pts;                    ///< timestamp in samples of the packet the next frame starts in
     WMAEndPadding    end_padding;
+    uint8_t          skip_reason;
     int              overlap_discard_flag;
     void            *overlap_opaque;
     AVBufferRef     *overlap_opaque_ref;
@@ -1861,6 +1862,7 @@ static int wmapro_decode_packet(AVCodecContext *avctx, AVFrame *frame,
 
     if (!avpkt->size && avpkt->side_data_elems) {
         ff_wma_save_end_padding(&s->end_padding, avpkt);
+        ff_wma_save_leading_skip(avctx, &s->skip_reason, avpkt);
         return 0;
     }
 
@@ -1869,6 +1871,10 @@ static int wmapro_decode_packet(AVCodecContext *avctx, AVFrame *frame,
     if (!frame->nb_samples)
         return 0;
     ret = ff_get_buffer(avctx, frame, 0);
+    if (ret >= 0 && !avpkt->size)
+        ret = ff_wma_restore_end_padding(&s->end_padding, frame);
+    if (ret >= 0)
+        ret = ff_wma_restore_skip_reason(avctx, s->skip_reason, frame);
     if (ret >= 0 && avpkt->size && (avctx->flags & AV_CODEC_FLAG_COPY_OPAQUE))
         ret = av_buffer_replace(&ref, avpkt->opaque_ref);
     if (ret < 0) {
@@ -1895,8 +1901,6 @@ static int wmapro_decode_packet(AVCodecContext *avctx, AVFrame *frame,
         if (!*got_frame_ptr)
             return consumed;
     } else {
-        if ((ret = ff_wma_restore_end_padding(&s->end_padding, frame)) < 0)
-            return ret;
         for (int ch = 0; ch < s->nb_channels; ch++)
             memcpy(frame->extended_data[ch], s->channel[ch].out,
                    frame->nb_samples * sizeof(float));
@@ -2163,6 +2167,8 @@ static av_cold void wmapro_flush(AVCodecContext *avctx)
     WMAProDecodeCtx *s = avctx->priv_data;
 
     flush(s);
+    avctx->internal->skip_samples = 0;
+    s->skip_reason = 0;
 }
 
 static av_cold void xma_flush(AVCodecContext *avctx)
