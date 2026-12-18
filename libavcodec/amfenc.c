@@ -1056,7 +1056,7 @@ poll:
             if (surface) {
                 res = amf_resubmit_input(avctx, &surface);
                 if (res != AMF_OK && res != AMF_NEED_MORE_INPUT && res != AMF_INPUT_FULL) {
-                    av_log(avctx, AV_LOG_ERROR, "SubmitInput() failed with error %d\n", res);
+                    av_log(avctx, AV_LOG_ERROR, "Resubmitting the input surface failed with error %d\n", res);
                     amf_discard_input_surface(ctx, surface, ctx->pending_input_frame);
                     surface = NULL;
                     ctx->pending_input_frame = NULL;
@@ -1084,7 +1084,7 @@ poll:
         if (surface) {
             res = amf_resubmit_input(avctx, &surface);
             if (res != AMF_OK && res != AMF_NEED_MORE_INPUT && res != AMF_INPUT_FULL)
-                av_log(avctx, AV_LOG_WARNING, "SubmitInput() failed with error %d, retrying\n", res);
+                av_log(avctx, AV_LOG_WARNING, "Resubmitting the input surface failed with error %d, retrying\n", res);
         }
         ret = 0;
     }
