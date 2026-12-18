@@ -198,8 +198,8 @@ static int filter_color2(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs
     const int slice_end = ff_slice_pos(W, jobnr + 1, nb_jobs);
     int x, y, p;
 
-    for (y = 0; y < H && (y + s->y < inlink->h); y++) {
-        for (x = slice_start; x < slice_end && (x + s->x < inlink->w); x++) {
+    for (y = 0; y < H && y < inlink->h - s->y; y++) {
+        for (x = slice_start; x < slice_end && x < inlink->w - s->x; x++) {
             FFDrawColor color = { { 0 } };
             FFDrawColor reverse = { { 0 } };
             int value[4] = { 0 }, pp = 0;
@@ -245,8 +245,8 @@ static int filter_color(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
     const int slice_end = ff_slice_pos(W, jobnr + 1, nb_jobs);
     int x, y, p;
 
-    for (y = 0; y < H && (y + s->y < inlink->h); y++) {
-        for (x = slice_start; x < slice_end && (x + s->x < inlink->w); x++) {
+    for (y = 0; y < H && y < inlink->h - s->y; y++) {
+        for (x = slice_start; x < slice_end && x < inlink->w - s->x; x++) {
             FFDrawColor color = { { 0 } };
             int value[4] = { 0 }, pp = 0;
 
@@ -288,8 +288,8 @@ static int filter_mono(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
     const int slice_end = ff_slice_pos(W, jobnr + 1, nb_jobs);
     int x, y, p;
 
-    for (y = 0; y < H && (y + s->y < inlink->h); y++) {
-        for (x = slice_start; x < slice_end && (x + s->x < inlink->w); x++) {
+    for (y = 0; y < H && y < inlink->h - s->y; y++) {
+        for (x = slice_start; x < slice_end && x < inlink->w - s->x; x++) {
             FFDrawColor color = { { 0 } };
             int value[4] = { 0 }, pp = 0;
 
@@ -344,10 +344,10 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *in)
         char text[256] = { 0 };
         int x, y;
 
-        snprintf(text, sizeof(text), "%d", s->y + Y);
+        snprintf(text, sizeof(text), "%"PRId64, (int64_t)s->y + Y);
         ymaxlen = strlen(text);
         ymaxlen *= 10;
-        snprintf(text, sizeof(text), "%d", s->x + X);
+        snprintf(text, sizeof(text), "%"PRId64, (int64_t)s->x + X);
         xmaxlen = strlen(text);
         xmaxlen *= 10;
 
@@ -355,7 +355,7 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *in)
         X = (outlink->w - ymaxlen) / (C * 10);
 
         for (y = 0; y < Y; y++) {
-            snprintf(text, sizeof(text), "%d", s->y + y);
+            snprintf(text, sizeof(text), "%"PRId64, (int64_t)s->y + y);
 
             ff_fill_rectangle(&s->draw, &s->gray, out->data, out->linesize,
                               0, xmaxlen + y * PP * 12 + (PP + 1) * PP - 2, ymaxlen, 10);
@@ -364,7 +364,7 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *in)
         }
 
         for (x = 0; x < X; x++) {
-            snprintf(text, sizeof(text), "%d", s->x + x);
+            snprintf(text, sizeof(text), "%"PRId64, (int64_t)s->x + x);
 
             ff_fill_rectangle(&s->draw, &s->gray, out->data, out->linesize,
                               ymaxlen + x * C * 10 + 2 * C - 2, 0, 10, xmaxlen);
