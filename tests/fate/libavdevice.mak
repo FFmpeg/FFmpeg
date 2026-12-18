@@ -10,5 +10,5 @@ fate-alsa-device-list-nodesc: tests/data/alsa_nodesc.conf
 fate-alsa-device-list-nodesc: CMD = (export ALSA_CONFIG_PATH=$(TARGET_PATH)/tests/data/alsa_nodesc.conf && ffmpeg -sources alsa)
 fate-alsa-device-list-nodesc: CMP = null
 
-FATE-$(CONFIG_AVDEVICE) += $(FATE_LIBAVDEVICE-yes)
+FATE-yes += $(FATE_LIBAVDEVICE-yes)
 fate-libavdevice: $(FATE_LIBAVDEVICE-yes)
