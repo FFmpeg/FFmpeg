@@ -26962,6 +26962,10 @@ Override input color primaries.
 
 @item out_primaries
 Specify output color primaries.
+Setting @option{out_trc} or @option{out_primaries} without the corresponding
+input option drops color-dependent stream side data even when the output
+value matches the input frame tags. For passthrough, omit these output
+options or set each input and output pair to the same value.
 
 The accepted values for in_primaries and out_primaries are:
 @table @samp
