@@ -100,7 +100,7 @@ FATE_API_SAMPLES-$(call DEMDEC, ASF, WMAPRO) += fate-api-wmapro-recovery-pts
 fate-api-wmapro-recovery-pts: $(APITESTSDIR)/api-skip-samples-test$(EXESUF)
 fate-api-wmapro-recovery-pts: CMD = run $(APITESTSDIR)/api-skip-samples-test$(EXESUF) recovery-pts $(TARGET_SAMPLES)/wmapro/Classical_96_24_6_Q75_2_13_cut.wma
 fate-api-wmapro-recovery-pts: CMP = oneline
-fate-api-wmapro-recovery-pts: REF = resumed pts 426
+fate-api-wmapro-recovery-pts: REF = seek pts 256 resumed pts 426
 
 FATE_API_SAMPLES-$(call DEMDEC, ASF, WMALOSSLESS) += fate-api-skip-samples-wmalossless
 fate-api-skip-samples-wmalossless: $(APITESTSDIR)/api-skip-samples-test$(EXESUF)

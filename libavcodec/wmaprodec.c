@@ -1500,7 +1500,7 @@ static int decode_frame(WMAProDecodeCtx *s, AVFrame *frame, int *got_frame_ptr)
     float custom_matrix[WMAPRO_MAX_CHANNELS * WMAPRO_MAX_CHANNELS];
     const float *matrix = NULL;
     int samples = s->samples_per_frame;
-    int channel_subframes = 0;
+    int channel_subframes = 0, first = 0, last = 0;
     int i;
 
     /** get frame length */
@@ -1513,16 +1513,6 @@ static int decode_frame(WMAProDecodeCtx *s, AVFrame *frame, int *got_frame_ptr)
     if (decode_tilehdr(s)) {
         s->packet_loss = 1;
         return 0;
-    }
-
-    /** the packet timestamp leads the frame by half of it and of its first subframe */
-    if (s->anchor_pts != AV_NOPTS_VALUE) {
-        int first = 0;
-
-        for (i = 0; i < s->nb_channels; i++)
-            first = FFMAX(first, s->channel[i].subframe_len[0]);
-        s->clock = av_sat_sub64(s->anchor_pts, (s->samples_per_frame + first) >> 1);
-        s->anchor_pts = AV_NOPTS_VALUE;
     }
 
     /** read postproc transform */
@@ -1563,10 +1553,21 @@ static int decode_frame(WMAProDecodeCtx *s, AVFrame *frame, int *got_frame_ptr)
 
     /** reset subframe states */
     for (i = 0; i < s->nb_channels; i++) {
-        s->channel[i].decoded_samples = 0;
-        s->channel[i].cur_subframe    = 0;
-        s->channel[i].reuse_sf        = 0;
-        channel_subframes += s->channel[i].num_subframes;
+        WMAProChannelCtx *ch = &s->channel[i];
+        ch->decoded_samples = ch->cur_subframe = ch->reuse_sf = 0;
+        channel_subframes += ch->num_subframes;
+        first = FFMAX(first, ch->subframe_len[0]);
+        last  = FFMAX(last,  ch->subframe_len[ch->num_subframes - 1]);
+    }
+
+    if (s->anchor_pts != AV_NOPTS_VALUE) {
+        /* The packet timestamps the end of the first window. After a seek
+         * the priming frame is skipped, so time the following frame. */
+        int offset = (s->samples_per_frame + first) >> 1;
+        if (s->skip_frame)
+            offset -= s->samples_per_frame;
+        s->clock = av_sat_sub64(s->anchor_pts, offset);
+        s->anchor_pts = AV_NOPTS_VALUE;
     }
 
     /** decode all subframes */
@@ -1580,12 +1581,8 @@ static int decode_frame(WMAProDecodeCtx *s, AVFrame *frame, int *got_frame_ptr)
     }
 
     if (s->avctx->codec_id == AV_CODEC_ID_WMAPRO) {
-        int tail = 0;
-
         /* Samples beyond the frame are complete up to the last block's overlap. */
-        for (i = 0; i < s->nb_channels; i++)
-            tail = FFMAX(tail, s->channel[i].subframe_len[s->channel[i].num_subframes - 1]);
-        tail = (s->samples_per_frame - tail) >> 1;
+        const int tail = (s->samples_per_frame - last) >> 1;
 
         if (matrix) {
             postproc_transform(s, matrix, tail);
@@ -1710,7 +1707,7 @@ static int decode_packet(AVCodecContext *avctx, WMAProDecodeCtx *s,
         return 0;
     }
     else if (s->packet_done || s->packet_loss) {
-        int in_sequence;
+        int in_sequence, anchor;
 
         s->packet_done = 0;
 
@@ -1778,6 +1775,7 @@ static int decode_packet(AVCodecContext *avctx, WMAProDecodeCtx *s,
                     s->num_saved_bits - s->frame_offset);
         }
 
+        anchor = s->len_prefix && get_bits_left(gb) > 0;
         if (s->packet_loss) {
             /** reset number of saved bits so that the decoder
                 does not start to decode incomplete frames in the
@@ -1786,14 +1784,13 @@ static int decode_packet(AVCodecContext *avctx, WMAProDecodeCtx *s,
             s->packet_loss = 0;
             /** timestamps restart from the packet decoding resumes at */
             s->clock = ff_wma_packet_pts(avctx, avpkt, AV_ROUND_NEAR_INF);
-            /* After a frame error in a continuous WMA Pro stream, the
-             * packet still timestamps the samples after the overlap. */
-            s->anchor_pts = avctx->codec_id == AV_CODEC_ID_WMAPRO && in_sequence &&
-                            !s->skip_frame && s->len_prefix && get_bits_left(gb) > 0 ?
-                            s->clock : AV_NOPTS_VALUE;
-        } else if (s->len_prefix && get_bits_left(gb) > 0) {
-            /** the frames starting in the packet follow its timestamp;
-                without a length prefix: no sample */
+            s->anchor_pts = AV_NOPTS_VALUE;
+            /* Continuation bits distinguish a seek from stream start.
+             * After a frame error the sequence number is still valid. */
+            if (avctx->codec_id == AV_CODEC_ID_WMAPRO && anchor &&
+                (s->skip_frame ? num_bits_prev_frame : in_sequence))
+                s->anchor_pts = s->clock;
+        } else if (anchor) {
             s->anchor_pts = ff_wma_packet_pts(avctx, avpkt, AV_ROUND_NEAR_INF);
         }
     } else {

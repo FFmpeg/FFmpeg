@@ -140,9 +140,11 @@ static int decode_file(const char *url, enum Test test, int manual)
         goto end;
 
     if (test == RECOVERY_PTS) {
-        /* Fail a frame allocation partway through packet 2. Packet 3 is
-         * still in sequence, so its first frame must include the overlap. */
+        /* Seek to packet 2, then fail an allocation after its first output.
+         * Packet 3 is still in sequence and must include the overlap. */
         for (int i = 1; i <= 3; i++) {
+            if (i == 2)
+                avcodec_flush_buffers(ctx);
             if ((ret = av_read_frame(fmt, pkt)) < 0 ||
                 (ret = avcodec_send_packet(ctx, pkt)) < 0)
                 goto end;
@@ -152,8 +154,10 @@ static int decode_file(const char *url, enum Test test, int manual)
                     printf("resumed pts %"PRId64"\n", frame->pts);
                     goto end;
                 }
-                if (i == 2)
+                if (i == 2) {
+                    printf("seek pts %"PRId64" ", frame->pts);
                     ctx->opaque = ctx;
+                }
                 av_frame_unref(frame);
             }
             ctx->opaque = NULL;
