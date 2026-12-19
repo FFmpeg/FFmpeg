@@ -1861,14 +1861,14 @@ static void hcscale_fast_vsx(SwsInternal *c, int16_t *dst1, int16_t *dst2,
 
 #undef HCSCALE
 
-static void hScale16To19_vsx(SwsInternal *c, int16_t *_dst, int dstW,
+static void hScale16To19_vsx(enum AVPixelFormat src_format, int16_t *_dst, int dstW,
                              const uint8_t *_src, const int16_t *filter,
                              const int32_t *filterPos, int filterSize)
 {
     int i, j;
     int32_t *dst        = (int32_t *) _dst;
     const uint16_t *src = (const uint16_t *) _src;
-    int sh              = ff_sws_hscale_src_bits(c->opts.src_format) - 5;
+    int sh              = ff_sws_hscale_src_bits(src_format) - 5;
     vec_s16 vfilter, vin;
     vec_s32 vout, vtmp, vtmp2, vfilter32_l, vfilter32_r;
     const vec_u8 vzero = vec_splat_u8(0);
@@ -1931,13 +1931,13 @@ static void hScale16To19_vsx(SwsInternal *c, int16_t *_dst, int dstW,
     }
 }
 
-static void hScale16To15_vsx(SwsInternal *c, int16_t *dst, int dstW,
+static void hScale16To15_vsx(enum AVPixelFormat src_format, int16_t *dst, int dstW,
                              const uint8_t *_src, const int16_t *filter,
                              const int32_t *filterPos, int filterSize)
 {
     int i, j;
     const uint16_t *src = (const uint16_t *) _src;
-    int sh              = ff_sws_hscale_src_bits(c->opts.src_format) - 1;
+    int sh              = ff_sws_hscale_src_bits(src_format) - 1;
     vec_s16 vfilter, vin;
     vec_s32 vout, vtmp, vtmp2, vfilter32_l, vfilter32_r;
     const vec_u8 vzero = vec_splat_u8(0);

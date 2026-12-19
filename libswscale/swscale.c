@@ -66,14 +66,14 @@ static av_always_inline void fillPlane(uint8_t *plane, int stride, int width,
     }
 }
 
-static void hScale16To19_c(SwsInternal *c, int16_t *_dst, int dstW,
+static void hScale16To19_c(enum AVPixelFormat src_format, int16_t *_dst, int dstW,
                            const uint8_t *_src, const int16_t *filter,
                            const int32_t *filterPos, int filterSize)
 {
     int i;
     int32_t *dst        = (int32_t *) _dst;
     const uint16_t *src = (const uint16_t *) _src;
-    int sh              = ff_sws_hscale_src_bits(c->opts.src_format) - 5;
+    int sh              = ff_sws_hscale_src_bits(src_format) - 5;
 
     for (i = 0; i < dstW; i++) {
         int j;
@@ -88,13 +88,13 @@ static void hScale16To19_c(SwsInternal *c, int16_t *_dst, int dstW,
     }
 }
 
-static void hScale16To15_c(SwsInternal *c, int16_t *dst, int dstW,
+static void hScale16To15_c(enum AVPixelFormat src_format, int16_t *dst, int dstW,
                            const uint8_t *_src, const int16_t *filter,
                            const int32_t *filterPos, int filterSize)
 {
     int i;
     const uint16_t *src = (const uint16_t *) _src;
-    int sh              = ff_sws_hscale_src_bits(c->opts.src_format) - 1;
+    int sh              = ff_sws_hscale_src_bits(src_format) - 1;
 
     for (i = 0; i < dstW; i++) {
         int j;
@@ -110,7 +110,7 @@ static void hScale16To15_c(SwsInternal *c, int16_t *dst, int dstW,
 }
 
 // bilinear / bicubic scaling
-static void hScale8To15_c(SwsInternal *c, int16_t *dst, int dstW,
+static void hScale8To15_c(enum AVPixelFormat src_format, int16_t *dst, int dstW,
                           const uint8_t *src, const int16_t *filter,
                           const int32_t *filterPos, int filterSize)
 {
@@ -126,7 +126,7 @@ static void hScale8To15_c(SwsInternal *c, int16_t *dst, int dstW,
     }
 }
 
-static void hScale8To19_c(SwsInternal *c, int16_t *_dst, int dstW,
+static void hScale8To19_c(enum AVPixelFormat src_format, int16_t *_dst, int dstW,
                           const uint8_t *src, const int16_t *filter,
                           const int32_t *filterPos, int filterSize)
 {

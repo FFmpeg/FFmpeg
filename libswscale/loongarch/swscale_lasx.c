@@ -311,7 +311,7 @@
     out      = __lasx_xvadd_w(out, out0);                             \
 }
 
-void ff_hscale_8_to_15_lasx(SwsInternal *c, int16_t *dst, int dstW,
+void ff_hscale_8_to_15_lasx(enum AVPixelFormat src_format, int16_t *dst, int dstW,
                             const uint8_t *src, const int16_t *filter,
                             const int32_t *filterPos, int filterSize)
 {
@@ -471,7 +471,7 @@ void ff_hscale_8_to_15_lasx(SwsInternal *c, int16_t *dst, int dstW,
     }
 }
 
-void ff_hscale_8_to_19_lasx(SwsInternal *c, int16_t *_dst, int dstW,
+void ff_hscale_8_to_19_lasx(enum AVPixelFormat src_format, int16_t *_dst, int dstW,
                             const uint8_t *src, const int16_t *filter,
                             const int32_t *filterPos, int filterSize)
 {
@@ -673,13 +673,13 @@ void ff_hscale_8_to_19_lasx(SwsInternal *c, int16_t *_dst, int dstW,
     out      = __lasx_xvadd_w(out, out0);                                    \
 }
 
-void ff_hscale_16_to_15_lasx(SwsInternal *c, int16_t *dst, int dstW,
+void ff_hscale_16_to_15_lasx(enum AVPixelFormat src_format, int16_t *dst, int dstW,
                              const uint8_t *_src, const int16_t *filter,
                              const int32_t *filterPos, int filterSize)
 {
     int i;
     const uint16_t *src = (const uint16_t *) _src;
-    int sh              = ff_sws_hscale_src_bits(c->opts.src_format) - 1;
+    int sh              = ff_sws_hscale_src_bits(src_format) - 1;
     int max = (1 << 15) - 1;
     int len = dstW >> 2;
     int res = dstW & 3;
@@ -813,14 +813,14 @@ void ff_hscale_16_to_15_lasx(SwsInternal *c, int16_t *dst, int dstW,
     }
 }
 
-void ff_hscale_16_to_19_lasx(SwsInternal *c, int16_t *_dst, int dstW,
+void ff_hscale_16_to_19_lasx(enum AVPixelFormat src_format, int16_t *_dst, int dstW,
                              const uint8_t *_src, const int16_t *filter,
                              const int32_t *filterPos, int filterSize)
 {
     int i;
     int32_t *dst        = (int32_t *) _dst;
     const uint16_t *src = (const uint16_t *) _src;
-    int sh              = ff_sws_hscale_src_bits(c->opts.src_format) - 5;
+    int sh              = ff_sws_hscale_src_bits(src_format) - 5;
     int max = (1 << 19) - 1;
     int len = dstW >> 2;
     int res = dstW & 3;

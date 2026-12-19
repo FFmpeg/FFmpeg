@@ -342,6 +342,7 @@ typedef void (*planarX2_YV12_fn)(uint8_t *dst, uint8_t *dst2,
  * Scale one horizontal line of input data using a filter over the input
  * lines, to produce one (differently sized) line of output data.
  *
+ * @param src_format source pixel format
  * @param dst        pointer to destination buffer for horizontally scaled
  *                   data. If the number of bits per component of one
  *                   destination pixel (SwsInternal->dstBpc) is <= 10, data
@@ -368,8 +369,8 @@ typedef void (*planarX2_YV12_fn)(uint8_t *dst, uint8_t *dst2,
  *                   (and input coefficients thus padded with zeroes)
  *                   to simplify creating SIMD code.
  */
-typedef void (*hscale_fn)(SwsInternal *c, int16_t *dst, int dstW,
-                          const uint8_t *src, const int16_t *filter,
+typedef void (*hscale_fn)(enum AVPixelFormat src_format, int16_t *dst,
+                          int dstW, const uint8_t *src, const int16_t *filter,
                           const int32_t *filterPos, int filterSize);
 
 typedef struct SwsHScaleDSP {

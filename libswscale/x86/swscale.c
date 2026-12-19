@@ -217,8 +217,9 @@ YUV2YUVX_FUNC(avx2, 64)
 
 #define SCALE_FUNC(filter_n, from_bpc, to_bpc, opt) \
 void ff_hscale ## from_bpc ## to ## to_bpc ## _ ## filter_n ## _ ## opt( \
-                                                SwsInternal *c, int16_t *data, \
-                                                int dstW, const uint8_t *src, \
+                                                enum AVPixelFormat src_format, \
+                                                int16_t *data, int dstW, \
+                                                const uint8_t *src, \
                                                 const int16_t *filter, \
                                                 const int32_t *filterPos, int filterSize)
 

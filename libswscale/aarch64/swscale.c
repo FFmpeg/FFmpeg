@@ -70,57 +70,57 @@ void ff_hscale16to19_X4_neon_asm(int shift, int16_t *_dst, int dstW,
                       const uint8_t *_src, const int16_t *filter,
                       const int32_t *filterPos, int filterSize);
 
-static void ff_hscale16to15_4_neon(SwsInternal *c, int16_t *_dst, int dstW,
+static void ff_hscale16to15_4_neon(enum AVPixelFormat src_format, int16_t *_dst, int dstW,
                       const uint8_t *_src, const int16_t *filter,
                       const int32_t *filterPos, int filterSize)
 {
-    int sh = ff_sws_hscale_src_bits(c->opts.src_format) - 1;
+    int sh = ff_sws_hscale_src_bits(src_format) - 1;
     ff_hscale16to15_4_neon_asm(sh, _dst, dstW, _src, filter, filterPos, filterSize);
 
 }
 
-static void ff_hscale16to15_X8_neon(SwsInternal *c, int16_t *_dst, int dstW,
+static void ff_hscale16to15_X8_neon(enum AVPixelFormat src_format, int16_t *_dst, int dstW,
                       const uint8_t *_src, const int16_t *filter,
                       const int32_t *filterPos, int filterSize)
 {
-    int sh = ff_sws_hscale_src_bits(c->opts.src_format) - 1;
+    int sh = ff_sws_hscale_src_bits(src_format) - 1;
     ff_hscale16to15_X8_neon_asm(sh, _dst, dstW, _src, filter, filterPos, filterSize);
 
 }
 
-static void ff_hscale16to15_X4_neon(SwsInternal *c, int16_t *_dst, int dstW,
+static void ff_hscale16to15_X4_neon(enum AVPixelFormat src_format, int16_t *_dst, int dstW,
                       const uint8_t *_src, const int16_t *filter,
                       const int32_t *filterPos, int filterSize)
 {
-    int sh = ff_sws_hscale_src_bits(c->opts.src_format) - 1;
+    int sh = ff_sws_hscale_src_bits(src_format) - 1;
     ff_hscale16to15_X4_neon_asm(sh, _dst, dstW, _src, filter, filterPos, filterSize);
 }
 
-static void ff_hscale16to19_4_neon(SwsInternal *c, int16_t *_dst, int dstW,
+static void ff_hscale16to19_4_neon(enum AVPixelFormat src_format, int16_t *_dst, int dstW,
                            const uint8_t *_src, const int16_t *filter,
                            const int32_t *filterPos, int filterSize)
 {
-    int sh = ff_sws_hscale_src_bits(c->opts.src_format) - 5;
+    int sh = ff_sws_hscale_src_bits(src_format) - 5;
 
     ff_hscale16to19_4_neon_asm(sh, _dst, dstW, _src, filter, filterPos, filterSize);
 
 }
 
-static void ff_hscale16to19_X8_neon(SwsInternal *c, int16_t *_dst, int dstW,
+static void ff_hscale16to19_X8_neon(enum AVPixelFormat src_format, int16_t *_dst, int dstW,
                            const uint8_t *_src, const int16_t *filter,
                            const int32_t *filterPos, int filterSize)
 {
-    int sh = ff_sws_hscale_src_bits(c->opts.src_format) - 5;
+    int sh = ff_sws_hscale_src_bits(src_format) - 5;
 
     ff_hscale16to19_X8_neon_asm(sh, _dst, dstW, _src, filter, filterPos, filterSize);
 
 }
 
-static void ff_hscale16to19_X4_neon(SwsInternal *c, int16_t *_dst, int dstW,
+static void ff_hscale16to19_X4_neon(enum AVPixelFormat src_format, int16_t *_dst, int dstW,
                            const uint8_t *_src, const int16_t *filter,
                            const int32_t *filterPos, int filterSize)
 {
-    int sh = ff_sws_hscale_src_bits(c->opts.src_format) - 5;
+    int sh = ff_sws_hscale_src_bits(src_format) - 5;
 
     ff_hscale16to19_X4_neon_asm(sh, _dst, dstW, _src, filter, filterPos, filterSize);
 
@@ -128,8 +128,9 @@ static void ff_hscale16to19_X4_neon(SwsInternal *c, int16_t *_dst, int dstW,
 
 #define SCALE_FUNC(filter_n, from_bpc, to_bpc, opt) \
 void ff_hscale ## from_bpc ## to ## to_bpc ## _ ## filter_n ## _ ## opt( \
-                                                SwsInternal *c, int16_t *data, \
-                                                int dstW, const uint8_t *src, \
+                                                enum AVPixelFormat src_format, \
+                                                int16_t *data, int dstW, \
+                                                const uint8_t *src, \
                                                 const int16_t *filter, \
                                                 const int32_t *filterPos, int filterSize)
 #define SCALE_FUNCS(filter_n, opt) \

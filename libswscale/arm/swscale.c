@@ -22,7 +22,7 @@
 #include "libswscale/swscale_internal.h"
 #include "libavutil/arm/cpu.h"
 
-void ff_hscale_8_to_15_neon(SwsInternal *c, int16_t *dst, int dstW,
+void ff_hscale_8_to_15_neon(enum AVPixelFormat src_format, int16_t *dst, int dstW,
                             const uint8_t *src, const int16_t *filter,
                             const int32_t *filterPos, int filterSize);
 
