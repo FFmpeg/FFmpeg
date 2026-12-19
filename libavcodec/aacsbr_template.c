@@ -979,6 +979,7 @@ static int read_sbr_noise(SpectralBandReplication *sbr, GetBitContext *gb,
 {
     int i, j;
     const VLCElem *t_huff, *f_huff;
+    const unsigned max_noise = sbr->usac ? 30 : 31;
     int delta = (ch == 1 && sbr->bs_coupling == 1) + 1;
 
     if (sbr->bs_coupling && ch) {
@@ -993,7 +994,7 @@ static int read_sbr_noise(SpectralBandReplication *sbr, GetBitContext *gb,
         if (ch_data->bs_df_noise[i]) {
             for (j = 0; j < sbr->n_q; j++) {
                 ch_data->noise_facs_q[i + 1][j] = ch_data->noise_facs_q[i][j] + delta * get_vlc2(gb, t_huff, 9, 2);
-                if (ch_data->noise_facs_q[i + 1][j] > 30U) {
+                if (ch_data->noise_facs_q[i + 1][j] > max_noise) {
                     av_log(sbr->logctx, AV_LOG_ERROR, "noise_facs_q %d is invalid\n", ch_data->noise_facs_q[i + 1][j]);
                     return AVERROR_INVALIDDATA;
                 }
@@ -1002,7 +1003,7 @@ static int read_sbr_noise(SpectralBandReplication *sbr, GetBitContext *gb,
             ch_data->noise_facs_q[i + 1][0] = delta * get_bits(gb, 5); // bs_noise_start_value_balance or bs_noise_start_value_level
             for (j = 1; j < sbr->n_q; j++) {
                 ch_data->noise_facs_q[i + 1][j] = ch_data->noise_facs_q[i + 1][j - 1] + delta * get_vlc2(gb, f_huff, 9, 3);
-                if (ch_data->noise_facs_q[i + 1][j] > 30U) {
+                if (ch_data->noise_facs_q[i + 1][j] > max_noise) {
                     av_log(sbr->logctx, AV_LOG_ERROR, "noise_facs_q %d is invalid\n", ch_data->noise_facs_q[i + 1][j]);
                     return AVERROR_INVALIDDATA;
                 }
@@ -1641,6 +1642,11 @@ static int sbr_x_gen(SpectralBandReplication *sbr, INTFLOAT X[2][38][64],
 static int sbr_mapping(SpectralBandReplication *sbr,
                         SBRData *ch_data, int e_a[2])
 {
+    uint8_t signaled[FF_ARRAY_ELEMS(ch_data->s_indexmapped[0])] = { 0 };
+    /* AAC history follows the same QMF frequency across crossover changes
+     * (ISO/IEC 14496-3, 4.6.18.7.2). Keep USAC's relative indexing. */
+    const unsigned offset = sbr->usac ? 0 : sbr->kx[1] - sbr->kx[0];
+    const unsigned prev_len = sbr->usac ? FF_ARRAY_ELEMS(signaled) : sbr->m[0];
     int e, i, m;
 
     memset(ch_data->s_indexmapped[1], 0, 7*sizeof(ch_data->s_indexmapped[1]));
@@ -1665,13 +1671,14 @@ static int sbr_mapping(SpectralBandReplication *sbr,
             for (m = sbr->f_tablenoise[i]; m < sbr->f_tablenoise[i + 1]; m++)
                 sbr->q_mapped[e][m - sbr->kx[1]] = ch_data->noise_facs[k+1][i];
 
-        for (i = 0; i < sbr->n[1]; i++) {
-            if (ch_data->bs_add_harmonic_flag) {
-                const unsigned int m_midpoint =
-                    (sbr->f_tablehigh[i] + sbr->f_tablehigh[i + 1]) >> 1;
+        if (ch_data->bs_add_harmonic_flag) {
+            for (i = 0; i < sbr->n[1]; i++) {
+                const int mid = ((sbr->f_tablehigh[i] + sbr->f_tablehigh[i + 1]) >> 1) - sbr->kx[1];
+                const unsigned prev = mid + offset;
 
-                ch_data->s_indexmapped[e + 1][m_midpoint - sbr->kx[1]] = ch_data->bs_add_harmonic[i] *
-                    (e >= e_a[1] || (ch_data->s_indexmapped[0][m_midpoint - sbr->kx[1]] == 1));
+                signaled[mid] = ch_data->bs_add_harmonic[i];
+                ch_data->s_indexmapped[e + 1][mid] = signaled[mid] &&
+                    (e >= e_a[1] || (prev < prev_len && ch_data->s_indexmapped[0][prev]));
             }
         }
 
@@ -1688,7 +1695,11 @@ static int sbr_mapping(SpectralBandReplication *sbr,
         }
     }
 
-    memcpy(ch_data->s_indexmapped[0], ch_data->s_indexmapped[ch_data->bs_num_env], sizeof(ch_data->s_indexmapped[0]));
+    /* AAC carries the signaled harmonics into the next frame even if
+     * their onset falls after the last envelope. */
+    memcpy(ch_data->s_indexmapped[0],
+           sbr->usac ? ch_data->s_indexmapped[ch_data->bs_num_env] : signaled,
+           sizeof(signaled));
     return 0;
 }
 

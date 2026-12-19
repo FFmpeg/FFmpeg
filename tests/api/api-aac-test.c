@@ -74,6 +74,9 @@ typedef struct Test {
 #define DUAL(rate) BYTES(0xff, 0xf9, rate, 0x00, 0x02, 0x9f, 0xfc, 0x01, 0x4c, 0x00, \
                          0x84, 0x21, 0xfd, 0x00, 0xd6, 0x00, 0x21, 0x08, 0x7f, 0x4e)
 
+#define HARMONIC(kx, ...) BYTES(0x00, 0x00, 0x00, 0x06, 0x8d, 0xe4, kx, 0x00, 0x86, \
+                                0x0b, __VA_ARGS__, 0x0e)
+
 static const Test tests[] = {
     { "LD 480 windows", 1920,
       UNITS({ LD_SINE, LD480 }, { LD_LOW }, { LD_SINE }, { LD_LOW }),
@@ -111,6 +114,9 @@ static const Test tests[] = {
       UNITS({ PLAIN, BYTES(0x11, 0x8c) },
             { BYTES(0x01, 0x54, 0x83, 0xfc, 0x48, 0x7f, 0x40, 0x3f, 0xa7) }, { PLAIN }),
       SAMPLES({ 960 + 476, -736 }, { 960 + 596, -4750 }, { 1920 + 476, -4468 }, { 1920 + 510, 67 }) },
+    { "SBR harmonic across a crossover change", 5058,
+      UNITS({ HARMONIC(0x01, 0x0a, 0x50), BYTES(0x13, 0x08) }, { HARMONIC(0x09, 0x14, 0xc0) }),
+      SAMPLES({ 3260, -21 }) },
 };
 
 static int run_test(const AVCodec *codec, const Test *t)

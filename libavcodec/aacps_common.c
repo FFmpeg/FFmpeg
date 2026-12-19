@@ -201,7 +201,10 @@ int ff_ps_read_data(void *logctx, GetBitContext *gb_host,
     else
         memset(ps->icc_par, 0, sizeof(ps->icc_par));
 
-    if (ps->enable_ext) {
+    /* Some empty PS payloads (al960_sbr_ps_04) omit the four-bit
+     * extension length. Only two zero padding bits remain. */
+    if (ps->enable_ext && !(bits_left == 6 && !header && !ps->num_env &&
+                            !show_bits(gb, 2))) {
         int cnt = get_bits(gb, 4);
         if (cnt == 15) {
             cnt += get_bits(gb, 8);
