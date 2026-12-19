@@ -34,6 +34,11 @@ $(FATE_SPEEDHQ_MB_QUANT): REF = SpeedHQ does not support macroblock quantization
 fate-ffmpeg-speedhq-qp-rd: CMD = ffmpeg -f lavfi -i testsrc2=s=32x32,format=yuv444p -frames:v 1 -c:v speedhq -q:v 12 -mbd rd -mpv_flags +qp_rd -f null -; test $$? -ne 0
 fate-ffmpeg-speedhq-masking: CMD = ffmpeg -f lavfi -i testsrc2=s=128x128,format=yuv444p -frames:v 1 -c:v speedhq -b:v 100k -lumi_mask 5 -f null -; test $$? -ne 0
 
+# DefineBitsLossless2, 3x1024 red/green checkerboard, alpha 64/192. Row padding totals one palette.
+SWF_PAL8 = data:application/octet-stream;base64,RldTCU8AAACAAAAB4AACgAAAGQEAPwkwAAAAAQADAwAABAF42u3FgQkAQAgDsbqZo/9oL44hoUfTSefNKtMeSZIkSZI86gcc+AgBQAAAAA==
+FATE_FFMPEG-$(call ENCMUX, RAWVIDEO, FRAMECRC, RAWVIDEO_DECODER SWF_DEMUXER ZLIB DATA_PROTOCOL PIPE_PROTOCOL) += fate-swf-pal8
+fate-swf-pal8: CMD = framecrc -f swf -i "$(SWF_PAL8)" -pix_fmt +pal8
+
 # Odd dimensions: Quality Stats and the RD MB decision must include the last chroma sample.
 FATE_FFMPEG-$(call ENCMUX, MPEG4, FRAMECRC, COLOR_FILTER FORMAT_FILTER GEQ_FILTER LAVFI_INDEV WRAPPED_AVFRAME_DECODER PIPE_PROTOCOL) += fate-ffmpeg-mpeg4-odd-psnr
 fate-ffmpeg-mpeg4-odd-psnr: CMD = framecrc -f lavfi -i "color=s=33x33:r=25:d=1,format=yuv420p,geq=lum=mod(X*13+Y*Y*5+N*31\,256):cb=mod(X*X*13+Y*3+N*17\,256):cr=mod(X*11+Y*X*13+N*23\,256)" -flags +bitexact+psnr -idct simple -dct fastint -threads 1 -c:v mpeg4 -mbd rd -qscale:v 24 -frames:v 2

@@ -332,7 +332,7 @@ static int swf_read_packet(AVFormatContext *s, AVPacket *pkt)
             uint32_t colormap[AVPALETTE_COUNT] = {0};
             const int alpha_bmp = tag == TAG_DEFINEBITSLOSSLESS2;
             const int colormapbpp = 3 + alpha_bmp;
-            int linesize, colormapsize = 0;
+            int linesize, row, colormapsize = 0;
 
             const int ch_id   = avio_rl16(pb);
             const int bmp_fmt = avio_r8(pb);
@@ -457,7 +457,14 @@ static int swf_read_packet(AVFormatContext *s, AVPacket *pkt)
             } else
                 st->codecpar->format = pix_fmt;
 
-            memcpy(pkt->data, buf + colormapsize*colormapbpp, linesize * height);
+            /* PAL8 row padding could be read as pixels or an inline palette. */
+            row = pix_fmt == AV_PIX_FMT_PAL8 ? width : linesize;
+            if (row == linesize)
+                memcpy(pkt->data, buf + colormapsize * colormapbpp, linesize * height);
+            else
+                av_image_copy_plane(pkt->data, row, buf + colormapsize * colormapbpp,
+                                    linesize, row, height);
+            av_shrink_packet(pkt, row * height);
 
             res = pkt->size;
 
