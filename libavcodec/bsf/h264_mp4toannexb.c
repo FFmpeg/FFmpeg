@@ -225,6 +225,7 @@ static int h264_mp4toannexb_filter_ps(H264BSFContext *s,
     int sps_count = 0;
     int pps_count = 0;
     uint8_t unit_type;
+    int ret = 0;
 
     do {
         uint32_t nal_size = 0;
@@ -246,14 +247,16 @@ static int h264_mp4toannexb_filter_ps(H264BSFContext *s,
         unit_type = *buf & 0x1f;
 
         if (unit_type == H264_NAL_SPS) {
-            h264_mp4toannexb_save_ps(&s->sps, &s->sps_size, &s->sps_buf_size, buf,
-                                   nal_size, !sps_count);
+            ret = h264_mp4toannexb_save_ps(&s->sps, &s->sps_size, &s->sps_buf_size, buf,
+                                           nal_size, !sps_count);
             sps_count++;
         } else if (unit_type == H264_NAL_PPS) {
-            h264_mp4toannexb_save_ps(&s->pps, &s->pps_size, &s->pps_buf_size, buf,
-                                   nal_size, !pps_count);
+            ret = h264_mp4toannexb_save_ps(&s->pps, &s->pps_size, &s->pps_buf_size, buf,
+                                           nal_size, !pps_count);
             pps_count++;
         }
+        if (ret < 0)
+            return ret;
 
         buf += nal_size;
     } while (buf < buf_end);
