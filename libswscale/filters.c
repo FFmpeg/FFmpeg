@@ -165,6 +165,14 @@ static bool validate_params(const SwsFilterFunction *fun, SwsScaler scaler)
     }
 }
 
+static void init_kernel(SwsFilterFunction *fun, SwsScaler scaler)
+{
+    if (scaler == SWS_SCALE_AREA)
+        fun->radius = 0.5 + 0.5 * fun->params[0];
+    else if (fun->radius < 0.0) /* tunable width kernels like lanczos */
+        fun->radius = fun->params[0];
+}
+
 /**
  * Numerically estimate the last intersection between the function value
  * and the cutoff domain [-SWS_MAX_REDUCE_CUTOFF, SWS_MAX_REDUCE_CUTOFF].
@@ -238,8 +246,12 @@ int ff_sws_filter_generate(void *log, const SwsFilterParams *params,
         return AVERROR(EINVAL);
     }
 
-    if (fun.radius < 0.0) /* tunable width kernels like lanczos */
-        fun.radius = fun.params[0];
+    if (scaler == SWS_SCALE_AREA) {
+        /* Above ratio 1.0, this behaves like bilinear */
+        fun.params[0] = fmin(ratio, 1.0);
+    }
+
+    init_kernel(&fun, scaler);
 
     double radius;
     bool negative = false;
@@ -251,9 +263,6 @@ int ff_sws_filter_generate(void *log, const SwsFilterParams *params,
         radius = 1.0 - SWS_MAX_REDUCE_CUTOFF;
         break;
     case SWS_SCALE_AREA:
-        /* Above ratio 1.0, this behaves like bilinear */
-        fun.params[0] = fmin(ratio, 1.0);
-        fun.radius = 0.5 + 0.5 * fun.params[0];
         radius = fun.radius - SWS_MAX_REDUCE_CUTOFF * fun.params[0];
         break;
     default:
