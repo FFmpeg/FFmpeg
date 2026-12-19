@@ -5432,7 +5432,23 @@ static int mov_merge_tts_data(MOVStreamContext *sc, int use_stts)
     return 0;
 }
 
-static void mov_build_index(MOVContext *mov, AVStream *st)
+static int mov_alloc_index(FFStream *sti, unsigned int count)
+{
+    int ret;
+
+    if (count >= UINT_MAX / sizeof(*sti->index_entries) - sti->nb_index_entries)
+        return AVERROR(ENOMEM);
+    count += sti->nb_index_entries;
+    ret = av_reallocp_array(&sti->index_entries, count, sizeof(*sti->index_entries));
+    if (ret < 0) {
+        sti->nb_index_entries = 0;
+        return ret;
+    }
+    sti->index_entries_allocated_size = count * sizeof(*sti->index_entries);
+    return 0;
+}
+
+static int mov_build_index(MOVContext *mov, AVStream *st)
 {
     MOVStreamContext *sc = st->priv_data;
     FFStream *const sti = ffstream(st);
@@ -5449,7 +5465,7 @@ static void mov_build_index(MOVContext *mov, AVStream *st)
     for (i = 0; i < sc->stsc_count; i++)
         sc->stsc_data[i].index = INT_MAX;
     if (ret < 0)
-        return;
+        goto fail;
 
     if (sc->elst_count) {
         const MOVElst *edits = sc->elst_data;
@@ -5494,20 +5510,14 @@ static void mov_build_index(MOVContext *mov, AVStream *st)
         av_assert0(sc->dts_shift >= 0);
         current_dts -= sc->dts_shift;
         if (!sc->sample_count || sti->nb_index_entries || sc->tts_count)
-            return;
-        if (sc->sample_count >= UINT_MAX / sizeof(*sti->index_entries) - sti->nb_index_entries)
-            return;
-        if (av_reallocp_array(&sti->index_entries,
-                              sti->nb_index_entries + sc->sample_count,
-                              sizeof(*sti->index_entries)) < 0) {
-            sti->nb_index_entries = 0;
-            return;
-        }
-        sti->index_entries_allocated_size = (sti->nb_index_entries + sc->sample_count) * sizeof(*sti->index_entries);
+            return 0;
+        ret = mov_alloc_index(sti, sc->sample_count);
+        if (ret < 0)
+            return ret;
 
         ret = mov_merge_tts_data(sc, 1);
         if (ret < 0)
-            return;
+            goto fail;
 
         for (i = 0; i < sc->chunk_count; i++) {
             int64_t next_offset = i+1 < sc->chunk_count ? sc->chunk_offsets[i+1] : INT64_MAX;
@@ -5532,7 +5542,7 @@ static void mov_build_index(MOVContext *mov, AVStream *st)
                 int keyframe = 0;
                 if (current_sample >= sc->sample_count) {
                     av_log(mov->fc, AV_LOG_ERROR, "wrong sample count\n");
-                    return;
+                    return 0;
                 }
 
                 if (!sc->keyframe_absent && (!sc->keyframe_count || current_sample+key_off == sc->keyframes[stss_index])) {
@@ -5564,7 +5574,7 @@ static void mov_build_index(MOVContext *mov, AVStream *st)
                     av_log(mov->fc, AV_LOG_ERROR, "Current offset %"PRId64" or sample size %u is too large\n",
                            current_offset,
                            sample_size);
-                    return;
+                    return 0;
                 }
 
                 if (sc->pseudo_stream_id == -1 ||
@@ -5572,7 +5582,7 @@ static void mov_build_index(MOVContext *mov, AVStream *st)
                     AVIndexEntry *e;
                     if (sample_size > 0x3FFFFFFF) {
                         av_log(mov->fc, AV_LOG_ERROR, "Sample size %u is too large\n", sample_size);
-                        return;
+                        return 0;
                     }
                     e = &sti->index_entries[sti->nb_index_entries++];
                     e->pos = current_offset;
@@ -5593,7 +5603,7 @@ static void mov_build_index(MOVContext *mov, AVStream *st)
                 /* For a short timing table, continue with its last delta. */
                 unsigned int duration = sc->tts_count ? sc->tts_data[FFMIN(current_sample, sc->tts_count - 1)].duration : 0;
                 if (current_dts > INT64_MAX - duration)
-                    return;
+                    return 0;
                 current_dts += duration;
                 sc->stbl_end = current_dts;
 
@@ -5607,7 +5617,7 @@ static void mov_build_index(MOVContext *mov, AVStream *st)
         unsigned chunk_samples, total = 0;
 
         if (!sc->chunk_count || sc->tts_count)
-            return;
+            return 0;
 
         // compute total chunk count
         for (i = 0; i < sc->stsc_count; i++) {
@@ -5617,7 +5627,7 @@ static void mov_build_index(MOVContext *mov, AVStream *st)
             if (i != sc->stsc_count - 1 &&
                 sc->samples_per_frame && chunk_samples % sc->samples_per_frame) {
                 av_log(mov->fc, AV_LOG_ERROR, "error unaligned chunk\n");
-                return;
+                return 0;
             }
 
             if (sc->samples_per_frame >= 160) { // gsm
@@ -5637,15 +5647,9 @@ static void mov_build_index(MOVContext *mov, AVStream *st)
         }
 
         av_log(mov->fc, AV_LOG_TRACE, "chunk count %u\n", total);
-        if (total >= UINT_MAX / sizeof(*sti->index_entries) - sti->nb_index_entries)
-            return;
-        if (av_reallocp_array(&sti->index_entries,
-                              sti->nb_index_entries + total,
-                              sizeof(*sti->index_entries)) < 0) {
-            sti->nb_index_entries = 0;
-            return;
-        }
-        sti->index_entries_allocated_size = (sti->nb_index_entries + total) * sizeof(*sti->index_entries);
+        ret = mov_alloc_index(sti, total);
+        if (ret < 0)
+            return ret;
 
         // populate index
         for (i = 0; i < sc->chunk_count; i++) {
@@ -5665,7 +5669,7 @@ static void mov_build_index(MOVContext *mov, AVStream *st)
                     avpriv_request_sample(mov->fc,
                            "Zero bytes per frame, but %d samples per frame",
                            sc->samples_per_frame);
-                    return;
+                    return 0;
                 }
 
                 if (sc->samples_per_frame >= 160) { // gsm
@@ -5684,11 +5688,11 @@ static void mov_build_index(MOVContext *mov, AVStream *st)
 
                 if (sti->nb_index_entries >= total) {
                     av_log(mov->fc, AV_LOG_ERROR, "wrong chunk count %u\n", total);
-                    return;
+                    return 0;
                 }
                 if (size > 0x3FFFFFFF) {
                     av_log(mov->fc, AV_LOG_ERROR, "Sample size %u is too large\n", size);
-                    return;
+                    return 0;
                 }
                 e = &sti->index_entries[sti->nb_index_entries++];
                 e->pos = current_offset;
@@ -5702,7 +5706,7 @@ static void mov_build_index(MOVContext *mov, AVStream *st)
 
                 current_offset += size;
                 if (current_dts > INT64_MAX - samples)
-                    return;
+                    return 0;
                 current_dts += samples;
                 chunk_samples -= samples;
             }
@@ -5710,7 +5714,7 @@ static void mov_build_index(MOVContext *mov, AVStream *st)
 
         ret = mov_merge_tts_data(sc, 0);
         if (ret < 0)
-            return;
+            goto fail;
     }
 
     // Update start time of the stream.
@@ -5722,6 +5726,11 @@ static void mov_build_index(MOVContext *mov, AVStream *st)
     }
 
     mov_estimate_video_delay(mov, st);
+    return 0;
+
+fail:
+    /* Keep accepting incomplete sample tables, but report allocation failures. */
+    return ret == AVERROR(ENOMEM) ? ret : 0;
 }
 
 typedef struct MOVPresentationSample {
@@ -6217,7 +6226,9 @@ static int mov_read_trak(MOVContext *c, AVIOContext *pb, MOVAtom atom)
     avpriv_set_pts_info(st, 64, 1, sc->time_scale);
 
     sc->media_duration = st->duration;
-    mov_build_index(c, st);
+    ret = mov_build_index(c, st);
+    if (ret < 0)
+        return ret;
     sc->stbl_index_entries = ffstream(st)->nb_index_entries;
     /*
      * Fragment samples are appended later by mov_read_trun() and are not
@@ -13265,7 +13276,9 @@ static int mov_parse_heif_items(AVFormatContext *s)
         if (item->item_id == mov->primary_item_id)
             st->disposition |= AV_DISPOSITION_DEFAULT;
 
-        mov_build_index(mov, st);
+        err = mov_build_index(mov, st);
+        if (err < 0)
+            return err;
     }
 
     err = mov_parse_tiles(s);

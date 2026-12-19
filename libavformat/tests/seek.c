@@ -19,6 +19,7 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#include <limits.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -27,6 +28,7 @@
 #include "libavutil/common.h"
 #include "libavutil/intreadwrite.h"
 #include "libavutil/mathematics.h"
+#include "libavutil/mem.h"
 
 #include "libavformat/avformat.h"
 
@@ -45,6 +47,38 @@ static const char *ret_str(int v)
     }
 }
 
+static int check_index_allocation(const char *filename, int count)
+{
+    AVFormatContext *ic = NULL;
+    int entries, ret;
+
+    if (count <= 0 || count > INT_MAX / sizeof(AVIndexEntry))
+        return 1;
+
+    /* Allow exactly the index allocation, then fall one byte short. */
+    av_max_alloc(count * sizeof(AVIndexEntry));
+    ret = avformat_open_input(&ic, filename, NULL, NULL);
+    av_max_alloc(INT_MAX);
+    entries = ret >= 0 && ic->nb_streams == 1 ?
+              avformat_index_get_entries_count(ic->streams[0]) : 0;
+    avformat_close_input(&ic);
+    if (entries != count) {
+        fprintf(stderr, "Expected %d index entries, got %d (open returned %s)\n",
+                count, entries, ret_str(ret));
+        return 1;
+    }
+
+    av_max_alloc(count * sizeof(AVIndexEntry) - 1);
+    ret = avformat_open_input(&ic, filename, NULL, NULL);
+    av_max_alloc(INT_MAX);
+    avformat_close_input(&ic);
+    if (ret != AVERROR(ENOMEM)) {
+        fprintf(stderr, "Expected -ENOMEM opening %s, got %s\n", filename, ret_str(ret));
+        return 1;
+    }
+    return 0;
+}
+
 static void ts_str(char buffer[60], int64_t ts, AVRational base)
 {
     if (ts == AV_NOPTS_VALUE) {
@@ -58,7 +92,7 @@ static void ts_str(char buffer[60], int64_t ts, AVRational base)
 int main(int argc, char **argv)
 {
     const char *filename;
-    AVFormatContext *ic = avformat_alloc_context();
+    AVFormatContext *ic;
     int i, ret, stream_id;
     int j;
     int64_t timestamp;
@@ -76,6 +110,10 @@ int main(int argc, char **argv)
     int seek_frame = 0, seek_byte = 0;
     int find_stream_info = 1;
 
+    if (argc == 4 && !strcmp(argv[1], "-check-index-allocation"))
+        return check_index_allocation(argv[3], atoi(argv[2]));
+
+    ic = avformat_alloc_context();
     for(i=2; i<argc; i+=2){
         if (i + 1 == argc) {
             argc = 1;

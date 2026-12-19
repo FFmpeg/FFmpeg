@@ -930,6 +930,16 @@ fate-mov-pcm-remux: CMD = md5 -i $(TARGET_PATH)/tests/data/asynth-44100-1.wav -m
 fate-mov-pcm-remux: CMP = oneline
 fate-mov-pcm-remux: REF = 0e17606ac1d7f4071c9bbacc7d521da1
 
+# Both files need 4096 index entries, one per video frame or 1024 PCM samples.
+FATE_MOV_FFMPEG-$(call ALLYES, TESTSRC_FILTER RAWVIDEO_ENCODER MOV_MUXER MOV_DEMUXER FILE_PROTOCOL) += fate-mov-index-alloc
+FATE_MOV_FFMPEG-$(call ALLYES, SINE_FILTER PCM_S16LE_ENCODER MOV_MUXER MOV_DEMUXER FILE_PROTOCOL) += fate-mov-index-alloc-pcm
+fate-mov-index-alloc:     INDEX_INPUT = -filter_complex testsrc=s=4x2 -frames:v 4096 -c:v rawvideo -threads 1
+fate-mov-index-alloc-pcm: INDEX_INPUT = -filter_complex sine=samples_per_frame=1024 -frames:a 4096 -c:a pcm_s16le
+fate-mov-index-alloc fate-mov-index-alloc-pcm: libavformat/tests/seek$(EXESUF)
+fate-mov-index-alloc fate-mov-index-alloc-pcm: CMD = run_with_temp \
+    "$(FFMPEG) -nostdin -v error $(INDEX_INPUT) -f mov -y" "libavformat/tests/seek$(EXESUF) -check-index-allocation 4096" mov
+fate-mov-index-alloc fate-mov-index-alloc-pcm: CMP = null
+
 FATE_MOV_FFMPEG-$(call TRANSCODE, RAWVIDEO, MOV, TESTSRC_FILTER SETPTS_FILTER) += fate-mov-vfr
 fate-mov-vfr: CMD = md5 -filter_complex testsrc=size=2x2:duration=1,setpts=N*N:strip_fps=1 -c rawvideo -fflags +bitexact -f mov
 
