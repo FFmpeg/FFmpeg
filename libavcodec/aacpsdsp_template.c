@@ -51,10 +51,10 @@ static void ps_hybrid_analysis_c(INTFLOAT (*restrict out)[2],
     INT64FLOAT inre0[6], inre1[6], inim0[6], inim1[6];
 
     for (int j = 0; j < 6; j++) {
-        inre0[j] = in[j][0] + in[12 - j][0];
-        inre1[j] = in[j][1] - in[12 - j][1];
-        inim0[j] = in[j][1] + in[12 - j][1];
-        inim1[j] = in[j][0] - in[12 - j][0];
+        inre0[j] = (INT64FLOAT)in[j][0] + in[12 - j][0];
+        inre1[j] = (INT64FLOAT)in[j][1] - in[12 - j][1];
+        inim0[j] = (INT64FLOAT)in[j][1] + in[12 - j][1];
+        inim1[j] = (INT64FLOAT)in[j][0] - in[12 - j][0];
     }
 
     for (int i = 0; i < n; i++) {

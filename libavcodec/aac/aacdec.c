@@ -2033,12 +2033,15 @@ static int decode_cpe(AACDecContext *ac, GetBitContext *gb, ChannelElement *cpe)
     if ((ret = ff_aac_decode_ics(ac, &cpe->ch[1], gb, common_window, 0)))
         return ret;
 
+    /* Stereo tools need both spectra at the same scale. */
+    aac_match_scale(&cpe->ch[0], &cpe->ch[1]);
     if (common_window) {
         if (ms_present)
             ac->dsp.apply_mid_side_stereo(ac, cpe);
         if (ac->oc[1].m4ac.object_type == AOT_AAC_MAIN) {
             ac->dsp.apply_prediction(ac, &cpe->ch[0]);
             ac->dsp.apply_prediction(ac, &cpe->ch[1]);
+            aac_match_scale(&cpe->ch[0], &cpe->ch[1]);
         }
     }
 
@@ -2414,12 +2417,9 @@ static void spectral_to_sample(AACDecContext *ac, int samples)
                     if (type == TYPE_CPE && che->ch[1].ics.ltp.present)
                         ac->dsp.apply_ltp(ac, &che->ch[1]);
                 }
-                if (che->ch[0].tns.present)
-                    ac->dsp.apply_tns(che->ch[0].coeffs,
-                                      &che->ch[0].tns, &che->ch[0].ics, 1);
-                if (che->ch[1].tns.present)
-                    ac->dsp.apply_tns(che->ch[1].coeffs,
-                                      &che->ch[1].tns, &che->ch[1].ics, 1);
+                for (int ch = 0; ch < 2; ch++)
+                    if (che->ch[ch].tns.present)
+                        ac->dsp.apply_tns(&che->ch[ch], che->ch[ch].coeffs, 1);
                 if (type <= TYPE_CPE)
                     apply_channel_coupling(ac, che, type, i, BETWEEN_TNS_AND_IMDCT, ac->dsp.apply_dependent_coupling);
                 if (type != TYPE_CCE || che->coup.coupling_point == AFTER_IMDCT) {
@@ -2427,8 +2427,12 @@ static void spectral_to_sample(AACDecContext *ac, int samples)
                         SingleChannelElement *sce = &che->ch[ch];
                         int shift = sbr ? 0 : ac->drc_shift;
 
+                        if (sbr && sce->spectral_extra && ac->oc[1].m4ac.object_type == AOT_AAC_LC)
+                            shift = -AAC_QMF_EXTRA_BITS;
+                        else if (sce->spectral_extra)
+                            aac_restore_scale(sce);
                         if (sce->saved_shift != shift) {
-                            aac_drc_rescale(sce->saved_fixed, 512, sce->saved_shift - shift);
+                            aac_rescale_fixed(sce->saved_fixed, 512, sce->saved_shift - shift);
                             sce->saved_shift = shift;
                         }
                         if (drc) {

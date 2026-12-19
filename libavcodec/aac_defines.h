@@ -71,6 +71,20 @@ typedef int                 AAC_SIGNE;
                                         0x40000000) >> 31)
 #define AAC_HALF_SUM(x, y)  (((x) >> 1) + ((y) >> 1))
 
+/* Convert a normalized SoftFloat to fixed point, rounding ties up. */
+static inline int aac_round_sf(SoftFloat v, int frac_bits)
+{
+    int shift = ONE_BITS + 1 - frac_bits - v.exp;
+
+    if (shift > 30)
+        return 0;
+    if (shift > 0)
+        return (v.mant + (1 << (shift - 1))) >> shift;
+    if (shift >= -1)
+        return v.mant * (1 << -shift);
+    return v.mant < 0 ? INT_MIN : INT_MAX;
+}
+
 /**
  * Predictor State
  */
@@ -81,8 +95,7 @@ typedef struct PredictorStateFixed {
     SoftFloat var1;
     SoftFloat r0;
     SoftFloat r1;
-    SoftFloat k1;
-    SoftFloat x_est;
+    SoftFloat coef; ///< Dequantized spectral line before prediction
 } PredictorState;
 
 #ifdef LPC_USE_FIXED

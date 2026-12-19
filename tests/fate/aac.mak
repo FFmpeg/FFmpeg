@@ -169,6 +169,14 @@ FATE_AAC_FIXED += fate-aac-fixed-al18_44
 fate-aac-fixed-al18_44: CMD = pcm -c aac_fixed -i $(TARGET_SAMPLES)/aac/al18_44.mp4
 fate-aac-fixed-al18_44: REF = $(SAMPLES)/aac/al18_44.s16
 
+FATE_AAC_FIXED += fate-aac-fixed-am00_88
+fate-aac-fixed-am00_88: CMD = pcm -c aac_fixed -i $(TARGET_SAMPLES)/aac/am00_88.mp4
+fate-aac-fixed-am00_88: REF = $(SAMPLES)/aac/am00_88.s16
+
+FATE_AAC_FIXED += fate-aac-fixed-am05_44
+fate-aac-fixed-am05_44: CMD = pcm -c aac_fixed -i $(TARGET_SAMPLES)/aac/am05_44.mp4
+fate-aac-fixed-am05_44: REF = $(SAMPLES)/aac/am05_44_reorder.s16
+
 FATE_AAC_FIXED += fate-aac-fixed-al_sbr_hq_cm_48_2
 fate-aac-fixed-al_sbr_hq_cm_48_2: CMD = pcm -c aac_fixed -i $(TARGET_SAMPLES)/aac/al_sbr_cm_48_2.mp4
 fate-aac-fixed-al_sbr_hq_cm_48_2: REF = $(SAMPLES)/aac/al_sbr_hq_cm_48_2.s16

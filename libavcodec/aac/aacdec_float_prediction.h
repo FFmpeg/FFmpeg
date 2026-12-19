@@ -44,7 +44,7 @@ static av_always_inline float flt16_even(float pf)
 {
     union av_intfloat32 tmp;
     tmp.f = pf;
-    tmp.i = (tmp.i + 0x00007FFFU + (tmp.i & 0x00010000U >> 16)) & 0xFFFF0000U;
+    tmp.i = (tmp.i + 0x00007FFFU + ((tmp.i >> 16) & 1)) & 0xFFFF0000U;
     return tmp.f;
 }
 
@@ -56,12 +56,14 @@ static av_always_inline float flt16_trunc(float pf)
     return pun.f;
 }
 
-static av_always_inline void predict(PredictorState *ps, float *coef,
-                                     int output_enable)
+static av_always_inline void predict(SingleChannelElement *sce, int k, int output_enable)
 {
+    PredictorState *ps = &sce->predictor_state[k];
+    float *coef = &sce->coeffs[k];
     const float a     = 0.953125; // 61.0 / 64
     const float alpha = 0.90625;  // 29.0 / 32
     float e0, e1;
+    volatile float k1e0;
     float pv;
     float k1, k2;
     float   r0 = ps->r0,     r1 = ps->r1;
@@ -83,7 +85,10 @@ static av_always_inline void predict(PredictorState *ps, float *coef,
     ps->cor0 = flt16_trunc(alpha * cor0 + r0 * e0);
     ps->var0 = flt16_trunc(alpha * var0 + 0.5f * (r0 * r0 + e0 * e0));
 
-    ps->r1 = flt16_trunc(a * (r0 - k1 * e0));
+    /* ISO/IEC 13818-7, 13.3.2.2 requires single precision rounding
+     * before the subtraction. A fused multiply-subtract changes r1. */
+    k1e0 = k1 * e0;
+    ps->r1 = flt16_trunc(a * (r0 - k1e0));
     ps->r0 = flt16_trunc(a * e0);
 }
 

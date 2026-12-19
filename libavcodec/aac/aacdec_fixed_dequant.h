@@ -34,17 +34,16 @@
 
 #include "aacdec_tab.h"
 
-static void inline vector_pow43(int *coefs, int len)
+static inline int quantized_magnitude(int coef)
 {
-    int i, coef;
+    return FFABSU(coef) & (LUT_SIZE - 1);
+}
 
-    for (i=0; i<len; i++) {
-        coef = coefs[i];
-        if (coef < 0)
-            coef = -(int)ff_cbrt_tab_fixed[(-coef) & 8191];
-        else
-            coef =  (int)ff_cbrt_tab_fixed[  coef  & 8191];
-        coefs[i] = coef;
+static inline void vector_pow43(int *coefs, int len)
+{
+    for (int i = 0; i < len; i++) {
+        int v = ff_cbrt_tab_fixed[quantized_magnitude(coefs[i])];
+        coefs[i] = coefs[i] < 0 ? -v : v;
     }
 }
 
@@ -53,6 +52,39 @@ static const int exp2tab[4] = {
     Q31(1.0000000000/2), Q31(1.1892071150/2),
     Q31(1.4142135624/2), Q31(1.6817928305/2)
 };
+
+/* Keep one bit of headroom for mid/side stereo. The largest Q13
+ * table entry times a Q30 gain fits below bit 62, so only large
+ * scalefactors require checking the actual quantized values. */
+static int spectral_extra_bits(const SingleChannelElement *sce, int pred_sfb)
+{
+    const IndividualChannelStream *ics = &sce->ics;
+    int idx = 0, window = 0;
+
+    for (int g = 0; g < ics->num_window_groups; g++) {
+        for (int i = 0; i < ics->max_sfb; i++, idx++) {
+            int scale = -sce->sf_fixed[idx];
+            int shift = 34 + 32 - AAC_CORE_EXTRA_BITS - (scale >> 2);
+            int maxval = 0;
+            int64_t peak;
+
+            /* Noise was already scaled while reading the spectrum. */
+            if (sce->band_type[idx] == NOISE_BT || shift <= 0)
+                return 0;
+            /* Main predictor bands are checked after reconstruction. */
+            if (i < pred_sfb || shift >= 32 || sce->band_type[idx] >= NOISE_BT)
+                continue;
+            for (int w = window; w < window + ics->group_len[g]; w++)
+                for (int j = ics->swb_offset[i]; j < ics->swb_offset[i + 1]; j++)
+                    maxval = FFMAX(maxval, quantized_magnitude(sce->coeffs_fixed[128 * w + j]));
+            peak = (int64_t)ff_cbrt_tab_fixed[maxval] * exp2tab[scale & 3];
+            if ((peak + (INT64_C(1) << (shift - 1))) >> shift >= 1 << 30)
+                return 0;
+        }
+        window += ics->group_len[g];
+    }
+    return AAC_CORE_EXTRA_BITS;
+}
 
 static void inline subband_scale(int *dst, int *src, int scale,
                                  int offset, int len, void *log_context)
@@ -91,14 +123,10 @@ static void noise_scale(int *coefs, int scale, int band_energy, int len)
     int s = -scale;
     unsigned int round;
     int i, out, c = exp2tab[s & 3];
-    int nlz = 0;
+    int nlz = FFMAX(av_log2(band_energy) - 14, 0);
 
     av_assert0(s >= 0);
-    while (band_energy > 0x7fff) {
-        band_energy >>= 1;
-        nlz++;
-    }
-    c /= band_energy;
+    c /= band_energy >> nlz;
     s = 21 + nlz - (s >> 2);
 
     if (s > 31) {

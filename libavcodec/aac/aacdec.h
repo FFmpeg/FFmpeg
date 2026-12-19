@@ -219,7 +219,8 @@ typedef struct SingleChannelElement {
     IndividualChannelStream ics;
     AACDRCBands drc;
     uint8_t drc_new_program; ///< Start the next SBR unit with its own QMF gain.
-    uint8_t saved_shift; ///< Fixed-point scale of the playback overlap.
+    uint8_t spectral_extra; ///< Extra fractional bits in the fixed-point core spectrum.
+    int8_t saved_shift; ///< Fixed-point scale of the playback overlap.
     AACUsacElemData ue;                             ///< USAC element data
     TemporalNoiseShaping tns;
     enum BandType band_type[128];                   ///< band types
@@ -475,8 +476,7 @@ typedef struct AACDecDSP {
     void (*apply_intensity_stereo)(AACDecContext *ac, ChannelElement *cpe,
                                    int ms_present);
 
-    void (*apply_tns)(void *_coef_param, TemporalNoiseShaping *tns,
-                      IndividualChannelStream *ics, int decode);
+    void (*apply_tns)(SingleChannelElement *sce, void *_coef_param, int decode);
 
     void (*apply_ltp)(AACDecContext *ac, SingleChannelElement *sce);
     void (*update_ltp)(AACDecContext *ac, SingleChannelElement *sce);
@@ -655,8 +655,11 @@ static inline int32_t aac_drc_scale_fixed(int32_t value, int gain_q20)
     return av_clipl_int32(((int64_t)value * gain_q20 + (1 << 19)) >> 20);
 }
 
-/* Convert a synthesis history to a new power-of-two scale. */
-static inline void aac_drc_rescale(int32_t *data, int len, int shift)
+/* Fractional bits retained above the normal spectrum and QMF input scales. */
+#define AAC_CORE_EXTRA_BITS 3
+#define AAC_QMF_EXTRA_BITS  4
+
+static inline void aac_rescale_fixed(int32_t *data, int len, int shift)
 {
     if (shift > 0) {
         for (int i = 0; i < len; i++)
@@ -665,6 +668,51 @@ static inline void aac_drc_rescale(int32_t *data, int len, int shift)
         for (int i = 0; i < len; i++)
             data[i] = (data[i] + (INT64_C(1) << (-shift - 1))) >> -shift;
     }
+}
+
+static inline void aac_restore_scale(SingleChannelElement *sce)
+{
+    aac_rescale_fixed(sce->coeffs_fixed, 1024, -sce->spectral_extra);
+    sce->spectral_extra = 0;
+}
+
+static inline void aac_match_scale(SingleChannelElement *a, SingleChannelElement *b)
+{
+    if (a->spectral_extra != b->spectral_extra)
+        aac_restore_scale(a->spectral_extra ? a : b);
+}
+
+/* Largest magnitude in a band after a gain of scale / 2^shift. */
+static inline int64_t aac_scaled_peak(const int32_t *src, int len, int scale, int shift)
+{
+    unsigned peak = 0;
+
+    for (int i = 0; i < len; i++)
+        peak = FFMAX(peak, FFABSU(src[i]));
+    return (int64_t)peak * scale >> shift;
+}
+
+/* Bound the transform by the sum of absolute input values. A negative
+ * shift uses spare headroom to reduce rounding in the FFT butterflies. */
+static inline int aac_prepare_fixed_transform(int32_t *in, int len, int extra)
+{
+    uint64_t sum = 0;
+    unsigned top;
+    int shift;
+
+    for (int i = 0; i < len; i++)
+        sum += FFABSU(in[i]);
+    top = sum >> (31 - extra);
+    shift = (top ? av_log2(top) + 1 : 0) - extra;
+    if (shift < 0) {
+        /* The scaled sum fits in 31 bits, so no input can clip. */
+        const int scale = 1 << -shift;
+        for (int i = 0; i < len; i++)
+            in[i] *= scale;
+    } else {
+        aac_rescale_fixed(in, len, -shift);
+    }
+    return shift;
 }
 
 /* LTP predicts from the decoded output, which must stay unscaled. */

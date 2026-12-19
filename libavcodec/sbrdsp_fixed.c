@@ -95,7 +95,7 @@ static void sbr_qmf_pre_shuffle_c(int *z)
     z[64] = z[0];
     z[65] = z[1];
     for (k = 1; k < 32; k++) {
-        z[64+2*k  ] = -z[64 - k];
+        z[64+2*k  ] = -(unsigned)z[64 - k];
         z[64+2*k+1] =  z[ k + 1];
     }
 }
@@ -104,7 +104,7 @@ static void sbr_qmf_post_shuffle_c(int W[32][2], const int *z)
 {
     int k;
     for (k = 0; k < 32; k++) {
-        W[k][0] = -z[63-k];
+        W[k][0] = -(unsigned)z[63-k];
         W[k][1] = z[k];
     }
 }
@@ -225,17 +225,17 @@ static void sbr_hf_gen_c(int (*X_high)[2], const int (*X_low)[2],
 
     for (i = start; i < end; i++) {
         accu  = (int64_t)X_low[i][0] * 0x20000000;
-        accu += (int64_t)X_low[i - 2][0] * alpha[0];
-        accu -= (int64_t)X_low[i - 2][1] * alpha[1];
-        accu += (int64_t)X_low[i - 1][0] * alpha[2];
-        accu -= (int64_t)X_low[i - 1][1] * alpha[3];
+        accu += (uint64_t)X_low[i - 2][0] * alpha[0];
+        accu -= (uint64_t)X_low[i - 2][1] * alpha[1];
+        accu += (uint64_t)X_low[i - 1][0] * alpha[2];
+        accu -= (uint64_t)X_low[i - 1][1] * alpha[3];
         X_high[i][0] = (int)((accu + 0x10000000) >> 29);
 
         accu  = (int64_t)X_low[i][1] * 0x20000000;
-        accu += (int64_t)X_low[i - 2][1] * alpha[0];
-        accu += (int64_t)X_low[i - 2][0] * alpha[1];
-        accu += (int64_t)X_low[i - 1][1] * alpha[2];
-        accu += (int64_t)X_low[i - 1][0] * alpha[3];
+        accu += (uint64_t)X_low[i - 2][1] * alpha[0];
+        accu += (uint64_t)X_low[i - 2][0] * alpha[1];
+        accu += (uint64_t)X_low[i - 1][1] * alpha[2];
+        accu += (uint64_t)X_low[i - 1][0] * alpha[3];
         X_high[i][1] = (int)((accu + 0x10000000) >> 29);
     }
 }

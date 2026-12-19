@@ -1450,9 +1450,6 @@ static void sbr_qmf_analysis(AVFloatDSPContext *dsp, AVTXContext *mdct,
                              int numTimeSlots)
 {
     int i;
-#if USE_FIXED
-    int j;
-#endif
     int nb = numTimeSlots * 64;
     memcpy(x    , x+nb, (320-32)*sizeof(x[0]));
     memcpy(x+288, in,         nb*sizeof(x[0]));
@@ -1461,21 +1458,12 @@ static void sbr_qmf_analysis(AVFloatDSPContext *dsp, AVTXContext *mdct,
         sbrdsp->sum64x5(z);
         sbrdsp->qmf_pre_shuffle(z);
 #if USE_FIXED
-        for (j = 64; j < 128; j++) {
-            if (z[j] > 1<<24) {
-                av_log(NULL, AV_LOG_WARNING,
-                       "sbr_qmf_analysis: value %09d too large, setting to %09d\n",
-                       z[j], 1<<24);
-                z[j] = 1<<24;
-            } else if (z[j] < -(1<<24)) {
-                av_log(NULL, AV_LOG_WARNING,
-                       "sbr_qmf_analysis: value %09d too small, setting to %09d\n",
-                       z[j], -(1<<24));
-                z[j] = -(1<<24);
-            }
-        }
+        int shift = aac_prepare_fixed_transform(z + 64, 64, AAC_QMF_EXTRA_BITS);
 #endif
         mdct_fn(mdct, z, z + 64, sizeof(INTFLOAT));
+#if USE_FIXED
+        aac_rescale_fixed(z, 64, shift - AAC_QMF_EXTRA_BITS);
+#endif
         sbrdsp->qmf_post_shuffle(W[buf_idx][i], z);
         x += 32;
     }
@@ -1513,7 +1501,7 @@ static void sbr_qmf_synthesis(AVTXContext *mdct, av_tx_fn mdct_fn,
         v = v0 + *v_off;
         if (div) {
             for (n = 0; n < 32; n++) {
-                X[0][i][   n] = -X[0][i][n];
+                X[0][i][   n] = -(UINTFLOAT)X[0][i][n];
                 X[0][i][32+n] =  X[1][i][31-n];
             }
             mdct_fn(mdct, mdct_buf[0], X[0][i], sizeof(INTFLOAT));
@@ -1866,9 +1854,9 @@ static void apply_drc_qmf(SpectralBandReplication *sbr, int ch, int slots,
 
 #if USE_FIXED
     if (prev->shift != current->shift)
-        aac_drc_rescale(d->synthesis_filterbank_samples,
-                        FF_ARRAY_ELEMS(d->synthesis_filterbank_samples),
-                        prev->shift - current->shift);
+        aac_rescale_fixed(d->synthesis_filterbank_samples,
+                          FF_ARRAY_ELEMS(d->synthesis_filterbank_samples),
+                          prev->shift - current->shift);
 #endif
     drc_qmf_bands(previous, prev, slots);
     drc_qmf_bands(next, current, slots);
@@ -2043,6 +2031,13 @@ static void apply_sbr(AACDecContext *ac, SpectralBandReplication *sbr, ChannelEl
         }
     }
 
+#if USE_FIXED
+    /* Implicit SBR may only be detected after core dequantization. Keep
+     * the QMF history at the same precision across that transition. */
+    for (int ch = 0; ch <= (id_aac == TYPE_CPE); ch++)
+        if (che->ch[ch].saved_shift >= 0)
+            aac_rescale_fixed(ch ? R : L, fl960 ? 960 : 1024, AAC_QMF_EXTRA_BITS);
+#endif
     AAC_RENAME(ff_sbr_apply)(sbr, ac->fdsp, id_aac, fl960, downsampled,
                              ac->oc[1].m4ac.ps == 1, drc ? bands : NULL, L, R);
 }

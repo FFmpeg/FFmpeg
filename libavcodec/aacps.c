@@ -60,8 +60,8 @@ static void hybrid2_re(INTFLOAT (*in)[2], INTFLOAT (*out)[32][2],
         INT64FLOAT im_in = AAC_MUL31(filter[6], in[6][1]); //imag inphase
         INT64FLOAT im_op = 0.0f;                          //imag out of phase
         for (j = 0; j < 6; j += 2) {
-            re_op += (INT64FLOAT)filter[j+1] * (in[j+1][0] + in[12-j-1][0]);
-            im_op += (INT64FLOAT)filter[j+1] * (in[j+1][1] + in[12-j-1][1]);
+            re_op += (INT64FLOAT)filter[j+1] * ((INT64FLOAT)in[j+1][0] + in[12-j-1][0]);
+            im_op += (INT64FLOAT)filter[j+1] * ((INT64FLOAT)in[j+1][1] + in[12-j-1][1]);
         }
 
 #if USE_FIXED
@@ -94,10 +94,10 @@ static void hybrid6_cx(PSDSPContext *dsp, INTFLOAT (*in)[2], INTFLOAT (*out)[32]
         out[2][i][1] = temp[0][1];
         out[3][i][0] = temp[1][0];
         out[3][i][1] = temp[1][1];
-        out[4][i][0] = temp[2][0] + temp[5][0];
-        out[4][i][1] = temp[2][1] + temp[5][1];
-        out[5][i][0] = temp[3][0] + temp[4][0];
-        out[5][i][1] = temp[3][1] + temp[4][1];
+        out[4][i][0] = (UINTFLOAT)temp[2][0] + temp[5][0];
+        out[4][i][1] = (UINTFLOAT)temp[2][1] + temp[5][1];
+        out[5][i][0] = (UINTFLOAT)temp[3][0] + temp[4][0];
+        out[5][i][1] = (UINTFLOAT)temp[3][1] + temp[4][1];
     }
 }
 

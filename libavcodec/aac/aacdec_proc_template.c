@@ -67,6 +67,9 @@ static int AAC_RENAME(decode_spectrum_and_dequant)(AACDecContext *ac,
     const INTFLOAT *sf = sce->AAC_RENAME(sf);
     const enum BandType *band_type = sce->band_type;
     INTFLOAT *coef_base = coef;
+#if USE_FIXED
+    const int pred_sfb = prediction_bands(ac, ics);
+#endif
 
     for (g = 0; g < ics->num_windows; g++)
         memset(coef + g * 128 + offsets[ics->max_sfb], 0,
@@ -325,6 +328,12 @@ static int AAC_RENAME(decode_spectrum_and_dequant)(AACDecContext *ac,
         }
     }
 #if USE_FIXED
+    /* TNS and SBR can amplify errors in quiet bands. */
+    sce->spectral_extra = 0;
+    if (ac->oc[1].m4ac.object_type == AOT_AAC_MAIN ||
+        (ac->oc[1].m4ac.object_type == AOT_AAC_LC && ics->num_windows == 1 &&
+         (sce->tns.present || ac->oc[1].m4ac.sbr == 1) && !ac->oc[1].nb_che[TYPE_CCE]))
+        sce->spectral_extra = spectral_extra_bits(sce, pred_sfb);
     coef = coef_base;
     idx = 0;
     for (g = 0; g < ics->num_window_groups; g++) {
@@ -336,15 +345,25 @@ static int AAC_RENAME(decode_spectrum_and_dequant)(AACDecContext *ac,
             int off_len = offsets[i + 1] - offsets[i];
             int group;
 
-            if (cbt_m1 < NOISE_BT - 1) {
+            if (i < pred_sfb) {
+                PredictorState *ps = sce->predictor_state_fixed + offsets[i];
+
+                if (cbt_m1 < NOISE_BT - 1)
+                    dequant_predictor(ps, cfo, off_len, -sf[idx]);
+                else
+                    for (k = 0; k < off_len; k++)
+                        ps[k].coef = av_int2sf(cfo[k], 2);
+            } else if (cbt_m1 < NOISE_BT - 1) {
                 for (group = 0; group < (int)g_len; group++, cfo+=128) {
                     vector_pow43(cfo, off_len);
-                    subband_scale(cfo, cfo, sf[idx], 34, off_len, ac->avctx);
+                    subband_scale(cfo, cfo, sf[idx], 34 - sce->spectral_extra, off_len, ac->avctx);
                 }
             }
         }
         coef += g_len << 7;
     }
+    for (i = offsets[ics->max_sfb]; i < offsets[pred_sfb]; i++)
+        sce->predictor_state_fixed[i].coef = FLOAT_0;
 #endif /* USE_FIXED */
     return 0;
 }

@@ -34,9 +34,14 @@
 
 #include "aacdec.h"
 
+static int coupling_shift(int gain)
+{
+    return FFMIN(30 - ((FFABS(gain) - 1024) >> 3), 63);
+}
+
 static void add_coupling(int32_t *dst, const int32_t *src, int gain, int len)
 {
-    const int shift = 30 - ((FFABS(gain) - 1024) >> 3);
+    const int shift = coupling_shift(gain);
     const int scale = FFSIGN(gain) * cce_scale_fixed[FFABS(gain) & 7];
     int64_t round;
 
@@ -67,12 +72,26 @@ static void AAC_RENAME(apply_dependent_coupling)(AACDecContext *ac,
                "Dependent coupling is not supported together with LTP\n");
         return;
     }
+    aac_match_scale(target, &cce->ch[0]);
     for (g = 0; g < ics->num_window_groups; g++) {
         for (i = 0; i < ics->max_sfb; i++, idx++) {
             if (cce->ch[0].band_type[idx] != ZERO_BT) {
-                for (group = 0; group < ics->group_len[g]; group++)
-                    add_coupling(dest + group * 128 + offsets[i], src + group * 128 + offsets[i],
-                                 cce->coup.gain[index][idx], offsets[i + 1] - offsets[i]);
+                const int gain = cce->coup.gain[index][idx];
+                const int len  = offsets[i + 1] - offsets[i];
+
+                for (group = 0; group < ics->group_len[g]; group++) {
+                    int32_t *d = dest + group * 128 + offsets[i];
+                    const int32_t *s = src + group * 128 + offsets[i];
+
+                    if (target->spectral_extra &&
+                        aac_scaled_peak(d, len, 1, 0) +
+                        aac_scaled_peak(s, len, cce_scale_fixed[FFABS(gain) & 7],
+                                        coupling_shift(gain)) >= INT32_MAX) {
+                        aac_restore_scale(target);
+                        aac_restore_scale(&cce->ch[0]);
+                    }
+                    add_coupling(d, s, gain, len);
+                }
             }
         }
         dest += ics->group_len[g] * 128;

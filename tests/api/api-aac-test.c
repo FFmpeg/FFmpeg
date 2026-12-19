@@ -77,6 +77,13 @@ typedef struct Test {
 #define HARMONIC(kx, ...) BYTES(0x00, 0x00, 0x00, 0x06, 0x8d, 0xe4, kx, 0x00, 0x86, \
                                 0x0b, __VA_ARGS__, 0x0e)
 
+#define MAIN       BYTES(0x09, 0x88)
+#define LINE(gain) BYTES((gain) >> 7, ((gain) & 127) << 1, 0x00, 0xd1, 0x08, 0x43, 0x80)
+#define LOUD       BYTES(0x01, 0xa0, 0x00, 0x84, 0x21, 0xfd, 0x31, 0x58, 0x70, 0x70)
+#define LOUD_SHORT BYTES(0x01, 0xa0, 0x83, 0xfc, 0x48, 0x7f, 0x40, 0x3f, 0xa6, 0x3b, 0x13, 0x0e, 0x0e)
+#define TNS_BOOST  BYTES(0x00, 0xb8, 0x04, 0x04, 0x20, 0x72, 0xf1, 0x48, 0xaa, 0xaa, \
+                         0xaa, 0xaa, 0xaf, 0xe9, 0x8e, 0xc7, 0xc1, 0xe3, 0x80)
+
 static const Test tests[] = {
     { "LD 480 windows", 1920,
       UNITS({ LD_SINE, LD480 }, { LD_LOW }, { LD_SINE }, { LD_LOW }),
@@ -117,6 +124,26 @@ static const Test tests[] = {
     { "SBR harmonic across a crossover change", 5058,
       UNITS({ HARMONIC(0x01, 0x0a, 0x50), BYTES(0x13, 0x08) }, { HARMONIC(0x09, 0x14, 0xc0) }),
       SAMPLES({ 3260, -21 }) },
+    { "prediction rounding", 11264,
+      UNITS({ LINE(100), MAIN }, { LINE(105) }, { LINE(191) }, { LINE(191) }, { LINE(187) }, { LINE(164) },
+            { LINE(184) }, { LINE(176) }, { LINE(194) }, { LINE(169) }, { LINE(164) }),
+      SAMPLES({ 5056, -3761 }, { 11200, -4074 }) },
+    { "DRC cut of clipping lines", 4096,
+      UNITS({ LOUD, MAIN }, { LOUD }, { LOUD_SHORT }, { LOUD_SHORT }),
+      SAMPLES({ 1488, -24914 }, { 3578, -24905 }), "drc_scale=1:target_level=-24" },
+    { "TNS with a DRC gain of 512", 2048, UNITS({ TNS_BOOST, MAIN }, { NULL }, { TNS_BOOST, LC }),
+      SAMPLES({ 613, -48 }, { 617, -56 }, { 1024 + 613, -48 }, { 1024 + 617, -56 }),
+      "drc_scale=1:target_level=-6" },
+    { "TNS above the range of the extra bits", 1024,
+      UNITS({ BYTES(0x01, 0x8c, 0x04, 0x04, 0x20, 0x72, 0xf1, 0x09, 0x2f, 0xe9, 0xc0), LC }),
+      SAMPLES({ 521, 8808 }) },
+    { "intensity stereo gain of 4", 1024,
+      UNITS({ BYTES(0x21, 0x00, 0x46, 0x28, 0x84, 0x3f, 0xa3, 0x27, 0x87, 0xe0, 0x70), BYTES(0x09, 0x90) }),
+      SAMPLES({ 128, 9174, 1 }, { 384, -22095, 1 }) },
+    { "dependent coupling gain of 8", 1024,
+      UNITS({ BYTES(0x01, 0x68, 0x00, 0x84, 0x21, 0xfd, 0x10, 0x08, 0x00, 0x18, 0x00, 0x08, 0x42, 0x1f,
+                    0xd3, 0xff, 0xb7), BYTES(0x09, 0x80, 0x00, 0xc4, 0x00, 0x02, 0x00, 0x00, 0x00) }),
+      SAMPLES({ 128, 8799 }, { 384, -21192 }) },
 };
 
 static int run_test(const AVCodec *codec, const Test *t)
