@@ -1,0 +1,12 @@
+ac5b214103f4bc10a79131ce7a42033b *tests/data/fate/mov-mp4-discard-nonkey-timing.mp4
+19716 tests/data/fate/mov-mp4-discard-nonkey-timing.mp4
+#extradata 0:       31, 0x64c405ed
+#tb 0: 1/12800
+#media_type 0: video
+#codec_id 0: mpeg4
+#dimensions 0: 0x0
+#sar 0: 1/1
+0,       -512,          0,      512,     2863, 0x2d06080c
+0,       1536,       3072,      512,     2918, 0x32d61c07
+0,       3072,       4608,      512,     2957, 0x6280068d
+0,       4608,       5632,      512,     2832, 0xba1cd603

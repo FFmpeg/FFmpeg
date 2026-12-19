@@ -329,6 +329,12 @@ FATE_MOV_FFMPEG_SAMPLES-$(call REMUX, MP4 MOV, H264_DEMUXER H264_PARSER H264_DEC
                           += fate-mov-mp4-h264-intra-refresh-seek-large-sei
 fate-mov-mp4-h264-intra-refresh-seek-large-sei: CMD = transcode h264 $(TARGET_SAMPLES)/h264/intra_refresh.h264 mp4 "-c copy -bsf:v h264_metadata=sei_user_data=dc45e9bde2d19e43dc45e9bde2d19e43+$(FATE_MOV_SEI_USER_DATA)" "-frames:v 2" "" "" "-seek_flags preroll -ss 4.5"
 
+# Dropping non-key packets must retain each key packet's composition offset.
+FATE_MOV_FFMPEG-$(call REMUX, MP4 MOV, MPEG4_ENCODER MPEG4_DECODER LAVFI_INDEV TESTSRC2_FILTER WRAPPED_AVFRAME_DECODER) \
+                += fate-mov-mp4-discard-nonkey-timing
+fate-mov-mp4-discard-nonkey-timing: CMD = transcode lavfi "testsrc2=s=64x64:r=25:d=0.48" mp4 \
+    "-c:v mpeg4 -g 4 -bf 2" "-map 0:v -c copy" "" "" "-copyts -nofind_stream_info -discard:v nokey"
+
 # The same seek with two copies of the video track, to check that the second
 # track lands on the same key sample as the first one.
 FATE_MOV_FFMPEG_FFPROBE_SAMPLES-$(call REMUX, MP4 MOV, H264_DEMUXER H264_PARSER H264_DECODER EXTRACT_EXTRADATA_BSF RAWVIDEO_ENCODER) \
