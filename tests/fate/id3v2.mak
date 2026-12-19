@@ -49,22 +49,22 @@ FATE_ID3V2_RAW-$(call REMUX, MP3) += fate-id3v2-txxx
 fate-id3v2-txxx: $(ID3V2_TESTBIN)
 fate-id3v2-txxx: CMD = run_with_temp "$(FFMPEG) -nostdin -hide_banner -loglevel error -i $(TARGET_SAMPLES)/id3v2/id3v2_priv.mp3 -map_metadata -1 -c copy -fflags +bitexact -metadata foobar=baz -f mp3 -y" "$(ID3V2_TESTBIN)" mp3
 
-FATE_ID3V2_FFMPEG_FFPROBE-$(call ENCDEC, AAC MP3, NUT) += fate-id3v2-reenc-delete-metadata
+FATE_ID3V2_FFMPEG_FFPROBE-$(call ENCDEC, AAC MP3FLOAT, NUT, MP3_DEMUXER NULL_MUXER) += fate-id3v2-reenc-delete-metadata
 fate-id3v2-reenc-delete-metadata: CMD = transcode mp3 $(TARGET_SAMPLES)/gapless/gapless-itunes.mp3 nut "-c:a aac -bitexact -t 0.1" "-c copy -t 0.1" "-show_entries format_tags" "" "" "" null
 
-FATE_ID3V2_FFMPEG_FFPROBE-$(call ENCDEC, AAC MP3, NUT) += fate-id3v2-reenc-delete-metadata-keep
+FATE_ID3V2_FFMPEG_FFPROBE-$(call ENCDEC, AAC MP3FLOAT, NUT, MP3_DEMUXER NULL_MUXER) += fate-id3v2-reenc-delete-metadata-keep
 fate-id3v2-reenc-delete-metadata-keep: CMD = transcode mp3 $(TARGET_SAMPLES)/gapless/gapless-itunes.mp3 nut "-c:a aac -bitexact -keep_metadata comment-iTunSMPB-eng -t 0.1" "-c copy -t 0.1" "-show_entries format_tags" "" "" "" null
 
 # -map_metadata must not bypass stale metadata pruning
-FATE_ID3V2_FFMPEG_FFPROBE-$(call ENCDEC, AAC MP3, NUT) += fate-id3v2-reenc-delete-metadata-map-metadata
+FATE_ID3V2_FFMPEG_FFPROBE-$(call ENCDEC, AAC MP3FLOAT, NUT, MP3_DEMUXER NULL_MUXER) += fate-id3v2-reenc-delete-metadata-map-metadata
 fate-id3v2-reenc-delete-metadata-map-metadata: CMD = transcode mp3 $(TARGET_SAMPLES)/gapless/gapless-itunes.mp3 nut "-c:a aac -bitexact -map_metadata 0 -t 0.1" "-c copy -t 0.1" "-show_entries format_tags" "" "" "" null
 
 # :g specifier targets format metadata — iTunSMPB lives there, so it should be kept
-FATE_ID3V2_FFMPEG_FFPROBE-$(call ENCDEC, AAC MP3, NUT) += fate-id3v2-reenc-delete-metadata-keep-format
+FATE_ID3V2_FFMPEG_FFPROBE-$(call ENCDEC, AAC MP3FLOAT, NUT, MP3_DEMUXER NULL_MUXER) += fate-id3v2-reenc-delete-metadata-keep-format
 fate-id3v2-reenc-delete-metadata-keep-format: CMD = transcode mp3 $(TARGET_SAMPLES)/gapless/gapless-itunes.mp3 nut "-c:a aac -bitexact -keep_metadata:g comment-iTunSMPB-eng -t 0.1" "-c copy -t 0.1" "-show_entries format_tags" "" "" "" null
 
 # :s:a specifier targets stream metadata — iTunSMPB is format-level, so it should still be deleted
-FATE_ID3V2_FFMPEG_FFPROBE-$(call ENCDEC, AAC MP3, NUT) += fate-id3v2-reenc-delete-metadata-keep-stream
+FATE_ID3V2_FFMPEG_FFPROBE-$(call ENCDEC, AAC MP3FLOAT, NUT, MP3_DEMUXER NULL_MUXER) += fate-id3v2-reenc-delete-metadata-keep-stream
 fate-id3v2-reenc-delete-metadata-keep-stream: CMD = transcode mp3 $(TARGET_SAMPLES)/gapless/gapless-itunes.mp3 nut "-c:a aac -bitexact -keep_metadata:s:a comment-iTunSMPB-eng -t 0.1" "-c copy -t 0.1" "-show_entries format_tags" "" "" "" null
 
 FATE_ID3V2_FFMPEG_FFPROBE-$(call REMUX, MP3) += fate-id3v2-reenc-remux-keep

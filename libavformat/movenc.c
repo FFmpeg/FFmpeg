@@ -8197,10 +8197,8 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
                     MPEG4AudioConfig cfg = { 0 };
 
                     if (avpriv_mpeg4audio_get_config2(&cfg, selected.extradata, selected.extradata_size, 1, s) >= 0 &&
-                        cfg.frame_length > 0 && cfg.sample_rate > 0) {
+                        cfg.frame_length > 0 && cfg.sample_rate > 0)
                         selected.sample_rate = cfg.ext_sample_rate ? cfg.ext_sample_rate : cfg.sample_rate;
-                        selected.frame_size  = ff_mov_audio_frame_length(&cfg);
-                    }
                 } else
                     selected.sample_rate = ff_mov_audio_sample_rate(&selected);
                 sample_tb.den = selected.sample_rate;

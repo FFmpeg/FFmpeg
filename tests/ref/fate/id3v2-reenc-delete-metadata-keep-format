@@ -1,5 +1,5 @@
-3d0288acc22662a38e8200f4f77a77cd *tests/data/fate/id3v2-reenc-delete-metadata-keep-format.nut
-2698 tests/data/fate/id3v2-reenc-delete-metadata-keep-format.nut
+92d14fde56d6c623e065dbd904b4e043 *tests/data/fate/id3v2-reenc-delete-metadata-keep-format.nut
+2694 tests/data/fate/id3v2-reenc-delete-metadata-keep-format.nut
 [FORMAT]
 TAG:title=7rk
 TAG:comment-iTunSMPB-eng= 00000000 00000210 0000086A 0000000000066486 00000000 0002DA9D 00000000 00000000 00000000 00000000 00000000 00000000

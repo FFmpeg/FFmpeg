@@ -48,6 +48,7 @@
 #include "thread.h"
 #include "threadframe.h"
 #include "internal.h"
+#include "mpeg4audio.h"
 #include "put_bits.h"
 #include "startcode.h"
 #include <stdlib.h>
@@ -588,7 +589,8 @@ static int blocks_duration(int blocks, int samples)
 
 static int get_audio_frame_duration(enum AVCodecID id, int sr, int ch, int ba,
                                     uint32_t tag, int bits_per_coded_sample, int64_t bitrate,
-                                    uint8_t * extradata, int frame_size, int frame_bytes)
+                                    uint8_t * extradata, int extradata_size,
+                                    int frame_size, int frame_bytes)
 {
     int bps = av_get_exact_bits_per_sample(id);
     int framecount = (ba > 0 && frame_bytes / ba > 0) ? frame_bytes / ba : 1;
@@ -600,6 +602,23 @@ static int get_audio_frame_duration(enum AVCodecID id, int sr, int ch, int ba,
 
     /* codecs with a fixed packet duration */
     switch (id) {
+#if CONFIG_MPEG4AUDIO
+    case AV_CODEC_ID_AAC: {
+        MPEG4AudioConfig cfg = { 0 };
+
+        if (extradata_size > 0 &&
+            avpriv_mpeg4audio_get_config2(&cfg, extradata, extradata_size, 1, NULL) >= 0 &&
+            cfg.frame_length > 0) {
+            if (cfg.object_type == AOT_AAC_LC && cfg.sbr < 0 &&
+                sr == 2LL * cfg.sample_rate && frame_size == 2LL * cfg.frame_length)
+                return frame_size;
+            /* The container may still report a provisional rate during probing. */
+            if (!sr || sr == FFMAX(cfg.sample_rate, cfg.ext_sample_rate))
+                return ff_mpeg4audio_frame_length(&cfg);
+        }
+        break;
+    }
+#endif
     case AV_CODEC_ID_G729:
     case AV_CODEC_ID_ACELP_KELVIN: {
         /* As in g729dec, only the 8 kbit/s format can group frames. */
@@ -860,8 +879,8 @@ int av_get_audio_frame_duration(AVCodecContext *avctx, int frame_bytes)
     duration = get_audio_frame_duration(avctx->codec_id, avctx->sample_rate,
                                     channels, avctx->block_align,
                                     avctx->codec_tag, avctx->bits_per_coded_sample,
-                                    avctx->bit_rate, avctx->extradata, avctx->frame_size,
-                                    frame_bytes);
+                                    avctx->bit_rate, avctx->extradata, avctx->extradata_size,
+                                    avctx->frame_size, frame_bytes);
     return FFMAX(0, duration);
 }
 
@@ -873,8 +892,8 @@ int av_get_audio_frame_duration2(AVCodecParameters *par, int frame_bytes)
     duration = get_audio_frame_duration(par->codec_id, par->sample_rate,
                                     channels, par->block_align,
                                     par->codec_tag, par->bits_per_coded_sample,
-                                    par->bit_rate, par->extradata, par->frame_size,
-                                    frame_bytes);
+                                    par->bit_rate, par->extradata, par->extradata_size,
+                                    par->frame_size, frame_bytes);
     return FFMAX(0, duration);
 }
 

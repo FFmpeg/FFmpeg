@@ -1,5 +1,5 @@
-f63b90216e9667fa0b030aae0f808fd8 *tests/data/fate/mov-reenc-delete-format-metadata.nut
-579 tests/data/fate/mov-reenc-delete-format-metadata.nut
+0c03ecb34a32bd3d39f96352e5f506be *tests/data/fate/mov-reenc-delete-format-metadata.nut
+580 tests/data/fate/mov-reenc-delete-format-metadata.nut
 [FORMAT]
 TAG:genre=Rock
 TAG:album=The Album

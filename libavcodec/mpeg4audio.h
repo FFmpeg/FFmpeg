@@ -22,7 +22,10 @@
 #ifndef AVCODEC_MPEG4AUDIO_H
 #define AVCODEC_MPEG4AUDIO_H
 
+#include <limits.h>
 #include <stdint.h>
+
+#include "libavutil/mathematics.h"
 
 #include "get_bits.h"
 
@@ -115,6 +118,15 @@ enum AudioObjectType {
     AOT_SAOC             = 43, ///< N                       Spatial Audio Object Coding
     AOT_LD_SURROUND      = 44, ///< N                       Low Delay MPEG Surround
 };
+
+/* The shared parser returns core samples, except for ELD and USAC. */
+static inline int ff_mpeg4audio_frame_length(const MPEG4AudioConfig *c)
+{
+    if (c->object_type != AOT_ER_AAC_ELD && c->object_type != AOT_USAC &&
+        c->sample_rate > 0 && c->ext_sample_rate > c->sample_rate)
+        return FFMIN(av_rescale(c->frame_length, c->ext_sample_rate, c->sample_rate), INT_MAX);
+    return c->frame_length;
+}
 
 #define MAX_PCE_SIZE 320 ///<Maximum size of a PCE including the 3-bit ID_PCE
                          ///<marker and the comment
