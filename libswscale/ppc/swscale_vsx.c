@@ -1865,12 +1865,10 @@ static void hScale16To19_vsx(SwsInternal *c, int16_t *_dst, int dstW,
                              const uint8_t *_src, const int16_t *filter,
                              const int32_t *filterPos, int filterSize)
 {
-    const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(c->opts.src_format);
     int i, j;
     int32_t *dst        = (int32_t *) _dst;
     const uint16_t *src = (const uint16_t *) _src;
-    int bits            = desc->comp[0].depth - 1;
-    int sh              = bits - 4;
+    int sh              = ff_sws_hscale_src_bits(c->opts.src_format) - 5;
     vec_s16 vfilter, vin;
     vec_s32 vout, vtmp, vtmp2, vfilter32_l, vfilter32_r;
     const vec_u8 vzero = vec_splat_u8(0);
@@ -1893,12 +1891,6 @@ static void hScale16To19_vsx(SwsInternal *c, int16_t *_dst, int dstW,
                   0x8, 0x9, 0xa, 0xb, 0xc, 0xd, 0x10, 0x10},
     };
     const vec_u8 vunused = vunusedtab[filterSize % 8];
-
-    if ((isAnyRGB(c->opts.src_format) || c->opts.src_format==AV_PIX_FMT_PAL8) && desc->comp[0].depth<16) {
-        sh = 9;
-    } else if (desc->flags & AV_PIX_FMT_FLAG_FLOAT) { /* float input are process like uint 16bpc */
-        sh = 16 - 1 - 4;
-    }
 
     if (filterSize == 1) {
         for (i = 0; i < dstW; i++) {
@@ -1943,10 +1935,9 @@ static void hScale16To15_vsx(SwsInternal *c, int16_t *dst, int dstW,
                              const uint8_t *_src, const int16_t *filter,
                              const int32_t *filterPos, int filterSize)
 {
-    const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(c->opts.src_format);
     int i, j;
     const uint16_t *src = (const uint16_t *) _src;
-    int sh              = desc->comp[0].depth - 1;
+    int sh              = ff_sws_hscale_src_bits(c->opts.src_format) - 1;
     vec_s16 vfilter, vin;
     vec_s32 vout, vtmp, vtmp2, vfilter32_l, vfilter32_r;
     const vec_u8 vzero = vec_splat_u8(0);
@@ -1969,12 +1960,6 @@ static void hScale16To15_vsx(SwsInternal *c, int16_t *dst, int dstW,
                   0x8, 0x9, 0xa, 0xb, 0xc, 0xd, 0x10, 0x10},
     };
     const vec_u8 vunused = vunusedtab[filterSize % 8];
-
-    if (sh<15) {
-        sh = isAnyRGB(c->opts.src_format) || c->opts.src_format==AV_PIX_FMT_PAL8 ? 13 : (desc->comp[0].depth - 1);
-    } else if (desc->flags & AV_PIX_FMT_FLAG_FLOAT) { /* float input are process like uint 16bpc */
-        sh = 16 - 1;
-    }
 
     if (filterSize == 1) {
         for (i = 0; i < dstW; i++) {
