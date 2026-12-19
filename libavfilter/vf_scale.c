@@ -701,33 +701,39 @@ static int config_props(AVFilterLink *outlink)
                                            AV_SIDE_DATA_PROP_COLOR_DEPENDENT);
     }
 
-    if (!IS_SCALE2REF(ctx)) {
-        ff_framesync_uninit(&scale->fs);
-        ret = ff_framesync_init(&scale->fs, ctx, ctx->nb_inputs);
-        if (ret < 0)
-            return ret;
-        scale->fs.on_event        = do_scale;
-        scale->fs.in[0].time_base = ctx->inputs[0]->time_base;
-        scale->fs.in[0].sync      = 1;
-        scale->fs.in[0].before    = EXT_STOP;
-        scale->fs.in[0].after     = EXT_STOP;
-        if (scale->uses_ref) {
-            av_assert0(ctx->nb_inputs == 2);
-            scale->fs.in[1].time_base = ctx->inputs[1]->time_base;
-            scale->fs.in[1].sync      = 0;
-            scale->fs.in[1].before    = EXT_NULL;
-            scale->fs.in[1].after     = EXT_INFINITY;
-        }
-
-        ret = ff_framesync_configure(&scale->fs);
-        if (ret < 0)
-            return ret;
-    }
-
     return 0;
 
 fail:
     return ret;
+}
+
+static int config_output(AVFilterLink *outlink)
+{
+    AVFilterContext *ctx = outlink->src;
+    ScaleContext *scale = ctx->priv;
+    int ret;
+
+    if ((ret = config_props(outlink)) < 0)
+        return ret;
+
+    ff_framesync_uninit(&scale->fs);
+    ret = ff_framesync_init(&scale->fs, ctx, ctx->nb_inputs);
+    if (ret < 0)
+        return ret;
+    scale->fs.on_event        = do_scale;
+    scale->fs.in[0].time_base = ctx->inputs[0]->time_base;
+    scale->fs.in[0].sync      = 1;
+    scale->fs.in[0].before    = EXT_STOP;
+    scale->fs.in[0].after     = EXT_STOP;
+    if (scale->uses_ref) {
+        av_assert0(ctx->nb_inputs == 2);
+        scale->fs.in[1].time_base = ctx->inputs[1]->time_base;
+        scale->fs.in[1].sync      = 0;
+        scale->fs.in[1].before    = EXT_NULL;
+        scale->fs.in[1].after     = EXT_INFINITY;
+    }
+
+    return ff_framesync_configure(&scale->fs);
 }
 
 static int config_props_ref(AVFilterLink *outlink)
@@ -1203,7 +1209,7 @@ static const AVFilterPad avfilter_vf_scale_outputs[] = {
     {
         .name         = "default",
         .type         = AVMEDIA_TYPE_VIDEO,
-        .config_props = config_props,
+        .config_props = config_output,
     },
 };
 

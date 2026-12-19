@@ -1248,6 +1248,12 @@ fate-filter-scale-size-expr: CMD = $(SCALE_SIZE_PROBE) "testsrc2=s=160x90:r=1:d=
 # reset_sar scales the width by the input sample aspect ratio
 fate-filter-scale-size-sar: CMD = $(SCALE_SIZE_PROBE) "testsrc2=s=160x90:r=1:d=1,setsar=4/3,split=5[a][b][c][d][e];[a]scale=-1:90:reset_sar=1[out0];[b]scale=-1:90[out1];[c]scale=-2:45:reset_sar=1[out2];[d]scale=ih*dar:100*sar[out3];[e]scale=100:100:force_original_aspect_ratio=decrease:reset_sar=1[out4]"
 
+# frame sizes of a 160x90 input at 4 fps
+SCALE_FRAME_PROBE = probe -of compact=p=0 -show_entries frame=stream_index,width,height -f lavfi
+# 2 fps ref input, the size is evaluated for every 4 fps main frame
+FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER SCALE_FILTER) += fate-filter-scale-ref-rate
+fate-filter-scale-ref-rate: CMD = $(SCALE_FRAME_PROBE) "testsrc2=s=160x90:r=4:d=2[m];testsrc2=s=64x48:r=2:d=2[r];[m][r]scale=eval=frame:w=rw+8*t:h=rh"
+
 # Regression test: for a video narrower than one block and a reduced overlap,
 # dctdnoiz computed a processing width beyond the frame and accessed memory
 # outside of it. Verify that such a video is rejected for both block sizes,
