@@ -795,8 +795,8 @@ static int scale_frame(AVFilterLink *link, AVFrame **frame_in,
         if (scale->eval_mode == EVAL_MODE_FRAME &&
             !frame_changed &&
             !IS_SCALE2REF(ctx) &&
-            !(vars_w[VAR_N] || vars_w[VAR_T]) &&
-            !(vars_h[VAR_N] || vars_h[VAR_T]) &&
+            !(vars_w[VAR_N] || vars_w[VAR_T] || vars_w[VAR_REF_N] || vars_w[VAR_REF_T]) &&
+            !(vars_h[VAR_N] || vars_h[VAR_T] || vars_h[VAR_REF_N] || vars_h[VAR_REF_T]) &&
             scale->w && scale->h)
             goto scale;
 
