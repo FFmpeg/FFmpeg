@@ -29,6 +29,8 @@
 #include "libavutil/opt.h"
 #include "libavcodec/xiph.h"
 #include "libavcodec/mpeg4audio.h"
+#include "libavcodec/mpeg4videodefs.h"
+#include "libavcodec/startcode.h"
 #include "avformat.h"
 #include "internal.h"
 #include "av1.h"
@@ -537,6 +539,36 @@ static int latm_context2config(AVFormatContext *s, const AVCodecParameters *par,
     return 0;
 }
 
+static int mpeg4_profile_level(const AVCodecParameters *p)
+{
+    // Assigned profile_and_level_indication values (ISO/IEC 14496-2,
+    // Table G.1, including amendments 1, 2, 4 and 5).
+    static const uint8_t assigned[] = {
+        0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x08, 0x09,
+        0x10, 0x11, 0x12, 0x1d, 0x1e, 0x1f,
+        0x21, 0x22, 0x32, 0x33, 0x34, 0x42, 0x51,
+        0x61, 0x62, 0x63, 0x64, 0x71, 0x72, 0x81, 0x82,
+        0x91, 0x92, 0x93, 0x94, 0xa1, 0xa2, 0xa3,
+        0xb1, 0xb2, 0xb3, 0xb4, 0xc1, 0xc2, 0xd1, 0xd2, 0xd3,
+        0xe1, 0xe2, 0xe3, 0xe4, 0xe5, 0xe6, 0xe7, 0xe8, 0xeb, 0xec,
+        0xf0, 0xf1, 0xf2, 0xf3, 0xf4, 0xf5, 0xf7,
+        0xf8, 0xf9, 0xfa, 0xfb, 0xfc, 0xfd,
+    };
+    int profile_level = 1;
+
+    if ((unsigned)p->profile < 16 && (unsigned)p->level < 16)
+        profile_level = ff_mpeg4_profile_level(p->profile, p->level);
+
+    if (p->extradata_size >= 5) {
+        const uint8_t *end = p->extradata + p->extradata_size;
+        uint32_t code = -1;
+        const uint8_t *data = avpriv_find_start_code(p->extradata, end, &code);
+        if (data < end && code == VOS_STARTCODE)
+            profile_level = *data;
+    }
+    return memchr(assigned, profile_level, sizeof(assigned)) ? profile_level : 1;
+}
+
 static int sdp_write_media_attributes(char *buff, int size, const AVStream *st,
                                       int payload_type, AVFormatContext *fmt)
 {
@@ -619,9 +651,9 @@ static int sdp_write_media_attributes(char *buff, int size, const AVStream *st,
                 return ret;
         }
         av_strlcatf(buff, size, "a=rtpmap:%d MP4V-ES/90000\r\n"
-                                "a=fmtp:%d profile-level-id=1%s\r\n",
+                                "a=fmtp:%d profile-level-id=%d%s\r\n",
                                  payload_type,
-                                 payload_type, config ? config : "");
+                                 payload_type, mpeg4_profile_level(p), config ? config : "");
         break;
     case AV_CODEC_ID_AAC:
         if (fmt && fmt->oformat && fmt->oformat->priv_class &&
