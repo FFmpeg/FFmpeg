@@ -35,11 +35,11 @@ av_cold void ff_sws_init_swscale_arm(SwsInternal *c)
     int cpu_flags = av_get_cpu_flags();
 
     if (have_neon(cpu_flags)) {
-        if (c->srcBpc == 8 && c->dstBpc <= 14 &&
-            (c->hLumFilterSize % 8) == 0 &&
-            (c->hChrFilterSize % 8) == 0)
-        {
-            c->hyScale = c->hcScale = ff_hscale_8_to_15_neon;
+        if (c->srcBpc == 8 && c->dstBpc <= 14) {
+            if ((c->hLumFilterSize % 8) == 0)
+                c->hyScale = ff_hscale_8_to_15_neon;
+            if ((c->hChrFilterSize % 8) == 0)
+                c->hcScale = ff_hscale_8_to_15_neon;
         }
         if (c->dstBpc == 8) {
             c->yuv2planeX = ff_yuv2planeX_8_neon;
