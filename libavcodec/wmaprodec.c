@@ -1123,56 +1123,68 @@ static int decode_scale_factors(WMAProDecodeCtx* s)
     return 0;
 }
 
+/* Apply a channel matrix in place, interpolating from the previous
+ * matrix only when the postprocessing coefficients change. */
+static av_always_inline void apply_matrix(float **out, int nch, int start, int end,
+                                          const float *cur, const float *prev)
+{
+    for (int i = start; i < end; i++) {
+        const float t = prev ? (float)(i - start) / (end - start) : 1.0f;
+        float in[WMAPRO_MAX_CHANNELS];
+
+        for (int j = 0; j < nch; j++)
+            in[j] = out[j][i];
+        for (int j = 0; j < nch; j++) {
+            float sum = 0.0f;
+            for (int k = 0; k < nch; k++) {
+                const int p = j * nch + k;
+                sum += in[k] * (prev ? prev[p] * (1.0f - t) + cur[p] * t : cur[p]);
+            }
+            out[j][i] = sum;
+        }
+    }
+}
+
+static void decorrelate(float **out, int nch, int start, int end, const float *cur)
+{
+    /* Accumulate independent samples in parallel without reordering channels. */
+    for (; start + 16 <= end; start += 16) {
+        float in[WMAPRO_MAX_CHANNELS][16];
+        for (int k = 0; k < nch; k++)
+            memcpy(in[k], out[k] + start, sizeof(in[k]));
+        for (int j = 0; j < nch; j++) {
+            float sum[16] = { 0 };
+            for (int k = 0; k < nch; k++)
+                for (int i = 0; i < 16; i++)
+                    sum[i] += in[k][i] * cur[j * nch + k];
+            memcpy(out[j] + start, sum, sizeof(sum));
+        }
+    }
+    apply_matrix(out, nch, start, end, cur, NULL);
+}
+
 /**
  *@brief Reconstruct the individual channel data.
  *@param s codec context
  */
 static void inverse_channel_transform(WMAProDecodeCtx *s)
 {
-    int i;
+    for (int i = 0; i < s->num_chgroups; i++) {
+        WMAProChannelGrp *group = &s->chgroup[i];
+        float **data = group->channel_data;
 
-    for (i = 0; i < s->num_chgroups; i++) {
-        if (s->chgroup[i].transform) {
-            float data[WMAPRO_MAX_CHANNELS];
-            const int num_channels = s->chgroup[i].num_channels;
-            float** ch_data = s->chgroup[i].channel_data;
-            float** ch_end = ch_data + num_channels;
-            const int8_t* tb = s->chgroup[i].transform_band;
-            int16_t* sfb;
+        if (!group->transform)
+            continue;
+        for (int band = 0; band < s->num_bands; band++) {
+            const int start = s->cur_sfb_offsets[band];
+            const int end   = FFMIN(s->cur_sfb_offsets[band + 1], s->subframe_len);
 
-            /** multichannel decorrelation */
-            for (sfb = s->cur_sfb_offsets;
-                 sfb < s->cur_sfb_offsets + s->num_bands; sfb++) {
-                int y;
-                if (*tb++ == 1) {
-                    /** multiply values with the decorrelation_matrix */
-                    for (y = sfb[0]; y < FFMIN(sfb[1], s->subframe_len); y++) {
-                        const float* mat = s->chgroup[i].decorrelation_matrix;
-                        const float* data_end = data + num_channels;
-                        float* data_ptr = data;
-                        float** ch;
-
-                        for (ch = ch_data; ch < ch_end; ch++)
-                            *data_ptr++ = (*ch)[y];
-
-                        for (ch = ch_data; ch < ch_end; ch++) {
-                            float sum = 0;
-                            data_ptr = data;
-                            while (data_ptr < data_end)
-                                sum += *data_ptr++ * *mat++;
-
-                            (*ch)[y] = sum;
-                        }
-                    }
-                } else if (s->nb_channels == 2) {
-                    int len = FFMIN(sfb[1], s->subframe_len) - sfb[0];
-                    s->fdsp->vector_fmul_scalar(ch_data[0] + sfb[0],
-                                               ch_data[0] + sfb[0],
-                                               181.0 / 128, len);
-                    s->fdsp->vector_fmul_scalar(ch_data[1] + sfb[0],
-                                               ch_data[1] + sfb[0],
-                                               181.0 / 128, len);
-                }
+            if (group->transform_band[band]) {
+                decorrelate(data, group->num_channels, start, end, group->decorrelation_matrix);
+            } else if (s->nb_channels == 2) {
+                for (int ch = 0; ch < 2; ch++)
+                    s->fdsp->vector_fmul_scalar(data[ch] + start, data[ch] + start,
+                                                181.0 / 128, end - start);
             }
         }
     }
@@ -1457,6 +1469,7 @@ static void postproc_transform(WMAProDecodeCtx *s, const float *cur, int tail)
     const int interp  = s->has_prev_matrix && memcmp(prev, cur, nch * nch * sizeof(*cur));
     const int start   = s->postproc_start;
     const int end     = s->samples_per_frame + tail;
+    float *out[WMAPRO_MAX_CHANNELS];
 
     if (!interp && cur == phantom_center) {
         const float *left = s->channel[0].out, *right = s->channel[1].out;
@@ -1467,20 +1480,10 @@ static void postproc_transform(WMAProDecodeCtx *s, const float *cur, int tail)
         return;
     }
 
-    for (int i = start; i < end; i++) {
-        const float t = interp ? (float)(i - start) / (end - start) : 1.0f;
-        float in[WMAPRO_MAX_CHANNELS];
+    for (int j = 0; j < nch; j++)
+        out[j] = s->channel[j].out;
 
-        for (int j = 0; j < nch; j++)
-            in[j] = s->channel[j].out[i];
-        for (int j = 0; j < nch; j++) {
-            float sum = 0.0f;
-            for (int k = 0; k < nch; k++)
-                sum += in[k] * (interp ? prev[j * nch + k] * (1.0f - t) + cur[j * nch + k] * t :
-                                         cur[j * nch + k]);
-            s->channel[j].out[i] = sum;
-        }
-    }
+    apply_matrix(out, nch, start, end, cur, interp ? prev : NULL);
 }
 
 /**
