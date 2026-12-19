@@ -1140,6 +1140,30 @@ void ff_sws_init_swscale_loongarch(SwsInternal *c);
 void ff_sws_init_swscale_riscv(SwsInternal *c);
 
 /**
+ * Bit depth of the input to the horizontal scaler, i.e. of the output of the
+ * input functions for the given source format.
+ */
+static inline int ff_sws_hscale_src_bits(enum AVPixelFormat format)
+{
+    const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(format);
+    const int depth = desc->comp[0].depth;
+
+    if ((isAnyRGB(format) || format == AV_PIX_FMT_PAL8) && depth < 16)
+        return 14; /* RGB input is converted to 14 bits */
+    if (depth > 16 || desc->flags & AV_PIX_FMT_FLAG_FLOAT)
+        return 16; /* float input is converted to 16 bits */
+    return FFMAX(depth, 8);
+}
+
+/**
+ * Bit depth of the output of the horizontal scaler (15 or 19).
+ */
+static inline int ff_sws_hscale_dst_bits(int dst_bpc)
+{
+    return dst_bpc > 14 ? 19 : 15;
+}
+
+/**
  * Get the horizontal scaler for the given bit depth, filter size and CPU flags.
  */
 #define SWS_HSCALE_DSP_INIT(NAME)                           \
