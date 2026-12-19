@@ -560,6 +560,11 @@ fate-filter-tpad-add-duration: CMD = framecrc -lavfi testsrc2=d=1:r=2,tpad=start
 FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_TRANSPOSE_FILTER) += fate-filter-transpose
 fate-filter-transpose: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf transpose
 
+# keep slices >= 8 rows tall so non-multiple-of-8 widths hit the right-edge strip
+FATE_FILTER_TRANSPOSE_UNALIGNED := $(addprefix fate-filter-transpose-unaligned-, cclock_flip clock cclock clock_flip)
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 TRANSPOSE) += $(FATE_FILTER_TRANSPOSE_UNALIGNED)
+$(FATE_FILTER_TRANSPOSE_UNALIGNED): CMD = framecrc -filter_complex_threads 1 -lavfi testsrc2=s=38x26:r=1:d=1,transpose=dir=$(@:fate-filter-transpose-unaligned-%=%) -pix_fmt yuv420p
+
 FATE_TRIM += fate-filter-trim-duration
 fate-filter-trim-duration: CMD = framecrc -i $(SRC) -vf trim=start=0.4:duration=0.05
 
