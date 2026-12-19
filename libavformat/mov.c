@@ -2074,6 +2074,7 @@ static int search_frag_timestamp(AVFormatContext *s, MOVFragmentIndex *frag_inde
     return a;
 }
 
+// Return a fragment index, or -1 when no entry is available.
 static int update_frag_index(MOVContext *c, int64_t offset)
 {
     int index, i;
@@ -2106,7 +2107,7 @@ static int update_frag_index(MOVContext *c, int64_t offset)
         MOVStreamContext *sc = c->fc->streams[i]->priv_data;
         if (sc->id < 0) {
             av_free(frag_stream_info);
-            return AVERROR_INVALIDDATA;
+            return -1;
         }
 
         frag_stream_info[i].id = sc->id;
