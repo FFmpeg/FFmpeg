@@ -1272,6 +1272,22 @@ fate-filter-scale-size-range: REF = Error when evaluating the expression .1e10.
 FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER SENDCMD_FILTER SCALE_FILTER) += fate-filter-scale-cmd-reject
 fate-filter-scale-cmd-reject: CMD = $(SCALE_FRAME_PROBE) "testsrc2=s=160x90:r=4:d=2,sendcmd=c=0.25\ scale\ w\ foo(\\;0.5\ scale\ w\ ow*2\\;0.75\ scale\ h\ rh\\;1\ scale\ h\ 0/0\\;1.25\ scale\ w\ -1000\\;1.75\ scale\ w\ 80,scale=40:30"
 
+# a width that reads oh is evaluated once the height is known
+FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER SPLIT_FILTER SCALE_FILTER) += fate-filter-scale-size-forward
+fate-filter-scale-size-forward: CMD = $(SCALE_SIZE_PROBE) "testsrc2=s=160x90:r=1:d=1,split[a][b];[a]scale=oh*2:50[out0];[b]scale=if(gt(a\,1)\,oh*16/9\,64):if(gt(a\,1)\,45\,ow*9/16)[out1]"
+
+FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER SENDCMD_FILTER SCALE_FILTER) += fate-filter-scale-cmd-size fate-filter-scale-cmd-ref
+fate-filter-scale-cmd-size: CMD = $(SCALE_FRAME_PROBE) "testsrc2=s=160x90:r=4:d=1,sendcmd=c=0.25\ scale\ w\ 80\\;0.75\ scale\ height\ ow/2,scale=40:30"
+fate-filter-scale-cmd-ref: CMD = $(SCALE_FRAME_PROBE) "testsrc2=s=160x90:r=4:d=1,sendcmd=c=0.5\ scale\ w\ rw/2[m];testsrc2=s=64x48:r=4:d=1[r];[m][r]scale=rw:rh"
+
+# output continues after the ref input ends
+FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER SCALE_FILTER) += fate-filter-scale-ref-eof
+fate-filter-scale-ref-eof: CMD = $(SCALE_FRAME_PROBE) "testsrc2=s=160x90:r=4:d=1[m];testsrc2=s=64x48:r=4:d=0.5[r];[m][r]scale=rw:rh"
+
+# input size halves after the first frame, only eval=frame follows it
+FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER SPLIT_FILTER SCALE_FILTER) += fate-filter-scale-reinit
+fate-filter-scale-reinit: CMD = $(SCALE_FRAME_PROBE) "testsrc2=s=160x90:r=4:d=1,scale=eval=frame:w=if(lt(t\,0.25)\,160\,80):h=-1,split[a][b];[a]scale=iw/2:ih/2[out0];[b]scale=iw/2:ih/2:eval=frame[out1]"
+
 # Regression test: for a video narrower than one block and a reduced overlap,
 # dctdnoiz computed a processing width beyond the frame and accessed memory
 # outside of it. Verify that such a video is rejected for both block sizes,
