@@ -382,6 +382,18 @@ fate-mov-frag-seek-secondary-key: CMD = transcode lavfi "testsrc2=s=48x32:r=25:d
     "-nofind_stream_info -use_mfra_for dts -read_intervals 0.64%+\#4 -show_entries packet=stream_index,pts,dts,flags -of compact" \
     "" "-analyzeduration 1 -fpsprobesize 0 -probesize 32 -copyts -use_mfra_for dts -seek_timestamp 1 -ss 0.64"
 
+# Both truns reference the first black frame (data_offset = -12 in the
+# second trun). Replace the second mdat with free so the last moof reaches
+# EOF without a following mdat. Both timestamps must still be returned.
+FATE_MOV_FFMPEG_FFPROBE-$(call DEMMUX, MOV, MOV, COLOR_FILTER RAWVIDEO_ENCODER) += fate-mov-seek-final-moof
+fate-mov-seek-final-moof: CMD = run_with_patched_temp \
+    "$(FFMPEG) -nostdin -v error -filter_complex color=s=2x2:r=1:d=2 -pix_fmt rgb24 \
+    -c:v rawvideo -threads:v 1 -fflags +bitexact -video_track_timescale 1 \
+    -movflags empty_moov+frag_every_frame+default_base_moof -y" \
+    "ffprobe$(PROGSSUF)$(EXESUF) -v error -nofind_stream_info -use_mfra_for dts \
+    -read_intervals 0% -show_entries packet=pts,pos -of csv=p=0" mov \
+    893 "\0377\0377\0377\0364" 905 "free"
+
 # Keep only the first and third primary tfra entries, filling the rest with
 # a free box. Both seeks must read the middle fragment after the cached key.
 FATE_MOV_FFMPEG_FFPROBE-$(call DEMMUX, MOV, MP4, COLOR_FILTER SPLIT_FILTER MPEG4_ENCODER) += fate-mov-seek-sparse-secondary
