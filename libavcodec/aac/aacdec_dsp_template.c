@@ -371,6 +371,77 @@ static void AAC_RENAME(window_overlap)(AACDecContext *ac, SingleChannelElement *
     }
 }
 
+/* ISO/IEC 14496-3, 4.6.11. Each block determines its own slope length.
+ * Both slopes at this boundary use the previous window shape. */
+static av_always_inline void AAC_RENAME(windowing)(AACDecContext *ac, SingleChannelElement *sce,
+                                                  const INTFLOAT *lwindow_prev,
+                                                  const INTFLOAT *swindow_prev,
+                                                  const INTFLOAT *swindow, int n)
+{
+    const IndividualChannelStream *ics = &sce->ics;
+    const int prev_long = ics->window_sequence[1] == ONLY_LONG_SEQUENCE ||
+                          ics->window_sequence[1] == LONG_STOP_SEQUENCE;
+    const int curr_long = ics->window_sequence[0] == ONLY_LONG_SEQUENCE ||
+                          ics->window_sequence[0] == LONG_START_SEQUENCE;
+    const int eight = ics->window_sequence[0] == EIGHT_SHORT_SEQUENCE;
+    const int len = n / 8, flat = (n - len) / 2;
+    INTFLOAT *saved = sce->AAC_RENAME(saved);
+    INTFLOAT *out   = sce->AAC_RENAME(output);
+    INTFLOAT *buf   = ac->AAC_RENAME(buf_mdct);
+    INTFLOAT *temp  = ac->AAC_RENAME(temp);
+
+    if (prev_long && curr_long) {
+        ac->fdsp->vector_fmul_window(out, saved, buf, lwindow_prev, n / 2);
+    } else {
+        const int usac = ac->oc[1].m4ac.object_type == AOT_USAC;
+        const int add_prev = prev_long && !usac;
+        const int add_curr = curr_long && !usac;
+
+        /* For unequal slopes, render the short side against silence and
+         * add the long side across the entire frame below. */
+        memset(temp, 0, len / 2 * sizeof(*temp));
+        if (add_prev)
+            memset(out, 0, flat * sizeof(*out));
+        else
+            memcpy(out, saved, flat * sizeof(*out));
+        ac->fdsp->vector_fmul_window(out + flat, add_prev ? temp : saved + flat,
+                                     add_curr ? temp : buf, swindow_prev, len / 2);
+        if (eight) {
+            for (int i = 1; i < 4; i++)
+                ac->fdsp->vector_fmul_window(out + flat + i * len, buf + i * len - len / 2,
+                                             buf + i * len, swindow, len / 2);
+            ac->fdsp->vector_fmul_window(temp, buf + flat, buf + n / 2, swindow, len / 2);
+            memcpy(out + n - len / 2, temp, len / 2 * sizeof(*out));
+        } else if (add_curr) {
+            memset(out + flat + len, 0, flat * sizeof(*out));
+        } else {
+            memcpy(out + flat + len, buf + len / 2, flat * sizeof(*out));
+        }
+
+        if (add_prev) {
+            for (int i = 0; i < n / 2; i++) {
+                out[i]         += (UINTFLOAT)AAC_MUL31(saved[i], lwindow_prev[n - 1 - i]);
+                out[n - 1 - i] += (UINTFLOAT)AAC_MUL31(saved[i], lwindow_prev[i]);
+            }
+        } else if (add_curr) {
+            for (int i = 0; i < n / 2; i++) {
+                out[i]         += (UINTFLOAT)AAC_MSUB31_V3(0, buf[n / 2 - 1 - i], lwindow_prev[i]);
+                out[n - 1 - i] += (UINTFLOAT)AAC_MUL31(buf[n / 2 - 1 - i], lwindow_prev[n - 1 - i]);
+            }
+        }
+    }
+
+    if (eight) {
+        memcpy(saved, temp + len / 2, len / 2 * sizeof(*saved));
+        for (int i = 5; i < 8; i++)
+            ac->fdsp->vector_fmul_window(saved + (i - 4) * len - len / 2,
+                                         buf + i * len - len / 2, buf + i * len, swindow, len / 2);
+        memcpy(saved + flat, buf + n - len / 2, len / 2 * sizeof(*saved));
+    } else {
+        memcpy(saved, buf + n / 2, n / 2 * sizeof(*saved));
+    }
+}
+
 /**
  * Conduct IMDCT and windowing.
  */
@@ -378,13 +449,10 @@ static void AAC_RENAME(imdct_and_windowing)(AACDecContext *ac, SingleChannelElem
 {
     IndividualChannelStream *ics = &sce->ics;
     INTFLOAT *in    = sce->AAC_RENAME(coeffs);
-    INTFLOAT *out   = sce->AAC_RENAME(output);
-    INTFLOAT *saved = sce->AAC_RENAME(saved);
     const INTFLOAT *swindow      = ics->use_kb_window[0] ? AAC_RENAME2(aac_kbd_short_128) : AAC_RENAME2(sine_128);
     const INTFLOAT *lwindow_prev = ics->use_kb_window[1] ? AAC_RENAME2(aac_kbd_long_1024) : AAC_RENAME2(sine_1024);
     const INTFLOAT *swindow_prev = ics->use_kb_window[1] ? AAC_RENAME2(aac_kbd_short_128) : AAC_RENAME2(sine_128);
     INTFLOAT *buf  = ac->AAC_RENAME(buf_mdct);
-    INTFLOAT *temp = ac->AAC_RENAME(temp);
     int i;
 
     // imdct
@@ -395,44 +463,7 @@ static void AAC_RENAME(imdct_and_windowing)(AACDecContext *ac, SingleChannelElem
         ac->mdct1024_fn(ac->mdct1024, buf, in, sizeof(INTFLOAT));
     }
 
-    /* window overlapping
-     * NOTE: To simplify the overlapping code, all 'meaningless' short to long
-     * and long to short transitions are considered to be short to short
-     * transitions. This leaves just two cases (long to long and short to short)
-     * with a little special sauce for EIGHT_SHORT_SEQUENCE.
-     */
-    if ((ics->window_sequence[1] == ONLY_LONG_SEQUENCE || ics->window_sequence[1] == LONG_STOP_SEQUENCE) &&
-            (ics->window_sequence[0] == ONLY_LONG_SEQUENCE || ics->window_sequence[0] == LONG_START_SEQUENCE)) {
-        ac->fdsp->vector_fmul_window(    out,               saved,            buf,         lwindow_prev, 512);
-    } else {
-        memcpy(                         out,               saved,            448 * sizeof(*out));
-
-        if (ics->window_sequence[0] == EIGHT_SHORT_SEQUENCE) {
-            ac->fdsp->vector_fmul_window(out + 448 + 0*128, saved + 448,      buf + 0*128, swindow_prev, 64);
-            ac->fdsp->vector_fmul_window(out + 448 + 1*128, buf + 0*128 + 64, buf + 1*128, swindow,      64);
-            ac->fdsp->vector_fmul_window(out + 448 + 2*128, buf + 1*128 + 64, buf + 2*128, swindow,      64);
-            ac->fdsp->vector_fmul_window(out + 448 + 3*128, buf + 2*128 + 64, buf + 3*128, swindow,      64);
-            ac->fdsp->vector_fmul_window(temp,              buf + 3*128 + 64, buf + 4*128, swindow,      64);
-            memcpy(                     out + 448 + 4*128, temp, 64 * sizeof(*out));
-        } else {
-            ac->fdsp->vector_fmul_window(out + 448,         saved + 448,      buf,         swindow_prev, 64);
-            memcpy(                     out + 576,         buf + 64,         448 * sizeof(*out));
-        }
-    }
-
-    // buffer update
-    if (ics->window_sequence[0] == EIGHT_SHORT_SEQUENCE) {
-        memcpy(                     saved,       temp + 64,         64 * sizeof(*saved));
-        ac->fdsp->vector_fmul_window(saved + 64,  buf + 4*128 + 64, buf + 5*128, swindow, 64);
-        ac->fdsp->vector_fmul_window(saved + 192, buf + 5*128 + 64, buf + 6*128, swindow, 64);
-        ac->fdsp->vector_fmul_window(saved + 320, buf + 6*128 + 64, buf + 7*128, swindow, 64);
-        memcpy(                     saved + 448, buf + 7*128 + 64,  64 * sizeof(*saved));
-    } else if (ics->window_sequence[0] == LONG_START_SEQUENCE) {
-        memcpy(                     saved,       buf + 512,        448 * sizeof(*saved));
-        memcpy(                     saved + 448, buf + 7*128 + 64,  64 * sizeof(*saved));
-    } else { // LONG_STOP or ONLY_LONG
-        memcpy(                     saved,       buf + 512,        512 * sizeof(*saved));
-    }
+    AAC_RENAME(windowing)(ac, sce, lwindow_prev, swindow_prev, swindow, 1024);
 }
 
 /**
@@ -507,13 +538,10 @@ static void AAC_RENAME(imdct_and_windowing_960)(AACDecContext *ac, SingleChannel
 {
     IndividualChannelStream *ics = &sce->ics;
     INTFLOAT *in    = sce->AAC_RENAME(coeffs);
-    INTFLOAT *out   = sce->AAC_RENAME(output);
-    INTFLOAT *saved = sce->AAC_RENAME(saved);
     const INTFLOAT *swindow      = ics->use_kb_window[0] ? AAC_RENAME(aac_kbd_short_120) : AAC_RENAME(sine_120);
     const INTFLOAT *lwindow_prev = ics->use_kb_window[1] ? AAC_RENAME(aac_kbd_long_960) : AAC_RENAME(sine_960);
     const INTFLOAT *swindow_prev = ics->use_kb_window[1] ? AAC_RENAME(aac_kbd_short_120) : AAC_RENAME(sine_120);
     INTFLOAT *buf  = ac->AAC_RENAME(buf_mdct);
-    INTFLOAT *temp = ac->AAC_RENAME(temp);
     int i;
 
     // imdct
@@ -529,45 +557,7 @@ static void AAC_RENAME(imdct_and_windowing_960)(AACDecContext *ac, SingleChannel
         ac->mdct960_fn(ac->mdct960, buf, in, sizeof(INTFLOAT));
     }
 
-    /* window overlapping
-     * NOTE: To simplify the overlapping code, all 'meaningless' short to long
-     * and long to short transitions are considered to be short to short
-     * transitions. This leaves just two cases (long to long and short to short)
-     * with a little special sauce for EIGHT_SHORT_SEQUENCE.
-     */
-
-    if ((ics->window_sequence[1] == ONLY_LONG_SEQUENCE || ics->window_sequence[1] == LONG_STOP_SEQUENCE) &&
-        (ics->window_sequence[0] == ONLY_LONG_SEQUENCE || ics->window_sequence[0] == LONG_START_SEQUENCE)) {
-        ac->fdsp->vector_fmul_window(    out,               saved,            buf,         lwindow_prev, 480);
-    } else {
-        memcpy(                          out,               saved,            420 * sizeof(*out));
-
-        if (ics->window_sequence[0] == EIGHT_SHORT_SEQUENCE) {
-            ac->fdsp->vector_fmul_window(out + 420 + 0*120, saved + 420,      buf + 0*120, swindow_prev, 60);
-            ac->fdsp->vector_fmul_window(out + 420 + 1*120, buf + 0*120 + 60, buf + 1*120, swindow,      60);
-            ac->fdsp->vector_fmul_window(out + 420 + 2*120, buf + 1*120 + 60, buf + 2*120, swindow,      60);
-            ac->fdsp->vector_fmul_window(out + 420 + 3*120, buf + 2*120 + 60, buf + 3*120, swindow,      60);
-            ac->fdsp->vector_fmul_window(temp,              buf + 3*120 + 60, buf + 4*120, swindow,      60);
-            memcpy(                      out + 420 + 4*120, temp, 60 * sizeof(*out));
-        } else {
-            ac->fdsp->vector_fmul_window(out + 420,         saved + 420,      buf,         swindow_prev, 60);
-            memcpy(                      out + 540,         buf + 60,         420 * sizeof(*out));
-        }
-    }
-
-    // buffer update
-    if (ics->window_sequence[0] == EIGHT_SHORT_SEQUENCE) {
-        memcpy(                      saved,       temp + 60,         60 * sizeof(*saved));
-        ac->fdsp->vector_fmul_window(saved + 60,  buf + 4*120 + 60, buf + 5*120, swindow, 60);
-        ac->fdsp->vector_fmul_window(saved + 180, buf + 5*120 + 60, buf + 6*120, swindow, 60);
-        ac->fdsp->vector_fmul_window(saved + 300, buf + 6*120 + 60, buf + 7*120, swindow, 60);
-        memcpy(                      saved + 420, buf + 7*120 + 60,  60 * sizeof(*saved));
-    } else if (ics->window_sequence[0] == LONG_START_SEQUENCE) {
-        memcpy(                      saved,       buf + 480,        420 * sizeof(*saved));
-        memcpy(                      saved + 420, buf + 7*120 + 60,  60 * sizeof(*saved));
-    } else { // LONG_STOP or ONLY_LONG
-        memcpy(                      saved,       buf + 480,        480 * sizeof(*saved));
-    }
+    AAC_RENAME(windowing)(ac, sce, lwindow_prev, swindow_prev, swindow, 960);
 }
 
 static void AAC_RENAME(imdct_and_windowing_ld)(AACDecContext *ac, SingleChannelElement *sce)

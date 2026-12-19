@@ -2004,16 +2004,19 @@ fail:
  */
 static int decode_cpe(AACDecContext *ac, GetBitContext *gb, ChannelElement *cpe)
 {
-    int i, ret, common_window, ms_present = 0;
+    int ret, common_window, ms_present = 0;
     int eld_syntax = ac->oc[1].m4ac.object_type == AOT_ER_AAC_ELD;
 
     common_window = eld_syntax || get_bits1(gb);
     if (common_window) {
+        IndividualChannelStream shared;
+
         if (decode_ics_info(ac, &cpe->ch[0].ics, gb))
             return AVERROR_INVALIDDATA;
-        i = cpe->ch[1].ics.use_kb_window[0];
-        cpe->ch[1].ics = cpe->ch[0].ics;
-        cpe->ch[1].ics.use_kb_window[1] = i;
+        shared = cpe->ch[0].ics;
+        shared.window_sequence[1] = cpe->ch[1].ics.window_sequence[0];
+        shared.use_kb_window[1]   = cpe->ch[1].ics.use_kb_window[0];
+        cpe->ch[1].ics = shared;
         if (cpe->ch[1].ics.predictor_present &&
             (ac->oc[1].m4ac.object_type != AOT_AAC_MAIN))
             if ((cpe->ch[1].ics.ltp.present = get_bits(gb, 1)))

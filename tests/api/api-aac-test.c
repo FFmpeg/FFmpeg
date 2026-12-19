@@ -107,6 +107,10 @@ static const Test tests[] = {
       SAMPLES({ 1488, -551 }, { 2952, -25 }), "drc_scale=1", .latm = 1 },
     { "ADTS dual mono rate change", 2048, UNITS({ DUAL(0x4c) }, { DUAL(0x54) }),
       SAMPLES({ 1524, -264 }, { 1524, -747, 1 }), "dual_mono_mode=both", .rate = 32000 },
+    { "unequal window slopes", 2880,
+      UNITS({ PLAIN, BYTES(0x11, 0x8c) },
+            { BYTES(0x01, 0x54, 0x83, 0xfc, 0x48, 0x7f, 0x40, 0x3f, 0xa7) }, { PLAIN }),
+      SAMPLES({ 960 + 476, -736 }, { 960 + 596, -4750 }, { 1920 + 476, -4468 }, { 1920 + 510, 67 }) },
 };
 
 static int run_test(const AVCodec *codec, const Test *t)
