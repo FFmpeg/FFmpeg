@@ -289,6 +289,7 @@ typedef struct MOVMuxContext {
     int frag_interleave;
 
     MOVEncryptionVersion cenc_version;
+    int use_saiz_versions;
     char *encryption_scheme_str;
     MOVEncryptionScheme encryption_scheme;
     uint8_t *encryption_key;

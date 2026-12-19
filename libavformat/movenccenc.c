@@ -90,8 +90,13 @@ static int auxiliary_info_write_subsample(MOVMuxCencContext* ctx,
         return 0;
     }
 
-    if (ctx->auxiliary_info_size - ctx->auxiliary_info_subsample_start + 6 > 255) {
-        av_log(ctx->log_ctx, AV_LOG_ERROR, "A version 0 saiz entry can't exceed 255. Ensure the encoder is configured accordingly.\n");
+    if (ctx->subsample_count == UINT16_MAX) {
+        av_log(ctx->log_ctx, AV_LOG_ERROR, "Too many encryption subsamples in a single sample.\n");
+        return AVERROR_INVALIDDATA;
+    }
+
+    if (!ctx->use_saiz_versions && ctx->auxiliary_info_size - ctx->auxiliary_info_subsample_start + 6 > 255) {
+        av_log(ctx->log_ctx, AV_LOG_ERROR, "A version 0 saiz entry can't exceed 255. Ensure the encoder is configured accordingly or use allow_saiz_version option.\n");
         return AVERROR_INVALIDDATA;
     }
 
@@ -215,13 +220,15 @@ static int mov_cenc_start_packet(MOVMuxCencContext* ctx)
         return ret;
     }
 
+    size_t size = ctx->use_saiz_versions ? sizeof(uint32_t) : sizeof(uint8_t);
+
     /* add the auxiliary info entry size*/
-    AUXILIARY_INFO_ALLOC_SIZE(1, ctx->auxiliary_info_sizes,
-        ctx->auxiliary_info_entries, ctx->auxiliary_info_sizes_alloc_size);
+    AUXILIARY_INFO_ALLOC_SIZE(size, ctx->auxiliary_info_sizes,
+        size * ctx->auxiliary_info_entries, ctx->auxiliary_info_sizes_alloc_size);
 
     if (ctx->total_info_needed) {
-        AUXILIARY_INFO_ALLOC_SIZE(1, ctx->total_auxiliary_info_sizes,
-            ctx->total_auxiliary_info_entries, ctx->total_auxiliary_info_sizes_alloc_size);
+        AUXILIARY_INFO_ALLOC_SIZE(size, ctx->total_auxiliary_info_sizes,
+            size * ctx->total_auxiliary_info_entries, ctx->total_auxiliary_info_sizes_alloc_size);
     }
 
     return 0;
@@ -244,16 +251,30 @@ static void mov_cenc_end_packet(MOVMuxCencContext* ctx)
         return;
     }
 
-    ctx->auxiliary_info_sizes[ctx->auxiliary_info_entries] =
+    if (ctx->use_saiz_versions) {
+        uint32_t *auxiliary_info_sizes = ctx->auxiliary_info_sizes;
+        auxiliary_info_sizes[ctx->auxiliary_info_entries] =
         ctx->auxiliary_info_size - ctx->auxiliary_info_subsample_start;
+    } else {
+        uint8_t *auxiliary_info_sizes = ctx->auxiliary_info_sizes;
+        auxiliary_info_sizes[ctx->auxiliary_info_entries] =
+        ctx->auxiliary_info_size - ctx->auxiliary_info_subsample_start;
+    }
     ctx->auxiliary_info_entries++;
 
     /* update the subsample count*/
     AV_WB16(ctx->auxiliary_info + ctx->auxiliary_info_subsample_start + (ctx->constant_iv ? 0 : ctx->iv_size), ctx->subsample_count);
 
     if (ctx->total_info_needed) {
-        ctx->total_auxiliary_info_sizes[ctx->total_auxiliary_info_entries] =
+        if (ctx->use_saiz_versions) {
+            uint32_t *auxiliary_info_sizes = ctx->total_auxiliary_info_sizes;
+            auxiliary_info_sizes[ctx->total_auxiliary_info_entries] =
             ctx->total_auxiliary_info_size - ctx->total_auxiliary_info_subsample_start;
+        } else {
+            uint8_t *auxiliary_info_sizes = ctx->total_auxiliary_info_sizes;
+            auxiliary_info_sizes[ctx->total_auxiliary_info_entries] =
+            ctx->total_auxiliary_info_size - ctx->total_auxiliary_info_subsample_start;
+        }
         ctx->total_auxiliary_info_entries++;
 
         /* update the subsample count*/
@@ -976,19 +997,40 @@ static int mov_cenc_write_saio_tag(AVIOContext *pb, int64_t auxiliary_info_offse
     return update_size(pb, pos);
 }
 
+static void mov_write_uint(AVIOContext *pb, uint32_t value, int width)
+{
+    uint8_t buf[4];
+    AV_WB32(buf, value);
+    avio_write(pb, buf + sizeof(buf) - width, width);
+}
+
 static int mov_cenc_write_saiz_tag(MOVMuxCencContext* ctx, AVIOContext *pb, int use_total_info)
 {
     int64_t pos = avio_tell(pb);
+    uint32_t count = use_total_info ? ctx->total_auxiliary_info_entries : ctx->auxiliary_info_entries;
+    int version = 0;
+    if (ctx->use_saiz_versions) {
+        uint32_t *sizes = use_total_info ? ctx->total_auxiliary_info_sizes : ctx->auxiliary_info_sizes;
+        uint32_t max_size = 0;
+        for (uint32_t i = 0; ctx->use_subsamples && i < count; i++)
+            max_size = FFMAX(max_size, sizes[i]);
+        /* Versions 1 and 2 (ISO/IEC 14496-12:2026) store larger sizes. */
+        version = max_size > UINT16_MAX ? 2 : max_size > UINT8_MAX;
+    }
     avio_wb32(pb, 0); /* size */
     ffio_wfourcc(pb, "saiz");
-    avio_wb32(pb, 0); /* version & flags */
-    avio_w8(pb, ctx->use_subsamples ? 0 : AES_CTR_IV_SIZE);    /* default size*/
-    avio_wb32(pb, use_total_info ? ctx->total_auxiliary_info_entries : ctx->auxiliary_info_entries); /* entry count */
+    avio_w8(pb, version); /* version */
+    avio_wb24(pb, 0);/* flags */
+    mov_write_uint(pb, ctx->use_subsamples ? 0 : ctx->iv_size, 1 << version);    /* default size*/
+    avio_wb32(pb, count); /* entry count */
     if (ctx->use_subsamples) {
-        if (use_total_info) {
-            avio_write(pb, ctx->total_auxiliary_info_sizes, ctx->total_auxiliary_info_entries);
+        if (!ctx->use_saiz_versions) {
+            const uint8_t *sizes = use_total_info ? ctx->total_auxiliary_info_sizes : ctx->auxiliary_info_sizes;
+            avio_write(pb, sizes, count);
         } else {
-            avio_write(pb, ctx->auxiliary_info_sizes, ctx->auxiliary_info_entries);
+            const uint32_t *sizes = use_total_info ? ctx->total_auxiliary_info_sizes : ctx->auxiliary_info_sizes;
+            for (uint32_t i = 0; ctx->use_subsamples && i < count; i++)
+                mov_write_uint(pb, sizes[i], 1 << version);
         }
     }
     return update_size(pb, pos);

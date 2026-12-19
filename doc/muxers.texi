@@ -458,6 +458,14 @@ With @samp{cenc-aes-ctr} encryption scheme, @samp{cenc-v1} is the default for H.
 @samp{cenc-v3} does not support layered HEVC and is only supported with H.264, HEVC, AV1 and VP9 video codecs.
 This option does not have effect on audio codecs.
 
+@item allow_saiz_version @var{bool}
+Allow @code{saiz} values greater than 255 by using version 1 or 2, as defined in ISO/IEC 14496-12:2026.
+When this option is enabled in conjunction with encryption, it adds the mandatory @code{saie} brand
+in @code{compatible_brands} in the @code{ftyp} box.
+This option is useful with codecs with complex subsample structures, such as HEVC or AV1.
+Without encryption, this option has no effect. When encryption is activated, only @samp{mp4} and @samp{ismv} muxers
+support this option and @samp{movflags +cmaf} is unsupported.
+
 @item encryption_scheme @var{scheme}
 Configure the encryption scheme, allowed values are @samp{none},
 @samp{cenc-aes-ctr} and @samp{cenc-aes-cbc}

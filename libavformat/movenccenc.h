@@ -48,7 +48,6 @@ struct MOVTrack;
 typedef enum {
     MOV_ENC_CENC_VERSION_1 = 1,
     MOV_ENC_CENC_VERSION_3 = 3,
-    MOV_ENC_CENC_VERSION_8 = 8,
 } MOVEncryptionVersion;
 
 typedef struct TileGroupInfo {
@@ -74,6 +73,7 @@ typedef struct {
     void *log_ctx;
 
     MOVEncryptionVersion spec_version;
+    int use_saiz_versions;
     struct AVAESCTR* aes_ctr;
     struct AVAES* aes_cbc;
     uint8_t iv_cbc[CBCS_IV_SIZE];
@@ -95,8 +95,8 @@ typedef struct {
     uint16_t subsample_count;
     size_t auxiliary_info_subsample_start;
     size_t total_auxiliary_info_subsample_start;
-    uint8_t* auxiliary_info_sizes;
-    uint8_t* total_auxiliary_info_sizes;
+    void* auxiliary_info_sizes;
+    void* total_auxiliary_info_sizes;
     size_t  auxiliary_info_sizes_alloc_size;
     size_t  total_auxiliary_info_sizes_alloc_size;
 
