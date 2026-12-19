@@ -546,6 +546,15 @@ static int query_formats(const AVFilterContext *ctx,
     return 0;
 }
 
+/* 0 selects the input size */
+static int eval_to_dim(double res, int in_dim, int *dim)
+{
+    if (!(res >= INT_MIN && res <= INT_MAX))
+        return AVERROR(EINVAL);
+    *dim = (int) res == 0 ? in_dim : (int) res;
+    return 0;
+}
+
 static int scale_eval_dimensions(AVFilterContext *ctx)
 {
     ScaleContext *scale = ctx->priv;
@@ -606,23 +615,23 @@ static int scale_eval_dimensions(AVFilterContext *ctx)
     }
 
     res = av_expr_eval(scale->w_pexpr, scale->var_values, NULL);
-    eval_w = scale->var_values[VAR_OUT_W] = scale->var_values[VAR_OW] = (int) res == 0 ? inlink->w : (int) res;
+    /* the width may depend on oh, which is not known yet */
+    if (eval_to_dim(res, inlink->w, &eval_w) >= 0)
+        scale->var_values[VAR_OUT_W] = scale->var_values[VAR_OW] = eval_w;
 
     res = av_expr_eval(scale->h_pexpr, scale->var_values, NULL);
-    if (isnan(res)) {
+    if ((ret = eval_to_dim(res, inlink->h, &eval_h)) < 0) {
         expr = scale->h_expr;
-        ret = AVERROR(EINVAL);
         goto fail;
     }
-    eval_h = scale->var_values[VAR_OUT_H] = scale->var_values[VAR_OH] = (int) res == 0 ? inlink->h : (int) res;
+    scale->var_values[VAR_OUT_H] = scale->var_values[VAR_OH] = eval_h;
 
     res = av_expr_eval(scale->w_pexpr, scale->var_values, NULL);
-    if (isnan(res)) {
+    if ((ret = eval_to_dim(res, inlink->w, &eval_w)) < 0) {
         expr = scale->w_expr;
-        ret = AVERROR(EINVAL);
         goto fail;
     }
-    eval_w = scale->var_values[VAR_OUT_W] = scale->var_values[VAR_OW] = (int) res == 0 ? inlink->w : (int) res;
+    scale->var_values[VAR_OUT_W] = scale->var_values[VAR_OW] = eval_w;
 
     scale->w = eval_w;
     scale->h = eval_h;

@@ -1258,6 +1258,15 @@ fate-filter-scale-ref-time: CMD = $(SCALE_FRAME_PROBE) "testsrc2=s=160x90:r=4:d=
 FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER SCALE_FILTER) += fate-filter-scale-ref-timebase
 fate-filter-scale-ref-timebase: CMD = $(SCALE_FRAME_PROBE) "testsrc2=s=160x90:r=4:d=2[m];testsrc2=s=64x48:r=2:d=2[r];[m][r]scale=eval=frame:w=rw+8*ref_t:h=rh"
 
+# sizes that do not evaluate to an int are rejected
+FATE_SCALE_SIZE_INVALID = $(addprefix fate-filter-scale-size-, circular range)
+FATE_FILTER-$(call ALLYES, FFMPEG LAVFI_INDEV WRAPPED_AVFRAME_DECODER WRAPPED_AVFRAME_ENCODER NULL_MUXER TESTSRC2_FILTER SCALE_FILTER) += $(FATE_SCALE_SIZE_INVALID)
+$(FATE_SCALE_SIZE_INVALID): CMP = grep
+fate-filter-scale-size-circular: CMD = ffmpeg -f lavfi -i testsrc2=s=160x90:r=1:d=1,scale=oh:ow -f null -; test $$? -ne 0
+fate-filter-scale-size-circular: REF = Error when evaluating the expression .ow.
+fate-filter-scale-size-range: CMD = ffmpeg -f lavfi -i testsrc2=s=160x90:r=1:d=1,scale=1e10:1e10 -f null -; test $$? -ne 0
+fate-filter-scale-size-range: REF = Error when evaluating the expression .1e10.
+
 # Regression test: for a video narrower than one block and a reduced overlap,
 # dctdnoiz computed a processing width beyond the frame and accessed memory
 # outside of it. Verify that such a video is rejected for both block sizes,
