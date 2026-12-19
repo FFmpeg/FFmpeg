@@ -15145,8 +15145,6 @@ DirectX 11
 DirectX 12
 @item vulkan
 Vulkan
-@item opencl
-OpenCL
 @end table
 
 @end table
