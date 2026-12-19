@@ -6910,7 +6910,7 @@ static int mov_read_trun(MOVContext *c, AVIOContext *pb, MOVAtom atom)
     int64_t dts = AV_NOPTS_VALUE, pts = AV_NOPTS_VALUE, prev_end;
     int data_offset = 0;
     unsigned entries, first_sample_flags = frag->flags;
-    int flags, distance, i;
+    int flags, distance, i, ret = 0;
     int64_t prev_dts = AV_NOPTS_VALUE, dts_origin;
     int next_frag_index = -1, index_entry_pos;
     size_t requested_size;
@@ -7198,6 +7198,11 @@ static int mov_read_trun(MOVContext *c, AVIOContext *pb, MOVAtom atom)
             pts = AV_NOPTS_VALUE;
         }
 
+        if (av_sat_add64(dts, sample_duration) != dts + (uint64_t)sample_duration) {
+            ret = AVERROR_INVALIDDATA;
+            break;
+        }
+
         keyframe =
                 !(sample_flags & (MOV_FRAG_SAMPLE_FLAG_IS_NON_SYNC |
                                   MOV_FRAG_SAMPLE_FLAG_DEPENDS_YES));
@@ -7227,8 +7232,6 @@ static int mov_read_trun(MOVContext *c, AVIOContext *pb, MOVAtom atom)
                 "size %u, distance %d, keyframe %d\n", st->index,
                 index_entry_pos, offset, dts, sample_size, distance, keyframe);
         distance++;
-        if (av_sat_add64(dts, sample_duration) != dts + (uint64_t)sample_duration)
-            return AVERROR_INVALIDDATA;
         dts += sample_duration;
         offset += sample_size;
         sc->data_size += sample_size;
@@ -7241,11 +7244,11 @@ static int mov_read_trun(MOVContext *c, AVIOContext *pb, MOVAtom atom)
         }
     }
     dts = av_sat_sub64(dts, dts_origin);
-    if (frag_stream_info)
+    if (!ret && frag_stream_info)
         frag_stream_info->next_trun_dts = dts;
     if (i < entries) {
-        // EOF found before reading all entries.  Fix the hole this would
-        // leave in index_entries and tts_data
+        // Remove the unused reservation and retain any later indexed samples.
+        // This covers both a short read and a rejected sample.
         int gap = entries - i;
         memmove(sti->index_entries + index_entry_pos,
                 sti->index_entries + index_entry_pos + gap,
@@ -7263,6 +7266,9 @@ static int mov_read_trun(MOVContext *c, AVIOContext *pb, MOVAtom atom)
 
         sti->nb_index_entries -= gap;
         sc->tts_count -= gap;
+        sc->stts_count -= gap;
+        if (flags & MOV_TRUN_SAMPLE_CTS)
+            sc->ctts_count -= gap;
         if (sc->cenc.sample_frags)
             sc->cenc.sample_frags_count -= gap;
         if (index_entry_pos < sc->current.index)
@@ -7300,6 +7306,9 @@ static int mov_read_trun(MOVContext *c, AVIOContext *pb, MOVAtom atom)
     // be incremented by the number of entries inserted.
     fix_frag_index_entries(&c->frag_index, next_frag_index,
                            frag->track_id, entries);
+
+    if (ret < 0)
+        return ret;
 
     if (pb->eof_reached) {
         av_log(c->fc, AV_LOG_WARNING, "reached eof, corrupted TRUN atom\n");

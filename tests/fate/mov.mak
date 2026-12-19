@@ -102,6 +102,19 @@ fate-mov-aac-probe-free-channels: CMD = \
 
 FATE_MOV_FASTSTART = fate-mov-faststart-4gb-overflow \
 
+# Read a later fragment before inserting the earlier fragment's sample index,
+# then seek back across both. All timestamps and sample durations are valid.
+FATE_MOV_FFMPEG_FFPROBE-$(call ALLYES, COLOR_FILTER SETPTS_FILTER MPEG4_ENCODER \
+                                      MP4_MUXER MOV_DEMUXER FILE_PROTOCOL) += fate-mov-frag-index-seek
+fate-mov-frag-index-seek: CMD = run_with_temp \
+    "$(FFMPEG) -nostdin -v error -filter_complex color=c=black:s=2x2:r=1,setpts=N*N \
+    -frames:v 15 -fps_mode vfr -c:v mpeg4 -g 5 -bf 0 -q:v 2 -threads 1 \
+    -flags +bitexact -fflags +bitexact \
+    -movflags empty_moov+frag_keyframe+default_base_moof+global_sidx -f mp4 -y" \
+    "ffprobe$(PROGSSUF)$(EXESUF) -v error -select_streams v \
+    -read_intervals 110%+\#1,30%+\#3,0%+\#15 \
+    -show_entries packet=pts,dts,duration,size,pos -of compact" mp4
+
 FATE_SAMPLES_FFMPEG += $(FATE_MOV-yes) $(FATE_MOV_REMUX-yes)
 FATE_SAMPLES_FFPROBE += $(FATE_MOV_FFPROBE-yes)
 FATE_SAMPLES_FASTSTART += $(FATE_MOV_FASTSTART)
