@@ -372,6 +372,10 @@ typedef void (*hscale_fn)(SwsInternal *c, int16_t *dst, int dstW,
                           const uint8_t *src, const int16_t *filter,
                           const int32_t *filterPos, int filterSize);
 
+typedef struct SwsHScaleDSP {
+    hscale_fn fn;   ///< horizontal scaler function to call
+} SwsHScaleDSP;
+
 struct SwsSlice;
 struct SwsFilterDescriptor;
 
@@ -1134,6 +1138,20 @@ void ff_sws_init_swscale_aarch64(SwsInternal *c);
 void ff_sws_init_swscale_arm(SwsInternal *c);
 void ff_sws_init_swscale_loongarch(SwsInternal *c);
 void ff_sws_init_swscale_riscv(SwsInternal *c);
+
+/**
+ * Get the horizontal scaler for the given bit depth, filter size and CPU flags.
+ */
+#define SWS_HSCALE_DSP_INIT(NAME)                           \
+void NAME(SwsHScaleDSP *dsp, int src_bits, int dst_bits,    \
+          int filter_size, int cpu_flags)
+
+#define SWS_HSCALE_ASSIGN(DSP, ...)             \
+    do {                                        \
+        *(DSP) = (SwsHScaleDSP) {__VA_ARGS__};  \
+    } while (0)
+
+SWS_HSCALE_DSP_INIT(ff_sws_hscale_dsp_init);
 
 int ff_sws_init_altivec_bufs(SwsInternal *c);
 void ff_sws_free_altivec_bufs(SwsInternal *c);

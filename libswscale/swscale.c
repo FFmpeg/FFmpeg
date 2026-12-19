@@ -685,9 +685,22 @@ av_cold void ff_sws_init_range_convert(SwsInternal *c)
     }
 }
 
+av_cold void ff_sws_hscale_dsp_init(SwsHScaleDSP *dsp, int src_bits, int dst_bits,
+                                    int filter_size, int cpu_flags)
+{
+    if (src_bits == 8)
+        SWS_HSCALE_ASSIGN(dsp, dst_bits == 15 ? hScale8To15_c : hScale8To19_c);
+    else
+        SWS_HSCALE_ASSIGN(dsp, dst_bits == 15 ? hScale16To15_c : hScale16To19_c);
+}
+
 static av_cold void sws_init_swscale(SwsInternal *c)
 {
     enum AVPixelFormat srcFormat = c->opts.src_format;
+    const int src_bits = c->srcBpc;
+    const int dst_bits = c->dstBpc > 14 ? 19 : 15;
+    const int cpu_flags = av_get_cpu_flags();
+    SwsHScaleDSP dsp_y, dsp_c;
 
     ff_sws_init_xyzdsp(c);
 
@@ -698,19 +711,13 @@ static av_cold void sws_init_swscale(SwsInternal *c)
     ff_sws_init_input_funcs(c, &c->lumToYV12, &c->alpToYV12, &c->chrToYV12,
                             &c->readLumPlanar, &c->readAlpPlanar, &c->readChrPlanar);
 
-    if (c->srcBpc == 8) {
-        if (c->dstBpc <= 14) {
-            c->hyScale = c->hcScale = hScale8To15_c;
-            if (c->opts.flags & SWS_FAST_BILINEAR) {
-                c->hyscale_fast = ff_hyscale_fast_c;
-                c->hcscale_fast = ff_hcscale_fast_c;
-            }
-        } else {
-            c->hyScale = c->hcScale = hScale8To19_c;
-        }
-    } else {
-        c->hyScale = c->hcScale = c->dstBpc > 14 ? hScale16To19_c
-                                                 : hScale16To15_c;
+    ff_sws_hscale_dsp_init(&dsp_y, src_bits, dst_bits, c->hLumFilterSize, cpu_flags);
+    ff_sws_hscale_dsp_init(&dsp_c, src_bits, dst_bits, c->hChrFilterSize, cpu_flags);
+    c->hyScale = dsp_y.fn;
+    c->hcScale = dsp_c.fn;
+    if (c->srcBpc == 8 && c->dstBpc <= 14 && c->opts.flags & SWS_FAST_BILINEAR) {
+        c->hyscale_fast = ff_hyscale_fast_c;
+        c->hcscale_fast = ff_hcscale_fast_c;
     }
 
     ff_sws_init_range_convert(c);
