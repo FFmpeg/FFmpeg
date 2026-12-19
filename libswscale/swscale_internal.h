@@ -338,6 +338,40 @@ typedef void (*planarX2_YV12_fn)(uint8_t *dst, uint8_t *dst2,
                                  const uint8_t *src[4], int width,
                                  int32_t *rgb2yuv, void *opaque);
 
+/**
+ * Scale one horizontal line of input data using a filter over the input
+ * lines, to produce one (differently sized) line of output data.
+ *
+ * @param dst        pointer to destination buffer for horizontally scaled
+ *                   data. If the number of bits per component of one
+ *                   destination pixel (SwsInternal->dstBpc) is <= 10, data
+ *                   will be 15 bpc in 16 bits (int16_t) width. Else (i.e.
+ *                   SwsInternal->dstBpc == 16), data will be 19bpc in
+ *                   32 bits (int32_t) width.
+ * @param dstW       width of destination image
+ * @param src        pointer to source data to be scaled. If the number of
+ *                   bits per component of a source pixel (SwsInternal->srcBpc)
+ *                   is 8, this is 8bpc in 8 bits (uint8_t) width. Else
+ *                   (i.e. SwsInternal->dstBpc > 8), this is native depth
+ *                   in 16 bits (uint16_t) width. In other words, for 9-bit
+ *                   YUV input, this is 9bpc, for 10-bit YUV input, this is
+ *                   10bpc, and for 16-bit RGB or YUV, this is 16bpc.
+ * @param filter     filter coefficients to be used per output pixel for
+ *                   scaling. This contains 14bpp filtering coefficients.
+ *                   Guaranteed to contain dstW * filterSize entries.
+ * @param filterPos  position of the first input pixel to be used for
+ *                   each output pixel during scaling. Guaranteed to
+ *                   contain dstW entries.
+ * @param filterSize the number of input coefficients to be used (and
+ *                   thus the number of input pixels to be used) for
+ *                   creating a single output pixel. Is aligned to 4
+ *                   (and input coefficients thus padded with zeroes)
+ *                   to simplify creating SIMD code.
+ */
+typedef void (*hscale_fn)(SwsInternal *c, int16_t *dst, int dstW,
+                          const uint8_t *src, const int16_t *filter,
+                          const int32_t *filterPos, int filterSize);
+
 struct SwsSlice;
 struct SwsFilterDescriptor;
 
@@ -624,42 +658,11 @@ struct SwsInternal {
     /** @} */
 
     /**
-     * Scale one horizontal line of input data using a filter over the input
-     * lines, to produce one (differently sized) line of output data.
-     *
-     * @param dst        pointer to destination buffer for horizontally scaled
-     *                   data. If the number of bits per component of one
-     *                   destination pixel (SwsInternal->dstBpc) is <= 10, data
-     *                   will be 15 bpc in 16 bits (int16_t) width. Else (i.e.
-     *                   SwsInternal->dstBpc == 16), data will be 19bpc in
-     *                   32 bits (int32_t) width.
-     * @param dstW       width of destination image
-     * @param src        pointer to source data to be scaled. If the number of
-     *                   bits per component of a source pixel (SwsInternal->srcBpc)
-     *                   is 8, this is 8bpc in 8 bits (uint8_t) width. Else
-     *                   (i.e. SwsInternal->dstBpc > 8), this is native depth
-     *                   in 16 bits (uint16_t) width. In other words, for 9-bit
-     *                   YUV input, this is 9bpc, for 10-bit YUV input, this is
-     *                   10bpc, and for 16-bit RGB or YUV, this is 16bpc.
-     * @param filter     filter coefficients to be used per output pixel for
-     *                   scaling. This contains 14bpp filtering coefficients.
-     *                   Guaranteed to contain dstW * filterSize entries.
-     * @param filterPos  position of the first input pixel to be used for
-     *                   each output pixel during scaling. Guaranteed to
-     *                   contain dstW entries.
-     * @param filterSize the number of input coefficients to be used (and
-     *                   thus the number of input pixels to be used) for
-     *                   creating a single output pixel. Is aligned to 4
-     *                   (and input coefficients thus padded with zeroes)
-     *                   to simplify creating SIMD code.
+     * Horizontal scalers. See `hscale_fn`.
      */
     /** @{ */
-    void (*hyScale)(SwsInternal *c, int16_t *dst, int dstW,
-                    const uint8_t *src, const int16_t *filter,
-                    const int32_t *filterPos, int filterSize);
-    void (*hcScale)(SwsInternal *c, int16_t *dst, int dstW,
-                    const uint8_t *src, const int16_t *filter,
-                    const int32_t *filterPos, int filterSize);
+    hscale_fn hyScale;
+    hscale_fn hcScale;
     /** @} */
 
     /**
