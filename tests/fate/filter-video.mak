@@ -1255,6 +1255,8 @@ FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER T
 fate-filter-scale-ref-rate: CMD = $(SCALE_FRAME_PROBE) "testsrc2=s=160x90:r=4:d=2[m];testsrc2=s=64x48:r=2:d=2[r];[m][r]scale=eval=frame:w=rw+8*t:h=rh"
 FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER SPLIT_FILTER SCALE_FILTER) += fate-filter-scale-ref-time
 fate-filter-scale-ref-time: CMD = $(SCALE_FRAME_PROBE) "testsrc2=s=160x90:r=4:d=1,split[m0][m1];testsrc2=s=64x48:r=4:d=1,split[r0][r1];[m0][r0]scale=eval=frame:w=rw+8*ref_t:h=rh[out0];[m1][r1]scale=eval=frame:w=rw:h=rh+16*ref_t[out1]"
+FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER SCALE_FILTER) += fate-filter-scale-ref-timebase
+fate-filter-scale-ref-timebase: CMD = $(SCALE_FRAME_PROBE) "testsrc2=s=160x90:r=4:d=2[m];testsrc2=s=64x48:r=2:d=2[r];[m][r]scale=eval=frame:w=rw+8*ref_t:h=rh"
 
 # Regression test: for a video narrower than one block and a reduced overlap,
 # dctdnoiz computed a processing width beyond the frame and accessed memory

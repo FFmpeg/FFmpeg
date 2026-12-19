@@ -968,7 +968,7 @@ static int do_scale(FFFrameSync *fs)
 
         if (scale->eval_mode == EVAL_MODE_FRAME) {
             scale->var_values[VAR_REF_N] = rl->frame_count_out;
-            scale->var_values[VAR_REF_T] = TS2T(ref->pts, reflink->time_base);
+            scale->var_values[VAR_REF_T] = TS2T(ref->pts, fs->time_base);
         }
     }
 
