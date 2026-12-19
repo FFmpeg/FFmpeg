@@ -123,6 +123,10 @@ static int config_input(AVFilterLink *inlink)
     s->pixel_depth = max_pixsteps[0];
     s->width = inlink->w;
     s->height = inlink->h;
+    if (s->width < 3 || s->height < 3) {
+        av_log(ctx, AV_LOG_ERROR, "Video of less than 3 columns or lines is not supported\n");
+        return AVERROR(EINVAL);
+    }
     if (s->width > SIZE_MAX / sizeof(float) / s->height)
         return AVERROR(ENOMEM);
     pixel_sz = s->pixel_depth == 1 ? sizeof(uint8_t) : sizeof(uint16_t);
