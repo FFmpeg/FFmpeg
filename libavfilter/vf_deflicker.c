@@ -375,7 +375,11 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *buf)
         return AVERROR(ENOMEM);
     }
 
-    s->get_factor(ctx, &f);
+    // a black frame stays black with any factor
+    if (s->luminance[0] > 0.f)
+        s->get_factor(ctx, &f);
+    else
+        f = 1.f;
     if (!s->bypass)
         s->deflicker(ctx, in->data[0], in->linesize[0], out->data[0], out->linesize[0],
                      outlink->w, outlink->h, av_clipf(f, 0, (1 << s->depth) - 1));
