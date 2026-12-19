@@ -396,16 +396,14 @@ static void check_hscale(void)
 
 #define HSCALE_PAIRS 2
     static const int hscale_pairs[HSCALE_PAIRS][2] = {
-        { 8, 14 },
-        { 8, 18 },
+        { 8, 15 },
+        { 8, 19 },
     };
 
 #define LARGEST_INPUT_SIZE 512
     static const int input_sizes[] = {8, 24, 128, 144, 256, 512};
 
     int i, j, fsi, hpi, width, dstWi;
-    SwsContext *sws;
-    SwsInternal *c;
 
     // padded
     LOCAL_ALIGNED_32(uint8_t, src, [FFALIGN(SRC_PIXELS + MAX_FILTER_WIDTH - 1, 4)]);
@@ -424,21 +422,19 @@ static void check_hscale(void)
                  const uint8_t *src, const int16_t *filter,
                  const int32_t *filterPos, int filterSize);
 
-    sws = sws_alloc_context();
-    if (sws_init_context(sws, NULL, NULL) < 0)
-        fail();
-
-    c = sws_internal(sws);
     randomize_buffers(src, SRC_PIXELS + MAX_FILTER_WIDTH - 1);
 
     for (hpi = 0; hpi < HSCALE_PAIRS; hpi++) {
+        const int src_bits = hscale_pairs[hpi][0];
+        const int dst_bits = hscale_pairs[hpi][1];
+        const enum AVPixelFormat src_format = AV_PIX_FMT_YUV420P;
+
         for (fsi = 0; fsi < FILTER_SIZES; fsi++) {
             for (dstWi = 0; dstWi < FF_ARRAY_ELEMS(input_sizes); dstWi++) {
+                const int cpu_flags = av_get_cpu_flags();
+                const int dstW = input_sizes[dstWi];
+                SwsHScaleDSP dsp_c, dsp_a;
                 width = filter_sizes[fsi];
-
-                c->srcBpc = hscale_pairs[hpi][0];
-                c->dstBpc = hscale_pairs[hpi][1];
-                c->hLumFilterSize = c->hChrFilterSize = width;
 
                 for (i = 0; i < SRC_PIXELS; i++) {
                     filterPos[i] = i;
@@ -470,27 +466,25 @@ static void check_hscale(void)
 
                     filter[SRC_PIXELS * width + i] = rnd();
                 }
-                sws->dst_w = c->chrDstW = input_sizes[dstWi];
-                ff_sws_init_scale(c);
                 memcpy(filterAvx2, filter, sizeof(uint16_t) * (SRC_PIXELS * MAX_FILTER_WIDTH + MAX_FILTER_WIDTH));
-                ff_shuffle_filter_coefficients(c->srcBpc, ff_sws_hscale_dst_bits(c->dstBpc), av_get_cpu_flags(),
-                                               filterPosAvx, width, filterAvx2, sws->dst_w);
+                ff_shuffle_filter_coefficients(src_bits, dst_bits, cpu_flags,
+                                               filterPosAvx, width, filterAvx2, dstW);
 
-                av_assert0(c->hyScale == c->hcScale);
-                if (check_func(c->hcScale, "hscale_%d_to_%d__fs_%d_dstW_%d", c->srcBpc, c->dstBpc + 1, width, sws->dst_w)) {
+                ff_sws_hscale_dsp_init(&dsp_c, src_bits, dst_bits, width, 0);
+                ff_sws_hscale_dsp_init(&dsp_a, src_bits, dst_bits, width, cpu_flags);
+                if (check_func(dsp_a.fn, "hscale_%d_to_%d__fs_%d_dstW_%d", src_bits, dst_bits, width, dstW)) {
                     memset(dst0, 0, SRC_PIXELS * sizeof(dst0[0]));
                     memset(dst1, 0, SRC_PIXELS * sizeof(dst1[0]));
 
-                    call_ref(c->opts.src_format, (int16_t *)dst0, sws->dst_w, src, filter, filterPos, width);
-                    call_new(c->opts.src_format, (int16_t *)dst1, sws->dst_w, src, filterAvx2, filterPosAvx, width);
-                    if (memcmp(dst0, dst1, sws->dst_w * sizeof(dst0[0])))
+                    checkasm_call(dsp_c.fn, src_format, (int16_t *)dst0, dstW, src, filter, filterPos, width);
+                    call_new(src_format, (int16_t *)dst1, dstW, src, filterAvx2, filterPosAvx, width);
+                    if (memcmp(dst0, dst1, dstW * sizeof(dst0[0])))
                         fail();
-                    bench_new(c->opts.src_format, (int16_t *)dst0, sws->dst_w, src, filter, filterPosAvx, width);
+                    bench_new(src_format, (int16_t *)dst0, dstW, src, filter, filterPosAvx, width);
                 }
             }
         }
     }
-    sws_freeContext(sws);
 }
 
 /* Fast-bilinear horizontal scaling (SWS_FAST_BILINEAR, c->hyscale_fast /
