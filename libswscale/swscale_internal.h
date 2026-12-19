@@ -1353,5 +1353,7 @@ int ff_sws_thread_exec(void *priv,
 #define MAX_LINES_AHEAD 4
 
 //shuffle filter and filterPos for hyScale and hcScale filters in avx2
-int ff_shuffle_filter_coefficients(SwsInternal *c, int* filterPos, int filterSize, int16_t *filter, int dstW);
+int ff_shuffle_filter_coefficients(int src_bits, int dst_bits, int cpu_flags,
+                                   int *filterPos, int filterSize,
+                                   int16_t *filter, int dstW);
 #endif /* SWSCALE_SWSCALE_INTERNAL_H */

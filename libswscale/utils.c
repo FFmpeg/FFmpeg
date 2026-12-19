@@ -107,17 +107,16 @@ static void set_cascade_chr_pos(SwsContext *cascade, const SwsContext *sws,
     }
 }
 
-int ff_shuffle_filter_coefficients(SwsInternal *c, int *filterPos,
-                                   int filterSize, int16_t *filter,
-                                   int dstW)
+int ff_shuffle_filter_coefficients(int src_bits, int dst_bits, int cpu_flags,
+                                   int *filterPos, int filterSize,
+                                   int16_t *filter, int dstW)
 {
 #if ARCH_X86_64
     int i, j, k;
-    int cpu_flags = av_get_cpu_flags();
     if (!filter)
         return 0;
     if (EXTERNAL_AVX2_FAST(cpu_flags) && !(cpu_flags & AV_CPU_FLAG_SLOW_GATHER)) {
-        if ((c->srcBpc == 8) && (c->dstBpc <= 14)) {
+        if (src_bits == 8 && dst_bits == 15) {
            int16_t *filterCopy = NULL;
            if (filterSize > 4) {
                filterCopy = av_malloc_array(dstW, filterSize * sizeof(*filterCopy));
@@ -1854,6 +1853,8 @@ av_cold int ff_sws_init_single_context(SwsContext *sws, SwsFilter *srcFilter,
                                     have_neon(cpu_flags)   ? 4 :
                                     have_lsx(cpu_flags)    ? 8 :
                                     have_lasx(cpu_flags)   ? 8 : 1;
+            const int src_bits = ff_sws_hscale_src_bits(srcFormat);
+            const int dst_bits = ff_sws_hscale_dst_bits(c->dstBpc);
 
             if ((ret = initFilter(&c->hLumFilter, &c->hLumFilterPos,
                            &c->hLumFilterSize, c->lumXInc,
@@ -1864,7 +1865,7 @@ av_cold int ff_sws_init_single_context(SwsContext *sws, SwsFilter *srcFilter,
                            get_local_pos(c, 0, 0, 0),
                            get_local_pos(c, 0, 0, 0))) < 0)
                 goto fail;
-            if (ff_shuffle_filter_coefficients(c, c->hLumFilterPos, c->hLumFilterSize, c->hLumFilter, dstW) < 0)
+            if (ff_shuffle_filter_coefficients(src_bits, dst_bits, cpu_flags, c->hLumFilterPos, c->hLumFilterSize, c->hLumFilter, dstW) < 0)
                 goto nomem;
             if ((ret = initFilter(&c->hChrFilter, &c->hChrFilterPos,
                            &c->hChrFilterSize, c->chrXInc,
@@ -1875,7 +1876,7 @@ av_cold int ff_sws_init_single_context(SwsContext *sws, SwsFilter *srcFilter,
                            get_local_pos(c, c->chrSrcHSubSample, sws->src_h_chr_pos, 0),
                            get_local_pos(c, c->chrDstHSubSample, sws->dst_h_chr_pos, 0))) < 0)
                 goto fail;
-            if (ff_shuffle_filter_coefficients(c, c->hChrFilterPos, c->hChrFilterSize, c->hChrFilter, c->chrDstW) < 0)
+            if (ff_shuffle_filter_coefficients(src_bits, dst_bits, cpu_flags, c->hChrFilterPos, c->hChrFilterSize, c->hChrFilter, c->chrDstW) < 0)
                 goto nomem;
         }
     } // initialize horizontal stuff

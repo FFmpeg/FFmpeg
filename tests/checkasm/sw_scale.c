@@ -473,7 +473,8 @@ static void check_hscale(void)
                 sws->dst_w = c->chrDstW = input_sizes[dstWi];
                 ff_sws_init_scale(c);
                 memcpy(filterAvx2, filter, sizeof(uint16_t) * (SRC_PIXELS * MAX_FILTER_WIDTH + MAX_FILTER_WIDTH));
-                ff_shuffle_filter_coefficients(c, filterPosAvx, width, filterAvx2, sws->dst_w);
+                ff_shuffle_filter_coefficients(c->srcBpc, ff_sws_hscale_dst_bits(c->dstBpc), av_get_cpu_flags(),
+                                               filterPosAvx, width, filterAvx2, sws->dst_w);
 
                 av_assert0(c->hyScale == c->hcScale);
                 if (check_func(c->hcScale, "hscale_%d_to_%d__fs_%d_dstW_%d", c->srcBpc, c->dstBpc + 1, width, sws->dst_w)) {
