@@ -13885,53 +13885,52 @@ static int should_retry(AVIOContext *pb, int error_code) {
     return 1;
 }
 
-/**
- * Set the root atom to read after the fragment at index, whose headers have
- * been read: the box after its moof, as an index read from an mfra may not
- * list every fragment, or the next fragment of the index when the item was
- * not parsed as a moof.
- */
-static void mov_set_next_root_atom(MOVContext *mov, int index)
-{
-    if (mov->frag_index.item[index].moof_end)
-        mov->next_root_atom = mov->frag_index.item[index].moof_end;
-    else if (index + 1 < mov->frag_index.nb_items)
-        mov->next_root_atom = mov->frag_index.item[index + 1].moof_offset;
-}
-
+/* Return positive for newly read headers, zero for an indexed fragment. */
 static int mov_switch_root(AVFormatContext *s, int64_t target, int index)
 {
     int ret;
     MOVContext *mov = s->priv_data;
+    MOVFragmentIndex *fi = &mov->frag_index;
+    int64_t next = 0;
 
-    if (index >= 0 && index < mov->frag_index.nb_items)
-        target = mov->frag_index.item[index].moof_offset;
+    if (index >= 0) {
+        target = fi->item[index].moof_offset;
+    } else if (target >= 0) {
+        index = search_frag_moof_offset(fi, target);
+        if (index == fi->nb_items || fi->item[index].moof_offset != target)
+            index = -1;
+    }
+
+    if (index >= 0) {
+        if (index + 1 < fi->nb_items)
+            next = fi->item[index + 1].moof_offset;
+        if (fi->item[index].headers_read) {
+            /* A sparse mfra can omit fragments after this moof. */
+            mov->next_root_atom = fi->item[index].moof_end ? fi->item[index].moof_end : next;
+            return 0;
+        }
+    }
     if (target >= 0 && avio_seek(s->pb, target, SEEK_SET) != target) {
         av_log(mov->fc, AV_LOG_ERROR, "root atom offset 0x%"PRIx64": partial file\n", target);
         return AVERROR_INVALIDDATA;
     }
 
-    mov->next_root_atom = 0;
-    if ((index < 0 && target >= 0) || index >= mov->frag_index.nb_items)
-        index = search_frag_moof_offset(&mov->frag_index, target);
-    if (index >= 0 && index < mov->frag_index.nb_items &&
-        mov->frag_index.item[index].moof_offset == target) {
-        if (mov->frag_index.item[index].headers_read) {
-            mov_set_next_root_atom(mov, index);
-            return 0;
-        }
-        if (index + 1 < mov->frag_index.nb_items)
-            mov->next_root_atom = mov->frag_index.item[index + 1].moof_offset;
-    }
-
+    mov->next_root_atom = next;
     mov->found_mdat = 0;
     mov->pssh_side_data = NULL;
 
     ret = mov_read_default(mov, s->pb, (MOVAtom){ AV_RL32("root"), INT64_MAX });
     if (ret < 0)
         return ret;
-    if (avio_feof(s->pb))
+    /* With media before its moof, the last fragment has no following
+     * mdat to stop the root scan. Its complete index is still usable. */
+    if (avio_feof(s->pb) && (s->pb->error || index < 0 || index != fi->current ||
+                             !fi->item[index].moof_end ||
+                             fi->item[index].moof_end > avio_tell(s->pb)))
         return AVERROR_EOF;
+    /* A sidx reference may start before the moof we just read. */
+    if (index >= 0 && index < fi->current && mov->fragment.moof_offset < avio_tell(s->pb))
+        fi->item[index].headers_read = 1;
     av_log(s, AV_LOG_TRACE, "read fragments, offset 0x%"PRIx64"\n", avio_tell(s->pb));
 
     return 1;
@@ -14535,19 +14534,6 @@ have_packet:
     return 0;
 }
 
-/* A sparse index can omit the next fragment. Restore the read position
- * even on a cache hit, and return positive only for newly read headers. */
-static int mov_load_fragment(AVFormatContext *s, int index)
-{
-    MOVContext *mov = s->priv_data;
-
-    if (!mov->frag_index.item[index].headers_read)
-        return mov_switch_root(s, -1, index);
-    mov_set_next_root_atom(mov, index);
-
-    return 0;
-}
-
 /* MFRA in decode time locates media samples. SIDX already uses the
  * presentation timeline. A later edit can start beyond the indexed samples. */
 static int64_t mov_fragment_seek_time(const MOVContext *mov, const MOVStreamContext *sc,
@@ -14603,7 +14589,7 @@ static int mov_seek_fragment(AVFormatContext *s, AVStream *st, int64_t timestamp
         const MOVFragmentStreamInfo *info;
         int64_t media_time;
 
-        if ((ret = mov_load_fragment(s, index)) < 0)
+        if ((ret = mov_switch_root(s, -1, index)) < 0)
             return ret;
 
         /* TFRA locates the fragment, but its TFDT can put the first
@@ -14716,9 +14702,11 @@ static int mov_index_is_contiguous(MOVContext *mov, int64_t start, int64_t end)
 
     if (!frag_index->complete)
         return 1;
+    /* A cached sidx prefix locates a moof but does not account for
+     * intervening fragments omitted from the index. */
     for (int i = FFMAX(search_frag_moof_offset(frag_index, start) - 1, 0);
          i < frag_index->nb_items && frag_index->item[i].moof_offset < end; i++)
-        if (!frag_index->item[i].headers_read)
+        if (!frag_index->item[i].moof_end)
             return 0;
     return 1;
 }
@@ -14857,7 +14845,7 @@ static MOVSampleCursor mov_search_range(const FFStream *sti, const MOVIndexRange
 }
 
 static MOVSampleCursor mov_search_edit_index(AVStream *st, int64_t timestamp,
-                                            int64_t presentation, int flags)
+                                            int64_t presentation, int flags, int nb_entries)
 {
     const MOVStreamContext *sc = st->priv_data;
     const FFStream *sti = cffstream(st);
@@ -14867,7 +14855,8 @@ static MOVSampleCursor mov_search_edit_index(AVStream *st, int64_t timestamp,
 
     if (!range) {
         timestamp = av_sat_add64(timestamp, sc->time_offset);
-        return (MOVSampleCursor){ NULL, av_index_search_timestamp(st, timestamp, flags) };
+        return (MOVSampleCursor){ NULL, ff_index_search_timestamp(sti->index_entries, nb_entries,
+                                                                  timestamp, flags) };
     }
     /* IAMF substreams share the edits of the stream that has the index. */
     if (!sti->nb_index_entries)
@@ -14923,7 +14912,7 @@ static int mov_seek_stream(AVFormatContext *s, AVStream *st, int64_t timestamp,
     const int key_seek = (flags & AVSEEK_FLAG_BACKWARD) && !(flags & AVSEEK_FLAG_ANY) &&
                          st->codecpar->codec_type == AVMEDIA_TYPE_VIDEO && st->discard < AVDISCARD_ALL;
     MOVSampleCursor sample;
-    int fragment, ret;
+    int fragment, nb_entries, ret;
     int64_t dts;
 
     check_pts &= key_seek;
@@ -14932,6 +14921,7 @@ retry:
     fragment = mov_seek_fragment(s, st, sc->index_ranges ? timestamp : dts, presentation);
     if (fragment < 0)
         return fragment;
+    nb_entries = sti->nb_index_entries;
 
 search:
     /* Rebuild the edit map before searching newly indexed samples. */
@@ -14943,16 +14933,32 @@ search:
     if (presentation == AV_NOPTS_VALUE)
         presentation = timestamp;
 
-    sample = mov_search_edit_index(st, timestamp, presentation, flags);
+    sample = mov_search_edit_index(st, timestamp, presentation, flags, nb_entries);
     /* An earlier indexed key can hide one in an unread fragment. */
-    while (check_pts && fragment > 0 &&
-           (sample.index < 0 || sti->index_entries[sample.index].pos <
-                                mov->frag_index.item[fragment].moof_offset)) {
-        ret = mov_load_fragment(s, --fragment);
+    while (check_pts && fragment > 0) {
+        MOVFragmentIndex *fi = &mov->frag_index;
+        /* A separate sidx entry precedes the actual moof. */
+        int moof = fi->item[fragment].moof_end ? fragment : fragment + 1;
+        const MOVFragmentIndexItem *item = moof < fi->nb_items ? &fi->item[moof] : NULL;
+        const MOVFragmentStreamInfo *info = NULL;
+
+        /* update_frag_index() stores tracks in stream order. */
+        if (item && st->index < item->nb_stream_info)
+            info = &item->stream_info[st->index];
+        if (!info || info->id != sc->id)
+            info = get_frag_stream_info(fi, moof, sc->id);
+
+        if (info && info->index_base >= 0 && sample.index >= info->index_base)
+            break;
+        ret = mov_switch_root(s, -1, --fragment);
         if (ret < 0)
             return ret;
-        if (ret > 0)
+        if (ret > 0) {
+            /* Insertion moves index_base past the new samples. Without
+             * edits the suffix we already searched cannot gain a key. */
+            nb_entries = info && info->index_base >= 0 ? info->index_base : sti->nb_index_entries;
             goto search;
+        }
     }
     av_log(s, AV_LOG_TRACE, "stream %d, timestamp %"PRId64", sample %d\n", st->index, timestamp, sample.index);
     /* With edits, the search already handles targets before the start. */
@@ -14970,7 +14976,7 @@ search:
             break;
         timestamp    = av_sat_sub64(timestamp, step);
         presentation = av_sat_sub64(presentation, step);
-        previous = mov_search_edit_index(st, timestamp, presentation, flags);
+        previous = mov_search_edit_index(st, timestamp, presentation, flags, sti->nb_index_entries);
         if (previous.index < 0)
             return AVERROR_INVALIDDATA;
         /* Keep the original sample if backing up finds another unusable key. */
