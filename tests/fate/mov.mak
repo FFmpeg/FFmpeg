@@ -390,7 +390,7 @@ fate-mov-seek-sparse-secondary: CMD = run_with_patched_temp \
     -c:v mpeg4 -threads:v 1 -g:v:0 4 -bf:v:0 2 -g:v:1 11 -bf:v:1 1 -flags +bitexact -fflags +bitexact \
     -movflags empty_moov+frag_keyframe+default_base_moof -y" \
     "ffprobe$(PROGSSUF)$(EXESUF) -v error -nofind_stream_info -use_mfra_for pts -read_intervals 0.4%,0.4% \
-    -count_packets -show_entries stream=index,nb_read_packets -of compact" mp4 \
+    -show_entries packet=stream_index,pts,dts,pos,flags -of csv=p=0" mp4 \
     2274 "\\0076" 2294 "\\0002" 2320 "\\0024" 2328 "\\0007\\0275" 2336 "\\0144free"
 
 # An AAC frame of preroll is shorter than one tick of the video clock.
