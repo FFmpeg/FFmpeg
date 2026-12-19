@@ -1267,6 +1267,11 @@ fate-filter-scale-size-circular: REF = Error when evaluating the expression .ow.
 fate-filter-scale-size-range: CMD = ffmpeg -f lavfi -i testsrc2=s=160x90:r=1:d=1,scale=1e10:1e10 -f null -; test $$? -ne 0
 fate-filter-scale-size-range: REF = Error when evaluating the expression .1e10.
 
+# rejected commands keep the size (parse error, self reference, ref
+# variable without a ref input, NaN, zero width)
+FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER SENDCMD_FILTER SCALE_FILTER) += fate-filter-scale-cmd-reject
+fate-filter-scale-cmd-reject: CMD = $(SCALE_FRAME_PROBE) "testsrc2=s=160x90:r=4:d=2,sendcmd=c=0.25\ scale\ w\ foo(\\;0.5\ scale\ w\ ow*2\\;0.75\ scale\ h\ rh\\;1\ scale\ h\ 0/0\\;1.25\ scale\ w\ -1000\\;1.75\ scale\ w\ 80,scale=40:30"
+
 # Regression test: for a video narrower than one block and a reduced overlap,
 # dctdnoiz computed a processing width beyond the frame and accessed memory
 # outside of it. Verify that such a video is rejected for both block sizes,
