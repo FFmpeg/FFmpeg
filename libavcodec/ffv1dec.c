@@ -181,6 +181,7 @@ static int decode_slice_header(const FFV1Context *f,
     RangeCoder *c = &sc->c;
     uint8_t state[CONTEXT_SIZE];
     unsigned ps, context_count;
+    AVRational sar;
     int sx, sy, sw, sh;
 
     memset(state, 128, sizeof(state));
@@ -237,16 +238,14 @@ static int decode_slice_header(const FFV1Context *f,
     } else if (ps == 3) {
         frame->flags &= ~AV_FRAME_FLAG_INTERLACED;
     }
-    frame->sample_aspect_ratio.num = ff_ffv1_get_symbol(c, state, 0);
-    frame->sample_aspect_ratio.den = ff_ffv1_get_symbol(c, state, 0);
-
-    if (av_image_check_sar(f->width, f->height,
-                           frame->sample_aspect_ratio) < 0) {
+    sar.num = ff_ffv1_get_symbol(c, state, 0);
+    sar.den = ff_ffv1_get_symbol(c, state, 0);
+    if (av_image_check_sar(f->width, f->height, sar) < 0) {
         av_log(f->avctx, AV_LOG_WARNING, "ignoring invalid SAR: %u/%u\n",
-               frame->sample_aspect_ratio.num,
-               frame->sample_aspect_ratio.den);
-        frame->sample_aspect_ratio = (AVRational){ 0, 1 };
+               sar.num, sar.den);
+        sar = (AVRational){ 0, 1 };
     }
+    frame->sample_aspect_ratio = sar;
 
     if (f->version > 3) {
         sc->slice_reset_contexts = get_rac(c, state);
