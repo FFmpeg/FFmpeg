@@ -100,6 +100,9 @@ typedef struct FFV1SliceContext {
         struct {
             int slice_reset_contexts;
             int slice_damaged;
+            int header_valid;
+            unsigned picture_structure;
+            AVRational sar;
         };
 
         // encoder-only

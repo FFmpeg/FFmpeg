@@ -176,12 +176,11 @@ static int decode_plane(FFV1Context *f, FFV1SliceContext *sc,
 }
 
 static int decode_slice_header(const FFV1Context *f,
-                               FFV1SliceContext *sc, AVFrame *frame)
+                               FFV1SliceContext *sc)
 {
     RangeCoder *c = &sc->c;
     uint8_t state[CONTEXT_SIZE];
-    unsigned ps, context_count;
-    AVRational sar;
+    unsigned context_count;
     int sx, sy, sw, sh;
 
     memset(state, 128, sizeof(state));
@@ -228,24 +227,9 @@ static int decode_slice_header(const FFV1Context *f,
         p->context_count = context_count;
     }
 
-    ps = ff_ffv1_get_symbol(c, state, 0);
-    if (ps == 1) {
-        frame->flags |= AV_FRAME_FLAG_INTERLACED;
-        frame->flags |= AV_FRAME_FLAG_TOP_FIELD_FIRST;
-    } else if (ps == 2) {
-        frame->flags |= AV_FRAME_FLAG_INTERLACED;
-        frame->flags &= ~AV_FRAME_FLAG_TOP_FIELD_FIRST;
-    } else if (ps == 3) {
-        frame->flags &= ~AV_FRAME_FLAG_INTERLACED;
-    }
-    sar.num = ff_ffv1_get_symbol(c, state, 0);
-    sar.den = ff_ffv1_get_symbol(c, state, 0);
-    if (av_image_check_sar(f->width, f->height, sar) < 0) {
-        av_log(f->avctx, AV_LOG_WARNING, "ignoring invalid SAR: %u/%u\n",
-               sar.num, sar.den);
-        sar = (AVRational){ 0, 1 };
-    }
-    frame->sample_aspect_ratio = sar;
+    sc->picture_structure = ff_ffv1_get_symbol(c, state, 0);
+    sc->sar.num = ff_ffv1_get_symbol(c, state, 0);
+    sc->sar.den = ff_ffv1_get_symbol(c, state, 0);
 
     if (f->version > 3) {
         sc->slice_reset_contexts = get_rac(c, state);
@@ -274,6 +258,7 @@ static int decode_slice_header(const FFV1Context *f,
         }
     }
 
+    sc->header_valid = 1;
     return 0;
 }
 
@@ -470,7 +455,7 @@ static int decode_slice(AVCodecContext *c, void *arg)
     if (f->version > 2) {
         if (ff_ffv1_init_slice_state(f, sc) < 0)
             return AVERROR(ENOMEM);
-        if (decode_slice_header(f, sc, p) < 0) {
+        if (decode_slice_header(f, sc) < 0) {
             sc->slice_x = sc->slice_y = sc->slice_height = sc->slice_width = 0;
             slice_set_damaged(f, sc);
             return AVERROR_INVALIDDATA;
@@ -794,6 +779,7 @@ static int decode_slices(AVCodecContext *avctx, RangeCoder c,
 {
     FFV1Context *f = avctx->priv_data;
     AVFrame *p = f->picture.f;
+    const FFV1SliceContext *header = NULL;
 
     uint8_t *buf = avpkt->data;
     size_t buf_size = avpkt->size;
@@ -812,6 +798,7 @@ static int decode_slices(AVCodecContext *avctx, RangeCoder c,
         buf_end -= len;
 
         sc->slice_damaged = 0;
+        sc->header_valid = 0;
 
         if (f->ec) {
             unsigned crc = av_crc(av_crc_get_table(AV_CRC_32_IEEE), f->crcref, pos, len);
@@ -850,6 +837,13 @@ static int decode_slices(AVCodecContext *avctx, RangeCoder c,
 
     for (int i = f->slice_count - 1; i >= 0; i--) {
         FFV1SliceContext *sc = &f->slices[i];
+
+        // Picture structure and SAR are repeated in every slice header;
+        // we prefer the one from an intact slice, with a fallback on one
+        // successfully parsed.
+        if (sc->header_valid && (!header || !sc->slice_damaged))
+            header = sc;
+
         if (sc->slice_damaged && f->last_picture.f) {
             const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(f->pix_fmt);
             const uint8_t *src[4];
@@ -874,6 +868,27 @@ static int decode_slices(AVCodecContext *avctx, RangeCoder c,
 
             f->slice_damaged[i] = 1;
         }
+    }
+
+    if (header) {
+        const unsigned ps = header->picture_structure;
+        AVRational sar = header->sar;
+
+        if (ps == 1) {
+            p->flags |= AV_FRAME_FLAG_INTERLACED;
+            p->flags |= AV_FRAME_FLAG_TOP_FIELD_FIRST;
+        } else if (ps == 2) {
+            p->flags |= AV_FRAME_FLAG_INTERLACED;
+            p->flags &= ~AV_FRAME_FLAG_TOP_FIELD_FIRST;
+        } else if (ps == 3) {
+            p->flags &= ~AV_FRAME_FLAG_INTERLACED;
+        }
+        if (av_image_check_sar(f->width, f->height, sar) < 0) {
+            av_log(f->avctx, AV_LOG_WARNING, "ignoring invalid SAR: %u/%u\n",
+                   sar.num, sar.den);
+            sar = (AVRational){ 0, 1 };
+        }
+        p->sample_aspect_ratio = sar;
     }
 
     return 0;
