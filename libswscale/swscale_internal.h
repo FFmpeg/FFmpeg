@@ -712,7 +712,85 @@ struct SwsInternal {
     int is_legacy_init;
 
     FFFramePool frame_pool; /* for sws_scale_frame() data allocations */
+
+    int64_t yuv2rgb_safe_min, yuv2rgb_safe_max;
+    int yuv2rgb_all_safe;
 };
+
+static av_always_inline int ff_yuv2rgb_luma_safe(const SwsInternal *c,
+                                                 int y1, int y2)
+{
+    return y1 >= c->yuv2rgb_safe_min && y1 <= c->yuv2rgb_safe_max &&
+           y2 >= c->yuv2rgb_safe_min && y2 <= c->yuv2rgb_safe_max;
+}
+
+static av_always_inline int64_t ff_yuv2rgb_table_offset(const SwsInternal *c,
+                                                        const void *table)
+{
+    uintptr_t base = (uintptr_t)c->yuvTable;
+    uintptr_t ptr  = (uintptr_t)table;
+
+    return ptr >= base ? (int64_t)(ptr - base) : -(int64_t)(base - ptr);
+}
+
+/* Chroma shifts the table pointers and the writer adds dithering. Clip the
+ * final lookup to entries initialized in its own color plane. */
+static av_always_inline ptrdiff_t ff_yuv2rgb_plane_index(const SwsInternal *c,
+                                                         const void *table,
+                                                         int elemsize, int plane,
+                                                         int index)
+{
+    const int plane_size = 1024 + 2 * YUVRGB_TABLE_LUMA_HEADROOM;
+    int64_t offset = ff_yuv2rgb_table_offset(c, table) / elemsize -
+                     (int64_t)plane * plane_size;
+
+    return (ptrdiff_t)plane * plane_size +
+           av_clip64(offset + index, 0, plane_size - 1);
+}
+
+static av_always_inline uint8_t ff_yuv2rgb8_lookup(const SwsInternal *c,
+                                                   const uint8_t *table,
+                                                   int plane, int index)
+{
+    return ((const uint8_t *)c->yuvTable)[ff_yuv2rgb_plane_index(c, table, 1, plane, index)];
+}
+
+static av_always_inline uint8_t ff_yuv2rgb8_pixel(const SwsInternal *c,
+                                                  const uint8_t *r,
+                                                  const uint8_t *g,
+                                                  const uint8_t *b,
+                                                  int y, int dr, int dg, int db)
+{
+    return ff_yuv2rgb8_lookup(c, r, 0, y + dr) +
+           ff_yuv2rgb8_lookup(c, g, 1, y + dg) +
+           ff_yuv2rgb8_lookup(c, b, 2, y + db);
+}
+
+static av_always_inline uint16_t ff_yuv2rgb16_pixel(const SwsInternal *c,
+                                                    const uint16_t *r,
+                                                    const uint16_t *g,
+                                                    const uint16_t *b,
+                                                    int y, int dr, int dg, int db)
+{
+    const uint16_t *base = c->yuvTable;
+
+    return base[ff_yuv2rgb_plane_index(c, r, 2, 0, y + dr)] +
+           base[ff_yuv2rgb_plane_index(c, g, 2, 1, y + dg)] +
+           base[ff_yuv2rgb_plane_index(c, b, 2, 2, y + db)];
+}
+
+static av_always_inline uint32_t ff_yuv2rgb32_pixel(const SwsInternal *c,
+                                                    const uint32_t *r,
+                                                    const uint32_t *g,
+                                                    const uint32_t *b, int y)
+{
+    const uint32_t *base = c->yuvTable;
+
+    return base[ff_yuv2rgb_plane_index(c, r, 4, 0, y)] +
+           base[ff_yuv2rgb_plane_index(c, g, 4, 1, y)] +
+           base[ff_yuv2rgb_plane_index(c, b, 4, 2, y)];
+}
+
 //FIXME check init (where 0)
 
 static_assert(offsetof(SwsInternal, redDither) + DITHER32_INT == offsetof(SwsInternal, dither32),

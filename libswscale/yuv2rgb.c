@@ -928,6 +928,16 @@ av_cold int ff_yuv2rgb_c_init_tables(SwsInternal *c, const int inv_table[4],
             y_table[i + 110 + 2*table_plane_size] = (yval >> 7)        << bbase;
             yb += cy;
         }
+        /* Extend each color plane with its edge value. Extreme chroma
+         * offsets may otherwise land in the uninitialized RGB4 gaps. */
+        for (i = 0; i < 110; i++) {
+            y_table[i] = y_table[110];
+            y_table[i + 2*table_plane_size] = y_table[110 + 2*table_plane_size];
+        }
+        for (i = 0; i < 37; i++)
+            y_table[i + table_plane_size] = y_table[37 + table_plane_size];
+        for (i = table_plane_size - 73; i < table_plane_size; i++)
+            y_table[i + table_plane_size] = y_table[table_plane_size - 74 + table_plane_size];
         fill_table(c->table_rV, 1, crv, y_table + yoffs);
         fill_table(c->table_gU, 1, cgu, y_table + yoffs +   table_plane_size);
         fill_table(c->table_bU, 1, cbu, y_table + yoffs + 2*table_plane_size);
@@ -947,6 +957,19 @@ av_cold int ff_yuv2rgb_c_init_tables(SwsInternal *c, const int inv_table[4],
             y_table[i + 37 + 2*table_plane_size] = ((yval + 43) / 85) << bbase;
             yb += cy;
         }
+        /* Extend each color plane with its edge value to avoid uninitialized RGB8 gaps. */
+        for (i = 0; i < 16; i++) {
+            y_table[i] = y_table[16];
+            y_table[i + table_plane_size] = y_table[16 + table_plane_size];
+        }
+        for (i = table_plane_size - 22; i < table_plane_size; i++) {
+            y_table[i] = y_table[table_plane_size - 23];
+            y_table[i + table_plane_size] = y_table[table_plane_size - 23 + table_plane_size];
+        }
+        for (i = 0; i < 37; i++)
+            y_table[i + 2*table_plane_size] = y_table[37 + 2*table_plane_size];
+        y_table[table_plane_size - 1 + 2*table_plane_size] =
+            y_table[table_plane_size - 2 + 2*table_plane_size];
         fill_table(c->table_rV, 1, crv, y_table + yoffs);
         fill_table(c->table_gU, 1, cgu, y_table + yoffs +   table_plane_size);
         fill_table(c->table_bU, 1, cbu, y_table + yoffs + 2*table_plane_size);
@@ -1067,6 +1090,51 @@ av_cold int ff_yuv2rgb_c_init_tables(SwsInternal *c, const int inv_table[4],
         if ((!isPlanar(c->opts.dst_format) && !isFloat(c->opts.dst_format)) || bpp <= 24)
             av_log(c, AV_LOG_ERROR, "%ibpp not supported by yuv2rgb\n", bpp);
         return AVERROR(EINVAL);
+    }
+
+    if (bpp != 1) {
+        int64_t rmin = INT64_MAX, gumin = INT64_MAX, gvmin = INT64_MAX;
+        int64_t bmin = INT64_MAX, rmax = INT64_MIN, gumax = INT64_MIN;
+        int64_t gvmax = INT64_MIN, bmax = INT64_MIN;
+        const int is4 = bpp == 4 || bpp == (4 | 128);
+        const int shared_plane = bpp == 24 || bpp == 48;
+        const int g_plane = shared_plane ? 0 : 1;
+        const int b_plane = shared_plane ? 0 : 2;
+        const int elemsize = (is4 || bpp == 8 || shared_plane) ? 1 :
+                             (bpp == 12 || bpp == 15 || bpp == 16) ? 2 : 4;
+        const int dither   = is4 ? 217 :
+                             bpp == 8 ? 72 :
+                             bpp == 12 ? 15 :
+                             (bpp == 15 || bpp == 16) ? 6 : 0;
+        int64_t rlo, glo, blo, rhi, ghi, bhi;
+
+        for (size_t j = 0; j < FF_ARRAY_ELEMS(c->table_rV); j++) {
+            int64_t roff = ff_yuv2rgb_table_offset(c, c->table_rV[j]);
+            int64_t guoff = ff_yuv2rgb_table_offset(c, c->table_gU[j]);
+            int64_t boff = ff_yuv2rgb_table_offset(c, c->table_bU[j]);
+            rmin  = FFMIN(rmin, roff);
+            rmax  = FFMAX(rmax, roff);
+            gumin = FFMIN(gumin, guoff);
+            gumax = FFMAX(gumax, guoff);
+            gvmin = FFMIN(gvmin, c->table_gV[j]);
+            gvmax = FFMAX(gvmax, c->table_gV[j]);
+            bmin  = FFMIN(bmin, boff);
+            bmax  = FFMAX(bmax, boff);
+        }
+
+        /* A luma value in this interval is safe for every chroma table
+         * pointer and every dither value, so the output loop can use the
+         * original direct lookups on ordinary pixels. */
+        rlo = -rmin / elemsize;
+        glo = g_plane * table_plane_size - (gumin + gvmin) / elemsize;
+        blo = b_plane * table_plane_size - bmin / elemsize;
+        rhi = table_plane_size - 1 - rmax / elemsize;
+        ghi = (g_plane + 1) * table_plane_size - 1 - (gumax + gvmax) / elemsize;
+        bhi = (b_plane + 1) * table_plane_size - 1 - bmax / elemsize;
+        c->yuv2rgb_safe_min = FFMAX(FFMAX(rlo, glo), blo);
+        c->yuv2rgb_safe_max = FFMIN(FFMIN(rhi, ghi), bhi) - dither;
+        c->yuv2rgb_all_safe = c->yuv2rgb_safe_min <= -YUVRGB_TABLE_LUMA_HEADROOM &&
+                              c->yuv2rgb_safe_max >= 255 + YUVRGB_TABLE_LUMA_HEADROOM;
     }
     return 0;
 }
