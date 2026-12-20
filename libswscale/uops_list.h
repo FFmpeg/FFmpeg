@@ -25,7 +25,6 @@
     ENTRY(SWS_UOP_READ_PLANAR,          "read_planar")               \
     ENTRY(SWS_UOP_READ_PLANAR_FH,       "read_planar_fh")            \
     ENTRY(SWS_UOP_READ_PLANAR_FV,       "read_planar_fv")            \
-    ENTRY(SWS_UOP_READ_PLANAR_FV_FMA,   "read_planar_fv_fma")        \
     ENTRY(SWS_UOP_READ_PACKED,          "read_packed")               \
     ENTRY(SWS_UOP_READ_NIBBLE,          "read_nibble")               \
     ENTRY(SWS_UOP_READ_BIT,             "read_bit")                  \
@@ -47,7 +46,6 @@
     ENTRY(SWS_UOP_TO_F32,               "to_f32")                    \
     ENTRY(SWS_UOP_SCALE,                "scale")                     \
     ENTRY(SWS_UOP_LINEAR,               "linear")                    \
-    ENTRY(SWS_UOP_LINEAR_FMA,           "linear_fma")                \
     ENTRY(SWS_UOP_ADD,                  "add")                       \
     ENTRY(SWS_UOP_MIN,                  "min")                       \
     ENTRY(SWS_UOP_MAX,                  "max")                       \

@@ -34,9 +34,6 @@
     DECL_OP %1, u8_read_planar_fv_xyzw_f32              , SWS_PIXEL_U8 , SWS_UOP_READ_PLANAR_FV  , 0xf, SWS_PIXEL_F32
 %endmacro
 
-%macro DECL_U8_READ_PLANAR_FV_FMA 1
-%endmacro
-
 %macro DECL_U8_READ_PACKED 1
     DECL_OP %1, u8_read_packed_xy                       , SWS_PIXEL_U8 , SWS_UOP_READ_PACKED     , 0x3
     DECL_OP %1, u8_read_packed_xyz                      , SWS_PIXEL_U8 , SWS_UOP_READ_PACKED     , 0x7
@@ -238,9 +235,6 @@
     DECL_OP %1, u8_linear_xyz_x0000_0x000_00x00         , SWS_PIXEL_U8 , SWS_UOP_LINEAR          , 0x7, 0x40000, 0xbefbe
 %endmacro
 
-%macro DECL_U8_LINEAR_FMA 1
-%endmacro
-
 %macro DECL_U8_DITHER 1
 %endmacro
 
@@ -266,9 +260,6 @@
     DECL_OP %1, u16_read_planar_fv_xy_f32               , SWS_PIXEL_U16, SWS_UOP_READ_PLANAR_FV  , 0x3, SWS_PIXEL_F32
     DECL_OP %1, u16_read_planar_fv_xyz_f32              , SWS_PIXEL_U16, SWS_UOP_READ_PLANAR_FV  , 0x7, SWS_PIXEL_F32
     DECL_OP %1, u16_read_planar_fv_xyzw_f32             , SWS_PIXEL_U16, SWS_UOP_READ_PLANAR_FV  , 0xf, SWS_PIXEL_F32
-%endmacro
-
-%macro DECL_U16_READ_PLANAR_FV_FMA 1
 %endmacro
 
 %macro DECL_U16_READ_PACKED 1
@@ -452,9 +443,6 @@
     DECL_OP %1, u16_linear_xyzw_x0000_0x000_00x00_000x0 , SWS_PIXEL_U16, SWS_UOP_LINEAR          , 0xf, 0x00000, 0xbefbe
 %endmacro
 
-%macro DECL_U16_LINEAR_FMA 1
-%endmacro
-
 %macro DECL_U16_DITHER 1
 %endmacro
 
@@ -471,9 +459,6 @@
 %endmacro
 
 %macro DECL_U32_READ_PLANAR_FV 1
-%endmacro
-
-%macro DECL_U32_READ_PLANAR_FV_FMA 1
 %endmacro
 
 %macro DECL_U32_READ_PACKED 1
@@ -638,9 +623,6 @@
     DECL_OP %1, u32_linear_xyz_x0000_0x000_00x00        , SWS_PIXEL_U32, SWS_UOP_LINEAR          , 0x7, 0x40000, 0xbefbe
 %endmacro
 
-%macro DECL_U32_LINEAR_FMA 1
-%endmacro
-
 %macro DECL_U32_DITHER 1
 %endmacro
 
@@ -662,9 +644,6 @@
     DECL_OP %1, f32_read_planar_fv_xy_f32               , SWS_PIXEL_F32, SWS_UOP_READ_PLANAR_FV  , 0x3, SWS_PIXEL_F32
     DECL_OP %1, f32_read_planar_fv_xyz_f32              , SWS_PIXEL_F32, SWS_UOP_READ_PLANAR_FV  , 0x7, SWS_PIXEL_F32
     DECL_OP %1, f32_read_planar_fv_xyzw_f32             , SWS_PIXEL_F32, SWS_UOP_READ_PLANAR_FV  , 0xf, SWS_PIXEL_F32
-%endmacro
-
-%macro DECL_F32_READ_PLANAR_FV_FMA 1
 %endmacro
 
 %macro DECL_F32_READ_PACKED 1
@@ -814,9 +793,6 @@
     DECL_OP %1, f32_linear_xyzw_xxx0x_xxx0x_xxx0x_000x0 , SWS_PIXEL_F32, SWS_UOP_LINEAR          , 0xf, 0x00000, 0xba108
     DECL_OP %1, f32_linear_xyzw_x0x0x_xxx0x_xx00x_000x0 , SWS_PIXEL_F32, SWS_UOP_LINEAR          , 0xf, 0x00000, 0xbb10a
     DECL_OP %1, f32_linear_xyzw_x0000_0x000_00x00_000x0 , SWS_PIXEL_F32, SWS_UOP_LINEAR          , 0xf, 0x00000, 0xbefbe
-%endmacro
-
-%macro DECL_F32_LINEAR_FMA 1
 %endmacro
 
 %macro DECL_F32_DITHER 1

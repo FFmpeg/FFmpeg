@@ -172,7 +172,6 @@ typedef enum SwsUOpType {
     SWS_UOP_READ_PLANAR,     /* simple planar byte-aligned read */
     SWS_UOP_READ_PLANAR_FH,  /* planar read with horizontal filter */
     SWS_UOP_READ_PLANAR_FV,  /* planar read with vertical filter */
-    SWS_UOP_READ_PLANAR_FV_FMA,
     SWS_UOP_READ_PACKED,     /* simple packed byte-aligned read */
     SWS_UOP_READ_NIBBLE,     /* fractional read (4 bits) from single plane */
     SWS_UOP_READ_BIT,        /* fractional read (1 bit) from single plane */
@@ -213,7 +212,6 @@ typedef enum SwsUOpType {
     SWS_UOP_RSHIFT,          /* mask = components to shift */
     SWS_UOP_CLEAR,           /* mask = components to clear */
     SWS_UOP_LINEAR,          /* mask = non-trivial output rows */
-    SWS_UOP_LINEAR_FMA,      /* SWS_UOP_LINEAR using FMA */
     SWS_UOP_DITHER,          /* mask = components to dither */
     SWS_UOP_LUT_3D,          /* mask = needed output components */
 

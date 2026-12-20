@@ -69,7 +69,6 @@ static void print_params(AVBPrint *bp, const SwsUOp *uop, bool designated)
     switch (uop->uop) {
     case SWS_UOP_READ_PLANAR_FH:
     case SWS_UOP_READ_PLANAR_FV:
-    case SWS_UOP_READ_PLANAR_FV_FMA:
         FMT("par.filter.type", "%s", pixel_types[par->filter.type].full);
         break;
     case SWS_UOP_RW_SHUFFLE:
@@ -102,7 +101,6 @@ static void print_params(AVBPrint *bp, const SwsUOp *uop, bool designated)
         FMT("par.clear.zero", "0x%x", par->clear.zero);
         break;
     case SWS_UOP_LINEAR:
-    case SWS_UOP_LINEAR_FMA:
         FMT("par.lin.one",  "0x%05x", par->lin.one);
         FMT("par.lin.zero", "0x%05x", par->lin.zero);
         break;
