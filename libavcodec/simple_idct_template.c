@@ -342,7 +342,7 @@ void FUNC6(ff_simple_idct_put)(uint8_t *dest_, ptrdiff_t line_size, int16_t *blo
     pixel *dest = (pixel *)dest_;
     int i;
 
-    line_size /= sizeof(pixel);
+    line_size /= (ptrdiff_t)sizeof(pixel);
 
     for (i = 0; i < 8; i++)
         FUNC6(idctRowCondDC)(block + i*8, 0);
@@ -357,7 +357,7 @@ void FUNC6(ff_simple_idct_add)(uint8_t *dest_, ptrdiff_t line_size, int16_t *blo
     pixel *dest = (pixel *)dest_;
     int i;
 
-    line_size /= sizeof(pixel);
+    line_size /= (ptrdiff_t)sizeof(pixel);
 
     for (i = 0; i < 8; i++)
         FUNC6(idctRowCondDC)(block + i*8, 0);
