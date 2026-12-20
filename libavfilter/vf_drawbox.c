@@ -31,6 +31,7 @@
 #include "libavutil/common.h"
 #include "libavutil/opt.h"
 #include "libavutil/eval.h"
+#include "libavutil/mem.h"
 #include "libavutil/pixdesc.h"
 #include "libavutil/parseutils.h"
 #include "libavutil/detection_bbox.h"
@@ -424,31 +425,28 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *frame)
 static int process_command(AVFilterContext *ctx, const char *cmd, const char *args, char *res, int res_len, int flags)
 {
     AVFilterLink *inlink = ctx->inputs[0];
-    DrawBoxContext *s = ctx->priv;
-    int old_x = s->x;
-    int old_y = s->y;
-    int old_w = s->w;
-    int old_h = s->h;
-    int old_t = s->thickness;
-    int old_r = s->replace;
+    DrawBoxContext *s = ctx->priv, old = *s;
+    const AVOption *o = av_opt_find(s, cmd, NULL, 0, 0);
+    char **str = o && o->type == AV_OPT_TYPE_STRING ? (char **)((uint8_t *)s + o->offset) : NULL;
+    char *old_str = str ? *str : NULL;
     int ret;
 
+    /* keep the old string until the new one is accepted */
+    if (str)
+        *str = NULL;
     ret = ff_filter_process_command(ctx, cmd, args, res, res_len, flags);
-    if (ret < 0)
-        return ret;
+    if (ret >= 0)
+        ret = init(ctx);
+    if (ret >= 0)
+        ret = config_input(inlink);
 
-    ret = init(ctx);
-    if (ret < 0)
-        goto end;
-    ret = config_input(inlink);
-end:
     if (ret < 0) {
-        s->x = old_x;
-        s->y = old_y;
-        s->w = old_w;
-        s->h = old_h;
-        s->thickness = old_t;
-        s->replace = old_r;
+        if (str)
+            av_free(*str);
+        /* the strings are the only allocations, so the copy is safe */
+        *s = old;
+    } else if (str) {
+        av_free(old_str);
     }
 
     return ret;
