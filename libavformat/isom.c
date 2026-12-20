@@ -694,6 +694,10 @@ int ff_mov_packet_samples(AVCodecParameters *par, const AVPacket *pkt,
         return AC3_FRAME_SIZE;
     }
 
+    /* A bitrate estimate is not a coded sample count for trimming. */
+    if (par->codec_id == AV_CODEC_ID_WMAV1 || par->codec_id == AV_CODEC_ID_WMAV2)
+        return FFMAX(par->frame_size, 0);
+
     duration = av_get_audio_frame_duration2(par, pkt ? pkt->size : par->block_align);
     if (!pkt && !duration && par->frame_size > 0)
         return par->frame_size;

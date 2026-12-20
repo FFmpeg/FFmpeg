@@ -29,6 +29,7 @@
 #include "mux.h"
 #include "os_support.h"
 #include "avc.h"
+#include "riff.h"
 #include "url.h"
 
 #include "libavutil/attributes_internal.h"
@@ -330,6 +331,8 @@ static int ism_write_header(AVFormatContext *s)
         if ((ret = avcodec_parameters_copy(st->codecpar, s->streams[i]->codecpar)) < 0) {
             return ret;
         }
+        if (st->codecpar->codec_type == AVMEDIA_TYPE_AUDIO)
+            st->codecpar->codec_tag = 0;
         st->sample_aspect_ratio = s->streams[i]->sample_aspect_ratio;
         st->time_base = s->streams[i]->time_base;
 
@@ -363,14 +366,15 @@ static int ism_write_header(AVFormatContext *s)
             os->stream_type_tag = "audio";
             if (st->codecpar->codec_id == AV_CODEC_ID_AAC) {
                 os->fourcc = "AACL";
-                os->audio_tag = 0xff;
+            } else if (st->codecpar->codec_id == AV_CODEC_ID_WMAV2) {
+                os->fourcc = "WMA2";
             } else if (st->codecpar->codec_id == AV_CODEC_ID_WMAPRO) {
                 os->fourcc = "WMAP";
-                os->audio_tag = 0x0162;
             } else {
                 av_log(s, AV_LOG_ERROR, "Unsupported audio codec\n");
                 return AVERROR(EINVAL);
             }
+            os->audio_tag = ff_codec_get_tag(ff_codec_wav_tags, st->codecpar->codec_id);
             os->packet_size = st->codecpar->block_align ? st->codecpar->block_align : 4;
         }
         get_private_data(os);

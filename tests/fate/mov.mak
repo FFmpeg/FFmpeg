@@ -562,6 +562,22 @@ fate-mov-mp4-fragmented-ttml-dfxp: CMD = transcode srt $(TARGET_SAMPLES)/sub/Sub
   "-f lavfi -i smptehdbars=duration=24.5245:size=320x180:rate=24000/1001,format=yuv420p" \
   "" "" "data"
 
+FATE_MOV_FFMPEG_FFPROBE_SAMPLES-$(call ALLYES, ASF_DEMUXER MOV_DEMUXER ISMV_MUXER WMAV2_DECODER WMAPRO_DECODER FILE_PROTOCOL PIPE_PROTOCOL) += fate-mov-ismv-wma
+fate-mov-ismv-wma: CMD = cleanfiles="$$cleanfiles $$outfile.ismv" && \
+    ffmpeg -i $(TARGET_SAMPLES)/wmav2/wma2-8000-mono.wma -i $(TARGET_SAMPLES)/isom/vc1-wmapro.ism \
+    -map 0:a -map 1:a -c copy -movflags isml -f ismv - > "$$outfile.ismv" && \
+    grep -q "name=\"FourCC\" value=\"WMA2\"" "$$outfile.ismv" && \
+    grep -q "name=\"AudioTag\" value=\"353\"" "$$outfile.ismv" && \
+    probe -v error -count_frames -show_entries stream=codec_name,codec_tag,extradata_size,nb_read_frames -of csv=p=0 pipe:0 < "$$outfile.ismv"
+
+# The decoder needs the bit rate, but all samples have the same size in stsz.
+FATE_MOV_FFMPEG_FFPROBE_SAMPLES-$(call ALLYES, ASF_DEMUXER MOV_MUXER MOV_DEMUXER WMAV2_DECODER FILE_PROTOCOL) += fate-mov-wmav2-frag-keyframe
+fate-mov-wmav2-frag-keyframe: CMD = cleanfiles="$$cleanfiles $$outfile.mov" && \
+    ffmpeg -i $(TARGET_SAMPLES)/wmav2/wma2-8000-mono.wma -c copy -movflags frag_keyframe -frag_duration 600000 -y "$$outfile.mov" && \
+    probe -v error -count_frames -show_entries stream=codec_name,bit_rate,nb_read_frames -of csv=p=0 "$$outfile.mov"
+fate-mov-wmav2-frag-keyframe: CMP = oneline
+fate-mov-wmav2-frag-keyframe: REF = wmav2,9114,19
+
 define FATE_MOV_CENC_TEST
 FATE_MOV_FFMPEG_SAMPLES-$(call REMUX, MP4 $(4), MOV_DEMUXER $(2)_PARSER EXTRACT_EXTRADATA_BSF $(8)) += fate-mov-$(1)-$(6)
 fate-mov-$(1)-$(6): CMD = transcode $(3) $(TARGET_SAMPLES)/$(5) mp4 \

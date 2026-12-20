@@ -1523,6 +1523,7 @@ static int mov_write_audio_config(AVFormatContext *s, AVIOContext *pb, MOVTrack 
     case AV_CODEC_ID_AC3:            return mov_write_ac3_tag(s, pb, track);
     case AV_CODEC_ID_EAC3:           return mov_write_eac3_tag(s, pb, track);
     case AV_CODEC_ID_ALAC:           return mov_write_extradata_tag(pb, track);
+    case AV_CODEC_ID_WMAV2:
     case AV_CODEC_ID_WMAPRO:
         return mov_write_wfex_tag(s, pb, track, MKTAG('w','f','e','x'));
     case AV_CODEC_ID_FLAC:           return mov_write_dfla_tag(pb, track);
@@ -6131,6 +6132,8 @@ static int mov_write_isml_manifest(AVIOContext *pb, MOVMuxContext *mov, AVFormat
                 default:
                     param_write_string(pb, "FourCC", "AACL");
                 }
+            } else if (track->par->codec_id == AV_CODEC_ID_WMAV2) {
+                param_write_string(pb, "FourCC", "WMA2");
             } else if (track->par->codec_id == AV_CODEC_ID_WMAPRO) {
                 param_write_string(pb, "FourCC", "WMAP");
             }
@@ -8525,7 +8528,7 @@ static int mov_write_single_packet(AVFormatContext *s, AVPacket *pkt)
         pkt->dts += trk->dts_shift;
     }
 
-    if (mov_has_ms_audio_tag(trk) ||
+    if (mov_has_ms_audio_tag(trk) || trk->tag == MKTAG('w','m','a',' ') ||
             trk->par->codec_id == AV_CODEC_ID_MP4ALS ||
             trk->par->codec_id == AV_CODEC_ID_AAC ||
             trk->par->codec_id == AV_CODEC_ID_AV1 ||
@@ -10729,6 +10732,7 @@ static const AVCodecTag codec_mp4_tags[] = {
 };
 
 static const AVCodecTag codec_ism_tags[] = {
+    { AV_CODEC_ID_WMAV2       , MKTAG('w', 'm', 'a', ' ') },
     { AV_CODEC_ID_WMAPRO      , MKTAG('w', 'm', 'a', ' ') },
     { AV_CODEC_ID_TTML        , MOV_ISMV_TTML_TAG         },
     { AV_CODEC_ID_NONE        ,    0 },
