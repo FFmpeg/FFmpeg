@@ -413,8 +413,8 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *in)
                 float *cb = &s->combine_buffer[3 * n];
 
                 s->out->data[0][s->ypos * s->out->linesize[0] + n] = cb[0];
-                s->out->data[1][s->ypos * s->out->linesize[1] + n] = cb[1];
-                s->out->data[2][s->ypos * s->out->linesize[2] + n] = cb[2];
+                s->out->data[1][s->ypos * s->out->linesize[1] + n] = av_clip_uint8(cb[1]);
+                s->out->data[2][s->ypos * s->out->linesize[2] + n] = av_clip_uint8(cb[2]);
                 s->out->data[3][s->ypos * s->out->linesize[3] + n] = 255;
             }
         }

@@ -517,6 +517,9 @@ FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC AFORMAT ASPLIT ARLS ADELAY AMERGE A
 fate-filter-biquads-block: CMD = framecrc -filter_complex_threads 2 -lavfi "aevalsrc=(abs(mod(7*n\,64)-32)-16)/32+(mod(n\,5)-2)/16|(mod(11*n\,48)-24)/64:s=16000:d=0.3,biquad=b0=1:b1=1:b2=0.5:a0=2:a1=-1:a2=0.25:n=1:b=600:mix=0.5,aresample"
 FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC BIQUAD ARESAMPLE) += fate-filter-biquads-block
 
+fate-filter-ahistogram-separate: CMD = framecrc -lavfi "aevalsrc=exprs=0.5|-0.25:s=6400:d=0.08,aresample,aformat=sample_fmts=fltp:channel_layouts=stereo,ahistogram=s=64x32:r=25:scale=lin:dmode=separate"
+FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC ARESAMPLE AFORMAT AHISTOGRAM) += fate-filter-ahistogram-separate
+
 FATE_AFILTER-yes += fate-filter-formats
 fate-filter-formats: libavfilter/tests/formats$(EXESUF)
 fate-filter-formats: CMD = run libavfilter/tests/formats$(EXESUF)
