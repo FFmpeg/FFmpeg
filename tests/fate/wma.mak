@@ -27,14 +27,24 @@ fate-wmapro-phantom-center: REF = $(SAMPLES)/wmapro/phantom_center.pcm
 
 $(FATE_WMAPRO-yes): CMP = oneoff
 
+FATE_WMAPRO_FFPROBE-$(call DEMDEC, ASF, WMAPRO) += fate-wmapro-pts
+fate-wmapro-pts: CMD = probeframes -of compact -show_entries frame=key_frame,pts,nb_samples $(TARGET_SAMPLES)/wmapro/Classical_96_24_6_Q75_2_13_cut.wma
+
 # Volume of a decoded sample range.
 wma-volume = ffmpeg -auto_conversion_filters $(3) -i $(1) \
     -map 0:a:0 -af atrim=start_sample=$(2),volumedetect -c:a pcm_s16le -f null - 2>&1 | \
     sed -n -e "s/.*] \(n_samples: [1-9].*\)/\1/p" -e "s/.*] \(mean_volume: .*\)/\1/p" -e "s/.*] \(max_volume: .*\)/\1/p"
 WMA_VOLUME_DEPS = ATRIM_FILTER VOLUMEDETECT_FILTER ARESAMPLE_FILTER NULL_MUXER PCM_S16LE_ENCODER
 
-FATE_SAMPLES_AVCONV += $(FATE_WMAPRO-yes)
-fate-wmapro: $(FATE_WMAPRO-yes)
+FATE_WMAPRO_EOF-$(call DEMDEC, ASF, WMAPRO, $(WMA_VOLUME_DEPS)) += fate-wmapro-last-frame
+fate-wmapro-last-frame: CMD = $(call wma-volume,$(TARGET_SAMPLES)/wmapro/last_frame.wma,69632)
+
+FATE_WMAPRO_EOF-$(call DEMDEC, MATROSKA, WMAPRO, $(WMA_VOLUME_DEPS)) += fate-wmapro-end-discard
+fate-wmapro-end-discard: CMD = $(call wma-volume,$(TARGET_SAMPLES)/wmapro/end_discard.mkv,49152)
+
+FATE_SAMPLES_AVCONV += $(FATE_WMAPRO-yes) $(FATE_WMAPRO_EOF-yes)
+FATE_SAMPLES_FFPROBE += $(FATE_WMAPRO_FFPROBE-yes)
+fate-wmapro: $(if $(CONFIG_FFMPEG),$(FATE_WMAPRO-yes) $(FATE_WMAPRO_EOF-yes)) $(if $(CONFIG_FFPROBE),$(FATE_WMAPRO_FFPROBE-yes))
 
 FATE_WMAVOICE-$(call PCM, ASF, WMAVOICE, ARESAMPLE_FILTER) += fate-wmavoice-7k
 fate-wmavoice-7k: CMD = pcm -i $(TARGET_SAMPLES)/wmavoice/streaming_CBR-7K.wma

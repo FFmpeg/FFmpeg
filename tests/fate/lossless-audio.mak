@@ -32,6 +32,11 @@ fate-lossless-wma24-2: CMD = md5 -i $(TARGET_SAMPLES)/lossless-audio/Mega_Weird_
 fate-lossless-wma24-rawtile: CMD = md5 -i $(TARGET_SAMPLES)/lossless-audio/g2_24bit.wma -f s24le -af aresample
 fate-lossless-wmall: fate-lossless-wma fate-lossless-wma24-1 fate-lossless-wma24-2 fate-lossless-wma24-rawtile
 
+FATE_LOSSLESS_WMA_FFPROBE-$(call DEMDEC, ASF, WMALOSSLESS) += fate-lossless-wma-early-pts
+fate-lossless-wma-early-pts: CMD = probeframes -of compact -show_entries frame=key_frame,pts,duration,nb_samples $(TARGET_SAMPLES)/lossless-audio/Mega_Weird_Audio_Test_24bit.wma
+FATE_SAMPLES_FFPROBE += $(FATE_LOSSLESS_WMA_FFPROBE-yes)
+fate-lossless-wmall: $(if $(CONFIG_FFPROBE),$(FATE_LOSSLESS_WMA_FFPROBE-yes))
+
 FATE_SAMPLES_LOSSLESS_AUDIO += $(FATE_SAMPLES_LOSSLESS_AUDIO-yes)
 
 FATE_SAMPLES_FFMPEG += $(FATE_SAMPLES_LOSSLESS_AUDIO)

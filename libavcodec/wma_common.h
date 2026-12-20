@@ -21,7 +21,51 @@
 #ifndef AVCODEC_WMA_COMMON_H
 #define AVCODEC_WMA_COMMON_H
 
+#include <stdint.h>
+
+#include "libavutil/mathematics.h"
+
+#include "get_bits.h"
+
+struct PutBitContext;
+struct AVCodecContext;
+struct AVFrame;
+struct AVPacket;
+
+/** Copy a frame fragment into the reservoir, keeping the initial byte offset on a fresh frame. */
+void ff_wma_copy_bits(struct PutBitContext *pb, GetBitContext *gb, int len, int append);
+
+/** Packet timestamp in samples, falling back to DTS when PTS is missing. */
+int64_t ff_wma_packet_pts(const struct AVCodecContext *avctx, const struct AVPacket *pkt,
+                          enum AVRounding rounding);
+
 int ff_wma_get_frame_len_bits(int sample_rate, int version,
                               unsigned int decode_flags);
+
+/**
+ * Set the timestamp and duration of an output frame and advance the clock.
+ * Like Microsoft's decoders, decoders set the clock, the timestamp of the
+ * next output sample in 1/sample_rate or AV_NOPTS_VALUE, from each packet
+ * timestamp and count the samples output since.
+ */
+void ff_wma_set_frame_pts(const struct AVCodecContext *avctx, struct AVFrame *frame,
+                          int64_t *clock, enum AVRounding rounding);
+
+typedef struct WMAEndPadding {
+    uint32_t samples;
+    uint8_t reason;
+} WMAEndPadding;
+
+/* Only coded packets and explicit trim updates change the end padding. */
+void ff_wma_save_end_padding(WMAEndPadding *padding, const struct AVPacket *pkt);
+
+/* Reserve writable skip side data before consuming input. */
+uint8_t *ff_wma_get_padding(struct AVFrame *frame);
+
+/* Restore end padding before decoding the drain frame. */
+int ff_wma_restore_end_padding(const WMAEndPadding *padding, struct AVFrame *frame);
+
+/* Leading skip belongs to packet output, end padding to the drained tail. */
+void ff_wma_frame_padding(struct AVFrame *frame, int tail);
 
 #endif /* AVCODEC_WMA_COMMON_H */
