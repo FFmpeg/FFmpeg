@@ -346,6 +346,37 @@ FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_VSTACK_FILTER) += fate-filter-vstack
 fate-filter-vstack: tests/data/filtergraphs/vstack
 fate-filter-vstack: CMD = framecrc -c:v pgmyuv -i $(SRC) -c:v pgmyuv -i $(SRC) -/filter_complex $(TARGET_PATH)/tests/data/filtergraphs/vstack
 
+# odd sizes in 4:2:0, the right and bottom inputs end at the frame edge in
+# chroma; grid, layout and hstack/vstack give the same frames
+XSTACK_SRC = testsrc2=s=128x14:r=5:d=0.4,format=yuv420p,crop=127:13:0:0:exact=1[a];testsrc2=s=130x14:r=5:d=0.4,format=yuv420p,crop=129:13:1:1:exact=1[b];testsrc2=s=200x10:r=5:d=0.4,format=yuv420p,crop=200:9:0:1:exact=1[c];testsrc2=s=56x10:r=5:d=0.4,format=yuv420p,crop=56:9:0:0:exact=1[d]
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT CROP XSTACK) += fate-filter-xstack-grid fate-filter-xstack-layout
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT CROP HSTACK VSTACK) += fate-filter-xstack-hvstack
+fate-filter-xstack-grid:    CMD = framecrc -lavfi "$(XSTACK_SRC);[a][b][c][d]xstack=grid=2x2"
+fate-filter-xstack-layout:  CMD = framecrc -lavfi "$(XSTACK_SRC);[a][b][c][d]xstack=inputs=4:layout=0_0|w0_0|0_h0|w2_h1"
+fate-filter-xstack-hvstack: CMD = framecrc -lavfi "$(XSTACK_SRC);[a][b]hstack[t];[c][d]hstack[u];[t][u]vstack"
+fate-filter-xstack-layout fate-filter-xstack-hvstack: REF = $(SRC_PATH)/tests/ref/fate/filter-xstack-grid
+
+# the middle input has an odd y and height and is copied after the bottom
+# one, so its chroma must stop where the chroma of the bottom one starts
+XSTACK_ROWS_SRC = testsrc2=s=48x32:r=5:d=0.4,format=yuv420p,crop=48:10:0:4[a];testsrc2=s=48x32:r=5:d=0.4,format=yuv420p,crop=48:9:0:3:exact=1[b];testsrc2=s=48x32:r=5:d=0.4,format=yuv420p,crop=48:13:0:0:exact=1[c]
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT CROP XSTACK) += fate-filter-xstack-rows
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT CROP VSTACK) += fate-filter-xstack-rows-vstack
+fate-filter-xstack-rows:        CMD = framecrc -lavfi "$(XSTACK_ROWS_SRC);[a][b][c]xstack=inputs=3:layout=0_h1+h2|0_h2|0_0"
+fate-filter-xstack-rows-vstack: CMD = framecrc -lavfi "$(XSTACK_ROWS_SRC);[c][b][a]vstack=inputs=3"
+fate-filter-xstack-rows-vstack: REF = $(SRC_PATH)/tests/ref/fate/filter-xstack-rows
+
+# fill paints the area above and below the second input
+XSTACK_FILL_SRC = testsrc2=s=48x32:r=5:d=0.4,format=yuv420p,crop=15:14:0:0:exact=1[a];testsrc2=s=48x32:r=5:d=0.4,format=yuv420p,crop=8:8:4:4[b]
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT CROP XSTACK) += fate-filter-xstack-fill
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT CROP PAD HSTACK) += fate-filter-xstack-fill-pad
+fate-filter-xstack-fill:     CMD = framecrc -lavfi "$(XSTACK_FILL_SRC);[a][b]xstack=layout=0_0|w0_4:fill=red"
+fate-filter-xstack-fill-pad: CMD = framecrc -lavfi "$(XSTACK_FILL_SRC);[b]pad=8:14:0:4:red[p];[a][p]hstack"
+fate-filter-xstack-fill-pad: REF = $(SRC_PATH)/tests/ref/fate/filter-xstack-fill
+
+# shortest stops after the 2 frames of the first input
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT CROP XSTACK) += fate-filter-xstack-shortest
+fate-filter-xstack-shortest: CMD = framecrc -lavfi "testsrc2=s=48x32:r=5:d=0.4,format=yuv420p,crop=16:16:0:0[a];testsrc2=s=48x32:r=5:d=1,format=yuv420p,crop=16:16:0:0[b];[a][b]xstack=layout=0_0|w0_0:shortest=1"
+
 FATE_FILTER_OVERLAY-$(call FILTERDEMDEC, SCALE OVERLAY, IMAGE2, PGMYUV) += fate-filter-overlay
 fate-filter-overlay: CMD = framecrc -c:v pgmyuv -i $(SRC) -c:v pgmyuv -i $(SRC) -/filter_complex $(FILTERGRAPH)
 
