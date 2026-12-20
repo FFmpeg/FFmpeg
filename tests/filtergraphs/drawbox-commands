@@ -1,0 +1,3 @@
+testsrc2=s=48x32:r=5:d=1,format=yuv420p,
+sendcmd=c='0.2 drawbox x 1+; 0.4 drawbox w 16',
+drawbox=w=8:h=8:t=fill:c=red

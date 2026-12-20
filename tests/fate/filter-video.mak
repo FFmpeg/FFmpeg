@@ -806,6 +806,23 @@ fate-filter-despill-green-rgba: CMD = framecrc -lavfi "$(call FATE_TSRC2,rgba),d
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT DRAWBOX) += fate-filter-drawbox-replace
 fate-filter-drawbox-replace: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuva420p),drawbox=x=8:y=6:w=30:h=20:color=0x2080c040:t=fill:replace=1"
 
+# a rejected x leaves drawbox as it was, and the later w command applies
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT SENDCMD DRAWBOX, FILE_PROTOCOL) += fate-filter-drawbox-commands
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT SPLIT TRIM SETPTS DRAWBOX CONCAT) += fate-filter-drawbox-commands-static
+fate-filter-drawbox-commands: tests/data/filtergraphs/drawbox-commands
+fate-filter-drawbox-commands: CMD = framecrc -/filter_complex $(TARGET_PATH)/tests/data/filtergraphs/drawbox-commands
+fate-filter-drawbox-commands-static: CMD = framecrc -lavfi "testsrc2=s=48x32:r=5:d=1,format=yuv420p,split[a][b];[a]trim=end_frame=2,drawbox=w=8:h=8:t=fill:c=red[c];[b]trim=start_frame=2,setpts=PTS-STARTPTS,drawbox=w=16:h=8:t=fill:c=red[d];[c][d]concat"
+fate-filter-drawbox-commands-static: REF = $(SRC_PATH)/tests/ref/fate/filter-drawbox-commands
+
+# rejected colours on packed RGB, which uses rgba_color directly, leave the
+# colours of drawbox and drawgrid as they were
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT SENDCMD DRAWBOX DRAWGRID, FILE_PROTOCOL) += fate-filter-drawbox-commands-rgb
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT DRAWBOX DRAWGRID) += fate-filter-drawbox-commands-rgb-static
+fate-filter-drawbox-commands-rgb: tests/data/filtergraphs/drawbox-commands-rgb
+fate-filter-drawbox-commands-rgb: CMD = framecrc -/filter_complex $(TARGET_PATH)/tests/data/filtergraphs/drawbox-commands-rgb
+fate-filter-drawbox-commands-rgb-static: CMD = framecrc -lavfi "testsrc2=s=48x32:r=5:d=1,format=rgb24,drawbox=24:16:8:8:red:t=fill,drawgrid=w=16:h=16:t=1:c=green"
+fate-filter-drawbox-commands-rgb-static: REF = $(SRC_PATH)/tests/ref/fate/filter-drawbox-commands-rgb
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT DRAWGRID) += $(addprefix fate-filter-drawgrid-, invert-bgr24 replace-rgba expr)
 fate-filter-drawgrid-invert-bgr24: CMD = framecrc -lavfi "$(call FATE_TSRC2,bgr24),drawgrid=w=16:h=12:t=2:c=invert"
 fate-filter-drawgrid-replace-rgba: CMD = framecrc -lavfi "$(call FATE_TSRC2,rgba),drawgrid=w=16:h=12:t=2:c=0x2080c040:replace=1"
