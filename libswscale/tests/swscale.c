@@ -19,6 +19,7 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -30,6 +31,9 @@
 #include "libavutil/cpu.h"
 #include "libavutil/avstring.h"
 #include "libavutil/bprint.h"
+#include "libavutil/imgutils.h"
+#include "libavutil/intreadwrite.h"
+#include "libavutil/mem.h"
 #include "libavutil/parseutils.h"
 #include "libavutil/pixdesc.h"
 #include "libavutil/lfg.h"
@@ -80,6 +84,7 @@ struct options {
     int pretty;
     int backends;
     int coverage;
+    int scaler_params;
 };
 
 struct mode {
@@ -1273,6 +1278,8 @@ static int parse_options(int argc, char **argv, struct options *opts, FILE **fp)
                     "       Set up each conversion without running it, and print the backend and\n"
                     "       CPU flags of each of its passes. Also print a summary with how many\n"
                     "       conversions are supported and an MD5 of the per-conversion lines.\n"
+                    "   -scaler_params <1 or 0>\n"
+                    "       Run scaler parameter validation and YUV-to-RGB LUT bounds tests\n"
                     "   -v <level>\n"
                     "       Enable log verbosity at given level\n"
             );
@@ -1408,6 +1415,8 @@ static int parse_options(int argc, char **argv, struct options *opts, FILE **fp)
             opts->pretty = atoi(argv[i + 1]);
         } else if (!strcmp(argv[i], "-coverage")) {
             opts->coverage = atoi(argv[i + 1]);
+        } else if (!strcmp(argv[i], "-scaler_params")) {
+            opts->scaler_params = atoi(argv[i + 1]);
         } else if (!strcmp(argv[i], "-v")) {
             av_log_set_level(atoi(argv[i + 1]));
         } else {
@@ -1438,6 +1447,419 @@ end:
     return ret;
 }
 
+typedef struct ParamCase {
+    const char *name;
+    enum AVPixelFormat dst_fmt;
+    int src_w, src_h;
+    int dst_w, dst_h;
+    int flags;
+    double param[2];
+    int expect_ok;
+    int full_range_checkerboard;
+    int saturation;
+    int low_chroma_u;
+    int check_bytes;
+    uint8_t expected_pixel[8];
+    int has_alpha;
+} ParamCase;
+
+static int run_param_case(const ParamCase *tc)
+{
+    const enum AVPixelFormat src_fmt = tc->has_alpha ? AV_PIX_FMT_YUVA420P :
+                                                       AV_PIX_FMT_YUV422P10LE;
+    struct SwsContext *ctx;
+    uint8_t *src_data[4] = { NULL };
+    uint8_t *dst_data[4] = { NULL };
+    int src_linesize[4] = { 0 };
+    int dst_linesize[4] = { 0 };
+    int ret = 0;
+
+    if (tc->has_alpha && !CONFIG_SWSCALE_ALPHA)
+        return 0;
+
+    ctx = sws_getContext(tc->src_w, tc->src_h, src_fmt,
+                         tc->dst_w, tc->dst_h, tc->dst_fmt,
+                         tc->flags, NULL, NULL, tc->param);
+    if (tc->expect_ok) {
+        if (!ctx) {
+            fprintf(stderr, "FAIL: %s expected success, got NULL\n", tc->name);
+            return 1;
+        }
+        if (av_image_alloc(src_data, src_linesize, tc->src_w, tc->src_h,
+                           src_fmt, 32) < 0 ||
+            av_image_alloc(dst_data, dst_linesize, tc->dst_w, tc->dst_h,
+                           tc->dst_fmt, 32) < 0) {
+            fprintf(stderr, "FAIL: %s allocation failed\n", tc->name);
+            ret = 1;
+            goto cleanup;
+        }
+        if ((tc->full_range_checkerboard || tc->saturation) &&
+            sws_setColorspaceDetails(ctx, sws_getCoefficients(SWS_CS_DEFAULT),
+                                     tc->full_range_checkerboard,
+                                     sws_getCoefficients(SWS_CS_DEFAULT), 0,
+                                     0, 1 << 16,
+                                     tc->saturation ? tc->saturation : 1 << 16) < 0) {
+            fprintf(stderr, "FAIL: %s colorspace setup failed\n", tc->name);
+            ret = 1;
+            goto cleanup;
+        }
+        if (tc->has_alpha) {
+            int cw = (tc->src_w + 1) >> 1;
+            int ch = (tc->src_h + 1) >> 1;
+            for (int y = 0; y < tc->src_h; y++) {
+                uint8_t *py = src_data[0] + y * src_linesize[0];
+                uint8_t *pa = src_data[3] + y * src_linesize[3];
+                for (int x = 0; x < tc->src_w; x++) {
+                    py[x] = ((x + y) & 1) ? 255 : 0;
+                    pa[x] = ((x + y) & 1) ? 255 : 0;
+                }
+            }
+            for (int plane = 1; plane <= 2; plane++) {
+                for (int y = 0; y < ch; y++) {
+                    uint8_t *p = src_data[plane] + y * src_linesize[plane];
+                    for (int x = 0; x < cw; x++)
+                        p[x] = plane == 1 ? (((x + y) & 1) ? 255 : 0) : 128;
+                }
+            }
+        } else {
+            for (int y = 0; y < tc->src_h; y++) {
+                uint8_t *p = src_data[0] + y * src_linesize[0];
+                for (int x = 0; x < tc->src_w; x++)
+                    AV_WL16(p + 2 * x, ((x + (tc->full_range_checkerboard ? y : 0)) & 1) ? 1023 : 0);
+            }
+            for (int plane = 1; plane <= 2; plane++) {
+                int cw = (tc->src_w + 1) >> 1;
+                for (int y = 0; y < tc->src_h; y++) {
+                    uint8_t *p = src_data[plane] + y * src_linesize[plane];
+                    for (int x = 0; x < cw; x++)
+                        AV_WL16(p + 2 * x, tc->full_range_checkerboard ?
+                                (plane == 1 ? (tc->low_chroma_u ? 0 : 1023) : 512) :
+                                (((x + y) & 1) ? 1023 : 0));
+                }
+            }
+        }
+        if (sws_scale(ctx, (const uint8_t *const *)src_data, src_linesize,
+                      0, tc->src_h, dst_data, dst_linesize) != tc->dst_h) {
+            fprintf(stderr, "FAIL: %s sws_scale returned unexpected height\n", tc->name);
+            ret = 1;
+        }
+        if (tc->check_bytes &&
+            memcmp(dst_data[0] + 2 * dst_linesize[0], tc->expected_pixel, tc->check_bytes)) {
+            const uint8_t *got = dst_data[0] + 2 * dst_linesize[0];
+            fprintf(stderr, "FAIL: %s pixel (0,2): got ", tc->name);
+            for (int j = 0; j < tc->check_bytes; j++)
+                fprintf(stderr, "%02x", got[j]);
+            fprintf(stderr, ", expected ");
+            for (int j = 0; j < tc->check_bytes; j++)
+                fprintf(stderr, "%02x", tc->expected_pixel[j]);
+            fprintf(stderr, "\n");
+            ret = 1;
+        }
+    } else if (ctx) {
+        fprintf(stderr, "FAIL: %s expected rejection, got valid SwsContext\n", tc->name);
+        ret = 1;
+    }
+
+cleanup:
+    av_freep(&src_data[0]);
+    av_freep(&dst_data[0]);
+    sws_freeContext(ctx);
+    return ret;
+}
+
+enum { RGB4_MAX_WIDTH = 258 };
+
+static int compare_rgb4_row(SwsInternal *c, const int16_t luma[2],
+                            const int16_t chroma[2], int width, int y)
+{
+    int16_t lum[2][RGB4_MAX_WIDTH];
+    int16_t zero[RGB4_MAX_WIDTH] = { 0 };
+    int16_t u[2][RGB4_MAX_WIDTH / 2], v[2][RGB4_MAX_WIDTH / 2];
+    const int16_t *lum_src[] = { lum[0], lum[1], zero };
+    const int16_t *u_src[] = { u[0], u[1] }, *v_src[] = { v[0], v[1] };
+    const int16_t luma_clipped[3] = { luma[0], luma[1], 2 };
+    uint8_t output[RGB4_MAX_WIDTH / 2 + 1], reference[sizeof(output)];
+    const int bytes = (width + 1) / 2;
+    const int64_t safe_min = c->yuv2rgb_safe_min, safe_max = c->yuv2rgb_safe_max;
+    const int all_safe = c->yuv2rgb_all_safe;
+
+    /* The writer consumes two luma samples even for the final odd pixel. */
+    for (int x = 0; x < 2 * bytes; x++) {
+        lum[0][x] = (x + y) & 1 ? INT16_MIN : INT16_MAX;
+        lum[1][x] = x % 7 ? -1 - lum[0][x] : x * 127;
+    }
+    for (int x = 0; x < bytes; x++) {
+        u[0][x] = (x + y / 2) & 1 ? INT16_MIN : INT16_MAX;
+        u[1][x] = -1 - u[0][x];
+        v[0][x] = x % 3 ? u[1][x] : u[0][x];
+        v[1][x] = -1 - v[0][x];
+    }
+
+    memset(output, 0xa5, sizeof(output));
+    memset(reference, 0x5a, sizeof(reference));
+    c->yuv2packedX(c, luma, lum_src, 2, chroma, u_src, v_src, 2,
+                   NULL, output, width, y);
+
+    /* Force both input clipping (via a zero-row 3rd tap pushing lum_sum > 8192)
+     * and clamped LUT lookups in the same C writer with the same tables. */
+    c->yuv2rgb_all_safe = 0;
+    c->yuv2rgb_safe_min = 1;
+    c->yuv2rgb_safe_max = 0;
+    c->yuv2packedX(c, luma_clipped, lum_src, 3, chroma, u_src, v_src, 2,
+                   NULL, reference, width, y);
+    c->yuv2rgb_all_safe = all_safe;
+    c->yuv2rgb_safe_min = safe_min;
+    c->yuv2rgb_safe_max = safe_max;
+
+    for (size_t i = 0; i < sizeof(output); i++) {
+        if (i < (size_t)bytes ? output[i] != reference[i] :
+            output[i] != 0xa5 || reference[i] != 0x5a) {
+            fprintf(stderr, "FAIL: %s width %d row %d byte %zu (tap sums %d/%d): %s\n",
+                    av_get_pix_fmt_name(c->opts.dst_format), width, y, i,
+                    FFABS(luma[0]) + FFABS(luma[1]),
+                    FFABS(chroma[0]) + FFABS(chroma[1]),
+                    i < (size_t)bytes ? "output mismatch" : "write past end of row");
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int test_rgb4_lut_paths(enum AVPixelFormat format)
+{
+    static const int widths[] = { 1, 7, 257, 258 };
+    /* Luma absolute tap sums: 8191, 8192 (fit), 8193, 13312 (clip). */
+    static const int16_t lum_taps[][2] = {
+        { 6143, -2048 }, { 6144, -2048 }, { 6145, -2048 }, { 8704, -4608 },
+    };
+    /* Chroma absolute tap sums: 4095, 4096, 4097, 8192 (fit), 8193, 13312 (clip). */
+    static const int16_t chr_taps[][2] = {
+        { 3071, -1024 }, { 3072, -1024 }, { 3073, -1024 }, { 6144, -2048 },
+        { 6145, -2048 }, { 8704, -4608 },
+    };
+    SwsContext *sws = sws_getContext(257, 237, AV_PIX_FMT_YUV420P, 258, 384,
+                                     format, SWS_BICUBIC, NULL, NULL, NULL);
+    int failed = 0, fast_cases = 0, lum_clip_cases = 0, chr_clip_cases = 0;
+
+    if (!sws) {
+        fprintf(stderr, "FAIL: %s could not initialize scaler\n",
+                av_get_pix_fmt_name(format));
+        return 1;
+    }
+
+    SwsInternal *c = sws_internal(sws);
+
+    /* Select the C writer even when the build has platform overrides. */
+    ff_sws_init_output_funcs(c, &c->yuv2plane1, &c->yuv2planeX, &c->yuv2nv12cX,
+                             &c->yuv2packed1, &c->yuv2packed2,
+                             &c->yuv2packedX, &c->yuv2anyX);
+    if (!c->yuv2rgb_all_safe) {
+        fprintf(stderr, "FAIL: %s default tables do not permit the fast path\n",
+                av_get_pix_fmt_name(format));
+        failed = 1;
+    } else {
+        for (size_t l = 0; l < FF_ARRAY_ELEMS(lum_taps) && !failed; l++) {
+            int lum_fits = FFABS(lum_taps[l][0]) + FFABS(lum_taps[l][1]) <=
+                           YUVRGB_TABLE_LUMA_HEADROOM * 16;
+            for (size_t h = 0; h < FF_ARRAY_ELEMS(chr_taps) && !failed; h++) {
+                int chr_fits = FFABS(chr_taps[h][0]) + FFABS(chr_taps[h][1]) <=
+                               YUVRGB_TABLE_HEADROOM * 16;
+                if (lum_fits && chr_fits)
+                    fast_cases++;
+                else {
+                    if (!lum_fits)
+                        lum_clip_cases++;
+                    if (!chr_fits)
+                        chr_clip_cases++;
+                }
+                for (int y = 0; y < 8 && !failed; y++)
+                    for (size_t w = 0; w < FF_ARRAY_ELEMS(widths) && !failed; w++)
+                        failed = compare_rgb4_row(c, lum_taps[l], chr_taps[h],
+                                                  widths[w], y);
+            }
+        }
+        if (!failed && (!fast_cases || !lum_clip_cases || !chr_clip_cases)) {
+            fprintf(stderr, "FAIL: %s did not cover fast (%d), luma-clipped (%d), and chroma-clipped (%d) paths\n",
+                    av_get_pix_fmt_name(format), fast_cases, lum_clip_cases, chr_clip_cases);
+            failed = 1;
+        }
+    }
+    sws_freeContext(sws);
+    return failed;
+}
+
+static int test_default_all_safe(enum AVPixelFormat format)
+{
+    SwsContext *sws = sws_getContext(256, 237, AV_PIX_FMT_YUV420P, 256, 384,
+                                     format, SWS_BICUBIC, NULL, NULL, NULL);
+    int failed = 0;
+
+    if (!sws) {
+        fprintf(stderr, "FAIL: %s could not initialize scaler\n",
+                av_get_pix_fmt_name(format));
+        return 1;
+    }
+    if (!sws_internal(sws)->yuv2rgb_all_safe) {
+        fprintf(stderr, "FAIL: %s default tables do not permit the fast path\n",
+                av_get_pix_fmt_name(format));
+        failed = 1;
+    }
+    sws_freeContext(sws);
+    return failed;
+}
+
+static int test_alpha_clip_overflow(enum AVPixelFormat format)
+{
+    if (!CONFIG_SWSCALE_ALPHA)
+        return 0;
+
+    SwsContext *sws = sws_getContext(16, 16, AV_PIX_FMT_YUVA420P, 32, 32,
+                                     format, SWS_BICUBIC, NULL, NULL, NULL);
+    static const int16_t luma[2] = { 16384, -12288 };
+    static const int16_t chroma[2] = { 4096, 0 };
+    int16_t lum[2][4] = { { 0 }, { 0 } };
+    int16_t uv[2][2] = { { 128 << 7, 128 << 7 }, { 128 << 7, 128 << 7 } };
+    int16_t alp[2][4] = { { 32767, 0, 32767, 0 }, { 0, 32767, 0, 32767 } };
+    const int16_t *lum_src[] = { lum[0], lum[1] };
+    const int16_t *uv_src[]  = { uv[0], uv[1] };
+    const int16_t *alp_src[] = { alp[0], alp[1] };
+    uint32_t out[4] = { 0 };
+    int sh = (format == AV_PIX_FMT_RGB32_1 || format == AV_PIX_FMT_BGR32_1) ? 0 : 24;
+    int failed = 0;
+
+    if (!sws) {
+        fprintf(stderr, "FAIL: %s could not initialize alpha scaler\n",
+                av_get_pix_fmt_name(format));
+        return 1;
+    }
+
+    SwsInternal *c = sws_internal(sws);
+    ff_sws_init_output_funcs(c, &c->yuv2plane1, &c->yuv2planeX, &c->yuv2nv12cX,
+                             &c->yuv2packed1, &c->yuv2packed2,
+                             &c->yuv2packedX, &c->yuv2anyX);
+
+    /* A1 = 1024 (0x400), A2 = -768 (0xfffffd00): neither sets bit 0x100. */
+    for (int safe = 1; safe >= 0 && !failed; safe--) {
+        if (!safe) {
+            c->yuv2rgb_all_safe = 0;
+            c->yuv2rgb_safe_min = 1;
+            c->yuv2rgb_safe_max = 0;
+        }
+        c->yuv2packedX(c, luma, lum_src, 2, chroma, uv_src, uv_src, 2,
+                       alp_src, (uint8_t *)out, 2, 0);
+        if (((out[0] >> sh) & 0xFF) != 0xFF || ((out[1] >> sh) & 0xFF) != 0x00 ||
+            (out[0] & ~(0xFFu << sh)) != (out[1] & ~(0xFFu << sh))) {
+            fprintf(stderr, "FAIL: %s alpha clip overflow (safe=%d): out=%08x/%08x\n",
+                    av_get_pix_fmt_name(format), safe, out[0], out[1]);
+            failed = 1;
+        }
+    }
+    sws_freeContext(sws);
+    return failed;
+}
+
+static int test_scaler_params(void)
+{
+    const ParamCase cases[] = {
+        /* Issue #26809 reproducer and related out-of-range bicubic params */
+        { "bicubic_rgb4_issue26809",  AV_PIX_FMT_RGB4,     257, 237, 257, 384, SWS_BICUBIC, { 0.5, 139.0390625 }, 0 },
+        { "bicubic_bgr4_issue26809",  AV_PIX_FMT_BGR4,     257, 237, 257, 384, SWS_BICUBIC, { 0.5, 139.0390625 }, 0 },
+        { "bicubic_rgb565_extreme",   AV_PIX_FMT_RGB565LE, 257, 237, 257, 384, SWS_BICUBIC, { 0.5, 139.0390625 }, 0 },
+        { "bicubic_rgb24_extreme",    AV_PIX_FMT_RGB24,    256, 236, 256, 384, SWS_BICUBIC, { 0.5, 139.0390625 }, 0 },
+        { "bicubic_c_8",              AV_PIX_FMT_RGB4,     257, 237, 257, 384, SWS_BICUBIC, { 0.5, 8.0 },         1 },
+        { "bicubic_b_10",             AV_PIX_FMT_RGB4,     257, 237, 257, 384, SWS_BICUBIC, { 10.0, 0.5 },        1 },
+        { "bicubic_b_10_full_rgb4",   AV_PIX_FMT_RGB4,     257, 237, 257, 384, SWS_BICUBIC, { 10.0, 0.5 },        1, 1 },
+        { "bicubic_b_10_full_bgr4",   AV_PIX_FMT_BGR4,     257, 237, 257, 384, SWS_BICUBIC, { 10.0, 0.5 },        1, 1 },
+        { "bicubic_b_10_full_rgb4b",  AV_PIX_FMT_RGB4_BYTE, 256, 237, 256, 384, SWS_BICUBIC, { 10.0, 0.5 },       1, 1 },
+        { "bicubic_b_10_full_bgr4b",  AV_PIX_FMT_BGR4_BYTE, 256, 237, 256, 384, SWS_BICUBIC, { 10.0, 0.5 },       1, 1 },
+        { "bicubic_b_10_full_rgb8_sat2", AV_PIX_FMT_RGB8,  256, 237, 256, 384, SWS_BICUBIC,
+          { 10.0, 0.5 }, 1, 1, 2 << 16 },
+        { "bicubic_b_10_full_bgr8_sat2", AV_PIX_FMT_BGR8,  256, 237, 256, 384, SWS_BICUBIC,
+          { 10.0, 0.5 }, 1, 1, 2 << 16 },
+        { "bicubic_b_10_full_bgr565_sat2", AV_PIX_FMT_BGR565LE, 257, 237, 257, 384, SWS_BICUBIC | SWS_BITEXACT,
+          { 10.0, 0.5 }, 1, 1, 2 << 16, 0, 4, { 0x00, 0x00, 0xff, 0xff } },
+        { "bicubic_b_10_full_rgb24_sat2", AV_PIX_FMT_RGB24, 256, 237, 256, 384, SWS_BICUBIC | SWS_BITEXACT,
+          { 10.0, 0.5 }, 1, 1, 2 << 16, 0, 6, { 0x00, 0x00, 0x00, 0xff, 0xff, 0xff } },
+        { "bicubic_b_10_full_rgba_sat2", AV_PIX_FMT_RGBA, 256, 237, 256, 384, SWS_BICUBIC | SWS_BITEXACT,
+          { 10.0, 0.5 }, 1, 1, 2 << 16, 0, 8, { 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0xff } },
+        { "bicubic_b_10_yuva_rgba",      AV_PIX_FMT_RGBA, 256, 237, 256, 384, SWS_BICUBIC | SWS_BITEXACT,
+          { 10.0, 0.5 }, 1, 0, 0, 0, 8, { 0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff }, 1 },
+        { "bicubic_b_10_yuva_argb_sat2", AV_PIX_FMT_ARGB, 256, 237, 256, 384, SWS_BICUBIC | SWS_BITEXACT,
+          { 10.0, 0.5 }, 1, 1, 2 << 16, 0, 8, { 0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff }, 1 },
+        { "bicubic_b_10_full_x2rgb10_sat2", AV_PIX_FMT_X2RGB10LE, 256, 237, 256, 384, SWS_BICUBIC | SWS_BITEXACT,
+          { 10.0, 0.5 }, 1, 1, 2 << 16, 0, 8, { 0x00, 0x00, 0x00, 0xc0, 0xff, 0xff, 0xff, 0xff } },
+        { "bicubic_def_full_rgb24_sat8", AV_PIX_FMT_RGB24, 256, 237, 256, 384, SWS_BICUBIC,
+          { SWS_PARAM_DEFAULT, SWS_PARAM_DEFAULT }, 1, 1, 8 << 16 },
+        { "bicubic_def_full_rgba_sat8", AV_PIX_FMT_RGBA, 256, 237, 256, 384, SWS_BICUBIC,
+          { SWS_PARAM_DEFAULT, SWS_PARAM_DEFAULT }, 1, 1, 8 << 16 },
+        { "bicubic_def_full_x2rgb10_sat8", AV_PIX_FMT_X2RGB10LE, 256, 237, 256, 384, SWS_BICUBIC,
+          { SWS_PARAM_DEFAULT, SWS_PARAM_DEFAULT }, 1, 1, 8 << 16 },
+        { "bicubic_b_10_full_rgb4_sat8", AV_PIX_FMT_RGB4, 257, 237, 257, 384, SWS_BICUBIC | SWS_BITEXACT,
+          { 10.0, 0.5 }, 1, 1, 8 << 16, 1, 1, { 0xe0 } },
+        { "bicubic_b_10_full_bgr4_sat8", AV_PIX_FMT_BGR4, 257, 237, 257, 384, SWS_BICUBIC | SWS_BITEXACT,
+          { 10.0, 0.5 }, 1, 1, 8 << 16, 1, 1, { 0x70 } },
+        { "bicubic_c_2",              AV_PIX_FMT_RGB4,     257, 237, 257, 384, SWS_BICUBIC, { 0.0, 2.0 },         1 },
+        { "bicubic_b_neg",            AV_PIX_FMT_RGB4,     257, 237, 257, 384, SWS_BICUBIC, { -0.01, 0.5 },       1 },
+        { "bicubic_c_neg",            AV_PIX_FMT_RGB4,     257, 237, 257, 384, SWS_BICUBIC, { 0.5, -0.01 },       1 },
+        { "bicubic_b_gt1",            AV_PIX_FMT_RGB4,     257, 237, 257, 384, SWS_BICUBIC, { 1.01, 0.5 },        1 },
+        { "bicubic_c_gt1",            AV_PIX_FMT_RGB4,     257, 237, 257, 384, SWS_BICUBIC, { 0.5, 1.01 },        1 },
+        { "bicubic_b_nan",            AV_PIX_FMT_RGB4,     257, 237, 257, 384, SWS_BICUBIC, { NAN, 0.5 },         0 },
+        { "bicubic_c_inf",            AV_PIX_FMT_RGB4,     257, 237, 257, 384, SWS_BICUBIC, { 0.5, INFINITY },    0 },
+        { "bicubic_c_ninf",           AV_PIX_FMT_RGB4,     257, 237, 257, 384, SWS_BICUBIC, { 0.5, -INFINITY },   0 },
+
+        /* Out-of-range params for Lanczos, Gauss, and Experimental (SWS_X) */
+        { "lanczos_neg",              AV_PIX_FMT_RGB4,     257, 237, 257, 384, SWS_LANCZOS, { -1.0, SWS_PARAM_DEFAULT },     0 },
+        { "lanczos_zero",             AV_PIX_FMT_RGB4,     257, 237, 257, 384, SWS_LANCZOS, { 0.0, SWS_PARAM_DEFAULT },      0 },
+        { "lanczos_lt1",              AV_PIX_FMT_RGB4,     257, 237, 257, 384, SWS_LANCZOS, { 0.5, SWS_PARAM_DEFAULT },      1 },
+        { "lanczos_tiny",             AV_PIX_FMT_RGB4,     257, 237, 257, 384, SWS_LANCZOS, { 0x1p-100, SWS_PARAM_DEFAULT }, 1 },
+        { "lanczos_gt25",             AV_PIX_FMT_RGB4,     257, 237, 257, 384, SWS_LANCZOS, { 25.1, SWS_PARAM_DEFAULT },     0 },
+        { "lanczos_nan",              AV_PIX_FMT_RGB4,     257, 237, 257, 384, SWS_LANCZOS, { NAN, SWS_PARAM_DEFAULT },      0 },
+        { "gauss_neg",                AV_PIX_FMT_RGB24,    257, 237, 257, 384, SWS_GAUSS,   { -0.1, SWS_PARAM_DEFAULT },     1 },
+        { "gauss_neg_sum_up",         AV_PIX_FMT_RGB24,    257, 237, 257, 384, SWS_GAUSS,   { -0.35, SWS_PARAM_DEFAULT },    0 },
+        { "gauss_neg_sum_down",       AV_PIX_FMT_RGB24,   1000,1000, 256, 256, SWS_GAUSS,   { -0.35, SWS_PARAM_DEFAULT },    0 },
+        { "gauss_neg_border",         AV_PIX_FMT_RGB24,    257, 237, 257, 384, SWS_GAUSS,   { -0.45, SWS_PARAM_DEFAULT },    0 },
+        { "gauss_neg_overflow",       AV_PIX_FMT_RGB24,    257, 237, 257, 384, SWS_GAUSS,   { -1000.0, SWS_PARAM_DEFAULT }, 0 },
+        { "gauss_inf",                AV_PIX_FMT_RGB4,     257, 237, 257, 384, SWS_GAUSS,   { INFINITY, SWS_PARAM_DEFAULT }, 0 },
+        { "x_zero",                   AV_PIX_FMT_RGB4,     257, 237, 257, 384, SWS_X,       { 0.0, SWS_PARAM_DEFAULT },      0 },
+        { "x_neg",                    AV_PIX_FMT_RGB4,     257, 237, 257, 384, SWS_X,       { -1.0, SWS_PARAM_DEFAULT },     0 },
+        { "x_nan",                    AV_PIX_FMT_RGB4,     257, 237, 257, 384, SWS_X,       { NAN, SWS_PARAM_DEFAULT },      0 },
+
+        /* Valid boundary cases that must initialize and scale cleanly */
+        { "bicubic_default_rgb4",     AV_PIX_FMT_RGB4,     257, 237, 257, 384, SWS_BICUBIC, { SWS_PARAM_DEFAULT, SWS_PARAM_DEFAULT }, 1 },
+        { "bicubic_0_0_rgb4",         AV_PIX_FMT_RGB4,     257, 237, 257, 384, SWS_BICUBIC, { 0.0, 0.0 },         1 },
+        { "bicubic_1_1_rgb4",         AV_PIX_FMT_RGB4,     257, 237, 257, 384, SWS_BICUBIC, { 1.0, 1.0 },         1 },
+        { "bicubic_05_05_rgb24",      AV_PIX_FMT_RGB24,    256, 236, 256, 384, SWS_BICUBIC, { 0.5, 0.5 },         1 },
+        { "lanczos_1_rgb4",           AV_PIX_FMT_RGB4,     257, 237, 257, 384, SWS_LANCZOS, { 1.0, SWS_PARAM_DEFAULT },  1 },
+        { "lanczos_3_rgb4",           AV_PIX_FMT_RGB4,     257, 237, 257, 384, SWS_LANCZOS, { 3.0, SWS_PARAM_DEFAULT },  1 },
+        { "lanczos_25_rgb4",          AV_PIX_FMT_RGB4,     257, 237, 257, 384, SWS_LANCZOS, { 25.0, SWS_PARAM_DEFAULT }, 1 },
+        { "gauss_0_rgb4",             AV_PIX_FMT_RGB4,     257, 237, 257, 384, SWS_GAUSS,   { 0.0, SWS_PARAM_DEFAULT },  1 },
+        { "gauss_3_rgb4",             AV_PIX_FMT_RGB4,     257, 237, 257, 384, SWS_GAUSS,   { 3.0, SWS_PARAM_DEFAULT },  1 },
+        { "x_1_rgb4",                 AV_PIX_FMT_RGB4,     257, 237, 257, 384, SWS_X,       { 1.0, SWS_PARAM_DEFAULT },  1 },
+    };
+    int log_level = av_log_get_level();
+    int failed = 0;
+
+    av_log_set_level(AV_LOG_QUIET);
+
+    for (size_t i = 0; i < FF_ARRAY_ELEMS(cases); i++)
+        failed += run_param_case(&cases[i]);
+
+    failed += test_rgb4_lut_paths(AV_PIX_FMT_RGB4);
+    failed += test_rgb4_lut_paths(AV_PIX_FMT_BGR4);
+    failed += test_alpha_clip_overflow(AV_PIX_FMT_RGBA);
+    failed += test_alpha_clip_overflow(AV_PIX_FMT_ARGB);
+    failed += test_default_all_safe(AV_PIX_FMT_RGB565LE);
+    failed += test_default_all_safe(AV_PIX_FMT_RGB555LE);
+    failed += test_default_all_safe(AV_PIX_FMT_RGB444LE);
+    failed += test_default_all_safe(AV_PIX_FMT_RGB8);
+    failed += test_default_all_safe(AV_PIX_FMT_RGB24);
+    failed += test_default_all_safe(AV_PIX_FMT_RGBA);
+    failed += test_default_all_safe(AV_PIX_FMT_X2RGB10LE);
+
+    av_log_set_level(log_level);
+    return failed ? AVERROR_EXTERNAL : 0;
+}
+
 int main(int argc, char **argv)
 {
     struct options opts = {
@@ -1466,6 +1888,11 @@ int main(int argc, char **argv)
     }
     if (ret < 0)
         goto error;
+
+    if (opts.scaler_params) {
+        ret = test_scaler_params();
+        goto error;
+    }
 
     ff_sfc64_init(&state.prng_state, 0, 0, 0, 12);
     signal(SIGINT, exit_handler);
