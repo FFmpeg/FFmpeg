@@ -1488,6 +1488,10 @@ fate-filter-scale-ref-eof: CMD = $(SCALE_FRAME_PROBE) "testsrc2=s=160x90:r=4:d=1
 FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER SPLIT_FILTER SCALE_FILTER) += fate-filter-scale-reinit
 fate-filter-scale-reinit: CMD = $(SCALE_FRAME_PROBE) "testsrc2=s=160x90:r=4:d=1,scale=eval=frame:w=if(lt(t\,0.25)\,160\,80):h=-1,split[a][b];[a]scale=iw/2:ih/2[out0];[b]scale=iw/2:ih/2:eval=frame[out1]"
 
+# the size fails to evaluate on the third frame, the output ends there
+FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER NULLSINK_FILTER SCALE2REF_FILTER) += fate-filter-scale2ref-eval-fail
+fate-filter-scale2ref-eval-fail: CMD = $(SCALE_FRAME_PROBE) "testsrc2=s=160x90:r=4:d=1[m];testsrc2=s=64x48:r=4:d=1[r];[m][r]scale2ref=eval=frame:w=if(gte(main_n\,2)\,0/0\,iw):h=ih[out0][s];[s]nullsink"
+
 # crop@s shrinks the input from 48x32 to 32x16 at 0.4 s, and null keeps the
 # link at the old size as buffersrc does, so only the frames show the change.
 # Each -static test builds the same frames without a size change.

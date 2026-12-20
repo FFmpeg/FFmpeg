@@ -792,6 +792,7 @@ static int scale_frame(AVFilterLink *link, AVFrame **frame_in,
     int ret, flags_orig, frame_changed;
 
     *frame_in = NULL;
+    *frame_out = NULL;
 
     frame_changed = in->width  != link->w ||
                     in->height != link->h ||
