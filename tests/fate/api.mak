@@ -29,6 +29,10 @@ FATE_API-$(CONFIG_PCM_S16LE_DECODER) += fate-api-skip-samples
 fate-api-skip-samples: $(APITESTSDIR)/api-skip-samples-test$(EXESUF)
 fate-api-skip-samples: CMD = run $(APITESTSDIR)/api-skip-samples-test$(EXESUF)
 
+FATE_API-$(if $(HAVE_THREADS),$(CONFIG_FLAC_DECODER)) += fate-api-flac-skip-manual
+fate-api-flac-skip-manual: $(APITESTSDIR)/api-skip-samples-test$(EXESUF)
+fate-api-flac-skip-manual: CMD = run $(APITESTSDIR)/api-skip-samples-test$(EXESUF) flac
+
 FATE_API-$(CONFIG_QTRLE_DECODER) += fate-api-qtrle-palette
 fate-api-qtrle-palette: $(APITESTSDIR)/api-qtrle-palette-test$(EXESUF)
 fate-api-qtrle-palette: CMD = run $(APITESTSDIR)/api-qtrle-palette-test$(EXESUF)

@@ -568,6 +568,89 @@ end:
     return ret;
 }
 
+static int test_flac(void)
+{
+    /* 256 samples of mono silence at 48 kHz. */
+    static const uint8_t data[] = {
+        0xff, 0xf8, 0x8a, 0x08, 0x00, 0xae, 0x00, 0x00, 0x00, 0x3a, 0x87
+    };
+    const AVCodec *codec = avcodec_find_decoder(AV_CODEC_ID_FLAC);
+    AVCodecContext *ctx = avcodec_alloc_context3(codec);
+    AVPacket *pkt = av_packet_alloc();
+    AVFrame *frame = av_frame_alloc();
+    int ret = AVERROR(ENOMEM);
+
+    if (!codec || !ctx || !pkt || !frame)
+        goto end;
+    ctx->thread_count = 2;
+    ctx->pkt_timebase = (AVRational){ 1, 48000 };
+    ctx->flags2 |= AV_CODEC_FLAG2_SKIP_MANUAL;
+    ret = avcodec_open2(ctx, codec, NULL);
+    if (ret < 0)
+        goto end;
+    if (!(ctx->active_thread_type & FF_THREAD_FRAME)) {
+        ret = AVERROR(ENOSYS);
+        goto end;
+    }
+
+    ret = make_trimmed_packet(pkt, sizeof(data), 17, 0);
+    if (ret < 0)
+        goto end;
+    memcpy(pkt->data, data, sizeof(data));
+    pkt->pts = 0;
+    pkt->duration = 256;
+
+    /* Change skip mode between packets and the parent time base before draining. */
+    ret = avcodec_send_packet(ctx, pkt);
+    if (ret < 0)
+        goto end;
+    ctx->flags2 &= ~AV_CODEC_FLAG2_SKIP_MANUAL;
+    pkt->pts += pkt->duration;
+    ret = avcodec_send_packet(ctx, pkt);
+    if (ret < 0)
+        goto end;
+    ctx->pkt_timebase = (AVRational){ 1, 1000 };
+    ret = avcodec_send_packet(ctx, NULL);
+    if (ret < 0)
+        goto end;
+    while ((ret = avcodec_receive_frame(ctx, frame)) >= 0) {
+        const AVFrameSideData *sd = av_frame_get_side_data(frame, AV_FRAME_DATA_SKIP_SAMPLES);
+        printf("%d samples, pts=%"PRId64", duration=%"PRId64", skip %u\n",
+               frame->nb_samples, frame->pts, frame->duration, sd ? AV_RL32(sd->data) : 0);
+    }
+    if (ret != AVERROR_EOF)
+        goto end;
+
+    /* Leave 17 samples pending, then seek to an untrimmed frame. */
+    avcodec_flush_buffers(ctx);
+    ctx->pkt_timebase = (AVRational){ 1, 48000 };
+    AV_WL32(av_packet_get_side_data(pkt, AV_PKT_DATA_SKIP_SAMPLES, NULL), 256 + 17);
+    ret = avcodec_send_packet(ctx, pkt);
+    if (ret < 0)
+        goto end;
+    ret = avcodec_receive_frame_flags(ctx, frame, AV_CODEC_RECEIVE_FRAME_FLAG_SYNCHRONOUS);
+    if (ret != AVERROR(EAGAIN)) {
+        ret = AVERROR_INVALIDDATA;
+        goto end;
+    }
+
+    avcodec_flush_buffers(ctx);
+    av_packet_free_side_data(pkt);
+    pkt->pts = 0;
+    ret = avcodec_send_packet(ctx, pkt);
+    if (ret < 0)
+        goto end;
+    ret = avcodec_receive_frame_flags(ctx, frame, AV_CODEC_RECEIVE_FRAME_FLAG_SYNCHRONOUS);
+    if (ret >= 0)
+        printf("after flush: %d samples, pts=%"PRId64"\n", frame->nb_samples, frame->pts);
+
+end:
+    av_frame_free(&frame);
+    av_packet_free(&pkt);
+    avcodec_free_context(&ctx);
+    return ret < 0;
+}
+
 static int test_blocks(const char *name)
 {
     static const struct {
@@ -681,6 +764,8 @@ int main(int argc, char **argv)
         }
         return 0;
     }
+    if (argc > 1 && !strcmp(argv[1], "flac"))
+        return test_flac();
     if (argc > 1)
         return test_blocks(argv[1]);
 
