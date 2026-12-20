@@ -206,8 +206,7 @@ static int config_output(AVFilterLink *outlink)
     for (int ch = 0; ch < s->offset->ch_layout.nb_channels; ch++) {
         int *dst = (int *)s->offset->extended_data[ch];
 
-        for (int i = 0; i < s->kernel_size; i++)
-            dst[0] = s->kernel_size - 1;
+        dst[0] = s->order - 1;
     }
 
     switch (outlink->format) {

@@ -509,6 +509,10 @@ LAST_FRAME_GRAPH  = aevalsrc=$(LAST_FRAME_SQUARE):$(LAST_FRAME_SRC),$(LAST_FRAME
 fate-filter-apsyclip-last-frame: CMD = framecrc -auto_conversion_filters -filter_complex "$(call LAST_FRAME_GRAPH,apsyclip=clip=0.25)"
 FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC AFORMAT ATRIM APSYCLIP AMERGE AEVAL ARESAMPLE) += fate-filter-apsyclip-last-frame
 
+# 8 silent samples (the order) bring the delay line back to its start, so [y] is [x] delayed
+fate-filter-arls-delay-line: CMD = framecrc -auto_conversion_filters -filter_complex "aevalsrc=mod(n\,7)/8-0.375|mod(3*n\,11)/16-0.3125:s=16000:d=0.1,aformat=dblp,asplit[a0][a1];aevalsrc=mod(n\,5)/8-0.25|mod(5*n\,13)/16-0.375:s=16000:d=0.1,aformat=dblp,asplit[b0][b1];[a0][b0]arls=order=8,adelay=8S:all=1[x];[a1]adelay=8S:all=1[a2];[b1]adelay=8S:all=1[b2];[a2][b2]arls=order=8[y];[x][y]amerge,aeval=not(eq(val(0)\,val(2))*eq(val(1)\,val(3))):c=mono,aformat=s16"
+FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC AFORMAT ASPLIT ARLS ADELAY AMERGE AEVAL ARESAMPLE) += fate-filter-arls-delay-line
+
 FATE_AFILTER-yes += fate-filter-formats
 fate-filter-formats: libavfilter/tests/formats$(EXESUF)
 fate-filter-formats: CMD = run libavfilter/tests/formats$(EXESUF)
