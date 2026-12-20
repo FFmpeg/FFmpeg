@@ -55,7 +55,6 @@
 #include "libavutil/uuid.h"
 #include "libavcodec/ac3tab.h"
 #include "libavcodec/exif.h"
-#include "libavcodec/flac.h"
 #include "libavcodec/hevc/hevc.h"
 #include "libavcodec/mpeg4audio.h"
 #include "libavcodec/mpegaudiodata.h"
@@ -9341,43 +9340,20 @@ static int mov_read_tenc(MOVContext *c, AVIOContext *pb, MOVAtom atom)
 
 static int mov_read_dfla(MOVContext *c, AVIOContext *pb, MOVAtom atom)
 {
-    AVStream *st;
-    int last, type, size, ret;
-    uint8_t buf[4];
+    AVCodecParameters *par;
+    int ret;
 
     if (c->fc->nb_streams < 1)
         return 0;
-    st = c->fc->streams[c->fc->nb_streams-1];
-
-    if ((uint64_t)atom.size > (1<<30) || atom.size < 42)
+    if (atom.size > (1<<30))
         return AVERROR_INVALIDDATA;
 
-    /* Check FlacSpecificBox version. */
-    if (avio_r8(pb) != 0)
-        return AVERROR_INVALIDDATA;
-
-    avio_rb24(pb); /* Flags */
-
-    if (avio_read(pb, buf, sizeof(buf)) != sizeof(buf)) {
-        av_log(c->fc, AV_LOG_ERROR, "failed to read FLAC metadata block header\n");
-        return pb->error < 0 ? pb->error : AVERROR_INVALIDDATA;
-    }
-    flac_parse_block_header(buf, &last, &type, &size);
-
-    if (type != FLAC_METADATA_TYPE_STREAMINFO || size != FLAC_STREAMINFO_SIZE) {
-        av_log(c->fc, AV_LOG_ERROR, "STREAMINFO must be first FLACMetadataBlock\n");
-        return AVERROR_INVALIDDATA;
-    }
-
-    ret = ff_get_extradata(c->fc, st->codecpar, pb, size);
+    par = c->fc->streams[c->fc->nb_streams-1]->codecpar;
+    ret = ff_isom_read_dfla(c->fc, par, pb, atom.size);
     if (ret < 0)
         return ret;
 
-    st->codecpar->sample_rate = ff_mov_audio_sample_rate(st->codecpar);
-
-    if (!last)
-        av_log(c->fc, AV_LOG_WARNING, "non-STREAMINFO FLACMetadataBlock(s) ignored\n");
-
+    par->sample_rate = ff_mov_audio_sample_rate(par);
     return 0;
 }
 

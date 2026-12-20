@@ -24,6 +24,7 @@
 #include "config_components.h"
 #include "amr.h"
 #include "avformat.h"
+#include "avio_internal.h"
 #include "avlanguage.h"
 #include "demux.h"
 #include "internal.h"
@@ -475,6 +476,58 @@ int ff_amr_check_frame_block(enum AVCodecID codec_id,
         size -= frame;
     }
     return size ? AVERROR_PATCHWELCOME : 0;
+}
+
+static int is_flac_streaminfo(const uint8_t *header)
+{
+    int type, size;
+
+    flac_parse_block_header(header, NULL, &type, &size);
+    return type == FLAC_METADATA_TYPE_STREAMINFO && size == FLAC_STREAMINFO_SIZE;
+}
+
+const uint8_t *ff_isom_flac_streaminfo(const uint8_t *data, int64_t size)
+{
+    if (!data || size < FLAC_STREAMINFO_SIZE)
+        return NULL;
+    if (memcmp(data, "fLaC", 4))
+        return size == FLAC_STREAMINFO_SIZE ? data : NULL;
+    if (size < 8 + FLAC_STREAMINFO_SIZE || !is_flac_streaminfo(data + 4))
+        return NULL;
+    return data + 8;
+}
+
+int ff_isom_read_dfla(void *logctx, AVCodecParameters *par, AVIOContext *pb, int64_t size)
+{
+    uint8_t header[8];
+    int ret;
+
+    if (size < 8 + FLAC_STREAMINFO_SIZE)
+        return AVERROR_INVALIDDATA;
+    if ((ret = ffio_read_size(pb, header, sizeof(header))) < 0)
+        return ret;
+    if (header[0] || !is_flac_streaminfo(header + 4)) {
+        av_log(logctx, AV_LOG_ERROR, "Invalid FLAC configuration box\n");
+        return AVERROR_INVALIDDATA;
+    }
+    if ((ret = ff_get_extradata(logctx, par, pb, FLAC_STREAMINFO_SIZE)) < 0)
+        return ret;
+    if (!(header[4] & 0x80))
+        av_log(logctx, AV_LOG_WARNING, "non-STREAMINFO FLACMetadataBlock(s) ignored\n");
+    return 0;
+}
+
+int ff_isom_write_dfla(AVIOContext *pb, const uint8_t *streaminfo)
+{
+    const int size = FLAC_STREAMINFO_SIZE;
+
+    avio_wb32(pb, 16 + size);
+    avio_wl32(pb, MKTAG('d', 'f', 'L', 'a'));
+    avio_wb32(pb, 0); /* version and flags */
+    avio_w8(pb, 0x80 | FLAC_METADATA_TYPE_STREAMINFO); /* last metadata block */
+    avio_wb24(pb, size);
+    avio_write(pb, streaminfo, size);
+    return 16 + size;
 }
 
 typedef struct MovChannelLayout {
