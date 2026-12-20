@@ -107,6 +107,12 @@ typedef struct XFadeContext {
     // PTS offset between first and second input
     int64_t inputs_offset_pts;
 
+    // EOF PTS of the first input if it ended before the transition
+    int64_t first_eof_pts;
+
+    // Duration of one frame
+    int64_t frame_pts;
+
     // Duration of the transition
     int64_t duration_pts;
 
@@ -2105,6 +2111,8 @@ static int config_output(AVFilterLink *outlink)
     s->white[1] = s->white[2] = s->is_rgb ? s->max_value : s->max_value / 2;
 
     s->start_pts = s->inputs_offset_pts = AV_NOPTS_VALUE;
+    s->first_eof_pts = 0;
+    s->frame_pts = av_rescale_q(1, av_inv_q(ol->frame_rate), outlink->time_base);
 
     s->duration_pts = av_rescale_q(s->duration, AV_TIME_BASE_Q, outlink->time_base);
     if (!s->duration_pts)
@@ -2243,10 +2251,10 @@ static int forward_frame(XFadeContext *s,
         return ret;
 
     if (ret > 0) {
-        // If we do not have an offset yet, it's because we
-        // never got a first input. Just offset to 0
+        // Without an offset the first input had no frames or ended before
+        // the transition, so start where it ended, or at 0
         if (s->inputs_offset_pts == AV_NOPTS_VALUE)
-            s->inputs_offset_pts = -frame->pts;
+            s->inputs_offset_pts = s->first_eof_pts - frame->pts;
 
         // We got a frame, nothing to do other than adjusting the timestamp
         frame->pts += s->inputs_offset_pts;
@@ -2256,7 +2264,7 @@ static int forward_frame(XFadeContext *s,
     // Forward status with our timestamp
     if (ff_inlink_acknowledge_status(inlink, &status, &status_pts)) {
         if (s->inputs_offset_pts == AV_NOPTS_VALUE)
-            s->inputs_offset_pts = -status_pts;
+            s->inputs_offset_pts = s->first_eof_pts - status_pts;
 
         ff_outlink_set_status(outlink, status, status_pts + s->inputs_offset_pts);
         return 0;
@@ -2355,6 +2363,9 @@ static int xfade_activate(AVFilterContext *avctx)
         // No more frames from first input, do not report EOF though, we will just
         // forward the second input frames in the next activate calls.
         s->passthrough = 1;
+        if (s->start_pts != AV_NOPTS_VALUE)
+            s->first_eof_pts = status_pts > s->pts ? status_pts :
+                               s->pts + FFMAX(s->frame_pts, 1);
         ff_filter_set_ready(avctx, 100);
         return 0;
     }

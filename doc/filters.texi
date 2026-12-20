@@ -27413,6 +27413,8 @@ Default duration is 1 second.
 @item offset
 Set cross fade start relative to first input stream in seconds.
 Default offset is 0.
+If the first input ends before the transition starts, the second input
+follows it without a transition.
 
 @item expr
 Set expression for custom transition effect.
