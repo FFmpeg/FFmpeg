@@ -298,6 +298,14 @@ int ff_framesync_get_frame(FFFrameSync *fs, unsigned in, AVFrame **rframe,
     return 0;
 }
 
+int64_t ff_framesync_get_frame_number(const FFFrameSync *fs, unsigned in)
+{
+    const FilterLink *l = ff_filter_link(fs->parent->inputs[in]);
+
+    /* a frame waiting in frame_next has been consumed from the link too */
+    return l->frame_count_out - 1 - !!fs->in[in].frame_next;
+}
+
 void ff_framesync_uninit(FFFrameSync *fs)
 {
     unsigned i;

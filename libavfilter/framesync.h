@@ -280,6 +280,13 @@ int ff_framesync_get_frame(FFFrameSync *fs, unsigned in, AVFrame **rframe,
                             unsigned get);
 
 /**
+ * Get the number of the frame ff_framesync_get_frame() returns for an input,
+ * counting from 0. Only valid if the input has a current frame, also after
+ * that frame is taken in the same event.
+ */
+int64_t ff_framesync_get_frame_number(const FFFrameSync *fs, unsigned in);
+
+/**
  * Examine the frames in the filter's input and try to produce output.
  *
  * This function can be the complete implementation of the activate
