@@ -459,7 +459,7 @@ static int decode_slice(AVCodecContext *c, void *arg)
     GetBitContext gb;
     int ac = f->ac || sc->slice_coding_mode == 1;
 
-    if (!(p->flags & AV_FRAME_FLAG_KEY) && f->last_picture.f)
+    if (!f->key_frame && f->last_picture.f)
         ff_progress_frame_await(&f->last_picture, si);
 
     if (f->slice_damaged[si])
@@ -479,7 +479,7 @@ static int decode_slice(AVCodecContext *c, void *arg)
     }
     if ((ret = ff_ffv1_init_slice_state(f, sc)) < 0)
         return ret;
-    if ((p->flags & AV_FRAME_FLAG_KEY) || sc->slice_reset_contexts) {
+    if (f->key_frame || sc->slice_reset_contexts) {
         ff_ffv1_clear_slice_state(f, sc);
     } else if (sc->slice_damaged) {
         return AVERROR_INVALIDDATA;
