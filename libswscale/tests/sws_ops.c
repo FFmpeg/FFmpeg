@@ -78,7 +78,8 @@ static const SwsOpBackend backend_print = {
     .compile = print_ops,
 };
 
-static int print_passes(SwsContext *ctx, void *graph, SwsOpList *ops)
+static int print_passes(SwsContext *ctx, void *graph, int threadnr,
+                        SwsOpList *ops)
 {
     av_log(NULL, AV_LOG_INFO, "%s %dx%d -> %s %dx%d:\n",
            av_get_pix_fmt_name(ops->src.format),

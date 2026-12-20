@@ -267,7 +267,8 @@ static const SwsOpBackend backend_uops = {
     .compile = register_uops,
 };
 
-static int register_all_uops(SwsContext *ctx, void *graph, SwsOpList *ops)
+static int register_all_uops(SwsContext *ctx, void *graph, int threadnr,
+                             SwsOpList *ops)
 {
     /* ff_sws_compile_pass() takes over ownership of `ops` */
     SwsOpList *copy = ff_sws_op_list_duplicate(ops);

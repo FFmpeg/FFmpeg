@@ -33,7 +33,7 @@
 struct EnumFmtPriv {
     SwsContext *ctx;
     const SwsLut3D *lut3d;
-    int (*cb)(SwsContext *ctx, void *opaque, SwsOpList *ops);
+    int (*cb)(SwsContext *ctx, void *opaque, int threadnr, SwsOpList *ops);
     void *opaque;
 
     /* for slice threading */
@@ -41,7 +41,7 @@ struct EnumFmtPriv {
     int nb_src, nb_dst;
 };
 
-static int enum_ops_fmt(const struct EnumFmtPriv *s,
+static int enum_ops_fmt(const struct EnumFmtPriv *s, int threadnr,
                         enum AVPixelFormat src_fmt,
                         enum AVPixelFormat dst_fmt)
 {
@@ -74,7 +74,7 @@ static int enum_ops_fmt(const struct EnumFmtPriv *s,
         if (ret < 0)
             goto fail;
 
-        ret = s->cb(s->ctx, s->opaque, ops);
+        ret = s->cb(s->ctx, s->opaque, threadnr, ops);
         if (ret < 0)
             goto fail;
 
@@ -92,7 +92,7 @@ static int enum_fmt_slice(void *priv, int jobnr, int threadnr, int nb_jobs,
     const struct EnumFmtPriv *s = priv;
     const int src_idx = jobnr / s->nb_dst;
     const int dst_idx = jobnr % s->nb_dst;
-    return enum_ops_fmt(s, s->srcs[src_idx], s->dsts[dst_idx]);
+    return enum_ops_fmt(s, threadnr, s->srcs[src_idx], s->dsts[dst_idx]);
 }
 
 static int count_pix_fmts(const enum AVPixelFormat *fmts)
@@ -120,7 +120,8 @@ static inline
 int ff_sws_enum_op_lists(SwsContext *ctx, void *opaque, const SwsLut3D *lut3d,
                          const enum AVPixelFormat *src_fmts,
                          const enum AVPixelFormat *dst_fmts,
-                         int (*cb)(SwsContext *ctx, void *opaque, SwsOpList *ops))
+                         int (*cb)(SwsContext *ctx, void *opaque, int threadnr,
+                                   SwsOpList *ops))
 {
     enum AVPixelFormat all_fmts[AV_PIX_FMT_NB];
     int nb_fmts = 0;

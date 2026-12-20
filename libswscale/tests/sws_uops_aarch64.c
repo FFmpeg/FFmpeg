@@ -254,7 +254,8 @@ static const SwsOpBackend backend_collect = {
 };
 
 /*********************************************************************/
-static int register_op(SwsContext *ctx, void *opaque, SwsOpList *ops)
+static int register_op(SwsContext *ctx, void *opaque, int threadnr,
+                       SwsOpList *ops)
 {
     /* Skip ops lists which include filtering, since this is still not
      * supported. */
