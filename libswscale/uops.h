@@ -266,9 +266,6 @@ typedef struct SwsClearUOp {
 typedef struct SwsLinearUOp {
     uint32_t one;  /* mask of coefficients equal to one */
     uint32_t zero; /* mask of coefficients equal to zero */
-
-    /* for SWS_UOP_LINEAR_FMA only */
-    uint32_t exact; /* mask of coefficients whose product is exact */
 } SwsLinearUOp;
 
 #define SWS_MASK(I, J)  (1 << (5 * (I) + (J)))

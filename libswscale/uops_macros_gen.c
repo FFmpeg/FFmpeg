@@ -105,8 +105,6 @@ static void print_params(AVBPrint *bp, const SwsUOp *uop, bool designated)
     case SWS_UOP_LINEAR_FMA:
         FMT("par.lin.one",  "0x%05x", par->lin.one);
         FMT("par.lin.zero", "0x%05x", par->lin.zero);
-        if (uop->uop == SWS_UOP_LINEAR_FMA)
-            FMT("par.lin.exact", "0x%05x", par->lin.exact);
         break;
     case SWS_UOP_DITHER:
         FMT_SUB("par.dither.y_offset", "%u, %u, %u, %u",
