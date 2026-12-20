@@ -1835,6 +1835,60 @@ fate-filter-xfade-slideup16: CMD = framecrc -filter_complex "color=c=red:s=8x8:r
 FATE_FILTER-$(call FILTERFRAMECRC, COLOR XFADE FORMAT) += fate-filter-xfade-duration0
 fate-filter-xfade-duration0: CMD = framecrc -filter_complex "color=c=red:s=8x8:r=8:d=4,format=yuv444p[a];color=c=0x0000ff:s=8x8:r=8:d=4,format=yuv444p[b];[a][b]xfade=transition=squeezeh:offset=1:duration=0"
 
+# fade over 1 s at 8 fps, progress is k/8 so the float mix is exact
+XFADE_A = testsrc2=s=32x32:r=8:d=2,format=yuv444p
+XFADE_B = testsrc2=s=32x32:r=8:d=2,format=yuv444p,negate
+# offset counts from the first frame of the first input, and the timestamps
+# of the second input do not matter
+FATE_XFADE_PTS = fate-filter-xfade-pts-first fate-filter-xfade-pts-both fate-filter-xfade-pts-out
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT NEGATE SETPTS XFADE) += $(FATE_XFADE_PTS)
+fate-filter-xfade-pts-first: CMD = framecrc -lavfi "$(XFADE_A),setpts=PTS+4[a];$(XFADE_B)[b];[a][b]xfade=offset=0.5:duration=1"
+fate-filter-xfade-pts-both:  CMD = framecrc -lavfi "$(XFADE_A),setpts=PTS+4[a];$(XFADE_B),setpts=PTS+4[b];[a][b]xfade=offset=0.5:duration=1"
+fate-filter-xfade-pts-out:   CMD = framecrc -lavfi "$(XFADE_A)[a];$(XFADE_B)[b];[a][b]xfade=offset=0.5:duration=1,setpts=PTS+4"
+fate-filter-xfade-pts-both fate-filter-xfade-pts-out: REF = $(SRC_PATH)/tests/ref/fate/filter-xfade-pts-first
+
+# inputs cropped from wider frames, each with its own linesize
+XFADE_CROP = testsrc2=s=192x32:r=8:d=2,format=yuv444p,crop=32:32:48:0$(COPY)[a];testsrc2=s=128x32:r=8:d=2,format=yuv444p,negate,crop=32:32:16:0$(COPY)[b];[a][b]xfade=offset=0.5:duration=1
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT NEGATE CROP XFADE) += fate-filter-xfade-linesize
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT NEGATE CROP COPY XFADE) += fate-filter-xfade-linesize-copy
+fate-filter-xfade-linesize fate-filter-xfade-linesize-copy: CMD = framecrc -lavfi "$(XFADE_CROP)"
+fate-filter-xfade-linesize-copy: COPY = ,copy
+fate-filter-xfade-linesize-copy: REF = $(SRC_PATH)/tests/ref/fate/filter-xfade-linesize
+
+# a first input that ends before the offset is followed by the second one
+XFADE_A_SHORT = testsrc2=s=32x32:r=8:d=0.5,format=yuv444p
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT NEGATE XFADE) += fate-filter-xfade-eof-first
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT NEGATE CONCAT) += fate-filter-xfade-eof-first-concat
+fate-filter-xfade-eof-first:        CMD = framecrc -lavfi "$(XFADE_A_SHORT)[a];$(XFADE_B)[b];[a][b]xfade=offset=1:duration=1"
+fate-filter-xfade-eof-first-concat: CMD = framecrc -lavfi "$(XFADE_A_SHORT)[a];$(XFADE_B)[b];[a][b]concat"
+fate-filter-xfade-eof-first-concat: REF = $(SRC_PATH)/tests/ref/fate/filter-xfade-eof-first
+
+# both inputs start late and the first one ends at the timestamp of its last
+# frame; setpts also maps the EOF timestamp, 8 becomes 7
+# fps is there so a repeated timestamp would show up as a missing frame
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT NEGATE SETPTS XFADE FPS) += fate-filter-xfade-eof-shift
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT NEGATE CONCAT SETPTS) += fate-filter-xfade-eof-shift-concat
+fate-filter-xfade-eof-shift:        CMD = framecrc -lavfi "$(XFADE_A_SHORT),setpts=min(PTS+4\,7)[a];$(XFADE_B),setpts=PTS+10[b];[a][b]xfade=offset=1:duration=1,fps=8"
+fate-filter-xfade-eof-shift-concat: CMD = framecrc -lavfi "$(XFADE_A_SHORT)[a];$(XFADE_B)[b];[a][b]concat,setpts=PTS+0.5/TB"
+fate-filter-xfade-eof-shift-concat: REF = $(SRC_PATH)/tests/ref/fate/filter-xfade-eof-shift
+
+# at 24 fps in time base 1/1000 the first input ends at 83, one tick before
+# its last frame plus the rounded duration, and the second input starts there
+XFADE_TB_A = testsrc2=s=32x32:r=24,settb=1/1000,trim=end_frame=2,format=yuv444p
+XFADE_TB_B = testsrc2=s=32x32:r=24:d=0.5,settb=1/1000,format=yuv444p,negate
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SETTB TRIM FORMAT NEGATE XFADE) += fate-filter-xfade-eof-tb
+fate-filter-xfade-eof-tb: CMD = framecrc -lavfi "$(XFADE_TB_A)[a];$(XFADE_TB_B)[b];[a][b]xfade=offset=1:duration=0.5" -fps_mode passthrough -enc_time_base 1:1000
+
+# a second input without frames ends the output at the offset, or where the
+# first input ended; fps uses that timestamp for the last frame
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT NEGATE XFADE TRIM) += fate-filter-xfade-eof-second
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT NEGATE XFADE TRIM FPS) += fate-filter-xfade-eof-both
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT TRIM) += fate-filter-xfade-eof-second-trim
+fate-filter-xfade-eof-second:      CMD = framecrc -lavfi "$(XFADE_A)[a];$(XFADE_B),trim=start=5[b];[a][b]xfade=offset=0.5:duration=1"
+fate-filter-xfade-eof-both:        CMD = framecrc -lavfi "$(XFADE_A_SHORT)[a];$(XFADE_B),trim=start=5[b];[a][b]xfade=offset=1:duration=1,fps=8"
+fate-filter-xfade-eof-second-trim: CMD = framecrc -lavfi "$(XFADE_A),trim=end_frame=4"
+fate-filter-xfade-eof-both fate-filter-xfade-eof-second-trim: REF = $(SRC_PATH)/tests/ref/fate/filter-xfade-eof-second
+
 # Top-bottom stereo with an odd view height: the second view has to stay inside
 # the chroma planes of the input and of the output frame. With vflip, a row
 # written past the end of a plane is in front of the buffer.
