@@ -344,22 +344,22 @@ static int collect_uops(struct AVTreeNode **root, const Backend *backend)
         ret = AVERROR(ENOMEM);
         goto fail;
     }
-    ret = ff_sws_enum_op_lists(ctx, graph, lut3d, AV_PIX_FMT_NONE,
-                               AV_PIX_FMT_NONE, register_all_uops);
+    ret = ff_sws_enum_op_lists(ctx, graph, lut3d, NULL, NULL,
+                               register_all_uops);
     if (ret < 0)
         goto fail;
 
     lut3d->dynamic = true;
-    ret = ff_sws_enum_op_lists(ctx, graph, lut3d, AV_PIX_FMT_NONE,
-                               AV_PIX_FMT_NONE, register_all_uops);
+    ret = ff_sws_enum_op_lists(ctx, graph, lut3d, NULL, NULL,
+                               register_all_uops);
     if (ret < 0)
         goto fail;
 
     /* Register all unique uops over every relevant combination of flags */
     for (int i = 0; i < FF_ARRAY_ELEMS(flags_list); i++) {
         ctx->flags = flags_list[i];
-        ret = ff_sws_enum_op_lists(ctx, graph, NULL, AV_PIX_FMT_NONE,
-                                   AV_PIX_FMT_NONE, register_all_uops);
+        ret = ff_sws_enum_op_lists(ctx, graph, NULL, NULL, NULL,
+                                   register_all_uops);
         if (ret < 0)
             goto fail;
     }

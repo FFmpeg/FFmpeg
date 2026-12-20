@@ -102,13 +102,21 @@ static int enum_fmt_slice(void *priv, int jobnr, int threadnr, int nb_jobs,
     return ret;
 }
 
+static int count_pix_fmts(const enum AVPixelFormat *fmts)
+{
+    int count = 0;
+    while (fmts[count] != AV_PIX_FMT_NONE)
+        count++;
+    return count;
+}
+
 /**
  * Helper function to enumerate over all possible (optimized) operation lists,
  * under the current set of options in `ctx`, and run the given callback on
  * each list.
  *
- * @param src_fmt If set (not AV_PIX_FMT_NONE), constrain the source format
- * @param dst_fmt If set (not AV_PIX_FMT_NONE), constrain the destination format
+ * @param src_fmts List of src formats, terminated by AV_PIX_FMT_NONE, or NULL
+ * @param dst_fmts List of dst formats, terminated by AV_PIX_FMT_NONE, or NULL
  * @param cb Callback to run on each op list. If ctx->threads != 1, this may be
  *           called from multiple threads.
  * @return 0 on success, the return value if cb() < 0, or a negative error code
@@ -117,14 +125,15 @@ static int enum_fmt_slice(void *priv, int jobnr, int threadnr, int nb_jobs,
  */
 static inline
 int ff_sws_enum_op_lists(SwsContext *ctx, void *opaque, const SwsLut3D *lut3d,
-                         enum AVPixelFormat src_fmt, enum AVPixelFormat dst_fmt,
+                         const enum AVPixelFormat *src_fmts,
+                         const enum AVPixelFormat *dst_fmts,
                          int (*cb)(SwsContext *ctx, void *opaque, SwsOpList *ops))
 {
     enum AVPixelFormat all_fmts[AV_PIX_FMT_NB];
     int nb_fmts = 0;
 
     const AVPixFmtDescriptor *desc = av_pix_fmt_desc_next(NULL);
-    while (desc) {
+    while (desc && (!src_fmts || !dst_fmts)) {
         assert(nb_fmts < FF_ARRAY_ELEMS(all_fmts));
         all_fmts[nb_fmts++] = av_pix_fmt_desc_get_id(desc);
         desc = av_pix_fmt_desc_next(desc);
@@ -135,21 +144,14 @@ int ff_sws_enum_op_lists(SwsContext *ctx, void *opaque, const SwsLut3D *lut3d,
         .cb     = cb,
         .opaque = opaque,
         .lut3d  = lut3d,
-        .srcs   = all_fmts,
-        .dsts   = all_fmts,
-        .nb_src = nb_fmts,
-        .nb_dst = nb_fmts,
+        .srcs   = src_fmts ? src_fmts : all_fmts,
+        .dsts   = dst_fmts ? dst_fmts : all_fmts,
+        .nb_src = src_fmts ? count_pix_fmts(src_fmts) : nb_fmts,
+        .nb_dst = dst_fmts ? count_pix_fmts(dst_fmts) : nb_fmts,
     };
 
-    if (src_fmt != AV_PIX_FMT_NONE) {
-        s.srcs   = &src_fmt;
-        s.nb_src = 1;
-    }
-
-    if (dst_fmt != AV_PIX_FMT_NONE) {
-        s.dsts   = &dst_fmt;
-        s.nb_dst = 1;
-    }
+    if (!s.nb_src || !s.nb_dst)
+        return 0;
 
     return ff_sws_thread_exec(&s, enum_fmt_slice, ctx->threads, s.nb_src);
 }

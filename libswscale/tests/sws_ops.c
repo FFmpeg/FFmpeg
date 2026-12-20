@@ -177,7 +177,12 @@ bad_option:
 
     av_log_set_callback(log_stdout);
 
-    ret = ff_sws_enum_op_lists(ctx, graph, NULL, src_fmt, dst_fmt, print_passes);
+    const enum AVPixelFormat src_fmts[] = { src_fmt, AV_PIX_FMT_NONE };
+    const enum AVPixelFormat dst_fmts[] = { dst_fmt, AV_PIX_FMT_NONE };
+    ret = ff_sws_enum_op_lists(ctx, graph, NULL,
+                               src_fmt != AV_PIX_FMT_NONE ? src_fmts : NULL,
+                               dst_fmt != AV_PIX_FMT_NONE ? dst_fmts : NULL,
+                               print_passes);
     if (ret < 0)
         goto fail;
 
