@@ -32,7 +32,7 @@
  * SwsAArch64UOpImplParams in uops_impl.h for more information.
  */
 static void convert_to_aarch64_impl(const SwsUOp *uop, int block_size,
-                                    SwsAArch64UOpImplParams *out)
+                                    SwsFlags flags, SwsAArch64UOpImplParams *out)
 {
     out->uop = uop->uop;
     out->mask = uop->mask;
@@ -60,9 +60,9 @@ static void convert_to_aarch64_impl(const SwsUOp *uop, int block_size,
         out->type = SWS_PIXEL_U8;
         break;
     }
-    case SWS_UOP_LINEAR_FMA:
-        /* par.lin.exact is currently unused by asmgen_uop_linear(). */
-        out->par.lin.exact = 0;
+    case SWS_UOP_LINEAR:
+        if (out->type == SWS_PIXEL_F32)
+            out->fma = !(flags & SWS_BITEXACT);
         break;
     default:
         break;

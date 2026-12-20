@@ -111,6 +111,8 @@ static int aarch64_uop_impl_cmp(const void *a, const void *b)
 
     if (pa->uop != pb->uop)
         return (int) pa->uop - pb->uop;
+    if (pa->fma != pb->fma)
+        return (int) pa->fma - pb->fma;
 
     switch (pa->uop) {
     case SWS_UOP_PERMUTE:
@@ -141,8 +143,7 @@ static int aarch64_uop_impl_cmp(const void *a, const void *b)
             return (int) ia - ib;
         break;
     }
-    case SWS_UOP_LINEAR:
-    case SWS_UOP_LINEAR_FMA: {
+    case SWS_UOP_LINEAR: {
         uint64_t ia = linear_to_mask(&para->lin);
         uint64_t ib = linear_to_mask(&parb->lin);
         if (ia != ib)
@@ -210,8 +211,6 @@ static int collect_ops_compile(SwsContext *ctx, const SwsOpList *ops,
         return AVERROR(ENOMEM);
 
     SwsUOpFlags flags = SWS_UOP_FLAG_PUNNING;
-    if (!(ctx->flags & SWS_BITEXACT))
-        flags |= SWS_UOP_FLAG_FMA;
     ret = ff_sws_ops_translate(ctx, ops, flags, uops);
     if (ret == AVERROR(ENOTSUP)) {
         ret = 0;
@@ -225,16 +224,16 @@ static int collect_ops_compile(SwsContext *ctx, const SwsOpList *ops,
 
     for (int i = 0; i < uops->num_ops; i++) {
         SwsAArch64UOpImplParams params = { 0 };
-        convert_to_aarch64_impl(&uops->ops[i], block_size, &params);
+        convert_to_aarch64_impl(&uops->ops[i], block_size, SWS_BITEXACT, &params);
         ret = aarch64_collect_uop(&params, s);
         if (ret < 0)
             goto end;
-        if (params.uop == SWS_UOP_LINEAR_FMA && params.type == SWS_PIXEL_F32) {
+        if (params.uop == SWS_UOP_LINEAR && params.type == SWS_PIXEL_F32) {
             /**
              * Generate both sets of linear uop functions that do use
              * and do not use fmla (selected by SWS_BITEXACT).
              */
-            params.uop = SWS_UOP_LINEAR;
+            params.fma = true;
             ret = aarch64_collect_uop(&params, s);
             if (ret < 0)
                 goto end;
@@ -311,7 +310,6 @@ static const char uop_type_names[SWS_UOP_TYPE_NB][16] = {
     [SWS_UOP_MAX           ] = "max",
     [SWS_UOP_SCALE         ] = "scale",
     [SWS_UOP_LINEAR        ] = "linear",
-    [SWS_UOP_LINEAR_FMA    ] = "linear_fma",
     [SWS_UOP_DITHER        ] = "dither",
 };
 
@@ -350,7 +348,6 @@ static const char uop_types[SWS_UOP_TYPE_NB][32] = {
     [SWS_UOP_MAX           ] = "SWS_UOP_MAX",
     [SWS_UOP_SCALE         ] = "SWS_UOP_SCALE",
     [SWS_UOP_LINEAR        ] = "SWS_UOP_LINEAR",
-    [SWS_UOP_LINEAR_FMA    ] = "SWS_UOP_LINEAR_FMA",
     [SWS_UOP_DITHER        ] = "SWS_UOP_DITHER",
 };
 
@@ -370,7 +367,8 @@ static void serialize_uop(AVBPrint *bp, const SwsAArch64UOpImplParams *params)
     const SwsUOpParams *par = &params->par;
 
     char func_name[FUNC_NAME_WIDTH + 2];
-    snprintf(func_name, sizeof(func_name), "ff_sws_%s", uop_type_names[params->uop]);
+    snprintf(func_name, sizeof(func_name), "ff_sws_%s%s", uop_type_names[params->uop],
+             params->fma ? "_fma" : "");
     switch (params->uop) {
     case SWS_UOP_PERMUTE:
     case SWS_UOP_COPY:
@@ -388,7 +386,6 @@ static void serialize_uop(AVBPrint *bp, const SwsAArch64UOpImplParams *params)
         av_strlcatf(func_name, sizeof(func_name), "_%04x", clear_to_mask(&par->clear));
         break;
     case SWS_UOP_LINEAR:
-    case SWS_UOP_LINEAR_FMA:
         av_strlcatf(func_name, sizeof(func_name), "_%010" PRIx64, linear_to_mask(&par->lin));
         break;
     case SWS_UOP_DITHER:
@@ -431,7 +428,8 @@ static void serialize_uop(AVBPrint *bp, const SwsAArch64UOpImplParams *params)
         av_bprintf(bp, ", .par.clear = { .one = 0x%0x, .zero = 0x%0x }", par->clear.one, par->clear.zero);
         break;
     case SWS_UOP_LINEAR:
-    case SWS_UOP_LINEAR_FMA:
+        if (params->fma)
+            av_bprintf(bp, ", .fma = true");
         av_bprintf(bp, ", .par.lin = { .one = 0x%x, .zero = 0x%x }", par->lin.one, par->lin.zero);
         break;
     case SWS_UOP_DITHER:

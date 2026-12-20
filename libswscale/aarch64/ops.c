@@ -151,7 +151,6 @@ static int aarch64_setup(const SwsUOp *uop, const SwsAArch64UOpImplParams *p,
     case SWS_UOP_SCALE:
         return ff_sws_setup_scalar(&(const SwsImplParams) { .uop = uop }, out);
     case SWS_UOP_LINEAR:
-    case SWS_UOP_LINEAR_FMA:
         return aarch64_setup_linear(p, uop, out);
     case SWS_UOP_DITHER:
         return aarch64_setup_dither(uop, out);
@@ -185,7 +184,7 @@ static int compile_uops_aarch64(SwsContext *ctx, const SwsUOpList *uops,
     /* Look up kernel functions. */
     for (int i = 0; i < uops->num_ops; i++) {
         SwsAArch64UOpImplParams params = { 0 };
-        convert_to_aarch64_impl(&uops->ops[i], block_size, &params);
+        convert_to_aarch64_impl(&uops->ops[i], block_size, ctx->flags, &params);
         SwsFuncPtr func = aarch64_lookup(&params);
         if (!func) {
             ret = AVERROR(ENOTSUP);
@@ -235,8 +234,6 @@ static int compile_ops_aarch64(SwsContext *ctx, const SwsOpList *ops,
         return AVERROR(ENOMEM);
 
     SwsUOpFlags flags = SWS_UOP_FLAG_PUNNING;
-    if (!(ctx->flags & SWS_BITEXACT))
-        flags |= SWS_UOP_FLAG_FMA;
     int ret = ff_sws_ops_translate(ctx, ops, flags, uops);
     if (ret < 0)
         goto error;

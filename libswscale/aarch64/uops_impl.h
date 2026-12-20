@@ -22,6 +22,7 @@
 #define SWSCALE_AARCH64_UOPS_IMPL_H
 
 #include <assert.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -49,6 +50,7 @@ typedef struct SwsAArch64UOpImplParams {
     SwsCompMask         mask;
     SwsPixelType        type;
     uint8_t block_size;
+    bool fma; /* SWS_UOP_LINEAR: use fmla (F32 only) */
     SwsUOpParams par;
 } SwsAArch64UOpImplParams;
 
@@ -99,7 +101,6 @@ static inline int aarch64_priv_size(const SwsAArch64UOpImplParams *params)
     case SWS_UOP_SCALE:
         return ff_sws_pixel_type_size(params->type);
     case SWS_UOP_LINEAR:
-    case SWS_UOP_LINEAR_FMA:
         return 16 * linear_num_vregs(params); /* packed coefficients */
     case SWS_UOP_DITHER:
         return 8; /* pointer */

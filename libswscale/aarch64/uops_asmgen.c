@@ -839,8 +839,7 @@ static void asmgen_uop_scale(SwsAArch64Context *s, const SwsAArch64UOpImplParams
 }
 
 /*********************************************************************/
-/* SWS_UOP_LINEAR:     mask = non-trivial output rows */
-/* SWS_UOP_LINEAR_FMA: with SWS_UOP_FLAG_FMA */
+/* SWS_UOP_LINEAR: mask = non-trivial output rows */
 
 static void linear_pass(SwsAArch64Context *s, const SwsAArch64UOpImplParams *p,
                         SwsAArch64UOpRegs *regs, bool vh_pass)
@@ -887,7 +886,7 @@ static void linear_pass(SwsAArch64Context *s, const SwsAArch64UOpImplParams *p,
             } else if (p->type != SWS_PIXEL_F32) {
                 /* Integer multiply-accumulate is always exact. */
                 i_mla (r, dx[i], vsrc, vcoeff);         CMTF("v%c[%u] += vsrc%c[%u] * coeff[%u][%u];", cvh, i, cvh, src_j, i, src_j);
-            } else if (p->uop == SWS_UOP_LINEAR_FMA) {
+            } else if (p->fma) {
                 /**
                  * Most modern aarch64 cores have a fastpath for sequences
                  * of fmla instructions. This means that even if the coefficient
