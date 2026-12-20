@@ -37,8 +37,8 @@ struct EnumFmtPriv {
     void *opaque;
 
     /* for slice threading */
-    enum AVPixelFormat src_start, src_end;
-    enum AVPixelFormat dst_start, dst_end;
+    const enum AVPixelFormat *srcs, *dsts;
+    int nb_src, nb_dst;
 };
 
 static int enum_ops_fmt(const struct EnumFmtPriv *s,
@@ -90,33 +90,16 @@ static int enum_fmt_slice(void *priv, int jobnr, int threadnr, int nb_jobs,
                           int nb_threads)
 {
     const struct EnumFmtPriv *s = priv;
-    const enum AVPixelFormat src = s->src_start + jobnr;
+    const enum AVPixelFormat src = s->srcs[jobnr];
     int ret = 0;
 
-    for (enum AVPixelFormat dst = s->dst_start; dst <= s->dst_end; dst++) {
-        ret = enum_ops_fmt(s, src, dst);
+    for (int i = 0; i < s->nb_dst; i++) {
+        ret = enum_ops_fmt(s, src, s->dsts[i]);
         if (ret < 0)
             break;
     }
 
     return ret;
-}
-
-static enum AVPixelFormat first_pix_fmt(void)
-{
-    const AVPixFmtDescriptor *desc = av_pix_fmt_desc_next(NULL);
-    return av_pix_fmt_desc_get_id(desc);
-}
-
-static enum AVPixelFormat last_pix_fmt(void)
-{
-    const AVPixFmtDescriptor *desc = av_pix_fmt_desc_next(NULL);
-    while (1) {
-        const AVPixFmtDescriptor *next = av_pix_fmt_desc_next(desc);
-        if (!next)
-            return av_pix_fmt_desc_get_id(desc);
-        desc = next;
-    }
 }
 
 /**
@@ -137,20 +120,36 @@ int ff_sws_enum_op_lists(SwsContext *ctx, void *opaque, const SwsLut3D *lut3d,
                          enum AVPixelFormat src_fmt, enum AVPixelFormat dst_fmt,
                          int (*cb)(SwsContext *ctx, void *opaque, SwsOpList *ops))
 {
+    enum AVPixelFormat all_fmts[AV_PIX_FMT_NB];
+    int nb_fmts = 0;
+
+    const AVPixFmtDescriptor *desc = av_pix_fmt_desc_next(NULL);
+    while (desc) {
+        assert(nb_fmts < FF_ARRAY_ELEMS(all_fmts));
+        all_fmts[nb_fmts++] = av_pix_fmt_desc_get_id(desc);
+        desc = av_pix_fmt_desc_next(desc);
+    }
+
     struct EnumFmtPriv s = {
         .ctx    = ctx,
         .cb     = cb,
         .opaque = opaque,
         .lut3d  = lut3d,
+        .srcs   = all_fmts,
+        .dsts   = all_fmts,
+        .nb_src = nb_fmts,
+        .nb_dst = nb_fmts,
     };
 
-    s.src_start = s.dst_start = first_pix_fmt();
-    s.src_end   = s.dst_end   = last_pix_fmt();
-    if (src_fmt != AV_PIX_FMT_NONE)
-        s.src_start = s.src_end = src_fmt;
-    if (dst_fmt != AV_PIX_FMT_NONE)
-        s.dst_start = s.dst_end = dst_fmt;
+    if (src_fmt != AV_PIX_FMT_NONE) {
+        s.srcs   = &src_fmt;
+        s.nb_src = 1;
+    }
 
-    const int nb_fmts = s.src_end - s.src_start + 1;
-    return ff_sws_thread_exec(&s, enum_fmt_slice, ctx->threads, nb_fmts);
+    if (dst_fmt != AV_PIX_FMT_NONE) {
+        s.dsts   = &dst_fmt;
+        s.nb_dst = 1;
+    }
+
+    return ff_sws_thread_exec(&s, enum_fmt_slice, ctx->threads, s.nb_src);
 }
