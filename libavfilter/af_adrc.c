@@ -328,7 +328,8 @@ static int drc_channel(AVFilterContext *ctx, AVFrame *in, AVFrame *out, int ch)
     float *in_buffer = (float *)s->in_buffer->extended_data[ch];
     float *dst = (float *)out->extended_data[ch];
 
-    memcpy(in_buffer, src, sizeof(*in_buffer) * s->overlap);
+    memcpy(in_buffer, src, sizeof(*in_buffer) * in->nb_samples);
+    memset(in_buffer + in->nb_samples, 0, sizeof(*in_buffer) * (s->overlap - in->nb_samples));
 
     feed(ctx, ch, in_buffer, dst,
          (float *)(s->in_frame->extended_data[ch]),
