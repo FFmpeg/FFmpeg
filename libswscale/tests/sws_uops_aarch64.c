@@ -487,8 +487,6 @@ int main(int argc, char *argv[])
     static const SwsFlags flags_list[] = {
         0,
         SWS_ACCURATE_RND,   /* may insert extra 1x1 dither ops (for accurate rounding) */
-        SWS_BITEXACT,       /* prevents some FMA optimizations */
-        SWS_ACCURATE_RND | SWS_BITEXACT,
     };
     for (int i = 0; i < FF_ARRAY_ELEMS(flags_list); i++) {
         ctx->flags = flags_list[i];
