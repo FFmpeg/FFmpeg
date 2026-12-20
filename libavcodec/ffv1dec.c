@@ -107,6 +107,7 @@ static int decode_plane(FFV1Context *f, FFV1SliceContext *sc,
     int x, y;
     int16_t *sample[2];
     int bits;
+    int out_w = w, out_h = h;
     unsigned mask;
 
     if (sc->remap) {
@@ -118,6 +119,26 @@ static int decode_plane(FFV1Context *f, FFV1SliceContext *sc,
         bits = f->avctx->bits_per_raw_sample;
     }
 
+    /*
+     * Before v4.3, FFv1 could have chroma samples split between adjacent
+     * slices. We trim from the right and bottom edges of the slices where these
+     * chroma samples are shared.
+     *
+     * It prevents redundant writing in serialized decoding, but more
+     * importantly data races with slice threading.
+     */
+    if (f->combined_version <= 0x40002 && f->chroma_planes && plane_index == 1) {
+        const int x0 = sc->slice_x,
+                  y0 = sc->slice_y,
+                  x1 = sc->slice_x + sc->slice_width,
+                  y1 = sc->slice_y + sc->slice_height,
+                  hshift = f->chroma_h_shift,
+                  vshift = f->chroma_v_shift;
+
+        out_w = x1 < f->width  ? (x1 >> hshift) - (x0 >> hshift) : w;
+        out_h = y1 < f->height ? (y1 >> vshift) - (y0 >> vshift) : h;
+    }
+
     sample[0] = sc->sample_buffer + 3;
     sample[1] = sc->sample_buffer + w + 6 + 3;
 
@@ -126,6 +147,10 @@ static int decode_plane(FFV1Context *f, FFV1SliceContext *sc,
     memset(sc->sample_buffer, 0, 2 * (w + 6) * sizeof(*sc->sample_buffer));
 
     for (y = 0; y < h; y++) {
+        // Skip writing overlapping samples, but still decode them to leave the
+        // bitstream in the expected state at the end of the function.
+        const int store_w = y < out_h ? out_w : 0;
+
         FFSWAP(int16_t *, sample[0], sample[1]);
 
         sample[1][-1] = sample[0][0];
@@ -138,7 +163,7 @@ static int decode_plane(FFV1Context *f, FFV1SliceContext *sc,
             if (sc->remap)
                 for (x = 0; x < w; x++)
                     sample[1][x] = sc->fltmap[remap_index][sample[1][x] & mask];
-            for (x = 0; x < w; x++)
+            for (x = 0; x < store_w; x++)
                 src[x*pixel_stride + stride * y] = sample[1][x];
         } else {
             int ret = decode_line(f, sc, gb, w, sample, plane_index, bits, ac);
@@ -147,22 +172,22 @@ static int decode_plane(FFV1Context *f, FFV1SliceContext *sc,
 
             if (sc->remap) {
                 if (f->packed_at_lsb || f->avctx->bits_per_raw_sample == 16) {
-                    for (x = 0; x < w; x++) {
+                    for (x = 0; x < store_w; x++) {
                         ((uint16_t*)(src + stride*y))[x*pixel_stride] = sc->fltmap[remap_index][sample[1][x] & mask];
                     }
                 } else {
-                    for (x = 0; x < w; x++) {
+                    for (x = 0; x < store_w; x++) {
                         int v = sc->fltmap[remap_index][sample[1][x] & mask];
                         ((uint16_t*)(src + stride*y))[x*pixel_stride] = v << (16 - f->avctx->bits_per_raw_sample) | v >> (2 * f->avctx->bits_per_raw_sample - 16);
                     }
                 }
             } else {
                 if (f->packed_at_lsb || f->avctx->bits_per_raw_sample == 16) {
-                    for (x = 0; x < w; x++) {
+                    for (x = 0; x < store_w; x++) {
                         ((uint16_t*)(src + stride*y))[x*pixel_stride] = sample[1][x];
                     }
                 } else {
-                    for (x = 0; x < w; x++) {
+                    for (x = 0; x < store_w; x++) {
                         ((uint16_t*)(src + stride*y))[x*pixel_stride] = sample[1][x] << (16 - f->avctx->bits_per_raw_sample) | ((uint16_t **)sample)[1][x] >> (2 * f->avctx->bits_per_raw_sample - 16);
                     }
                 }
