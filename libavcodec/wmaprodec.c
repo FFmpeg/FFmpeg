@@ -150,7 +150,6 @@ typedef struct WMAProChannelCtx {
     uint8_t  transmit_coefs;
     uint8_t  num_subframes;
     uint16_t subframe_len[MAX_SUBFRAMES];             ///< subframe length in samples
-    uint16_t subframe_offset[MAX_SUBFRAMES];          ///< subframe positions in the current frame
     uint8_t  cur_subframe;                            ///< current subframe number
     uint16_t decoded_samples;                         ///< number of already processed samples
     uint8_t  grouped;                                 ///< channel is part of a group
@@ -234,7 +233,6 @@ typedef struct WMAProDecodeCtx {
     int              postproc_start;                ///< first sample not yet processed in the output buffer
     float            prev_matrix[WMAPRO_MAX_CHANNELS * WMAPRO_MAX_CHANNELS];
     int8_t           skip_frame;                    ///< skip output step
-    int8_t           parsed_all_subframes;          ///< all subframes decoded?
     uint8_t          skip_packets;                  ///< packets to skip to find next packet in a stream (XMA1/2)
 
     /* subframe/block decode state */
@@ -719,6 +717,8 @@ static int decode_tilehdr(WMAProDecodeCtx *s)
                            "broken frame: num subframes > 31\n");
                     return AVERROR_INVALIDDATA;
                 }
+                ff_dlog(s->avctx, "frame[%"PRIu32"] channel[%i] subframe[%i] len %i\n",
+                        s->frame_num, c, chan->num_subframes, subframe_len);
                 chan->subframe_len[chan->num_subframes] = subframe_len;
                 num_samples[c] += subframe_len;
                 ++chan->num_subframes;
@@ -736,18 +736,6 @@ static int decode_tilehdr(WMAProDecodeCtx *s)
             }
         }
     } while (min_channel_len < s->samples_per_frame);
-
-    for (c = 0; c < s->nb_channels; c++) {
-        int i;
-        int offset = 0;
-        for (i = 0; i < s->channel[c].num_subframes; i++) {
-            ff_dlog(s->avctx, "frame[%"PRIu32"] channel[%i] subframe[%i]"
-                    " len %i\n", s->frame_num, c, i,
-                    s->channel[c].subframe_len[i]);
-            s->channel[c].subframe_offset[i] = offset;
-            offset += s->channel[c].subframe_len[i];
-        }
-    }
 
     return 0;
 }
@@ -1208,14 +1196,13 @@ static void wmapro_window(WMAProDecodeCtx *s)
 /**
  *@brief Decode a single subframe (block).
  *@param s codec context
- *@return 0 on success, < 0 when decoding failed
+ *@return number of channels decoded, or a negative error
  */
 static int decode_subframe(WMAProDecodeCtx *s)
 {
     int offset = s->samples_per_frame;
     int subframe_len = s->samples_per_frame;
     int i;
-    int total_samples   = s->samples_per_frame * s->nb_channels;
     int transmit_coeffs = 0;
     int cur_subwoofer_cutoff;
 
@@ -1241,25 +1228,12 @@ static int decode_subframe(WMAProDecodeCtx *s)
     s->channels_for_cur_subframe = 0;
     for (i = 0; i < s->nb_channels; i++) {
         const int cur_subframe = s->channel[i].cur_subframe;
-        /** subtract already processed samples */
-        total_samples -= s->channel[i].decoded_samples;
-
-        /** and count if there are multiple subframes that match our profile */
         if (offset == s->channel[i].decoded_samples &&
             subframe_len == s->channel[i].subframe_len[cur_subframe]) {
-            total_samples -= s->channel[i].subframe_len[cur_subframe];
-            s->channel[i].decoded_samples +=
-                s->channel[i].subframe_len[cur_subframe];
-            s->channel_indexes_for_cur_subframe[s->channels_for_cur_subframe] = i;
-            ++s->channels_for_cur_subframe;
+            s->channel[i].decoded_samples += subframe_len;
+            s->channel_indexes_for_cur_subframe[s->channels_for_cur_subframe++] = i;
         }
     }
-
-    /** check if the frame will be complete after processing the
-        estimated block */
-    if (!total_samples)
-        s->parsed_all_subframes = 1;
-
 
     ff_dlog(s->avctx, "subframe is part of %i channels\n",
             s->channels_for_cur_subframe);
@@ -1444,7 +1418,7 @@ static int decode_subframe(WMAProDecodeCtx *s)
         ++s->channel[c].cur_subframe;
     }
 
-    return 0;
+    return s->channels_for_cur_subframe;
 }
 
 /* Predefined 5.1 back matrix, with a phantom center derived from L and R. */
@@ -1508,6 +1482,7 @@ static int decode_frame(WMAProDecodeCtx *s, AVFrame *frame, int *got_frame_ptr)
     int len = 0;
     float custom_matrix[WMAPRO_MAX_CHANNELS * WMAPRO_MAX_CHANNELS];
     const float *matrix = NULL;
+    int channel_subframes = 0;
     int i;
 
     /** get frame length */
@@ -1559,19 +1534,21 @@ static int decode_frame(WMAProDecodeCtx *s, AVFrame *frame, int *got_frame_ptr)
             get_bits_count(gb) - s->frame_offset);
 
     /** reset subframe states */
-    s->parsed_all_subframes = 0;
     for (i = 0; i < s->nb_channels; i++) {
         s->channel[i].decoded_samples = 0;
         s->channel[i].cur_subframe    = 0;
         s->channel[i].reuse_sf        = 0;
+        channel_subframes += s->channel[i].num_subframes;
     }
 
     /** decode all subframes */
-    while (!s->parsed_all_subframes) {
-        if (decode_subframe(s) < 0) {
+    while (channel_subframes > 0) {
+        int channels = decode_subframe(s);
+        if (channels <= 0) {
             s->packet_loss = 1;
             return 0;
         }
+        channel_subframes -= channels;
     }
 
     if (s->avctx->codec_id == AV_CODEC_ID_WMAPRO) {

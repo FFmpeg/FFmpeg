@@ -55,14 +55,10 @@
  * @brief frame-specific decoder context for a single channel
  */
 typedef struct WmallChannelCtx {
-    int16_t     prev_block_len;                         ///< length of the previous block
-    uint8_t     transmit_coefs;
     uint8_t     num_subframes;
     uint16_t    subframe_len[MAX_SUBFRAMES];            ///< subframe length in samples
-    uint16_t    subframe_offsets[MAX_SUBFRAMES];        ///< subframe positions in the current frame
     uint8_t     cur_subframe;                           ///< current subframe number
     uint16_t    decoded_samples;                        ///< number of already processed samples
-    int         quant_step;                             ///< quantization step for the current subframe
     int         transient_counter;                      ///< number of transient samples from the beginning of the transient zone
 } WmallChannelCtx;
 
@@ -88,8 +84,6 @@ typedef struct WmallDecodeCtx {
     int8_t          num_channels;                   ///< number of channels in the stream (same as AVCodecContext.num_channels)
     int8_t          lfe_channel;                    ///< lfe channel index
     uint8_t         max_num_subframes;
-    uint8_t         subframe_len_bits;              ///< number of bits used for the subframe length
-    uint8_t         max_subframe_len_bit;           ///< flag indicating that the subframe is of maximum size when the first subframe length bit is 1
     uint16_t        min_samples_per_subframe;
 
     /* packet decode state */
@@ -99,7 +93,6 @@ typedef struct WmallDecodeCtx {
     uint8_t         packet_sequence_number;         ///< current packet number
     int             num_saved_bits;                 ///< saved number of bits
     int             frame_offset;                   ///< frame offset in the bit reservoir
-    int             subframe_offset;                ///< subframe offset in the bit reservoir
     uint8_t         packet_loss;                    ///< set in case of bitstream error
     uint8_t         packet_done;                    ///< set when a packet is fully decoded
 
@@ -107,16 +100,8 @@ typedef struct WmallDecodeCtx {
     uint32_t        frame_num;                      ///< current frame number (not used for decoding)
     GetBitContext   gb;                             ///< bitstream reader context
     int             buf_bit_size;                   ///< buffer size in bits
-    int16_t         *samples_16[WMALL_MAX_CHANNELS]; ///< current sample buffer pointer (16-bit)
-    int32_t         *samples_32[WMALL_MAX_CHANNELS]; ///< current sample buffer pointer (24-bit)
     uint8_t         drc_gain;                       ///< gain for the DRC tool
     int8_t          skip_frame;                     ///< skip output step
-    int8_t          parsed_all_subframes;           ///< all subframes decoded?
-
-    /* subframe/block decode state */
-    int16_t         subframe_len;                   ///< current subframe length
-    int8_t          channels_for_cur_subframe;      ///< number of channels that contain the subframe
-    int8_t          channel_indexes_for_cur_subframe[WMALL_MAX_CHANNELS];
 
     WmallChannelCtx channel[WMALL_MAX_CHANNELS];    ///< per channel data
 
@@ -260,15 +245,9 @@ static av_cold int decode_init(AVCodecContext *avctx)
                                                           3, s->decode_flags);
     av_assert0(s->samples_per_frame <= WMALL_BLOCK_MAX_SIZE);
 
-    /* init previous block len */
-    for (i = 0; i < avctx->ch_layout.nb_channels; i++)
-        s->channel[i].prev_block_len = s->samples_per_frame;
-
     /* subframe info */
     log2_max_num_subframes  = (s->decode_flags & 0x38) >> 3;
     s->max_num_subframes    = 1 << log2_max_num_subframes;
-    s->max_subframe_len_bit = 0;
-    s->subframe_len_bits    = av_log2(log2_max_num_subframes) + 1;
 
     s->min_samples_per_subframe  = s->samples_per_frame / s->max_num_subframes;
     s->dynamic_range_compression = s->decode_flags & 0x80;
@@ -408,14 +387,6 @@ static int decode_tilehdr(WmallDecodeCtx *s)
             }
         }
     } while (min_channel_len < s->samples_per_frame);
-
-    for (c = 0; c < s->num_channels; c++) {
-        int i, offset = 0;
-        for (i = 0; i < s->channel[c].num_subframes; i++) {
-            s->channel[c].subframe_offsets[i] = offset;
-            offset += s->channel[c].subframe_len[i];
-        }
-    }
 
     return 0;
 }
@@ -836,14 +807,12 @@ static void revert_acfilter(WmallDecodeCtx *s, int tile_size)
     }
 }
 
-static int decode_subframe(WmallDecodeCtx *s)
+static int decode_subframe(WmallDecodeCtx *s, AVFrame *frame)
 {
     int offset        = s->samples_per_frame;
     int subframe_len  = s->samples_per_frame;
-    int total_samples = s->samples_per_frame * s->num_channels;
+    int channels = 0;
     int i, j, rawpcm_tile, padding_zeroes, res;
-
-    s->subframe_offset = get_bits_count(&s->gb);
 
     /* reset channel context and find the next block offset and size
         == the next block of the channel with the smallest number of
@@ -855,30 +824,6 @@ static int decode_subframe(WmallDecodeCtx *s)
                 s->channel[i].subframe_len[s->channel[i].cur_subframe];
         }
     }
-
-    /* get a list of all channels that contain the estimated block */
-    s->channels_for_cur_subframe = 0;
-    for (i = 0; i < s->num_channels; i++) {
-        const int cur_subframe = s->channel[i].cur_subframe;
-        /* subtract already processed samples */
-        total_samples -= s->channel[i].decoded_samples;
-
-        /* and count if there are multiple subframes that match our profile */
-        if (offset == s->channel[i].decoded_samples &&
-            subframe_len == s->channel[i].subframe_len[cur_subframe]) {
-            total_samples -= s->channel[i].subframe_len[cur_subframe];
-            s->channel[i].decoded_samples +=
-                s->channel[i].subframe_len[cur_subframe];
-            s->channel_indexes_for_cur_subframe[s->channels_for_cur_subframe] = i;
-            ++s->channels_for_cur_subframe;
-        }
-    }
-
-    /* check if the frame will be complete after processing the
-        estimated block */
-    if (!total_samples)
-        s->parsed_all_subframes = 1;
-
 
     s->seekable_tile = get_bits1(&s->gb);
     if (s->seekable_tile) {
@@ -912,7 +857,7 @@ static int decode_subframe(WmallDecodeCtx *s)
     if (!rawpcm_tile && !s->cdlms[0][0].order) {
         av_log(s->avctx, AV_LOG_DEBUG,
                "Waiting for seekable tile\n");
-        av_frame_unref(s->frame);
+        av_frame_unref(frame);
         return -1;
     }
 
@@ -990,30 +935,27 @@ static int decode_subframe(WmallDecodeCtx *s)
                     s->channel_residues[i][j] *= (unsigned)s->quant_stepsize;
     }
 
-    /* Write to proper output buffer depending on bit-depth */
-    for (i = 0; i < s->channels_for_cur_subframe; i++) {
-        int c = s->channel_indexes_for_cur_subframe[i];
-        int subframe_len = s->channel[c].subframe_len[s->channel[c].cur_subframe];
+    /* Channels sharing this tile have the same output offset and length. */
+    for (int c = 0; c < s->num_channels; c++) {
+        WmallChannelCtx *ch = &s->channel[c];
 
-        for (j = 0; j < subframe_len; j++) {
-            if (s->bits_per_sample == 16) {
-                *s->samples_16[c]++ = (int16_t) s->channel_residues[c][j] * (1 << padding_zeroes);
-            } else {
-                *s->samples_32[c]++ = s->channel_residues[c][j] * (256U << padding_zeroes);
-            }
+        if (ch->decoded_samples != offset || ch->cur_subframe == ch->num_subframes ||
+            ch->subframe_len[ch->cur_subframe] != subframe_len)
+            continue;
+        if (s->bits_per_sample == 16) {
+            int16_t *dst = (int16_t *)frame->extended_data[c] + offset;
+            for (j = 0; j < subframe_len; j++)
+                dst[j] = (int16_t)s->channel_residues[c][j] * (1 << padding_zeroes);
+        } else {
+            int32_t *dst = (int32_t *)frame->extended_data[c] + offset;
+            for (j = 0; j < subframe_len; j++)
+                dst[j] = s->channel_residues[c][j] * (256U << padding_zeroes);
         }
+        ch->decoded_samples += subframe_len;
+        ch->cur_subframe++;
+        channels++;
     }
-
-    /* handled one subframe */
-    for (i = 0; i < s->channels_for_cur_subframe; i++) {
-        int c = s->channel_indexes_for_cur_subframe[i];
-        if (s->channel[c].cur_subframe >= s->channel[c].num_subframes) {
-            av_log(s->avctx, AV_LOG_ERROR, "broken subframe\n");
-            return AVERROR_INVALIDDATA;
-        }
-        ++s->channel[c].cur_subframe;
-    }
-    return 0;
+    return channels;
 }
 
 /**
@@ -1026,6 +968,7 @@ static int decode_frame(WmallDecodeCtx *s)
 {
     GetBitContext* gb = &s->gb;
     int more_frames = 0, len = 0, i, ret;
+    int channel_subframes = 0;
 
     s->frame->nb_samples = s->samples_per_frame;
     if ((ret = ff_get_buffer(s->avctx, s->frame, 0)) < 0) {
@@ -1033,10 +976,6 @@ static int decode_frame(WmallDecodeCtx *s)
         s->packet_loss = 1;
         s->frame->nb_samples = 0;
         return ret;
-    }
-    for (i = 0; i < s->num_channels; i++) {
-        s->samples_16[i] = (int16_t *)s->frame->extended_data[i];
-        s->samples_32[i] = (int32_t *)s->frame->extended_data[i];
     }
 
     /* get frame length */
@@ -1076,22 +1015,21 @@ static int decode_frame(WmallDecodeCtx *s)
 
     }
 
-    /* reset subframe states */
-    s->parsed_all_subframes = 0;
     for (i = 0; i < s->num_channels; i++) {
         s->channel[i].decoded_samples = 0;
         s->channel[i].cur_subframe    = 0;
+        channel_subframes += s->channel[i].num_subframes;
     }
 
-    /* decode all subframes */
-    while (!s->parsed_all_subframes) {
-        int decoded_samples = s->channel[0].decoded_samples;
-        if (decode_subframe(s) < 0) {
+    while (channel_subframes > 0) {
+        ret = decode_subframe(s, s->frame);
+        if (ret <= 0) {
             s->packet_loss = 1;
             if (s->frame->nb_samples)
-                s->frame->nb_samples = decoded_samples;
+                s->frame->nb_samples = s->channel[0].decoded_samples;
             return 0;
         }
+        channel_subframes -= ret;
     }
 
     ff_dlog(s->avctx, "Frame done\n");
