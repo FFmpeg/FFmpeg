@@ -7265,7 +7265,8 @@ static int mov_set_initial_moov_offsets(AVFormatContext *s, int64_t pos)
     return 0;
 }
 
-static int mov_flush_fragment_internal(AVFormatContext *s, int force)
+static int mov_flush_fragment_internal(AVFormatContext *s, int force,
+                                       int is_trailer)
 {
     MOVMuxContext *mov = s->priv_data;
     int i, first_track = -1;
@@ -7321,7 +7322,7 @@ static int mov_flush_fragment_internal(AVFormatContext *s, int force)
         if (get_cluster_duration(track, track->entry - 1) != 0)
             continue;
         // Do not extend an end sample across the next cue.
-        if (!force && track->par->codec_id == AV_CODEC_ID_MOV_TEXT &&
+        if (!is_trailer && track->par->codec_id == AV_CODEC_ID_MOV_TEXT &&
             track->last_sample_is_subtitle_end)
             continue;
         // Use the duration (i.e. dts diff) of the second last sample for
@@ -7501,27 +7502,27 @@ static int mov_flush_fragment_internal(AVFormatContext *s, int force)
 
 /* A failed flush may have written part of a box or consumed samples, so the
  * file cannot be finished; return the same error from then on. */
-static int mov_flush_fragment(AVFormatContext *s, int force)
+static int mov_flush_fragment(AVFormatContext *s, int force, int is_trailer)
 {
     MOVMuxContext *mov = s->priv_data;
     int ret = mov->flush_error;
 
-    if (!ret && (ret = mov_flush_fragment_internal(s, force)) < 0)
+    if (!ret && (ret = mov_flush_fragment_internal(s, force, is_trailer)) < 0)
         mov->flush_error = ret;
     return ret;
 }
 
-static int mov_auto_flush_fragment(AVFormatContext *s, int force)
+static int mov_auto_flush_fragment(AVFormatContext *s, int force, int is_trailer)
 {
     MOVMuxContext *mov = s->priv_data;
     int had_moov = mov->moov_written;
-    int ret = mov_flush_fragment(s, force);
+    int ret = mov_flush_fragment(s, force, is_trailer);
     if (ret < 0)
         return ret;
     // If using delay_moov, the first flush only wrote the moov,
     // not the actual moof+mdat pair, thus flush once again.
     if (!had_moov && mov->flags & FF_MOV_FLAG_DELAY_MOOV)
-        ret = mov_flush_fragment(s, force);
+        ret = mov_flush_fragment(s, force, is_trailer);
     return ret;
 }
 
@@ -7899,7 +7900,7 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
     else if (trk->entry && trk->end_trimmed && next_dts == trk->track_duration)
         trk->cluster[trk->entry - 1].flags |= MOV_END_TRUN;
     if (trim_gap && trk->entry && !mov_packet_uses_stbl(mov) &&
-        (ret = mov_auto_flush_fragment(s, 1)) < 0)
+        (ret = mov_auto_flush_fragment(s, 1, 0)) < 0)
         return ret;
 
     if (par->codec_id == AV_CODEC_ID_VORBIS && (!trk->sample_count || prev_stsd_index != trk->last_stsd_index)) {
@@ -8464,7 +8465,7 @@ static int mov_write_single_packet(AVFormatContext *s, AVPacket *pkt)
                     trk->elst_end_pts = trk->end_pts;
                 trk->end_reliable = 1;
             }
-            if ((ret = mov_auto_flush_fragment(s, 0)) < 0)
+            if ((ret = mov_auto_flush_fragment(s, 0, 0)) < 0)
                 return ret;
             /* The flush may have lowered the shift for leading pictures. */
             if (dts_shift != AV_NOPTS_VALUE)
@@ -8581,7 +8582,7 @@ static int mov_write_packet(AVFormatContext *s, AVPacket *pkt)
         return mov->flush_error;
 
     if (!pkt) {
-        int ret = mov_flush_fragment(s, 1);
+        int ret = mov_flush_fragment(s, 1, 0);
 
         if (ret < 0)
             return ret;
@@ -10327,7 +10328,7 @@ static int mov_write_trailer(AVFormatContext *s)
     if (!(mov->flags & FF_MOV_FLAG_FRAGMENT) ||
         mov->flags & FF_MOV_FLAG_HYBRID_FRAGMENTED) {
         if (mov->flags & FF_MOV_FLAG_HYBRID_FRAGMENTED) {
-            if ((res = mov_auto_flush_fragment(s, 1)) < 0)
+            if ((res = mov_auto_flush_fragment(s, 1, 1)) < 0)
                 return res;
             mov->mdat_size = avio_tell(pb) - mov->mdat_pos - 8;
             for (i = 0; i < mov->nb_tracks; i++) {
@@ -10388,7 +10389,7 @@ static int mov_write_trailer(AVFormatContext *s)
 
         res = 0;
     } else {
-        if ((res = mov_auto_flush_fragment(s, 1)) < 0)
+        if ((res = mov_auto_flush_fragment(s, 1, 1)) < 0)
             return res;
         for (i = 0; i < mov->nb_tracks; i++)
            mov->tracks[i].data_offset = 0;

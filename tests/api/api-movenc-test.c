@@ -172,7 +172,7 @@ static int write_subtitle_fragment_packet(AVFormatContext *s, int stream_index,
     return ret;
 }
 
-static void test_subtitle_fragment(const char *path)
+static void test_subtitle_fragment(const char *path, int explicit_flush)
 {
     static const uint8_t tx3g[] = {
         0x00, 0x00, 0x00, 0x00, 0x01, 0xff, 0x00, 0x00,
@@ -223,6 +223,8 @@ static void test_subtitle_fragment(const char *path)
     if (ret < 0)
         goto fail;
     for (int i = 0; i < 90; i++) {
+        if (explicit_flush && i == 50 && av_write_frame(output, NULL) < 0)
+            goto fail;
         if (i == 60 &&
             (ret = write_subtitle_fragment_packet(output, subtitle_index,
                                                   6000000, 1000000)) < 0)
@@ -787,7 +789,8 @@ int main(int argc, char **argv)
         goto end;
     }
     if (subtitle_fragment) {
-        test_subtitle_fragment(out_path);
+        test_subtitle_fragment(out_path, 0);
+        test_subtitle_fragment(out_path, 1);
         goto end;
     }
     if (out_path) {
