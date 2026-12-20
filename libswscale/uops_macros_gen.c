@@ -223,21 +223,18 @@ enum {
 typedef struct Backend {
     const char *name;
     const char *guard; /* include guard for the generated C header */
-    SwsUOpFlags flags[2]; /* all flag combinations used by the backend */
+    SwsUOpFlags flags; /* flags used by the backend */
 } Backend;
 
 static const Backend backends[] = {
     {
         .name  = "c",
         .guard = "SWSCALE_UOPS_MACROS_H",
-        .flags = { COMMON_FLAGS },
+        .flags = COMMON_FLAGS,
     }, {
         .name  = "x86",
         .guard = "SWSCALE_X86_UOPS_MACROS_H",
-        .flags = {
-            COMMON_FLAGS | SWS_UOP_FLAG_PSHUFB,
-            COMMON_FLAGS | SWS_UOP_FLAG_PSHUFB | SWS_UOP_FLAG_FMA, /* FMA3 */
-        },
+        .flags = COMMON_FLAGS | SWS_UOP_FLAG_PSHUFB,
     },
 };
 
@@ -254,13 +251,9 @@ static int register_uops(SwsContext *ctx, const SwsOpList *ops,
                          SwsCompiledOp *out)
 {
     const struct EnumPriv *s = ctx->opaque;
-    for (int i = 0; i < FF_ARRAY_ELEMS(s->backend->flags); i++) {
-        if (!s->backend->flags[i])
-            break;
-        int ret = register_flags(ctx, ops, s->backend->flags[i]);
-        if (ret < 0)
-            return ret;
-    }
+    int ret = register_flags(ctx, ops, s->backend->flags);
+    if (ret < 0)
+        return ret;
 
     *out = (SwsCompiledOp) {0}; /* dummy value, will be immediately freed */
     return 0;
