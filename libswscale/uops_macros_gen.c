@@ -27,11 +27,11 @@
 #endif
 
 #include "libavutil/bprint.h"
+#include "libavutil/cpu.h"
 #include "libavutil/error.h"
 #include "libavutil/macros.h"
 #include "libavutil/mem.h"
 #include "libavutil/pixfmt.h"
-#include "libavutil/thread.h"
 #include "libavutil/tree.h"
 #include "ops.h"
 #include "ops_dispatch.h"
@@ -161,10 +161,13 @@ static int generate_entry_nasm(void *opaque, void *key)
     return 0;
 }
 
+/* One per slice thread */
 struct EnumPriv {
     const struct Backend *backend;
     struct AVTreeNode *root;
-    AVMutex lock;
+    SwsContext *ctx;
+    SwsGraph *graph;
+    int ret;
 };
 
 static int register_uop(struct EnumPriv *s, const SwsUOp *uop)
@@ -180,9 +183,7 @@ static int register_uop(struct EnumPriv *s, const SwsUOp *uop)
         return AVERROR(ENOMEM);
     }
 
-    ff_mutex_lock(&s->lock);
     av_tree_insert(&s->root, key, ff_sws_uop_cmp_v, &node);
-    ff_mutex_unlock(&s->lock);
     if (node) {
         av_free(node);
         av_free(key);
@@ -267,16 +268,19 @@ static const SwsOpBackend backend_uops = {
     .compile = register_uops,
 };
 
-static int register_all_uops(SwsContext *ctx, void *graph, int threadnr,
+static int register_all_uops(SwsContext *ctx, void *opaque, int threadnr,
                              SwsOpList *ops)
 {
+    const struct EnumPriv *threads = opaque;
+    const struct EnumPriv *s = &threads[threadnr];
+
     /* ff_sws_compile_pass() takes over ownership of `ops` */
     SwsOpList *copy = ff_sws_op_list_duplicate(ops);
     if (!copy)
         return AVERROR(ENOMEM);
 
     const int flags = SWS_OP_FLAG_DRY_RUN | SWS_OP_FLAG_SPLIT_MEMCPY;
-    return ff_sws_compile_pass(graph, &backend_uops, &copy, flags, NULL, NULL);
+    return ff_sws_compile_pass(s->graph, &backend_uops, &copy, flags, NULL, NULL);
 }
 
 static const SwsFlags flags_list[] = {
@@ -308,6 +312,15 @@ static void free_uops(struct AVTreeNode **root)
     *root = NULL;
 }
 
+static int merge_uop(void *opaque, void *key)
+{
+    struct EnumPriv *s = opaque;
+    int ret = register_uop(s, key);
+    if (ret < 0)
+        s->ret = ret;
+    return 0;
+}
+
 /**
  * Collect all unique SwsUOps used by `backend` into a newly allocated tree.
  *
@@ -319,25 +332,41 @@ static void free_uops(struct AVTreeNode **root)
  */
 static int collect_uops(struct AVTreeNode **root, const Backend *backend)
 {
-    struct EnumPriv s = { .backend = backend };
     SwsLut3D *lut3d = NULL;
-    int ret = ff_mutex_init(&s.lock, NULL);
-    if (ret)
-        return AVERROR(ENOSYS);
+    int ret;
 
-    /* Allocate dummy graph and context for ff_sws_compile_pass() */
-    SwsGraph *graph = ff_sws_graph_alloc();
-    SwsContext *ctx = sws_alloc_context();
-    if (!graph || !ctx) {
+    /* Use slice threading to speed up tree building */
+    int nb_threads = av_cpu_count();
+    nb_threads = FFMAX(nb_threads, 1);
+    struct EnumPriv *threads = av_calloc(nb_threads, sizeof(*threads));
+    if (!threads) {
         ret = AVERROR(ENOMEM);
         goto fail;
     }
 
-    /* Use this to plumb the enum state through all the layers of abstraction */
-    graph->ctx = ctx;
-    ctx->opaque = &s;
-    ctx->scaler = SWS_SCALE_BILINEAR; /* cheaper to generate filter kernels */
-    ctx->threads = 0; /* use slice threading to speed up tree building */
+    for (int i = 0; i < nb_threads; i++) {
+        struct EnumPriv *s = &threads[i];
+        s->backend = backend;
+
+        /* Allocate dummy graph and context for ff_sws_compile_pass() */
+        s->graph = ff_sws_graph_alloc();
+        s->ctx = sws_alloc_context();
+        if (!s->graph || !s->ctx) {
+            ret = AVERROR(ENOMEM);
+            goto fail;
+        }
+
+        /* Use this to plumb the enum state through all the layers of abstraction */
+        s->graph->ctx  = s->ctx;
+        s->ctx->opaque = s;
+    }
+
+    struct EnumPriv *s = &threads[0];
+    SwsContext *ctx = s->ctx;
+
+    /* Parameters that affect ff_sws_enum_op_lists() / ff_sws_op_list_generate() */
+    ctx->scaler  = SWS_SCALE_BILINEAR; /* cheaper to generate filter kernels */
+    ctx->threads = nb_threads;
 
     /* Allocate dummy 3DLUT to force generation of SWS_UOP_LUT_3D */
     lut3d = ff_sws_lut3d_alloc();
@@ -345,35 +374,44 @@ static int collect_uops(struct AVTreeNode **root, const Backend *backend)
         ret = AVERROR(ENOMEM);
         goto fail;
     }
-    ret = ff_sws_enum_op_lists(ctx, graph, lut3d, NULL, NULL,
+    ret = ff_sws_enum_op_lists(ctx, threads, lut3d, NULL, NULL,
                                register_all_uops);
     if (ret < 0)
         goto fail;
 
     lut3d->dynamic = true;
-    ret = ff_sws_enum_op_lists(ctx, graph, lut3d, NULL, NULL,
+    ret = ff_sws_enum_op_lists(ctx, threads, lut3d, NULL, NULL,
                                register_all_uops);
     if (ret < 0)
         goto fail;
 
     /* Register all unique uops over every relevant combination of flags */
     for (int i = 0; i < FF_ARRAY_ELEMS(flags_list); i++) {
-        ctx->flags = flags_list[i];
-        ret = ff_sws_enum_op_lists(ctx, graph, NULL, NULL, NULL,
+        for (int n = 0; n < nb_threads; n++)
+            threads[n].ctx->flags = flags_list[i];
+        ret = ff_sws_enum_op_lists(ctx, threads, NULL, NULL, NULL,
                                    register_all_uops);
         if (ret < 0)
             goto fail;
     }
 
-    *root = s.root;
-    s.root = NULL;
+    /* Merge the resulting uop trees into the first thread's */
+    for (int i = 1; i < nb_threads; i++)
+        av_tree_enumerate(threads[i].root, s, NULL, merge_uop);
+    if ((ret = s->ret) < 0)
+        goto fail;
+
+    *root = s->root;
+    s->root = NULL;
 
 fail:
     av_refstruct_unref(&lut3d);
-    free_uops(&s.root);
-    ff_mutex_destroy(&s.lock);
-    ff_sws_graph_free(&graph);
-    sws_free_context(&ctx);
+    for (int i = 0; threads && i < nb_threads; i++) {
+        free_uops(&threads[i].root);
+        ff_sws_graph_free(&threads[i].graph);
+        sws_free_context(&threads[i].ctx);
+    }
+    av_free(threads);
     return ret;
 }
 
