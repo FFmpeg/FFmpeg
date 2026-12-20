@@ -75,7 +75,7 @@ typedef struct SCDTrackHeader {
     uint32_t data_offset; /* Offset to data + this header. */
     uint32_t aux_count;
 
-    uint32_t absolute_offset;
+    int64_t  absolute_offset;
     uint32_t bytes_read;
 } SCDTrackHeader;
 
@@ -187,7 +187,7 @@ static int scd_read_track(AVFormatContext *s, SCDTrackHeader *track, int index)
         track->loop_start > track->loop_end)
         return AVERROR_INVALIDDATA;
 
-    track->absolute_offset = hoffset + SCD_TRACK_HEADER_SIZE + track->data_offset;
+    track->absolute_offset = (int64_t)hoffset + SCD_TRACK_HEADER_SIZE + track->data_offset;
     track->bytes_read      = 0;
 
     /* Not sure what to do with these, it seems to be fine to ignore them. */
