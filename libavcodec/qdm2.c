@@ -43,13 +43,13 @@
 #define BITSTREAM_READER_LE
 #include "avcodec.h"
 #include "get_bits.h"
-#include "bytestream.h"
 #include "codec_internal.h"
 #include "decode.h"
 #include "mpegaudio.h"
 #include "mpegaudiodsp.h"
 
 #include "qdm2_tablegen.h"
+#include "qdesign.h"
 
 #define QDM2_LIST_ADD(list, size, packet) \
 do { \
@@ -75,8 +75,6 @@ do { \
 
 #define SAMPLES_NEEDED_2(why) \
      av_log (NULL,AV_LOG_INFO,"This file triggers some missing code. Please contact the developers.\nPosition: %s\n",why);
-
-#define QDM2_MAX_FRAME_SIZE 512
 
 typedef int8_t sb_int8_array[2][30][64];
 
@@ -1676,82 +1674,17 @@ static av_cold int qdm2_decode_init(AVCodecContext *avctx)
 {
     static AVOnce init_static_once = AV_ONCE_INIT;
     QDM2Context *s = avctx->priv_data;
-    int ret, tmp_val, tmp, size;
+    int ret, tmp_val, tmp;
     float scale = 1.0f / 2.0f;
-    GetByteContext gb;
+    QDesignConfig config;
 
-    /* extradata parsing
-
-    Structure:
-    wave {
-        frma (QDM2)
-        QDCA
-        QDCP
-    }
-
-    32  size (including this field)
-    32  tag (=frma)
-    32  type (=QDM2 or QDMC)
-
-    32  size (including this field, in bytes)
-    32  tag (=QDCA) // maybe mandatory parameters
-    32  unknown (=1)
-    32  channels (=2)
-    32  samplerate (=44100)
-    32  bitrate (=96000)
-    32  block size (=4096)
-    32  frame size (=256) (for one channel)
-    32  packet size (=1300)
-
-    32  size (including this field, in bytes)
-    32  tag (=QDCP) // maybe some tuneable parameters
-    32  float1 (=1.0)
-    32  zero ?
-    32  float2 (=1.0)
-    32  float3 (=1.0)
-    32  unknown (27)
-    32  unknown (8)
-    32  zero ?
-    */
-
-    if (!avctx->extradata || (avctx->extradata_size < 48)) {
-        av_log(avctx, AV_LOG_ERROR, "extradata missing or truncated\n");
+    if (!ff_qdesign_read_extradata(&config, AV_CODEC_ID_QDM2,
+                                   avctx->extradata, avctx->extradata_size)) {
+        av_log(avctx, AV_LOG_ERROR, "Invalid QDesign configuration\n");
         return AVERROR_INVALIDDATA;
     }
 
-    bytestream2_init(&gb, avctx->extradata, avctx->extradata_size);
-
-    while (bytestream2_get_bytes_left(&gb) > 8) {
-        if (bytestream2_peek_be64u(&gb) == (((uint64_t)MKBETAG('f','r','m','a') << 32) |
-                                            (uint64_t)MKBETAG('Q','D','M','2')))
-            break;
-        bytestream2_skipu(&gb, 1);
-    }
-
-    if (bytestream2_get_bytes_left(&gb) < 44) {
-        av_log(avctx, AV_LOG_ERROR, "not enough extradata (%i)\n",
-               bytestream2_get_bytes_left(&gb));
-        return AVERROR_INVALIDDATA;
-    }
-
-    bytestream2_skipu(&gb, 8);
-    size = bytestream2_get_be32u(&gb);
-
-    if (size > bytestream2_get_bytes_left(&gb)) {
-        av_log(avctx, AV_LOG_ERROR, "extradata size too small, %i < %i\n",
-               bytestream2_get_bytes_left(&gb), size);
-        return AVERROR_INVALIDDATA;
-    }
-
-    av_log(avctx, AV_LOG_DEBUG, "size: %d\n", size);
-    if (bytestream2_get_be32u(&gb) != MKBETAG('Q','D','C','A')) {
-        av_log(avctx, AV_LOG_ERROR, "invalid extradata, expecting QDCA\n");
-        return AVERROR_INVALIDDATA;
-    }
-
-    bytestream2_skipu(&gb, 4);
-
-    s->nb_channels = s->channels = bytestream2_get_be32u(&gb);
+    s->nb_channels = s->channels = config.channels;
     if (s->channels <= 0 || s->channels > MPA_MAX_CHANNELS) {
         av_log(avctx, AV_LOG_ERROR, "Invalid number of channels\n");
         return AVERROR_INVALIDDATA;
@@ -1759,15 +1692,11 @@ static av_cold int qdm2_decode_init(AVCodecContext *avctx)
     av_channel_layout_uninit(&avctx->ch_layout);
     av_channel_layout_default(&avctx->ch_layout, s->channels);
 
-    avctx->sample_rate = bytestream2_get_be32u(&gb);
-    if (avctx->sample_rate <= 0) {
-        av_log(avctx, AV_LOG_ERROR, "Invalid sample rate %d\n", avctx->sample_rate);
-        return AVERROR_INVALIDDATA;
-    }
-    avctx->bit_rate    = bytestream2_get_be32u(&gb);
-    s->group_size      = bytestream2_get_be32u(&gb);
-    s->fft_size        = bytestream2_get_be32u(&gb);
-    s->checksum_size   = bytestream2_get_be32u(&gb);
+    avctx->sample_rate = config.sample_rate;
+    avctx->bit_rate    = config.bit_rate;
+    s->group_size      = config.group_size;
+    s->fft_size        = config.fft_size;
+    s->checksum_size   = config.block_size;
     if (s->checksum_size >= 1U << 28 || s->checksum_size <= 1) {
         av_log(avctx, AV_LOG_ERROR, "data block size invalid (%u)\n", s->checksum_size);
         return AVERROR_INVALIDDATA;
@@ -1783,11 +1712,8 @@ static av_cold int qdm2_decode_init(AVCodecContext *avctx)
 
     // something like max decodable tones
     s->group_order = av_log2(s->group_size) + 1;
-    s->frame_size = s->group_size / 16; // 16 iterations per super block
-
-    if (s->frame_size <= 0 || s->frame_size > QDM2_MAX_FRAME_SIZE)
-        return AVERROR_INVALIDDATA;
-    avctx->frame_size = 16 * s->frame_size;
+    s->frame_size = config.frame_size / QDM2_FRAMES_PER_BLOCK;
+    avctx->frame_size = config.frame_size;
 
     s->sub_sampling = s->fft_order - 7;
     s->frequency_range = 255 / (1 << (2 - s->sub_sampling));

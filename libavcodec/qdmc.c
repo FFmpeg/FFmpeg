@@ -30,7 +30,7 @@
 #include "libavutil/tx.h"
 
 #include "avcodec.h"
-#include "bytestream.h"
+#include "qdesign.h"
 #include "codec_internal.h"
 #include "decode.h"
 #include "get_bits.h"
@@ -209,47 +209,20 @@ static av_cold int qdmc_decode_init(AVCodecContext *avctx)
 {
     static AVOnce init_static_once = AV_ONCE_INIT;
     QDMCContext *s = avctx->priv_data;
-    int ret, fft_size, fft_order, size, g, j, x;
+    static const int band_rates[] = { 16000, 20000, 28000 };
+    int ret, fft_size, fft_order, g, j, x;
     float scale = 1.f;
-    GetByteContext b;
+    QDesignConfig config;
 
     ff_thread_once(&init_static_once, qdmc_init_static_data);
 
-    if (!avctx->extradata || (avctx->extradata_size < 48)) {
-        av_log(avctx, AV_LOG_ERROR, "extradata missing or truncated\n");
+    if (!ff_qdesign_read_extradata(&config, AV_CODEC_ID_QDMC,
+                                   avctx->extradata, avctx->extradata_size)) {
+        av_log(avctx, AV_LOG_ERROR, "Invalid QDesign configuration\n");
         return AVERROR_INVALIDDATA;
     }
 
-    bytestream2_init(&b, avctx->extradata, avctx->extradata_size);
-
-    while (bytestream2_get_bytes_left(&b) > 8) {
-        if (bytestream2_peek_be64(&b) == (((uint64_t)MKBETAG('f','r','m','a') << 32) |
-                                           (uint64_t)MKBETAG('Q','D','M','C')))
-            break;
-        bytestream2_skipu(&b, 1);
-    }
-    bytestream2_skipu(&b, 8);
-
-    if (bytestream2_get_bytes_left(&b) < 36) {
-        av_log(avctx, AV_LOG_ERROR, "not enough extradata (%i)\n",
-               bytestream2_get_bytes_left(&b));
-        return AVERROR_INVALIDDATA;
-    }
-
-    size = bytestream2_get_be32u(&b);
-    if (size > bytestream2_get_bytes_left(&b)) {
-        av_log(avctx, AV_LOG_ERROR, "extradata size too small, %i < %i\n",
-               bytestream2_get_bytes_left(&b), size);
-        return AVERROR_INVALIDDATA;
-    }
-
-    if (bytestream2_get_be32u(&b) != MKBETAG('Q','D','C','A')) {
-        av_log(avctx, AV_LOG_ERROR, "invalid extradata, expecting QDCA\n");
-        return AVERROR_INVALIDDATA;
-    }
-    bytestream2_skipu(&b, 4);
-
-    s->nb_channels = bytestream2_get_be32u(&b);
+    s->nb_channels = config.channels;
     if (s->nb_channels <= 0 || s->nb_channels > 2) {
         av_log(avctx, AV_LOG_ERROR, "invalid number of channels\n");
         return AVERROR_INVALIDDATA;
@@ -258,29 +231,19 @@ static av_cold int qdmc_decode_init(AVCodecContext *avctx)
     avctx->ch_layout = s->nb_channels == 2 ? (AVChannelLayout)AV_CHANNEL_LAYOUT_STEREO :
                                              (AVChannelLayout)AV_CHANNEL_LAYOUT_MONO;
 
-    avctx->sample_rate = bytestream2_get_be32u(&b);
-    avctx->bit_rate = bytestream2_get_be32u(&b);
-    bytestream2_skipu(&b, 4);
-    fft_size = bytestream2_get_be32u(&b);
+    avctx->sample_rate = config.sample_rate;
+    avctx->bit_rate = config.bit_rate;
+    fft_size = config.fft_size;
     fft_order = av_log2(fft_size) + 1;
-    s->checksum_size = bytestream2_get_be32u(&b);
+    s->checksum_size = config.block_size;
     if (s->checksum_size >= 1U << 28) {
         av_log(avctx, AV_LOG_ERROR, "data block size too large (%u)\n", s->checksum_size);
         return AVERROR_INVALIDDATA;
     }
 
-    if (avctx->sample_rate >= 32000) {
-        x = 28000;
-        s->frame_bits = 13;
-    } else if (avctx->sample_rate >= 16000) {
-        x = 20000;
-        s->frame_bits = 12;
-    } else {
-        x = 16000;
-        s->frame_bits = 11;
-    }
-    s->frame_size = 1 << s->frame_bits;
-    avctx->frame_size = s->frame_size;
+    s->frame_size = avctx->frame_size = config.frame_size;
+    s->frame_bits = av_log2(s->frame_size);
+    x = band_rates[s->frame_bits - 11];
     s->subframe_size = s->frame_size >> 5;
 
     if (avctx->ch_layout.nb_channels == 2)
