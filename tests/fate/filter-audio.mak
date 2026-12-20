@@ -513,6 +513,10 @@ FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC AFORMAT ATRIM APSYCLIP AMERGE AEVAL
 fate-filter-arls-delay-line: CMD = framecrc -auto_conversion_filters -filter_complex "aevalsrc=mod(n\,7)/8-0.375|mod(3*n\,11)/16-0.3125:s=16000:d=0.1,aformat=dblp,asplit[a0][a1];aevalsrc=mod(n\,5)/8-0.25|mod(5*n\,13)/16-0.375:s=16000:d=0.1,aformat=dblp,asplit[b0][b1];[a0][b0]arls=order=8,adelay=8S:all=1[x];[a1]adelay=8S:all=1[a2];[b1]adelay=8S:all=1[b2];[a2][b2]arls=order=8[y];[x][y]amerge,aeval=not(eq(val(0)\,val(2))*eq(val(1)\,val(3))):c=mono,aformat=s16"
 FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC AFORMAT ASPLIT ARLS ADELAY AMERGE AEVAL ARESAMPLE) += fate-filter-arls-delay-line
 
+# the normalized coefficients and the mix are powers of two, so every product is exact and FMA cannot change the output
+fate-filter-biquads-block: CMD = framecrc -filter_complex_threads 2 -lavfi "aevalsrc=(abs(mod(7*n\,64)-32)-16)/32+(mod(n\,5)-2)/16|(mod(11*n\,48)-24)/64:s=16000:d=0.3,biquad=b0=1:b1=1:b2=0.5:a0=2:a1=-1:a2=0.25:n=1:b=600:mix=0.5,aresample"
+FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC BIQUAD ARESAMPLE) += fate-filter-biquads-block
+
 FATE_AFILTER-yes += fate-filter-formats
 fate-filter-formats: libavfilter/tests/formats$(EXESUF)
 fate-filter-formats: CMD = run libavfilter/tests/formats$(EXESUF)
