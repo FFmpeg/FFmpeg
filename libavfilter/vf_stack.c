@@ -199,20 +199,23 @@ static int process_frame(FFFrameSync *fs)
     return ff_filter_frame(outlink, out);
 }
 
+/* the chroma of an input ends where the chroma of the next one starts */
 static int set_item_area(StackItem *item, const AVFilterLink *inlink,
                          const AVPixFmtDescriptor *desc, int x, int y)
 {
-    int ret;
+    int end[4], ret;
 
     if (x > INT_MAX - inlink->w || y > INT_MAX - inlink->h)
         return AVERROR(EINVAL);
     if ((ret = av_image_fill_linesizes(item->x, inlink->format, x)) < 0 ||
-        (ret = av_image_fill_linesizes(item->linesize, inlink->format, inlink->w)) < 0)
+        (ret = av_image_fill_linesizes(end, inlink->format, x + inlink->w)) < 0)
         return ret;
+    for (int p = 0; p < 4; p++)
+        item->linesize[p] = end[p] - item->x[p];
 
     item->y[1] = item->y[2] = AV_CEIL_RSHIFT(y, desc->log2_chroma_h);
     item->y[0] = item->y[3] = y;
-    item->height[1] = item->height[2] = AV_CEIL_RSHIFT(inlink->h, desc->log2_chroma_h);
+    item->height[1] = item->height[2] = AV_CEIL_RSHIFT(y + inlink->h, desc->log2_chroma_h) - item->y[1];
     item->height[0] = item->height[3] = inlink->h;
 
     return 0;
