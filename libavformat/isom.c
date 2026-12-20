@@ -549,7 +549,7 @@ static const MovChannelLayout mov_channel_layout[] = {
     { AV_CH_LAYOUT_5POINT0,                      (117<<16) | 5}, // kCAFChannelLayoutTag_MPEG_5_0_A
     { AV_CH_LAYOUT_5POINT1_BACK,                 (121<<16) | 6}, // kCAFChannelLayoutTag_MPEG_5_1_A
     { AV_CH_LAYOUT_5POINT1,                      (121<<16) | 6}, // kCAFChannelLayoutTag_MPEG_5_1_A
-    { AV_CH_LAYOUT_7POINT1,                      (128<<16) | 8}, // kCAFChannelLayoutTag_MPEG_7_1_C
+    { AV_CH_LAYOUT_7POINT1,                      (189<<16) | 8}, // kCAFChannelLayoutTag_WAVE_7_1
     { AV_CH_LAYOUT_7POINT1_WIDE,                 (126<<16) | 8}, // kCAFChannelLayoutTag_MPEG_7_1_A
     { AV_CH_LAYOUT_5POINT1_BACK|AV_CH_LAYOUT_STEREO_DOWNMIX, (130<<16) | 8}, // kCAFChannelLayoutTag_SMPTE_DTV
     { AV_CH_LAYOUT_2POINT1,                      (133<<16) | 3}, // kCAFChannelLayoutTag_DVD_4
@@ -654,6 +654,7 @@ static int dts_packet_samples(int rate, const AVPacket *pkt)
         return 0;
     return h.npcmblocks * DCA_PCMBLOCK_SAMPLES;
 }
+#endif
 
 static int flac_frame_samples(const uint8_t *buf, int size)
 {
@@ -692,6 +693,7 @@ static int64_t mov_codec_packet_samples(const AVCodecParameters *par, const AVPa
                                         AVVorbisParseContext **vorbis)
 {
     switch (par->codec_id) {
+#if CONFIG_MOV_DEMUXER || CONFIG_MOV_MUXER
     case AV_CODEC_ID_G723_1: {
         int64_t channels = FFMAX(1, par->ch_layout.nb_channels);
         int64_t samples = 0;
@@ -710,10 +712,12 @@ static int64_t mov_codec_packet_samples(const AVCodecParameters *par, const AVPa
         int samples = ff_opus_packet_samples(pkt->data, pkt->size);
         return samples > 0 ? av_rescale(samples, par->sample_rate, OPUS_TIMESTAMP_RATE) : 0;
     }
+#endif
     case AV_CODEC_ID_FLAC:
         return flac_frame_samples(pkt->data, pkt->size);
     case AV_CODEC_ID_ALAC:
         return alac_frame_samples(pkt->data, pkt->size, par->extradata, par->extradata_size);
+#if CONFIG_MOV_DEMUXER || CONFIG_MOV_MUXER
     case AV_CODEC_ID_DTS:
         /* The frame size from ddts takes precedence over the core. */
         return par->frame_size > 0 ? par->frame_size : dts_packet_samples(par->sample_rate, pkt);
@@ -728,6 +732,7 @@ static int64_t mov_codec_packet_samples(const AVCodecParameters *par, const AVPa
             av_vorbis_parse_free(vorbis);
         return samples;
     }
+#endif
     default:
         return 0;
     }
@@ -756,4 +761,3 @@ int ff_mov_packet_samples(AVCodecParameters *par, const AVPacket *pkt,
         return par->frame_size;
     return duration;
 }
-#endif

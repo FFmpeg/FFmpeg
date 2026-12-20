@@ -24,6 +24,7 @@
 #include "avformat.h"
 #include "caf.h"
 #include "isom.h"
+#include "libavcodec/flac.h"
 #include "avio_internal.h"
 #include "internal.h"
 #include "mux.h"
@@ -38,7 +39,9 @@
 typedef struct {
     int64_t data;
     int64_t total_duration;
+    int64_t packets;
     uint32_t frame_size;
+    uint32_t max_frame_size; /* largest block the FLAC STREAMINFO allows */
     uint32_t priming;
     int64_t end_discard;
 
@@ -47,8 +50,16 @@ typedef struct {
     unsigned pakt_buf_alloc_size;
 } CAFContext;
 
-static uint32_t codec_flags(enum AVCodecID codec_id) {
+static uint32_t codec_flags(enum AVCodecID codec_id, int depth) {
     switch (codec_id) {
+    case AV_CODEC_ID_ALAC:
+    case AV_CODEC_ID_FLAC: {
+        static const uint8_t lossless_flags[] = {
+            [16] = 1, [20] = 2, [24] = 3, [32] = 4,
+        };
+
+        return (unsigned)depth < FF_ARRAY_ELEMS(lossless_flags) ? lossless_flags[depth] : 0;
+    }
     case AV_CODEC_ID_PCM_F32BE:
     case AV_CODEC_ID_PCM_F64BE:
         return 1; //< kCAFLinearPCMFormatFlagIsFloat
@@ -110,7 +121,7 @@ static uint32_t samples_per_packet(const AVCodecParameters *par) {
     case AV_CODEC_ID_QDMC:
         return 2048 * channels;
     case AV_CODEC_ID_ALAC:
-        return 4096;
+        return par->extradata_size >= 16 ? AV_RB32(par->extradata + 12) : 4096;
     case AV_CODEC_ID_ADPCM_IMA_WAV:
         return (block_align - 4 * channels) * 8 / (4 * channels) + 1;
     case AV_CODEC_ID_ADPCM_MS:
@@ -165,6 +176,8 @@ static int caf_write_header(AVFormatContext *s)
     unsigned int codec_tag = ff_codec_get_tag(ff_codec_caf_tags, par->codec_id);
     int64_t chunk_size = 0;
     int sample_rate = par->sample_rate;
+    int depth = par->bits_per_raw_sample;
+    const uint8_t *streaminfo = NULL;
 
     if (!par->block_align && !(pb->seekable & AVIO_SEEKABLE_NORMAL)) {
         av_log(s, AV_LOG_ERROR, "Muxing variable packet size not supported on non seekable output\n");
@@ -180,8 +193,21 @@ static int caf_write_header(AVFormatContext *s)
         return AVERROR_INVALIDDATA;
     }
 
+    caf->priming = par->initial_padding;
     if (par->codec_id == AV_CODEC_ID_OPUS)
         sample_rate = OPUS_TIMESTAMP_RATE;
+    if (par->codec_id == AV_CODEC_ID_ALAC && !depth && par->extradata_size >= 36)
+        depth = par->extradata[17]; /* ALACSpecificConfig.bitDepth */
+    if (par->codec_id == AV_CODEC_ID_FLAC && par->extradata_size) {
+        streaminfo = ff_isom_flac_streaminfo(par->extradata, par->extradata_size);
+        if (!streaminfo)
+            return AVERROR_INVALIDDATA;
+        if (!depth)
+            depth = ((AV_RB16(streaminfo + 12) >> 4) & 31) + 1;
+        caf->max_frame_size = AV_RB16(streaminfo + 2);
+        if (!par->block_align && AV_RB16(streaminfo) == caf->max_frame_size)
+            caf->frame_size = caf->max_frame_size;
+    }
 
     ffio_wfourcc(pb, "caff"); //< mFileType
     avio_wb16(pb, 1);         //< mFileVersion
@@ -191,7 +217,7 @@ static int caf_write_header(AVFormatContext *s)
     avio_wb64(pb, 32);                                //< mChunkSize
     avio_wb64(pb, av_double2int(sample_rate));        //< mSampleRate
     avio_wl32(pb, codec_tag);                         //< mFormatID
-    avio_wb32(pb, codec_flags(par->codec_id));        //< mFormatFlags
+    avio_wb32(pb, codec_flags(par->codec_id, depth)); //< mFormatFlags
     avio_wb32(pb, par->block_align);                  //< mBytesPerPacket
     avio_wb32(pb, caf->frame_size);                   //< mFramesPerPacket
     avio_wb32(pb, par->ch_layout.nb_channels);        //< mChannelsPerFrame
@@ -203,7 +229,11 @@ static int caf_write_header(AVFormatContext *s)
         ff_mov_write_chan(pb, par->ch_layout.u.mask);
     }
 
-    if (par->codec_id == AV_CODEC_ID_ALAC) {
+    if (streaminfo) {
+        ffio_wfourcc(pb, "kuki");
+        avio_wb64(pb, 16 + FLAC_STREAMINFO_SIZE);
+        ff_isom_write_dfla(pb, streaminfo);
+    } else if (par->codec_id == AV_CODEC_ID_ALAC) {
         ffio_wfourcc(pb, "kuki");
         avio_wb64(pb, 12 + par->extradata_size);
         avio_write(pb, "\0\0\0\14frmaalac", 12);
@@ -259,7 +289,7 @@ static int caf_write_packet(AVFormatContext *s, AVPacket *pkt)
 {
     CAFContext *caf = s->priv_data;
     AVStream *const st = s->streams[0];
-    const AVCodecParameters *par = st->codecpar;
+    AVCodecParameters *par = st->codecpar;
     int64_t duration = pkt->duration;
     int64_t end_discard = -1;
     uint32_t start_skip = 0;
@@ -297,6 +327,43 @@ static int caf_write_packet(AVFormatContext *s, AVPacket *pkt)
              * stream-copy rescaling may already have rounded the endpoint. */
             duration = pkt->duration;
         }
+    } else if (ff_mov_has_variable_frame_size(par->codec_id)) {
+        const AVPacketSideData *sd = av_packet_side_data_get(pkt->side_data, pkt->side_data_elems,
+                                                            AV_PKT_DATA_SKIP_SAMPLES);
+        /* A short final block can occupy a full slot in the source. */
+        int64_t coded = ff_mov_packet_samples(par, pkt, NULL);
+        int64_t skip;
+
+        if (!pkt->size)
+            return 0;
+        if (coded > 0)
+            duration = coded;
+        if (caf->max_frame_size && duration > caf->max_frame_size) {
+            av_log(s, AV_LOG_ERROR, "Audio block exceeds the declared frame size\n");
+            return AVERROR_INVALIDDATA;
+        }
+        if (sd && sd->size >= 10) {
+            start_skip  = AV_RL32(sd->data);
+            end_discard = AV_RL32(sd->data + 4);
+        }
+        if (end_discard > duration) {
+            /* Decoders do the same. */
+            av_log(s, AV_LOG_WARNING, "Ignoring an end discard longer than the packet\n");
+            end_discard = 0;
+        }
+        if (!caf->packets) {
+            if (start_skip)
+                caf->priming = start_skip;
+            /* If no audio follows, this makes the trailer fail. */
+            caf->end_discard = end_discard;
+        }
+        /* Drop a block that the remaining priming and the discard cover:
+         * the remainder must be shorter than a packet. */
+        skip = av_clip64(caf->priming - caf->total_duration, 0, duration);
+        if (end_discard > 0 && skip + end_discard >= duration) {
+            caf->priming -= skip;
+            return 0;
+        }
     }
 
     if (!par->block_align || !caf->frame_size) {
@@ -314,7 +381,7 @@ static int caf_write_packet(AVFormatContext *s, AVPacket *pkt)
         if (!par->block_align)
             pakt_buf = put_variable_length_num(pakt_buf, pkt->size);
         if (!caf->frame_size)
-            pakt_buf = put_variable_length_num(pakt_buf, pkt->duration);
+            pakt_buf = put_variable_length_num(pakt_buf, duration);
         caf->pakt_buf_size = pakt_buf - caf->pakt_buf;
     }
 
@@ -328,9 +395,16 @@ static int caf_write_packet(AVFormatContext *s, AVPacket *pkt)
         caf->total_duration = st->nb_frames * caf->frame_size + duration;
         caf->end_discard    = end_discard;
     } else {
+        if (ff_mov_has_variable_frame_size(par->codec_id)) {
+            caf->end_discard = end_discard;
+            /* Only the final block can be short. */
+            if (caf->frame_size)
+                caf->total_duration = caf->packets * caf->frame_size;
+        }
         caf->total_duration += duration;
     }
 
+    caf->packets++;
     avio_write(s->pb, pkt->data, pkt->size);
     return 0;
 }
@@ -342,6 +416,8 @@ static int caf_write_trailer(AVFormatContext *s)
     AVStream *st = s->streams[0];
     AVCodecParameters *par = st->codecpar;
     uint32_t priming = par->initial_padding;
+    int64_t valid_frames = caf->frame_size ? caf->packets * caf->frame_size : caf->total_duration;
+    int64_t padding = 0;
 
     if (par->codec_id == AV_CODEC_ID_AMR_WB) {
         int64_t frames = st->nb_frames * caf->frame_size;
@@ -366,14 +442,30 @@ static int caf_write_trailer(AVFormatContext *s)
             av_log(s, AV_LOG_ERROR, "AMR padding requires a seekable output\n");
             return AVERROR(EINVAL);
         }
+    } else if (ff_mov_has_variable_frame_size(par->codec_id)) {
+        int64_t remainder;
+
+        padding   = caf->end_discard > 0 ? caf->end_discard : par->trailing_padding;
+        remainder = valid_frames - caf->total_duration + padding;
+        priming   = caf->priming;
+        if (priming > INT32_MAX || remainder < 0 || remainder > INT32_MAX ||
+            (caf->frame_size && remainder >= caf->frame_size) ||
+            ((priming || remainder) && priming + remainder >= valid_frames)) {
+            av_log(s, AV_LOG_ERROR, "Invalid CAF priming or remainder\n");
+            return AVERROR(EINVAL);
+        }
+        /* A short final block already omits its unused frames. */
+        if (!(pb->seekable & AVIO_SEEKABLE_NORMAL) && (priming || padding)) {
+            av_log(s, AV_LOG_ERROR, "Padding requires a seekable output\n");
+            return AVERROR(EINVAL);
+        }
     }
 
     if (pb->seekable & AVIO_SEEKABLE_NORMAL) {
         int64_t file_size = avio_tell(pb);
-        int64_t packets = (!par->block_align || !caf->frame_size) ? st->nb_frames : 0;
-        int64_t valid_frames = caf->frame_size ? st->nb_frames * caf->frame_size : caf->total_duration;
-        unsigned remainder_frames = valid_frames > caf->total_duration
-                                  ? valid_frames - caf->total_duration : 0;
+        int64_t packets = (!par->block_align || !caf->frame_size) ? caf->packets : 0;
+        unsigned remainder_frames = padding + (valid_frames > caf->total_duration
+                                  ? valid_frames - caf->total_duration : 0);
 
         avio_seek(pb, caf->data, SEEK_SET);
         avio_wb64(pb, file_size - caf->data - 8);

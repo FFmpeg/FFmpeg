@@ -1,4 +1,4 @@
-1aaad1d0c4a2fe9980bdb3625d74c8b4 *tests/data/fate/caf-alac-remux.caf
+410923c8e891d82e6539bad22512e33b *tests/data/fate/caf-alac-remux.caf
 1292637 tests/data/fate/caf-alac-remux.caf
 #extradata 0:       36, 0x562b05d8
 #tb 0: 1/44100

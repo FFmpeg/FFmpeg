@@ -110,6 +110,13 @@ static int read_desc_chunk(AVFormatContext *s)
         st->codecpar->codec_id = ff_mov_get_lpcm_codec_id(st->codecpar->bits_per_coded_sample, (flags ^ 0x2) | 0x4);
     else
         st->codecpar->codec_id = ff_codec_get_id(ff_codec_caf_tags, st->codecpar->codec_tag);
+
+    if (st->codecpar->codec_id == AV_CODEC_ID_ALAC ||
+        st->codecpar->codec_id == AV_CODEC_ID_FLAC) {
+        static const uint8_t bits_per_sample[] = { 0, 16, 20, 24, 32 };
+        if ((unsigned)flags < FF_ARRAY_ELEMS(bits_per_sample))
+            st->codecpar->bits_per_raw_sample = bits_per_sample[flags];
+    }
     return 0;
 }
 
@@ -521,6 +528,14 @@ static int read_packet(AVFormatContext *s, AVPacket *pkt)
     res = av_get_packet(pb, pkt, pkt_size);
     if (res < 0)
         return res;
+
+    /* A short final block may already omit part or all of the remainder. */
+    if (remainder && (st->codecpar->codec_id == AV_CODEC_ID_ALAC ||
+                      st->codecpar->codec_id == AV_CODEC_ID_FLAC)) {
+        int64_t coded = ff_mov_packet_samples(st->codecpar, pkt, NULL);
+        if (coded > 0)
+            remainder = av_clip64(coded - pkt_frames, 0, remainder);
+    }
 
     if (!caf->packet_cnt)
         priming = st->codecpar->initial_padding;

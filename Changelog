@@ -22,6 +22,7 @@ version <next>:
 - Grundig DSS SP support; the DSS SP decoder now decodes at 12000 Hz
 - Faster seeking with the H.264 QSV decoder
 - FLAC muxing in MOV
+- FLAC configuration support in CAF
 
 version 9.1:
 - ASTC image encoding and decoding via libastcenc, with .astc and KTX 1.0 muxers and demuxers

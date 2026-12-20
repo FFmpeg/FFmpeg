@@ -57,7 +57,63 @@ fate-caf-mace6-remux: CMD = transcode mov $(TARGET_SAMPLES)/qtrle/Animation-16Gr
 FATE_CAF_FFPROBE-$(call DEMDEC, CAF, OPUS) += fate-caf-opus-large-priming
 fate-caf-opus-large-priming: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -show_data -show_entries stream=initial_padding,extradata $(TARGET_SAMPLES)/caf/opus-large-priming.caf
 
+CAF_TEST_FILE = tests/data/fate/$(@:fate-%=%)
+FATE_CAF_LOCAL-$(call ENCDEC, FLAC, CAF, WAV_DEMUXER PCM_S16LE_DECODER PCM_S16LE_ENCODER CRC_MUXER PIPE_PROTOCOL) += fate-caf-flac
+fate-caf-flac: tests/data/asynth-48000-1.wav
+fate-caf-flac: CLEANFILES = $(CAF_TEST_FILE).caf $(CAF_TEST_FILE)-copy.caf
+fate-caf-flac: CMD = \
+    ffmpeg -i $(TARGET_PATH)/tests/data/asynth-48000-1.wav -t 0.19 -c:a flac -frame_size 4608 -enc_time_base 1:1001 -y $(TARGET_PATH)/$(CAF_TEST_FILE).caf && \
+    ffmpeg -nofind_stream_info -i $(TARGET_PATH)/$(CAF_TEST_FILE).caf -c copy -y $(TARGET_PATH)/$(CAF_TEST_FILE)-copy.caf && \
+    cmp -s $(CAF_TEST_FILE).caf $(CAF_TEST_FILE)-copy.caf && \
+    crc -xerror -i $(TARGET_PATH)/$(CAF_TEST_FILE)-copy.caf -c:a pcm_s16le && \
+    probe -nofind_stream_info -show_entries stream=codec_name,codec_tag_string,duration_ts,nb_frames,bits_per_raw_sample,extradata_size -of compact $(TARGET_PATH)/$(CAF_TEST_FILE)-copy.caf
+
+# The final ALAC packet codes 3584 samples and already omits the 512 unused slots.
+FATE_CAF_LOCAL-$(call ENCDEC, ALAC, CAF, WAV_DEMUXER PCM_S16LE_DECODER ARESAMPLE_FILTER) += fate-caf-alac-short-block
+fate-caf-alac-short-block: tests/data/asynth-48000-1.wav
+fate-caf-alac-short-block: CLEANFILES = $(CAF_TEST_FILE).caf
+fate-caf-alac-short-block: CMD = \
+    ffmpeg -i $(TARGET_PATH)/tests/data/asynth-48000-1.wav -t 0.16 -auto_conversion_filters -c:a alac -y $(TARGET_PATH)/$(CAF_TEST_FILE).caf && \
+    probe -show_entries stream=duration_ts,nb_frames:frame=nb_samples -of compact $(TARGET_PATH)/$(CAF_TEST_FILE).caf
+
+# Shorten the last block from 4512 to 4501 samples, then give it a full
+# 4608-sample slot in stts. Only 11 of the 107 remainder frames are coded.
+FATE_CAF_LOCAL-$(call ENCDEC, FLAC, CAF, MOV_MUXER MOV_DEMUXER LAVFI_INDEV ANULLSRC_FILTER PCM_U8_DECODER ARESAMPLE_FILTER SETTS_BSF) += fate-caf-flac-edit
+fate-caf-flac-edit: CLEANFILES = $(CAF_TEST_FILE)-short.mov $(CAF_TEST_FILE).mov $(CAF_TEST_FILE).caf
+fate-caf-flac-edit: CMD = \
+    ffmpeg -f lavfi -i anullsrc=r=48000:cl=7.1:d=0.19 -auto_conversion_filters -c:a flac -frame_size 4608 \
+        -bsf:a "setts=duration=DURATION-11*eq(N\,1)" -movie_timescale 48000 -y $(TARGET_PATH)/$(CAF_TEST_FILE)-short.mov && \
+    ffmpeg -i $(TARGET_PATH)/$(CAF_TEST_FILE)-short.mov -c copy -bsf:a setts=duration=4608 \
+        -movie_timescale 48000 -y $(TARGET_PATH)/$(CAF_TEST_FILE).mov && \
+    ffmpeg -i $(TARGET_PATH)/$(CAF_TEST_FILE).mov -c copy -y $(TARGET_PATH)/$(CAF_TEST_FILE).caf && \
+    probe -nofind_stream_info -show_entries stream=channel_layout,duration_ts,nb_frames:packet=duration:packet_side_data=discard_padding \
+        -of compact $(TARGET_PATH)/$(CAF_TEST_FILE).caf && \
+    probe -show_entries frame=nb_samples -of compact $(TARGET_PATH)/$(CAF_TEST_FILE).caf
+
+# The codec configuration supplies the depth when copying without probing.
+# Check mFormatFlags in desc directly, as the decoder can infer the depth.
+FATE_CAF_LOCAL-$(call ENCDEC, FLAC, CAF, MOV_MUXER MOV_DEMUXER WAV_DEMUXER PCM_S16LE_DECODER PCM_S24LE_ENCODER ARESAMPLE_FILTER VOLUME_FILTER CRC_MUXER PIPE_PROTOCOL) += fate-caf-flac-mov-depth
+FATE_CAF_LOCAL-$(call ENCDEC, ALAC, CAF, MP4_MUXER MOV_DEMUXER WAV_DEMUXER PCM_S16LE_DECODER PCM_S24LE_ENCODER ARESAMPLE_FILTER VOLUME_FILTER CRC_MUXER PIPE_PROTOCOL) += fate-caf-alac-mp4-depth
+CAF_DEPTH_TESTS = fate-caf-flac-mov-depth fate-caf-alac-mp4-depth
+# Multiplication by 255/256 puts signal in the low byte of the 24-bit samples.
+CAF_24BIT_OPTIONS = -auto_conversion_filters -af volume=255/256:precision=double -bits_per_raw_sample 24
+fate-caf-flac-mov-depth: CAF_DEPTH_ENCODER = -c:a flac -sample_fmt s32 -frame_size 4608
+fate-caf-alac-mp4-depth: CAF_DEPTH_ENCODER = -c:a alac -sample_fmt s32p
+fate-caf-flac-mov-depth: CAF_DEPTH_FORMAT = mov
+fate-caf-alac-mp4-depth: CAF_DEPTH_FORMAT = mp4
+$(CAF_DEPTH_TESTS): tests/data/asynth-48000-1.wav
+$(CAF_DEPTH_TESTS): CLEANFILES = $(CAF_TEST_FILE).$(CAF_DEPTH_FORMAT) $(CAF_TEST_FILE)-probe.caf $(CAF_TEST_FILE)-copy.caf
+$(CAF_DEPTH_TESTS): CMD = \
+    ffmpeg -i $(TARGET_PATH)/tests/data/asynth-48000-1.wav -t 0.192 $(CAF_DEPTH_ENCODER) $(CAF_24BIT_OPTIONS) -f $(CAF_DEPTH_FORMAT) -y $(TARGET_PATH)/$(CAF_TEST_FILE).$(CAF_DEPTH_FORMAT) && \
+    ffmpeg -i $(TARGET_PATH)/$(CAF_TEST_FILE).$(CAF_DEPTH_FORMAT) -c copy -f caf -y $(TARGET_PATH)/$(CAF_TEST_FILE)-probe.caf && \
+    ffmpeg -nofind_stream_info -i $(TARGET_PATH)/$(CAF_TEST_FILE).$(CAF_DEPTH_FORMAT) -c copy -f caf -y $(TARGET_PATH)/$(CAF_TEST_FILE)-copy.caf && \
+    cmp -s $(CAF_TEST_FILE)-probe.caf $(CAF_TEST_FILE)-copy.caf && \
+    od -An -tx1 -j 32 -N 4 $(CAF_TEST_FILE)-copy.caf | sed -n "1s/ //gp" && \
+    crc -xerror -auto_conversion_filters -i $(TARGET_PATH)/$(CAF_TEST_FILE)-copy.caf -c:a pcm_s24le && \
+    probe -nofind_stream_info -show_entries stream=codec_name,bits_per_raw_sample,extradata_size -of compact $(TARGET_PATH)/$(CAF_TEST_FILE)-copy.caf
+
+FATE_FFMPEG_FFPROBE         += $(FATE_CAF_LOCAL-yes)
 FATE_SAMPLES_FFMPEG         += $(FATE_CAF_FFMPEG-yes)
 FATE_SAMPLES_FFMPEG_FFPROBE += $(FATE_CAF_FFMPEG_FFPROBE-yes)
 FATE_SAMPLES_FFPROBE        += $(FATE_CAF_FFPROBE-yes)
-fate-caf: $(FATE_CAF_FFMPEG-yes) $(FATE_CAF_FFMPEG_FFPROBE-yes) $(FATE_CAF_FFPROBE-yes)
+fate-caf: $(FATE_CAF_LOCAL-yes) $(FATE_CAF_FFMPEG-yes) $(FATE_CAF_FFMPEG_FFPROBE-yes) $(FATE_CAF_FFPROBE-yes)
