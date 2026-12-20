@@ -34,15 +34,12 @@
 #define PS_MAX_NR_IPDOPD 17
 #define PS_MAX_SSB 91
 #define PS_MAX_AP_BANDS 50
-#define PS_QMF_TIME_SLOTS 32
 #define PS_MAX_DELAY 14
 #define PS_AP_LINKS 3
 #define PS_MAX_AP_DELAY 5
 #define PS_BASELINE 0  ///< Operate in Baseline PS mode
                        ///< Baseline implies 10 or 20 stereo bands,
                        ///< mixing mode A, and no ipd/opd
-
-#define numQMFSlots 32 //numTimeSlots * RATE
 
 typedef struct PSCommonContext {
     int    start;
@@ -74,9 +71,9 @@ typedef struct PSContext {
     DECLARE_ALIGNED(16, INTFLOAT, in_buf)[5][44][2];
     DECLARE_ALIGNED(16, INTFLOAT, delay)[PS_MAX_SSB][PS_QMF_TIME_SLOTS + PS_MAX_DELAY][2];
     DECLARE_ALIGNED(16, INTFLOAT, ap_delay)[PS_MAX_AP_BANDS][PS_AP_LINKS][PS_QMF_TIME_SLOTS + PS_MAX_AP_DELAY][2];
-    DECLARE_ALIGNED(16, INTFLOAT, peak_decay_nrg)[34];
-    DECLARE_ALIGNED(16, INTFLOAT, power_smooth)[34];
-    DECLARE_ALIGNED(16, INTFLOAT, peak_decay_diff_smooth)[34];
+    DECLARE_ALIGNED(16, INT64FLOAT, peak_decay_nrg)[34];
+    DECLARE_ALIGNED(16, INT64FLOAT, power_smooth)[34];
+    DECLARE_ALIGNED(16, INT64FLOAT, peak_decay_diff_smooth)[34];
     DECLARE_ALIGNED(16, INTFLOAT, H11)[2][PS_MAX_NUM_ENV+1][PS_MAX_NR_IIDICC];
     DECLARE_ALIGNED(16, INTFLOAT, H12)[2][PS_MAX_NUM_ENV+1][PS_MAX_NR_IIDICC];
     DECLARE_ALIGNED(16, INTFLOAT, H21)[2][PS_MAX_NUM_ENV+1][PS_MAX_NR_IIDICC];
@@ -100,7 +97,8 @@ static inline void AAC_RENAME(ff_ps_ctx_init)(PSContext *ps)
 }
 
 int ff_ps_read_data(void *logctx, GetBitContext *gb,
-                     PSCommonContext *ps, int bits_left);
-int AAC_RENAME(ff_ps_apply)(PSContext *ps, INTFLOAT L[2][38][64], INTFLOAT R[2][38][64], int top);
+                     PSCommonContext *ps, int bits_left, int numQMFSlots);
+int AAC_RENAME(ff_ps_apply)(PSContext *ps, INTFLOAT L[2][38][64], INTFLOAT R[2][38][64],
+                            int top, int slots);
 
 #endif /* AVCODEC_AACPS_H */

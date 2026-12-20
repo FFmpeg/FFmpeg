@@ -114,8 +114,9 @@ static void hybrid4_8_12_cx(PSDSPContext *dsp,
 
 static void hybrid_analysis(PSDSPContext *dsp, INTFLOAT out[91][32][2],
                             INTFLOAT in[5][44][2], INTFLOAT L[2][38][64],
-                            int is34, int len)
+                            int is34, int slots)
 {
+    const int len = PS_QMF_TIME_SLOTS;
     int i, j;
     for (i = 0; i < 5; i++) {
         for (j = 0; j < 38; j++) {
@@ -138,7 +139,7 @@ static void hybrid_analysis(PSDSPContext *dsp, INTFLOAT out[91][32][2],
     }
     //update in_buf
     for (i = 0; i < 5; i++) {
-        memcpy(in[i], in[i]+32, 6 * sizeof(in[i][0]));
+        memcpy(in[i], in[i] + slots, 6 * sizeof(in[i][0]));
     }
 }
 
@@ -396,13 +397,14 @@ static void map_val_20_to_34(INTFLOAT par[PS_MAX_NR_IIDICC])
     par[ 1] = AAC_HALF_SUM(par[ 0], par[ 1]);
 }
 
-static void decorrelation(PSContext *ps, INTFLOAT (*out)[32][2], const INTFLOAT (*s)[32][2], int is34)
+static void decorrelation(PSContext *ps, INTFLOAT (*out)[32][2],
+                          const INTFLOAT (*s)[32][2], int is34, int slots)
 {
-    LOCAL_ALIGNED_16(INTFLOAT, power, [34], [PS_QMF_TIME_SLOTS]);
+    LOCAL_ALIGNED_16(INT64FLOAT, power, [34], [PS_QMF_TIME_SLOTS]);
     LOCAL_ALIGNED_16(INTFLOAT, transient_gain, [34], [PS_QMF_TIME_SLOTS]);
-    INTFLOAT *peak_decay_nrg = ps->peak_decay_nrg;
-    INTFLOAT *power_smooth = ps->power_smooth;
-    INTFLOAT *peak_decay_diff_smooth = ps->peak_decay_diff_smooth;
+    INT64FLOAT *peak_decay_nrg = ps->peak_decay_nrg;
+    INT64FLOAT *power_smooth = ps->power_smooth;
+    INT64FLOAT *peak_decay_diff_smooth = ps->peak_decay_diff_smooth;
     INTFLOAT (*delay)[PS_QMF_TIME_SLOTS + PS_MAX_DELAY][2] = ps->delay;
     INTFLOAT (*ap_delay)[PS_AP_LINKS][PS_QMF_TIME_SLOTS + PS_MAX_AP_DELAY][2] = ps->ap_delay;
 #if !USE_FIXED
@@ -411,8 +413,7 @@ static void decorrelation(PSContext *ps, INTFLOAT (*out)[32][2], const INTFLOAT 
 #endif /* USE_FIXED */
     const int8_t *const k_to_i = is34 ? ff_k_to_i_34 : ff_k_to_i_20;
     int i, k, m, n;
-    int n0 = 0, nL = 32;
-    const INTFLOAT peak_decay_factor = Q31(0.76592833836465f);
+    const INTFLOAT peak_decay_factor = Q16(0.76592833836465f);
 
     memset(power, 0, 34 * sizeof(*power));
 
@@ -426,30 +427,26 @@ static void decorrelation(PSContext *ps, INTFLOAT (*out)[32][2], const INTFLOAT 
 
     for (k = 0; k < NR_BANDS[is34]; k++) {
         int i = k_to_i[k];
-        ps->dsp.add_squares(power[i], s[k], nL - n0);
+        memcpy(delay[k], delay[k] + slots, PS_MAX_DELAY * sizeof(delay[k][0]));
+        memcpy(delay[k] + PS_MAX_DELAY, s[k], sizeof(s[k]));
+        ps->dsp.add_squares(power[i], s[k], PS_QMF_TIME_SLOTS);
     }
 
     //Transient detection
+    for (i = 0; i < NR_PAR_BANDS[is34]; i++) {
+        for (n = 0; n < slots; n++) {
 #if USE_FIXED
-    for (i = 0; i < NR_PAR_BANDS[is34]; i++) {
-        for (n = n0; n < nL; n++) {
-            int decayed_peak;
-            decayed_peak = (int)(((int64_t)peak_decay_factor * \
-                                           peak_decay_nrg[i] + 0x40000000) >> 31);
+            int64_t decayed_peak = (peak_decay_factor * peak_decay_nrg[i] + 0x8000) >> 16;
+            int64_t denom;
             peak_decay_nrg[i] = FFMAX(decayed_peak, power[i][n]);
-            power_smooth[i] += (power[i][n] + 2LL - power_smooth[i]) >> 2;
-            peak_decay_diff_smooth[i] += (peak_decay_nrg[i] + 2LL - power[i][n] - \
+            power_smooth[i] += (power[i][n] + 2 - power_smooth[i]) >> 2;
+            peak_decay_diff_smooth[i] += (peak_decay_nrg[i] + 2 - power[i][n] -
                                           peak_decay_diff_smooth[i]) >> 2;
-
-            if (peak_decay_diff_smooth[i]) {
-                transient_gain[i][n] = FFMIN(power_smooth[i]*43691LL / peak_decay_diff_smooth[i], 1<<16);
-            } else
-                transient_gain[i][n] = 1 << 16;
-        }
-    }
+            // Double numerator and denominator for a transient impact of 1.5.
+            denom = 3 * peak_decay_diff_smooth[i];
+            transient_gain[i][n] = denom > 2 * power_smooth[i] ?
+                                   (power_smooth[i] << 17) / denom : 1 << 16;
 #else
-    for (i = 0; i < NR_PAR_BANDS[is34]; i++) {
-        for (n = n0; n < nL; n++) {
             float decayed_peak = peak_decay_factor * peak_decay_nrg[i];
             float denom;
             peak_decay_nrg[i] = FFMAX(decayed_peak, power[i][n]);
@@ -458,10 +455,13 @@ static void decorrelation(PSContext *ps, INTFLOAT (*out)[32][2], const INTFLOAT 
             denom = transient_impact * peak_decay_diff_smooth[i];
             transient_gain[i][n]   = (denom > power_smooth[i]) ?
                                          power_smooth[i] / denom : 1.0f;
+#endif /* USE_FIXED */
         }
+        // The DSP kernels process a full 32 slots, including padding.
+        for (; n < PS_QMF_TIME_SLOTS; n++)
+            transient_gain[i][n] = 0;
     }
 
-#endif /* USE_FIXED */
     //Decorrelation and transient reduction
     //                         PS_AP_LINKS - 1
     //                               -----
@@ -488,31 +488,26 @@ static void decorrelation(PSContext *ps, INTFLOAT (*out)[32][2], const INTFLOAT 
         float g_decay_slope = 1.f - DECAY_SLOPE * (k - DECAY_CUTOFF[is34]);
         g_decay_slope = av_clipf(g_decay_slope, 0.f, 1.f);
 #endif /* USE_FIXED */
-        memcpy(delay[k], delay[k]+nL, PS_MAX_DELAY*sizeof(delay[k][0]));
-        memcpy(delay[k]+PS_MAX_DELAY, s[k], numQMFSlots*sizeof(delay[k][0]));
         for (m = 0; m < PS_AP_LINKS; m++) {
-            memcpy(ap_delay[k][m],   ap_delay[k][m]+numQMFSlots,           5*sizeof(ap_delay[k][m][0]));
+            memcpy(ap_delay[k][m], ap_delay[k][m] + slots,
+                   PS_MAX_AP_DELAY * sizeof(ap_delay[k][m][0]));
         }
         ps->dsp.decorrelate(out[k], delay[k] + PS_MAX_DELAY - 2, ap_delay[k],
                             phi_fract[is34][k],
                             (const INTFLOAT (*)[2]) Q_fract_allpass[is34][k],
-                            transient_gain[b], g_decay_slope, nL - n0);
+                            transient_gain[b], g_decay_slope, PS_QMF_TIME_SLOTS);
     }
     for (; k < SHORT_DELAY_BAND[is34]; k++) {
         int i = k_to_i[k];
-        memcpy(delay[k], delay[k]+nL, PS_MAX_DELAY*sizeof(delay[k][0]));
-        memcpy(delay[k]+PS_MAX_DELAY, s[k], numQMFSlots*sizeof(delay[k][0]));
         //H = delay 14
         ps->dsp.mul_pair_single(out[k], delay[k] + PS_MAX_DELAY - 14,
-                                transient_gain[i], nL - n0);
+                                transient_gain[i], PS_QMF_TIME_SLOTS);
     }
     for (; k < NR_BANDS[is34]; k++) {
         int i = k_to_i[k];
-        memcpy(delay[k], delay[k]+nL, PS_MAX_DELAY*sizeof(delay[k][0]));
-        memcpy(delay[k]+PS_MAX_DELAY, s[k], numQMFSlots*sizeof(delay[k][0]));
         //H = delay 1
         ps->dsp.mul_pair_single(out[k], delay[k] + PS_MAX_DELAY - 1,
-                                transient_gain[i], nL - n0);
+                                transient_gain[i], PS_QMF_TIME_SLOTS);
     }
 }
 
@@ -683,30 +678,28 @@ static void stereo_processing(PSContext *ps, INTFLOAT (*l)[32][2], INTFLOAT (*r)
             h[0][1] = H12[0][e][b];
             h[0][2] = H21[0][e][b];
             h[0][3] = H22[0][e][b];
-            if (!PS_BASELINE && ps2->enable_ipdopd) {
-            //Is this necessary? ps_04_new seems unchanged
-            if ((is34 && k <= 13 && k >= 9) || (!is34 && k <= 1)) {
-                h[1][0] = -H11[1][e][b];
-                h[1][1] = -H12[1][e][b];
-                h[1][2] = -H21[1][e][b];
-                h[1][3] = -H22[1][e][b];
-            } else {
-                h[1][0] = H11[1][e][b];
-                h[1][1] = H12[1][e][b];
-                h[1][2] = H21[1][e][b];
-                h[1][3] = H22[1][e][b];
-            }
-            }
             //Interpolation
             h_step[0][0] = AAC_MSUB31_V3(H11[0][e+1][b], h[0][0], width);
             h_step[0][1] = AAC_MSUB31_V3(H12[0][e+1][b], h[0][1], width);
             h_step[0][2] = AAC_MSUB31_V3(H21[0][e+1][b], h[0][2], width);
             h_step[0][3] = AAC_MSUB31_V3(H22[0][e+1][b], h[0][3], width);
             if (!PS_BASELINE && ps2->enable_ipdopd) {
+                h[1][0] = H11[1][e][b];
+                h[1][1] = H12[1][e][b];
+                h[1][2] = H21[1][e][b];
+                h[1][3] = H22[1][e][b];
                 h_step[1][0] = AAC_MSUB31_V3(H11[1][e+1][b], h[1][0], width);
                 h_step[1][1] = AAC_MSUB31_V3(H12[1][e+1][b], h[1][1], width);
                 h_step[1][2] = AAC_MSUB31_V3(H21[1][e+1][b], h[1][2], width);
                 h_step[1][3] = AAC_MSUB31_V3(H22[1][e+1][b], h[1][3], width);
+
+                // Conjugate the entire interpolation (ISO/IEC 14496-3, Tables 8.48 and 8.49).
+                if (is34 ? k >= 9 && k <= 11 : k <= 1) {
+                    for (int j = 0; j < 4; j++) {
+                        h[1][j]      = -(UINTFLOAT)h[1][j];
+                        h_step[1][j] = -(UINTFLOAT)h_step[1][j];
+                    }
+                }
             }
             if (stop - start)
                 ps->dsp.stereo_interpolate[!PS_BASELINE && ps2->enable_ipdopd](
@@ -716,11 +709,12 @@ static void stereo_processing(PSContext *ps, INTFLOAT (*l)[32][2], INTFLOAT (*r)
     }
 }
 
-int AAC_RENAME(ff_ps_apply)(PSContext *ps, INTFLOAT L[2][38][64], INTFLOAT R[2][38][64], int top)
+int AAC_RENAME(ff_ps_apply)(PSContext *ps, INTFLOAT L[2][38][64], INTFLOAT R[2][38][64],
+                            int top, int slots)
 {
     INTFLOAT (*Lbuf)[32][2] = ps->Lbuf;
     INTFLOAT (*Rbuf)[32][2] = ps->Rbuf;
-    const int len = 32;
+    const int len = PS_QMF_TIME_SLOTS;
     int is34 = ps->common.is34bands;
 
     top += NR_BANDS[is34] - 64;
@@ -728,8 +722,8 @@ int AAC_RENAME(ff_ps_apply)(PSContext *ps, INTFLOAT L[2][38][64], INTFLOAT R[2][
     if (top < NR_ALLPASS_BANDS[is34])
         memset(ps->ap_delay + top, 0, (NR_ALLPASS_BANDS[is34] - top)*sizeof(ps->ap_delay[0]));
 
-    hybrid_analysis(&ps->dsp, Lbuf, ps->in_buf, L, is34, len);
-    decorrelation(ps, Rbuf, (const INTFLOAT (*)[32][2]) Lbuf, is34);
+    hybrid_analysis(&ps->dsp, Lbuf, ps->in_buf, L, is34, slots);
+    decorrelation(ps, Rbuf, (const INTFLOAT (*)[32][2]) Lbuf, is34, slots);
     stereo_processing(ps, Lbuf, Rbuf, is34);
     hybrid_synthesis(&ps->dsp, L, Lbuf, is34, len);
     hybrid_synthesis(&ps->dsp, R, Rbuf, is34, len);

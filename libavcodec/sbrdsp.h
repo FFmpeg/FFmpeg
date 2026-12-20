@@ -33,6 +33,7 @@ typedef struct SBRDSPContext {
     void (*qmf_deint_neg)(INTFLOAT *v, const INTFLOAT *src);
     void (*qmf_deint_bfly)(INTFLOAT *v, const INTFLOAT *src0, const INTFLOAT *src1);
     void (*autocorrelate)(const INTFLOAT x[40][2], AAC_FLOAT phi[3][2][2]);
+    void (*autocorrelate_960)(const INTFLOAT x[40][2], AAC_FLOAT phi[3][2][2]);
     void (*hf_gen)(INTFLOAT (*X_high)[2], const INTFLOAT (*X_low)[2],
                    const INTFLOAT alpha0[2], const INTFLOAT alpha1[2],
                    INTFLOAT bw, int start, int end);

@@ -138,7 +138,7 @@ typedef struct AACSBRContext {
     int (*sbr_x_gen)(SpectralBandReplication *sbr, INTFLOAT X[2][38][64],
                      const INTFLOAT Y0[38][64][2], const INTFLOAT Y1[38][64][2],
                      const INTFLOAT X_low[32][40][2], int ch, int numTimeSlots);
-    void (*sbr_hf_inverse_filter)(SBRDSPContext *dsp,
+    void (*sbr_hf_inverse_filter)(SBRDSPContext *dsp, int fl960,
                                   INTFLOAT (*alpha0)[2], INTFLOAT (*alpha1)[2],
                                   const INTFLOAT X_low[32][40][2], int k0);
 } AACSBRContext;

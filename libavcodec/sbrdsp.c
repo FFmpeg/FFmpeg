@@ -94,50 +94,14 @@ static void sbr_qmf_deint_neg_c(float *v, const float *src)
     }
 }
 
-#if 0
-    /* This code is slower because it multiplies memory accesses.
-     * It is left for educational purposes and because it may offer
-     * a better reference for writing arch-specific DSP functions. */
-static av_always_inline void autocorrelate(const float x[40][2],
-                                           float phi[3][2][2], int lag)
-{
-    int i;
-    float real_sum = 0.0f;
-    float imag_sum = 0.0f;
-    if (lag) {
-        for (i = 1; i < 38; i++) {
-            real_sum += x[i][0] * x[i+lag][0] + x[i][1] * x[i+lag][1];
-            imag_sum += x[i][0] * x[i+lag][1] - x[i][1] * x[i+lag][0];
-        }
-        phi[2-lag][1][0] = real_sum + x[ 0][0] * x[lag][0] + x[ 0][1] * x[lag][1];
-        phi[2-lag][1][1] = imag_sum + x[ 0][0] * x[lag][1] - x[ 0][1] * x[lag][0];
-        if (lag == 1) {
-            phi[0][0][0] = real_sum + x[38][0] * x[39][0] + x[38][1] * x[39][1];
-            phi[0][0][1] = imag_sum + x[38][0] * x[39][1] - x[38][1] * x[39][0];
-        }
-    } else {
-        for (i = 1; i < 38; i++) {
-            real_sum += x[i][0] * x[i][0] + x[i][1] * x[i][1];
-        }
-        phi[2][1][0] = real_sum + x[ 0][0] * x[ 0][0] + x[ 0][1] * x[ 0][1];
-        phi[1][0][0] = real_sum + x[38][0] * x[38][0] + x[38][1] * x[38][1];
-    }
-}
-
-static void sbr_autocorrelate_c(const float x[40][2], float phi[3][2][2])
-{
-    autocorrelate(x, phi, 0);
-    autocorrelate(x, phi, 1);
-    autocorrelate(x, phi, 2);
-}
-#else
-static void sbr_autocorrelate_c(const float x[40][2], float phi[3][2][2])
+static av_always_inline void sbr_autocorrelate(const float x[40][2],
+                                                float phi[3][2][2], int n)
 {
     float real_sum2 = x[0][0] * x[2][0] + x[0][1] * x[2][1];
     float imag_sum2 = x[0][0] * x[2][1] - x[0][1] * x[2][0];
     float real_sum1 = 0.0f, imag_sum1 = 0.0f, real_sum0 = 0.0f;
     int   i;
-    for (i = 1; i < 38; i++) {
+    for (i = 1; i < n; i++) {
         real_sum0 += x[i][0] * x[i    ][0] + x[i][1] * x[i    ][1];
         real_sum1 += x[i][0] * x[i + 1][0] + x[i][1] * x[i + 1][1];
         imag_sum1 += x[i][0] * x[i + 1][1] - x[i][1] * x[i + 1][0];
@@ -147,13 +111,12 @@ static void sbr_autocorrelate_c(const float x[40][2], float phi[3][2][2])
     phi[2 - 2][1][0] = real_sum2;
     phi[2 - 2][1][1] = imag_sum2;
     phi[2    ][1][0] = real_sum0 + x[ 0][0] * x[ 0][0] + x[ 0][1] * x[ 0][1];
-    phi[1    ][0][0] = real_sum0 + x[38][0] * x[38][0] + x[38][1] * x[38][1];
+    phi[1    ][0][0] = real_sum0 + x[n][0] * x[n][0] + x[n][1] * x[n][1];
     phi[2 - 1][1][0] = real_sum1 + x[ 0][0] * x[ 1][0] + x[ 0][1] * x[ 1][1];
     phi[2 - 1][1][1] = imag_sum1 + x[ 0][0] * x[ 1][1] - x[ 0][1] * x[ 1][0];
-    phi[0    ][0][0] = real_sum1 + x[38][0] * x[39][0] + x[38][1] * x[39][1];
-    phi[0    ][0][1] = imag_sum1 + x[38][0] * x[39][1] - x[38][1] * x[39][0];
+    phi[0    ][0][0] = real_sum1 + x[n][0] * x[n + 1][0] + x[n][1] * x[n + 1][1];
+    phi[0    ][0][1] = imag_sum1 + x[n][0] * x[n + 1][1] - x[n][1] * x[n + 1][0];
 }
-#endif
 
 static void sbr_hf_gen_c(float (*X_high)[2], const float (*X_low)[2],
                          const float alpha0[2], const float alpha1[2],

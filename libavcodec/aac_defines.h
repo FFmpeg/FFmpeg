@@ -39,6 +39,7 @@ typedef SoftFloat           AAC_FLOAT;
 typedef int                 AAC_SIGNE;
 #define FIXR(a)             ((int)((a) * 1 + 0.5))
 #define FIXR10(a)           ((int)((a) * 1024.0 + 0.5))
+#define Q16(a)              (int)((a) * 65536.0 + 0.5)
 #define Q23(a)              (int)((a) * 8388608.0 + 0.5)
 #define Q30(x)              (int)((x)*1073741824.0 + 0.5)
 #define Q31(x)              (int)((x)*2147483648.0 + 0.5)
@@ -47,9 +48,6 @@ typedef int                 AAC_SIGNE;
 #define AAC_MUL26(x, y)     (int)(((int64_t)(x) * (y) + 0x2000000) >> 26)
 #define AAC_MUL30(x, y)     (int)(((int64_t)(x) * (y) + 0x20000000) >> 30)
 #define AAC_MUL31(x, y)     (int)(((int64_t)(x) * (y) + 0x40000000) >> 31)
-#define AAC_MADD28(x, y, a, b) (int)((((int64_t)(x) * (y)) + \
-                                      ((int64_t)(a) * (b)) + \
-                                        0x8000000) >> 28)
 #define AAC_MADD30(x, y, a, b) (int)((((int64_t)(x) * (y)) + \
                                       ((int64_t)(a) * (b)) + \
                                         0x20000000) >> 30)
@@ -119,6 +117,7 @@ typedef float               AAC_FLOAT;
 typedef unsigned            AAC_SIGNE;
 #define FIXR(x)             ((float)(x))
 #define FIXR10(x)           ((float)(x))
+#define Q16(x)              ((float)(x))
 #define Q23(x)              ((float)(x))
 #define Q30(x)              ((float)(x))
 #define Q31(x)              ((float)(x))
@@ -127,7 +126,6 @@ typedef unsigned            AAC_SIGNE;
 #define AAC_MUL26(x, y)     ((x) * (y))
 #define AAC_MUL30(x, y)     ((x) * (y))
 #define AAC_MUL31(x, y)     ((x) * (y))
-#define AAC_MADD28(x, y, a, b) ((x) * (y) + (a) * (b))
 #define AAC_MADD30(x, y, a, b) ((x) * (y) + (a) * (b))
 #define AAC_MADD30_V8(x, y, a, b, c, d, e, f) ((x) * (y) + (a) * (b) + \
                                                (c) * (d) + (e) * (f))

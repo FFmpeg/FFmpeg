@@ -26,11 +26,19 @@
 #include "libavutil/attributes.h"
 #include "aacpsdsp.h"
 
-static void ps_add_squares_c(INTFLOAT *restrict dst,
+static void ps_add_squares_c(INT64FLOAT *restrict dst,
                              const INTFLOAT (*src)[2], int n)
 {
-    for (int i = 0; i < n; i++)
-        dst[i] += (UINTFLOAT)AAC_MADD28(src[i][0], src[i][0], src[i][1], src[i][1]);
+    for (int i = 0; i < n; i++) {
+        const INT64FLOAT re = src[i][0], im = src[i][1];
+#if USE_FIXED
+        // At most 29 subbands contribute to one parameter band.
+        // Keep power below 2^46 so the gain numerator fits in int64_t.
+        dst[i] += ((uint64_t)(re * re) + im * im + (1 << 21)) >> 22;
+#else
+        dst[i] += re * re + im * im;
+#endif
+    }
 }
 
 static void ps_mul_pair_single_c(INTFLOAT (*restrict dst)[2],

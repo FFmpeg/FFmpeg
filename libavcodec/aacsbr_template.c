@@ -1019,7 +1019,7 @@ static int read_sbr_noise(SpectralBandReplication *sbr, GetBitContext *gb,
 
 static void read_sbr_extension(SpectralBandReplication *sbr, GetBitContext *gb,
                                int bs_extension_id, int *num_bits_left,
-                               int ps_allowed, int *ps_found)
+                               int ps_allowed, int *ps_found, int numTimeSlots)
 {
     switch (bs_extension_id) {
     case EXTENSION_ID_PS:
@@ -1028,7 +1028,8 @@ static void read_sbr_extension(SpectralBandReplication *sbr, GetBitContext *gb,
             skip_bits_long(gb, *num_bits_left); // bs_fill_bits
             *num_bits_left = 0;
         } else {
-            *num_bits_left -= ff_ps_read_data(sbr->logctx, gb, &sbr->ps.common, *num_bits_left);
+            *num_bits_left -= ff_ps_read_data(sbr->logctx, gb, &sbr->ps.common,
+                                              *num_bits_left, 2 * numTimeSlots);
             *ps_found = 1;
         }
         break;
@@ -1150,7 +1151,7 @@ static unsigned int read_sbr_data(SpectralBandReplication *sbr, GetBitContext *g
         while (num_bits_left > 7) {
             num_bits_left -= 2;
             read_sbr_extension(sbr, gb, get_bits(gb, 2), &num_bits_left, // bs_extension_id
-                               ps_allowed, ps_found);
+                               ps_allowed, ps_found, numTimeSlots);
         }
         if (num_bits_left < 0) {
             av_log(sbr->logctx, AV_LOG_ERROR, "SBR Extension over read.\n");
@@ -1951,7 +1952,7 @@ void AAC_RENAME(ff_sbr_apply)(SpectralBandReplication *sbr, AVFloatDSPContext *f
                           sbr->data[ch].Ypos, numTimeSlots);
         sbr->data[ch].Ypos ^= 1;
         if (sbr->start) {
-            sbr->c.sbr_hf_inverse_filter(&sbr->dsp, sbr->alpha0, sbr->alpha1,
+            sbr->c.sbr_hf_inverse_filter(&sbr->dsp, fl960, sbr->alpha0, sbr->alpha1,
                                          (const INTFLOAT (*)[40][2]) sbr->X_low, sbr->k[0]);
             sbr_chirp(sbr, &sbr->data[ch]);
             av_assert0(sbr->data[ch].bs_num_env > 0);
@@ -1983,7 +1984,8 @@ void AAC_RENAME(ff_sbr_apply)(SpectralBandReplication *sbr, AVFloatDSPContext *f
 
     if (ps) {
         if (sbr->ps.common.start) {
-            AAC_RENAME(ff_ps_apply)(&sbr->ps, sbr->X[0], sbr->X[1], sbr->kx[1] + sbr->m[1]);
+            AAC_RENAME(ff_ps_apply)(&sbr->ps, sbr->X[0], sbr->X[1],
+                                    sbr->kx[1] + sbr->m[1], 2 * numTimeSlots);
         } else {
             memcpy(sbr->X[1], sbr->X[0], sizeof(sbr->X[0]));
         }

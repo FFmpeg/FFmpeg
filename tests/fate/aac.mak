@@ -188,13 +188,13 @@ fate-aac-fixed-al_sbr_hq_cm_48_5.1: REF = $(SAMPLES)/aac/al_sbr_hq_cm_48_5.1_reo
 FATE_AAC_FIXED += fate-aac-fixed-al_sbr_hq_sr_48_2_fsaac48
 fate-aac-fixed-al_sbr_hq_sr_48_2_fsaac48: CMD = pcm -c aac_fixed -i $(TARGET_SAMPLES)/aac/al_sbr_sr_48_2_fsaac48.mp4
 fate-aac-fixed-al_sbr_hq_sr_48_2_fsaac48: REF = $(SAMPLES)/aac/al_sbr_hq_sr_48_2_fsaac48.s16
-fate-aac-fixed-al_sbr_hq_cm_48_2: SIZE_TOLERANCE = 3848
+fate-aac-fixed-al_sbr_hq_cm_48_2 fate-aac-fixed-al_sbr_ps_06_ur: SIZE_TOLERANCE = 3848
 fate-aac-fixed-al_sbr_hq_cm_48_5.1: SIZE_TOLERANCE = 11544
 fate-aac-fixed-al_sbr_hq_sr_48_2_fsaac48: SIZE_TOLERANCE = 1924
 
-#FATE_AAC_FIXED += fate-aac-fixed-al_sbr_ps_06_ur
-#fate-aac-fixed-al_sbr_ps_06_ur: CMD = pcm -c aac_fixed-i $(TARGET_SAMPLES)/aac/al_sbr_ps_06_new.mp4
-#fate-aac-fixed-al_sbr_ps_06_ur: REF = $(SAMPLES)/aac/al_sbr_ps_06_ur.s16
+FATE_AAC_FIXED += fate-aac-fixed-al_sbr_ps_06_ur
+fate-aac-fixed-al_sbr_ps_06_ur: CMD = pcm -c aac_fixed -i $(TARGET_SAMPLES)/aac/al_sbr_ps_06_new.mp4
+fate-aac-fixed-al_sbr_ps_06_ur: REF = $(SAMPLES)/aac/al_sbr_ps_06_ur.s16
 
 FATE_AAC_FIXED += fate-aac-fixed-ap05_48
 fate-aac-fixed-ap05_48: CMD = pcm -c aac_fixed -i $(TARGET_SAMPLES)/aac/ap05_48.mp4

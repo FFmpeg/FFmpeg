@@ -142,14 +142,14 @@ static av_always_inline SoftFloat autocorr_calc(int64_t accu)
         return av_int2sf(mant, 30 - expo);
 }
 
-static av_always_inline void autocorrelate(const int x[40][2], SoftFloat phi[3][2][2], int lag)
+static av_always_inline void autocorrelate(const int x[40][2], SoftFloat phi[3][2][2], int lag, int n)
 {
     int i;
     int64_t real_sum, imag_sum;
     int64_t accu_re = 0, accu_im = 0;
 
     if (lag) {
-        for (i = 1; i < 38; i++) {
+        for (i = 1; i < n; i++) {
             accu_re += (uint64_t)x[i][0] * x[i+lag][0];
             accu_re += (uint64_t)x[i][1] * x[i+lag][1];
             accu_im += (uint64_t)x[i][0] * x[i+lag][1];
@@ -170,16 +170,16 @@ static av_always_inline void autocorrelate(const int x[40][2], SoftFloat phi[3][
         if (lag == 1) {
             accu_re = real_sum;
             accu_im = imag_sum;
-            accu_re += (uint64_t)x[38][0] * x[39][0];
-            accu_re += (uint64_t)x[38][1] * x[39][1];
-            accu_im += (uint64_t)x[38][0] * x[39][1];
-            accu_im -= (uint64_t)x[38][1] * x[39][0];
+            accu_re += (uint64_t)x[n][0] * x[n + 1][0];
+            accu_re += (uint64_t)x[n][1] * x[n + 1][1];
+            accu_im += (uint64_t)x[n][0] * x[n + 1][1];
+            accu_im -= (uint64_t)x[n][1] * x[n + 1][0];
 
             phi[0][0][0] = autocorr_calc(accu_re);
             phi[0][0][1] = autocorr_calc(accu_im);
         }
     } else {
-        for (i = 1; i < 38; i++) {
+        for (i = 1; i < n; i++) {
             accu_re += (uint64_t)x[i][0] * x[i][0];
             accu_re += (uint64_t)x[i][1] * x[i][1];
         }
@@ -190,18 +190,19 @@ static av_always_inline void autocorrelate(const int x[40][2], SoftFloat phi[3][
         phi[2][1][0] = autocorr_calc(accu_re);
 
         accu_re = real_sum;
-        accu_re += (uint64_t)x[38][0] * x[38][0];
-        accu_re += (uint64_t)x[38][1] * x[38][1];
+        accu_re += (uint64_t)x[n][0] * x[n][0];
+        accu_re += (uint64_t)x[n][1] * x[n][1];
 
         phi[1][0][0] = autocorr_calc(accu_re);
     }
 }
 
-static void sbr_autocorrelate_c(const int x[40][2], SoftFloat phi[3][2][2])
+static av_always_inline void sbr_autocorrelate(const int x[40][2],
+                                                SoftFloat phi[3][2][2], int n)
 {
-    autocorrelate(x, phi, 0);
-    autocorrelate(x, phi, 1);
-    autocorrelate(x, phi, 2);
+    autocorrelate(x, phi, 0, n);
+    autocorrelate(x, phi, 1, n);
+    autocorrelate(x, phi, 2, n);
 }
 
 static void sbr_hf_gen_c(int (*X_high)[2], const int (*X_low)[2],

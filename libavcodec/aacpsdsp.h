@@ -30,7 +30,7 @@
 #define PS_MAX_AP_DELAY 5
 
 typedef struct PSDSPContext {
-    void (*add_squares)(INTFLOAT *restrict dst, const INTFLOAT (*src)[2], int n);
+    void (*add_squares)(INT64FLOAT *restrict dst, const INTFLOAT (*src)[2], int n);
     void (*mul_pair_single)(INTFLOAT (*restrict dst)[2], INTFLOAT (*src0)[2], INTFLOAT *src1,
                             int n);
     void (*hybrid_analysis)(INTFLOAT (*restrict out)[2], INTFLOAT (*in)[2],

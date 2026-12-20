@@ -77,6 +77,17 @@ static void sbr_hf_apply_noise_3(INTFLOAT (*Y)[2], const AAC_FLOAT *s_m,
     sbr_hf_apply_noise(Y, s_m, q_filt, noise, (INTFLOAT)0.0, -phi_sign, m_max);
 }
 
+// ISO/IEC 14496-3, 4.6.18.6.2 uses numTimeSlots * RATE + 6 products.
+static void sbr_autocorrelate_c(const INTFLOAT x[40][2], AAC_FLOAT phi[3][2][2])
+{
+    sbr_autocorrelate(x, phi, 38);
+}
+
+static void sbr_autocorrelate_960_c(const INTFLOAT x[40][2], AAC_FLOAT phi[3][2][2])
+{
+    sbr_autocorrelate(x, phi, 36);
+}
+
 av_cold void AAC_RENAME(ff_sbrdsp_init)(SBRDSPContext *s)
 {
     s->sum64x5 = sbr_sum64x5_c;
@@ -87,6 +98,7 @@ av_cold void AAC_RENAME(ff_sbrdsp_init)(SBRDSPContext *s)
     s->qmf_deint_neg = sbr_qmf_deint_neg_c;
     s->qmf_deint_bfly = sbr_qmf_deint_bfly_c;
     s->autocorrelate = sbr_autocorrelate_c;
+    s->autocorrelate_960 = sbr_autocorrelate_960_c;
     s->hf_gen = sbr_hf_gen_c;
     s->hf_g_filt = sbr_hf_g_filt_c;
 

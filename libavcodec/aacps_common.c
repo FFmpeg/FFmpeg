@@ -131,7 +131,7 @@ static int ps_read_extension_data(GetBitContext *gb, PSCommonContext *ps,
 }
 
 int ff_ps_read_data(void *logctx, GetBitContext *gb_host,
-                    PSCommonContext *ps, int bits_left)
+                    PSCommonContext *ps, int bits_left, int numQMFSlots)
 {
     int e;
     int bit_count_start = get_bits_count(gb_host);

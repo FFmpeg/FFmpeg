@@ -150,7 +150,7 @@ static void sbr_dequant(SpectralBandReplication *sbr, int id_aac)
  * (14496-3 sp04 p214)
  * Warning: This routine does not seem numerically stable.
  */
-static void sbr_hf_inverse_filter(SBRDSPContext *dsp,
+static void sbr_hf_inverse_filter(SBRDSPContext *dsp, int fl960,
                                   float (*alpha0)[2], float (*alpha1)[2],
                                   const float X_low[32][40][2], int k0)
 {
@@ -159,7 +159,10 @@ static void sbr_hf_inverse_filter(SBRDSPContext *dsp,
         LOCAL_ALIGNED_16(float, phi, [3], [2][2]);
         float dk;
 
-        dsp->autocorrelate(X_low[k], phi);
+        if (fl960)
+            dsp->autocorrelate_960(X_low[k], phi);
+        else
+            dsp->autocorrelate(X_low[k], phi);
 
         dk =  phi[2][1][0] * phi[1][0][0] -
              (phi[1][1][0] * phi[1][1][0] + phi[1][1][1] * phi[1][1][1]) / 1.000001f;
