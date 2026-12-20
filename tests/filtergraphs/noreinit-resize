@@ -1,0 +1,2 @@
+testsrc2=s=48x32:r=5:d=1,format=yuv420p,
+sendcmd=c='0.4 crop w 32, crop h 16',crop
