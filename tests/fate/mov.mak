@@ -245,10 +245,23 @@ fate-mov-t35-cdsc-track: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -show_entries str
 
 fate-mov-t35-rndr-track: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -show_entries stream_group=index,id,nb_streams,type:stream_group_stream=index,id,codec_name,codec_type,codec_tag_string,extradata_size $(TARGET_SAMPLES)/mov/mov-t35-rndr-track.mp4
 
+# QuickTime FLAC uses a version 1 or 2 sound description and dfLa inside wave.
+FATE_MOV_FFMPEG_FFPROBE-$(call ENCDEC, FLAC, MOV, LAVFI_INDEV AEVALSRC_FILTER ARESAMPLE_FILTER PCM_F64$(if $(filter yes,$(HAVE_BIGENDIAN)),BE,LE)_DECODER PCM_S16LE_ENCODER FRAMECRC_MUXER PIPE_PROTOCOL) += fate-mov-flac-stereo fate-mov-flac-multichannel fate-mov-flac-7.1
+fate-mov-flac-stereo: FLAC_SRC = 0.1*sin(440*2*PI*t)|0.2*sin(660*2*PI*t):s=48000
+fate-mov-flac-multichannel: FLAC_SRC = 0.1|0.2|0.3|0.4|0.5|0.6:c=FL+FR+FC+LFE+TFL+TFR:s=96000
+fate-mov-flac-7.1: FLAC_SRC = 0.1|0.2|0.3|0.4|0.5|0.6|0.7|0.8:c=7.1:s=48000
+fate-mov-flac-stereo fate-mov-flac-multichannel fate-mov-flac-7.1: CMD = transcode lavfi "aevalsrc=$(FLAC_SRC):d=0.1" mov \
+    "-auto_conversion_filters -c:a flac -sample_fmt s16" "-c:a pcm_s16le" \
+    "-show_entries stream=codec_name,codec_tag_string,sample_rate,channels,channel_layout,bits_per_raw_sample"
+
 FATE_MOV_FFMPEG_FFPROBE-$(call ENCDEC, FLAC, MP4 MOV, LAVFI_INDEV AEVALSRC_FILTER ARESAMPLE_FILTER PCM_F64$(if $(filter yes,$(HAVE_BIGENDIAN)),BE,LE)_DECODER PCM_S16LE_ENCODER FRAMECRC_MUXER PIPE_PROTOCOL) += fate-mov-mp4-flac
 fate-mov-mp4-flac: CMD = transcode lavfi "aevalsrc=0.1|0.2:s=48000:d=0.1" mp4 \
     "-auto_conversion_filters -c:a flac -sample_fmt s16" "-c:a pcm_s16le" \
     "-show_entries stream=codec_name,codec_tag_string,sample_rate,channels,channel_layout,bits_per_raw_sample"
+
+FATE_MOV_FFMPEG-$(call ENCDEC, FLAC, MOV, LAVFI_INDEV AEVALSRC_FILTER ARESAMPLE_FILTER PCM_F64$(if $(filter yes,$(HAVE_BIGENDIAN)),BE,LE)_DECODER PCM_S16LE_ENCODER FRAMECRC_MUXER PIPE_PROTOCOL) += fate-mov-flac-fragmented
+fate-mov-flac-fragmented: CMD = transcode lavfi "aevalsrc=0.1|0.2:s=96000:d=0.055" mov \
+    "-auto_conversion_filters -c:a flac -sample_fmt s16 -frame_size 1024 -frag_duration 12500" "-c:a pcm_s16le"
 
 # Without an edit list, the end of an Opus stream is trimmed by shortening the
 # last sample, here from 960 to 168.
@@ -918,6 +931,24 @@ fate-mov-mp4-mp3-strict: CMD = run_with_temp \
     "$(FFMPEG) -nostdin -v error -i $(TARGET_SAMPLES)/mpegaudio/packed_maindata.mp3.mp4 \
     -map 0:a:0 -c copy -strict strict -f mp4 -y" \
     "ffprobe$(PROGSSUF)$(EXESUF) -v error -show_entries stream=codec_tag_string -of csv=p=0" mp4
+
+# Check the format-specific tags and codec configuration in both directions.
+MOV_COPY_TAG = \
+    ffmpeg -i $(1) -c copy -y $(TARGET_PATH)/$(2).mov && \
+    probe -nofind_stream_info -show_entries stream=codec_tag_string,extradata_hash -show_data_hash md5 -of compact $(TARGET_PATH)/$(2).mov && \
+    ffmpeg -i $(TARGET_PATH)/$(2).mov -c copy -y $(TARGET_PATH)/$(2).mp4 && \
+    probe -nofind_stream_info -show_entries stream=codec_tag_string,extradata_hash -show_data_hash md5 -of compact $(TARGET_PATH)/$(2).mp4
+
+# This 1 kHz fixture loses 24 samples on remux independently of the tag.
+FATE_MOV_FFMPEG_FFPROBE_SAMPLES-$(call ALLYES, FILE_PROTOCOL MOV_DEMUXER MOV_MUXER MP4_MUXER) += fate-mov-opus-copy-tag
+fate-mov-opus-copy-tag: CLEANFILES = tests/data/fate/mov-opus-copy-tag.mov tests/data/fate/mov-opus-copy-tag.mp4
+fate-mov-opus-copy-tag: CMD = $(call MOV_COPY_TAG,$(TARGET_SAMPLES)/mov/opus-timescale1000-full.mp4,tests/data/fate/mov-opus-copy-tag)
+
+FATE_MOV_FFMPEG_FFPROBE-$(call ALLYES, FILE_PROTOCOL MOV_DEMUXER MOV_MUXER MP4_MUXER FLAC_ENCODER LAVFI_INDEV ANULLSRC_FILTER PCM_U8_DECODER ARESAMPLE_FILTER) += fate-mov-flac-copy-tag
+fate-mov-flac-copy-tag: CLEANFILES = tests/data/fate/mov-flac-copy-tag-in.mp4 tests/data/fate/mov-flac-copy-tag.mov tests/data/fate/mov-flac-copy-tag.mp4
+fate-mov-flac-copy-tag: CMD = \
+    ffmpeg -f lavfi -i anullsrc=r=48000:cl=stereo:d=0.1 -auto_conversion_filters -c:a flac -sample_fmt s16 -y $(TARGET_PATH)/tests/data/fate/mov-flac-copy-tag-in.mp4 && \
+    $(call MOV_COPY_TAG,$(TARGET_PATH)/tests/data/fate/mov-flac-copy-tag-in.mp4,tests/data/fate/mov-flac-copy-tag)
 
 # The 1080-line DV bitstream does not signal progressive frames: keep dvh2.
 FATE_MOV_FFMPEG_FFPROBE_SAMPLES-$(call ALLYES, FFMPEG FFPROBE MOV_MUXER MOV_DEMUXER FILE_PROTOCOL) += fate-mov-dv-tag-copy-1080p25

@@ -593,6 +593,13 @@ void ff_mp4_parse_es_descr(AVIOContext *pb, int *es_id);
 int ff_mov_read_esds(AVFormatContext *fc, AVIOContext *pb);
 int ff_mov_audio_sample_rate(const AVCodecParameters *par);
 
+/** These codecs can signal a shorter block than the nominal packet size. */
+static inline int ff_mov_has_variable_frame_size(enum AVCodecID id)
+{
+    return id == AV_CODEC_ID_FLAC || id == AV_CODEC_ID_ALAC ||
+           id == AV_CODEC_ID_OPUS || id == AV_CODEC_ID_VORBIS;
+}
+
 /**
  * Decoded length of an audio packet, read from its coded frame headers or
  * else derived from the codec parameters.

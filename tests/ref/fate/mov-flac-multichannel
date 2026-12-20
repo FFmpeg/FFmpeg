@@ -1,0 +1,25 @@
+63ffbbadbe64902e582542b210d3bfbb *tests/data/fate/mov-flac-multichannel.mov
+1057 tests/data/fate/mov-flac-multichannel.mov
+#tb 0: 1/96000
+#media_type 0: audio
+#codec_id 0: pcm_s16le
+#sample_rate 0: 96000
+#channel_layout_name 0: 3.1.2
+0,          0,          0,     1024,    12288, 0xcb4f5ce1
+0,       1024,       1024,     1024,    12288, 0xcb4f5ce1
+0,       2048,       2048,     1024,    12288, 0xcb4f5ce1
+0,       3072,       3072,     1024,    12288, 0xcb4f5ce1
+0,       4096,       4096,     1024,    12288, 0xcb4f5ce1
+0,       5120,       5120,     1024,    12288, 0xcb4f5ce1
+0,       6144,       6144,     1024,    12288, 0xcb4f5ce1
+0,       7168,       7168,     1024,    12288, 0xcb4f5ce1
+0,       8192,       8192,     1024,    12288, 0xcb4f5ce1
+0,       9216,       9216,      384,     4608, 0x1c02c2cb
+[STREAM]
+codec_name=flac
+codec_tag_string=flac
+sample_rate=96000
+channels=6
+channel_layout=3.1.2
+bits_per_raw_sample=16
+[/STREAM]

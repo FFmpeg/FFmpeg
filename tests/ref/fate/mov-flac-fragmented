@@ -1,0 +1,13 @@
+2a29dd6f04cb1eed7a0465297283b215 *tests/data/fate/mov-flac-fragmented.mov
+1162 tests/data/fate/mov-flac-fragmented.mov
+#tb 0: 1/96000
+#media_type 0: audio
+#codec_id 0: pcm_s16le
+#sample_rate 0: 96000
+#channel_layout_name 0: stereo
+0,          0,          0,     1024,     4096, 0x1b07305a
+0,       1024,       1024,     1024,     4096, 0x1b07305a
+0,       2048,       2048,     1024,     4096, 0x1b07305a
+0,       3072,       3072,     1024,     4096, 0x1b07305a
+0,       4096,       4096,     1024,     4096, 0x1b07305a
+0,       5120,       5120,      160,      640, 0x6a4af780

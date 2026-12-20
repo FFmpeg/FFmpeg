@@ -14043,8 +14043,9 @@ static int mov_audio_trim(MOVContext *mov, AVStream *st, AVPacket *pkt,
     }
     if (!ends || rate <= 0)
         return 0;
-    /* A sample decodes to at least its duration, also when it cannot be parsed. */
-    full = FFMAX(full, av_rescale_rnd(duration, rate, sc->time_scale, AV_ROUND_DOWN));
+    /* A short final block can occupy a full slot in the sample table. */
+    if (!full || !ff_mov_has_variable_frame_size(st->codecpar->codec_id))
+        full = FFMAX(full, av_rescale_rnd(duration, rate, sc->time_scale, AV_ROUND_DOWN));
     if (full <= 0)
         return 0;
 

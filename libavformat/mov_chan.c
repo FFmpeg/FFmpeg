@@ -211,6 +211,7 @@ struct MovChannelLayoutMap {
     CHLIST08( MOV_CH_LAYOUT_EAC3_7_1_B,           L,   C,   R,    Ls,   Rs,   LFE,   Lc,   Rc    )\
     CHLIST08( MOV_CH_LAYOUT_DTS_7_1,              Lc,  C,   Rc,   L,    R,    Ls,    Rs,   LFE   )\
     CHLIST08( MOV_CH_LAYOUT_MPEG_7_1_C,           L,   R,   C,    LFE,  Ls,   Rs,    Rls,  Rrs   )\
+    CHLIST08( MOV_CH_LAYOUT_WAVE_7_1,             L,   R,   C,    LFE,  Rls,  Rrs,   Ls,   Rs    )\
     CHLIST08( MOV_CH_LAYOUT_EAC3_7_1_A,           L,   C,   R,    Ls,   Rs,   LFE,   Rls,  Rrs   )\
     CHLIST08( MOV_CH_LAYOUT_SMPTE_DTV,            L,   R,   C,    LFE,  Ls,   Rs,    Lt,   Rt    )\
     CHLIST08( MOV_CH_LAYOUT_EAC3_7_1_C,           L,   C,   R,    Ls,   Rs,   LFE,   Lsd,  Rsd   )\
@@ -326,6 +327,7 @@ static const enum MovChannelLayoutTag mov_ch_layouts_wav[] = {
     MOV_CH_LAYOUT_MPEG_6_1_A,
     MOV_CH_LAYOUT_MPEG_7_1_A,
     MOV_CH_LAYOUT_MPEG_7_1_C,
+    MOV_CH_LAYOUT_WAVE_7_1,
     MOV_CH_LAYOUT_SMPTE_DTV,
     0,
 };
@@ -338,6 +340,7 @@ static const struct {
     { AV_CODEC_ID_AC3,          mov_ch_layouts_ac3  },
     { AV_CODEC_ID_ADPCM_IMA_QT, mov_ch_layouts_wav  },
     { AV_CODEC_ID_ALAC,         mov_ch_layouts_alac },
+    { AV_CODEC_ID_FLAC,         mov_ch_layouts_wav  },
     { AV_CODEC_ID_MACE3,        mov_ch_layouts_wav  },
     { AV_CODEC_ID_MACE6,        mov_ch_layouts_wav  },
     { AV_CODEC_ID_PCM_ALAW,     mov_ch_layouts_wav  },

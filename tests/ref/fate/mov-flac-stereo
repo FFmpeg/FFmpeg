@@ -1,0 +1,20 @@
+c7b3bb9dc360b9869357a9c19baf82c9 *tests/data/fate/mov-flac-stereo.mov
+4238 tests/data/fate/mov-flac-stereo.mov
+#tb 0: 1/48000
+#media_type 0: audio
+#codec_id 0: pcm_s16le
+#sample_rate 0: 48000
+#channel_layout_name 0: stereo
+0,          0,          0,     1024,     4096, 0x161ce1b1
+0,       1024,       1024,     1024,     4096, 0xb00efa1e
+0,       2048,       2048,     1024,     4096, 0xb962f866
+0,       3072,       3072,     1024,     4096, 0x99cfe72f
+0,       4096,       4096,      704,     2816, 0x71719fd5
+[STREAM]
+codec_name=flac
+codec_tag_string=flac
+sample_rate=48000
+channels=2
+channel_layout=stereo
+bits_per_raw_sample=16
+[/STREAM]
