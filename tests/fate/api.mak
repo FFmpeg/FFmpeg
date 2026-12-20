@@ -98,6 +98,11 @@ FATE_API-$(call ALLYES, MP4_MUXER MOV_DEMUXER FILE_PROTOCOL) += fate-api-movenc-
 fate-api-movenc-global-sidx: $(APITESTSDIR)/api-movenc-test$(EXESUF)
 fate-api-movenc-global-sidx: CMD = run $(APITESTSDIR)/api-movenc-test$(EXESUF) -s $(TARGET_PATH)/tests/data/fate/api-movenc-global-sidx.mp4
 
+FATE_API-$(call ALLYES, MP4_MUXER MOV_DEMUXER FILE_PROTOCOL) += fate-api-mov-subtitle-fragment
+fate-api-mov-subtitle-fragment: $(APITESTSDIR)/api-movenc-test$(EXESUF)
+fate-api-mov-subtitle-fragment: CMD = run $(APITESTSDIR)/api-movenc-test$(EXESUF) -t $(TARGET_PATH)/tests/data/fate/api-mov-subtitle-fragment.mp4
+fate-api-mov-subtitle-fragment: CMP = null
+
 FATE_API-$(call ALLYES, MP4_MUXER MOV_DEMUXER FILE_PROTOCOL) += fate-api-mov-unused-aac-stsd
 fate-api-mov-unused-aac-stsd: $(APITESTSDIR)/api-movenc-test$(EXESUF)
 fate-api-mov-unused-aac-stsd: CMD = run $(APITESTSDIR)/api-movenc-test$(EXESUF) -a $(TARGET_PATH)/tests/data/fate/api-mov-unused-aac-stsd.mp4

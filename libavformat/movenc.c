@@ -7320,6 +7320,10 @@ static int mov_flush_fragment_internal(AVFormatContext *s, int force)
         // estimate if it currently is zero.
         if (get_cluster_duration(track, track->entry - 1) != 0)
             continue;
+        // Do not extend an end sample across the next cue.
+        if (!force && track->par->codec_id == AV_CODEC_ID_MOV_TEXT &&
+            track->last_sample_is_subtitle_end)
+            continue;
         // Use the duration (i.e. dts diff) of the second last sample for
         // the last one. This is a wild guess (and fatal if it turns out
         // to be too long), but probably the best we can do - having a zero
