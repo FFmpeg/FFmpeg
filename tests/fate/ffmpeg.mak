@@ -694,7 +694,7 @@ fate-ffmpeg-mjpeg-empty-pass: CMD = framecrc -cpuflags 0 -f lavfi -i "testsrc2=s
 
 # Preserve an exclusive sub-microsecond cutoff after filtergraph reinit.
 FATE_FFMPEG-$(call FILTERFRAMECRC, TESTSRC2 SCALE SETTB SETPTS TRIM, LAVFI_INDEV WRAPPED_AVFRAME_DECODER) += fate-ffmpeg-input-t-reinit
-fate-ffmpeg-input-t-reinit: CMD = framecrc -copyts -t 0.2 -f lavfi -i "testsrc2=s=64x64:r=10:d=1,scale=eval=frame:w=if(lt(n\,2)\,64\,32):h=-2:flags=neighbor+bitexact,settb=1/1000000000,setpts=PTS+600" -sws_flags neighbor+bitexact -enc_time_base filter -fps_mode passthrough
+fate-ffmpeg-input-t-reinit: CMD = framecrc -copyts -t 0.2 -f lavfi -i "testsrc2=s=64x64:r=10:d=1,scale=eval=frame:w=if(lt(n\,1)\,64\,32):h=-2:flags=neighbor+bitexact,settb=1/1000000000,setpts=PTS+600" -sws_flags neighbor+bitexact -enc_time_base filter -fps_mode passthrough
 
 # An auto-inserted resampler can change the sample rate before input trim.
 FATE_FFMPEG-$(call FILTERFRAMECRC, SINE AFORMAT ARESAMPLE ATRIM, LAVFI_INDEV PCM_S16$(if $(filter yes,$(HAVE_BIGENDIAN)),BE,LE)_DECODER) += fate-ffmpeg-input-t-reinit-aresample

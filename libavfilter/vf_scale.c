@@ -835,7 +835,7 @@ static int scale_frame(AVFilterLink *link, AVFrame **frame_in,
             scale->var_values[VAR_S2R_MAIN_N] = inl->frame_count_out;
             scale->var_values[VAR_S2R_MAIN_T] = TS2T(in->pts, link->time_base);
         } else {
-            scale->var_values[VAR_N] = inl->frame_count_out;
+            scale->var_values[VAR_N] = ff_framesync_get_frame_number(&scale->fs, 0);
             scale->var_values[VAR_T] = TS2T(in->pts, link->time_base);
         }
 
@@ -958,7 +958,6 @@ static int do_scale(FFFrameSync *fs)
 
     if (ref) {
         AVFilterLink *reflink = ctx->inputs[1];
-        FilterLink      *rl   = ff_filter_link(reflink);
 
         frame_changed = ref->width  != reflink->w ||
                         ref->height != reflink->h ||
@@ -983,7 +982,7 @@ static int do_scale(FFFrameSync *fs)
         }
 
         if (scale->eval_mode == EVAL_MODE_FRAME) {
-            scale->var_values[VAR_REF_N] = rl->frame_count_out;
+            scale->var_values[VAR_REF_N] = ff_framesync_get_frame_number(fs, 1);
             scale->var_values[VAR_REF_T] = TS2T(ref->pts, fs->time_base);
         }
     }
