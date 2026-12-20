@@ -329,6 +329,14 @@ static int discard_samples(AVCodecContext *avctx, AVFrame *frame, int64_t *disca
     uint8_t skip_reason = 0;
     uint8_t discard_reason = 0;
 
+    /* A leading skip can span frames decoded by different workers. */
+    if (avci->is_frame_mt)
+        return 0;
+
+    /* Use the packet's decoder settings, keeping the skip on the parent. */
+    if (avci->frame_decoder)
+        avctx = avci->frame_decoder;
+
     side = av_frame_get_side_data(frame, AV_FRAME_DATA_SKIP_SAMPLES);
     if (side && side->size >= 10) {
         int skip_samples = AV_RL32(side->data);
@@ -698,9 +706,17 @@ static int decode_receive_frame_internal(AVCodecContext *avctx, AVFrame *frame,
     DecodeContext     *dc = decode_ctx(avci);
     int ret, ok;
 
-    if (avctx->active_thread_type & FF_THREAD_FRAME)
-        ret = ff_thread_receive_frame(avctx, frame, flags);
-    else
+    if (avctx->active_thread_type & FF_THREAD_FRAME) {
+        int64_t discarded_samples = 0;
+
+        while ((ret = ff_thread_receive_frame(avctx, frame, flags)) >= 0 &&
+               avctx->codec_type == AVMEDIA_TYPE_AUDIO) {
+            ret = discard_samples(avctx, frame, &discarded_samples);
+            if (ret != AVERROR(EAGAIN))
+                break;
+            av_frame_unref(frame);
+        }
+    } else
         ret = ff_decode_receive_frame_internal(avctx, frame);
 
     /* preserve ret */

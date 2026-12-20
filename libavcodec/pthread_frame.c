@@ -609,8 +609,11 @@ int ff_thread_receive_frame(AVCodecContext *avctx, AVFrame *frame, unsigned flag
         update_context_from_thread(avctx, p->avctx, 1);
         fctx->result = p->result;
         p->result    = 0;
-        if (p->df.nb_f)
+        if (p->df.nb_f) {
+            /* No worker is reused until this batch has been consumed. */
+            avctx->internal->frame_decoder = p->avctx;
             FFSWAP(DecodedFrames, fctx->df, p->df);
+        }
     }
 
     /* a thread may return multiple frames AND an error
@@ -1002,6 +1005,8 @@ av_cold void ff_thread_flush(AVCodecContext *avctx)
             update_context_from_thread(fctx->threads[0].avctx, fctx->prev_thread->avctx, 0);
     }
 
+    avctx->internal->frame_decoder = NULL;
+    avctx->internal->skip_samples = 0;
     fctx->next_decoding = fctx->next_finished = 0;
     fctx->prev_thread = NULL;
 

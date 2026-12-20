@@ -124,6 +124,9 @@ typedef struct AVCodecInternal {
      */
     int skip_samples;
 
+    /** Worker that produced the batch currently being returned. */
+    AVCodecContext *frame_decoder;
+
     /**
      * hwaccel-specific private data
      */
