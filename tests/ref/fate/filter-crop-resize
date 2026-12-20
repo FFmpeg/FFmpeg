@@ -1,0 +1,10 @@
+#tb 0: 1/5
+#media_type 0: video
+#codec_id 0: rawvideo
+#dimensions 0: 16x8
+#sar 0: 1/1
+0,          0,          0,        1,      192, 0xe8104e26
+0,          1,          1,        1,      192, 0xc2b44e27
+0,          2,          2,        1,      192, 0xb3904e28
+0,          3,          3,        1,      192, 0x9ba44e29
+0,          4,          4,        1,      192, 0x51274e2c

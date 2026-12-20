@@ -1,0 +1,4 @@
+testsrc2=s=48x32:r=5:d=1,format=yuv420p,
+sendcmd=c='0.4 crop@s w 32, crop@s h 16',crop@s,null[m];
+testsrc2=s=8x8:r=5:d=1,format=yuva420p[o];
+[m][o]overlay=W-w:H-h,pad=48:32:eval=frame

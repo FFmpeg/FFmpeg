@@ -1305,6 +1305,35 @@ fate-filter-scale-ref-eof: CMD = $(SCALE_FRAME_PROBE) "testsrc2=s=160x90:r=4:d=1
 FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER SPLIT_FILTER SCALE_FILTER) += fate-filter-scale-reinit
 fate-filter-scale-reinit: CMD = $(SCALE_FRAME_PROBE) "testsrc2=s=160x90:r=4:d=1,scale=eval=frame:w=if(lt(t\,0.25)\,160\,80):h=-1,split[a][b];[a]scale=iw/2:ih/2[out0];[b]scale=iw/2:ih/2:eval=frame[out1]"
 
+# crop@s shrinks the input from 48x32 to 32x16 at 0.4 s, and null keeps the
+# link at the old size as buffersrc does, so only the frames show the change.
+# Each -static test builds the same frames without a size change.
+RESIZE_DEPS = TESTSRC2 FORMAT SENDCMD CROP NULL
+RESIZE_STATIC_DEPS = TESTSRC2 FORMAT SPLIT TRIM SETPTS CROP CONCAT
+FATE_FILTER-$(call FILTERFRAMECRC, $(RESIZE_DEPS), FILE_PROTOCOL) += fate-filter-crop-resize
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT CROP) += fate-filter-crop-resize-static
+FATE_FILTER-$(call FILTERFRAMECRC, $(RESIZE_DEPS) PAD, FILE_PROTOCOL) += fate-filter-pad-resize
+FATE_FILTER-$(call FILTERFRAMECRC, $(RESIZE_STATIC_DEPS) PAD) += fate-filter-pad-resize-static
+FATE_FILTER-$(call FILTERFRAMECRC, $(RESIZE_DEPS) HQDN3D PAD, FILE_PROTOCOL) += fate-filter-hqdn3d-resize
+FATE_FILTER-$(call FILTERFRAMECRC, $(RESIZE_STATIC_DEPS) HQDN3D PAD) += fate-filter-hqdn3d-resize-static
+FATE_FILTER-$(call FILTERFRAMECRC, $(RESIZE_DEPS) OVERLAY PAD, FILE_PROTOCOL) += fate-filter-overlay-resize
+FATE_FILTER-$(call FILTERFRAMECRC, $(RESIZE_STATIC_DEPS) OVERLAY PAD) += fate-filter-overlay-resize-static
+FATE_RESIZE = $(addsuffix -resize, $(addprefix fate-filter-, crop pad hqdn3d overlay))
+$(FATE_RESIZE): fate-filter-%: tests/data/filtergraphs/%
+$(FATE_RESIZE): CMD = framecrc -/filter_complex $(TARGET_PATH)/tests/data/filtergraphs/$(@:fate-filter-%=%)
+RESIZE_SRC = testsrc2=s=48x32:r=5:d=1,format=yuv420p
+RESIZE_STATIC = $(RESIZE_SRC),split[a][b];[a]trim=end_frame=2,$(F)[c];[b]trim=start_frame=2,setpts=PTS-STARTPTS,crop=32:16,$(F)[d];[c][d]concat
+# x and y follow the new size, which keeps the same source area
+fate-filter-crop-resize-static: CMD = framecrc -lavfi "$(RESIZE_SRC),crop=16:8:8:8"
+fate-filter-pad-resize-static: F = pad=64:64:(ow-iw)/2:(oh-ih)/2
+fate-filter-pad-resize-static: CMD = framecrc -lavfi "$(RESIZE_STATIC)"
+# hqdn3d drops its temporal state at the new size
+fate-filter-hqdn3d-resize-static: F = hqdn3d,pad=48:32
+fate-filter-hqdn3d-resize-static: CMD = framecrc -lavfi "$(RESIZE_STATIC)"
+# W-w:H-h follows the corner of the smaller main input
+fate-filter-overlay-resize-static: CMD = framecrc -lavfi "$(RESIZE_SRC),split[a][b];testsrc2=s=8x8:r=5:d=1,format=yuva420p,split[c][d];[a]trim=end_frame=2[a1];[c]trim=end_frame=2[c1];[a1][c1]overlay=W-w:H-h,pad=48:32[s1];[b]trim=start_frame=2,setpts=PTS-STARTPTS,crop=32:16[b1];[d]trim=start_frame=2,setpts=PTS-STARTPTS[d1];[b1][d1]overlay=W-w:H-h,pad=48:32[s2];[s1][s2]concat"
+$(FATE_RESIZE:%=%-static): REF = $(SRC_PATH)/tests/ref/fate/$(@:fate-%-static=%)
+
 # Regression test: for a video narrower than one block and a reduced overlap,
 # dctdnoiz computed a processing width beyond the frame and accessed memory
 # outside of it. Verify that such a video is rejected for both block sizes,
