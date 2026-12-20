@@ -106,7 +106,7 @@ static void vk_log_cb(void *log_priv, enum pl_log_level level,
 // Should keep sync with optional_device_exts inside hwcontext_vulkan.c
 static const char *optional_device_exts[] = {
     /* Misc or required by other extensions */
-    VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME,
+    "VK_KHR_portability_subset",
     VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME,
     VK_KHR_SAMPLER_YCBCR_CONVERSION_EXTENSION_NAME,
     VK_EXT_DESCRIPTOR_BUFFER_EXTENSION_NAME,
