@@ -375,13 +375,13 @@ static int collect_uops(struct AVTreeNode **root, const Backend *backend)
         goto fail;
     }
     ret = ff_sws_enum_op_lists(ctx, threads, lut3d, NULL, NULL,
-                               register_all_uops);
+                               ENUM_SCALE_ALL, register_all_uops);
     if (ret < 0)
         goto fail;
 
     lut3d->dynamic = true;
     ret = ff_sws_enum_op_lists(ctx, threads, lut3d, NULL, NULL,
-                               register_all_uops);
+                               ENUM_SCALE_ALL, register_all_uops);
     if (ret < 0)
         goto fail;
 
@@ -390,7 +390,7 @@ static int collect_uops(struct AVTreeNode **root, const Backend *backend)
         for (int n = 0; n < nb_threads; n++)
             threads[n].ctx->flags = flags_list[i];
         ret = ff_sws_enum_op_lists(ctx, threads, NULL, NULL, NULL,
-                                   register_all_uops);
+                                   ENUM_SCALE_ALL, register_all_uops);
         if (ret < 0)
             goto fail;
     }

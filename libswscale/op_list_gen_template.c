@@ -30,9 +30,19 @@
 
 #define DUMMY_SIZE 16
 
+typedef enum SwsEnumFlags {
+    /* Extra sizes to check */
+    ENUM_SCALE_NONE     = 1 << 0, /* normal resolution */
+    ENUM_SCALE_VERT     = 1 << 1, /* vertically scaled */
+    ENUM_SCALE_HORZ     = 1 << 2, /* horizontally scaled */
+    ENUM_SCALE_BOTH     = ENUM_SCALE_VERT | ENUM_SCALE_HORZ,
+    ENUM_SCALE_ALL      = ENUM_SCALE_NONE | ENUM_SCALE_BOTH,
+} SwsEnumFlags;
+
 struct EnumFmtPriv {
     SwsContext *ctx;
     const SwsLut3D *lut3d;
+    SwsEnumFlags flags;
     int (*cb)(SwsContext *ctx, void *opaque, int threadnr, SwsOpList *ops);
     void *opaque;
 
@@ -53,16 +63,25 @@ static int enum_ops_fmt(const struct EnumFmtPriv *s, int threadnr,
     bool incomplete = ff_infer_colors(&src.color, &dst.color);
     src.width = src.height = DUMMY_SIZE;
 
-    static const int dst_sizes[][2] = {
-        { DUMMY_SIZE,     DUMMY_SIZE     },
-        { DUMMY_SIZE,     DUMMY_SIZE * 2 },
-        { DUMMY_SIZE * 2, DUMMY_SIZE     },
-        { DUMMY_SIZE * 2, DUMMY_SIZE * 2 },
+    static const struct {
+        SwsEnumFlags flags;
+        int width, height;
+    } dst_sizes[] = {
+        { ENUM_SCALE_NONE, DUMMY_SIZE,     DUMMY_SIZE     },
+        { ENUM_SCALE_VERT, DUMMY_SIZE,     DUMMY_SIZE * 2 },
+        { ENUM_SCALE_HORZ, DUMMY_SIZE * 2, DUMMY_SIZE     },
+        { ENUM_SCALE_BOTH, DUMMY_SIZE * 2, DUMMY_SIZE * 2 },
     };
 
+    SwsEnumFlags flags = s->flags & ENUM_SCALE_ALL;
+    if (!flags)
+        flags = ENUM_SCALE_NONE;
+
     for (int i = 0; i < FF_ARRAY_ELEMS(dst_sizes); i++) {
-        dst.width  = dst_sizes[i][0];
-        dst.height = dst_sizes[i][1];
+        if (~flags & dst_sizes[i].flags)
+            continue;
+        dst.width  = dst_sizes[i].width;
+        dst.height = dst_sizes[i].height;
 
         ret = ff_sws_op_list_generate(s->ctx, &src, &dst, s->lut3d, &ops, &incomplete);
         if (ret == AVERROR(ENOTSUP))
@@ -110,6 +129,7 @@ static int count_pix_fmts(const enum AVPixelFormat *fmts)
  *
  * @param src_fmts List of src formats, terminated by AV_PIX_FMT_NONE, or NULL
  * @param dst_fmts List of dst formats, terminated by AV_PIX_FMT_NONE, or NULL
+ * @param flags Set of SwsEnumFlags
  * @param cb Callback to run on each op list. If ctx->threads != 1, this may be
  *           called from multiple threads.
  * @return 0 on success, the return value if cb() < 0, or a negative error code
@@ -119,7 +139,7 @@ static int count_pix_fmts(const enum AVPixelFormat *fmts)
 static inline
 int ff_sws_enum_op_lists(SwsContext *ctx, void *opaque, const SwsLut3D *lut3d,
                          const enum AVPixelFormat *src_fmts,
-                         const enum AVPixelFormat *dst_fmts,
+                         const enum AVPixelFormat *dst_fmts, SwsEnumFlags flags,
                          int (*cb)(SwsContext *ctx, void *opaque, int threadnr,
                                    SwsOpList *ops))
 {
@@ -138,6 +158,7 @@ int ff_sws_enum_op_lists(SwsContext *ctx, void *opaque, const SwsLut3D *lut3d,
         .cb     = cb,
         .opaque = opaque,
         .lut3d  = lut3d,
+        .flags  = flags,
         .srcs   = src_fmts ? src_fmts : all_fmts,
         .dsts   = dst_fmts ? dst_fmts : all_fmts,
         .nb_src = src_fmts ? count_pix_fmts(src_fmts) : nb_fmts,

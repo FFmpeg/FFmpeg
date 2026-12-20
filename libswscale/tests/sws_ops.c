@@ -183,7 +183,7 @@ bad_option:
     ret = ff_sws_enum_op_lists(ctx, graph, NULL,
                                src_fmt != AV_PIX_FMT_NONE ? src_fmts : NULL,
                                dst_fmt != AV_PIX_FMT_NONE ? dst_fmts : NULL,
-                               print_passes);
+                               ENUM_SCALE_ALL, print_passes);
     if (ret < 0)
         goto fail;
 

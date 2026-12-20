@@ -492,7 +492,7 @@ int main(int argc, char *argv[])
     for (int i = 0; i < FF_ARRAY_ELEMS(flags_list); i++) {
         ctx->flags = flags_list[i];
         ret = ff_sws_enum_op_lists(ctx, graph, NULL, NULL, NULL,
-                                   register_op);
+                                   ENUM_SCALE_ALL, register_op);
         if (ret < 0)
             break;
     }
