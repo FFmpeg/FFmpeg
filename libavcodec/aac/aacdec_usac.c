@@ -1552,6 +1552,7 @@ static void spectrum_decode(AACDecContext *ac, AACUSACConfig *usac,
             complex_stereo_downmix_cur(ac, cpe, us->dmix_re);
             complex_stereo_downmix_prev(ac, cpe, us->prev_dmix_re);
 
+            memset(us->dmix_im, 0, sizeof(us->dmix_im));
             filt = complex_stereo_get_filter(cpe, 0);
             complex_stereo_interpolate_imag(us->dmix_im, us->dmix_re, filt,
                                             usac->core_frame_len, 1, 1);
