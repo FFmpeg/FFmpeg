@@ -1,5 +1,5 @@
-93c26deb8fc46bfea066caa6129a6a6f *tests/data/fate/mov-eac3-last-frame-trim.mov
-1090 tests/data/fate/mov-eac3-last-frame-trim.mov
+8a54df01c218f170c2e0ba0f86aa030f *tests/data/fate/mov-eac3-last-frame-trim.mov
+1070 tests/data/fate/mov-eac3-last-frame-trim.mov
 #extradata 0:        5, 0x00730025
 #tb 0: 1/48000
 #media_type 0: audio

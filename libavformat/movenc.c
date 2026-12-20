@@ -1398,7 +1398,6 @@ static int mov_uses_sound_description_v2(const MOVTrack *track)
 {
     return mov_indexes_audio_blocks(track) ||
            track->par->sample_rate > UINT16_MAX ||
-           track->par->codec_id == AV_CODEC_ID_EAC3 ||
            track->par->ch_layout.nb_channels > 2;
 }
 
