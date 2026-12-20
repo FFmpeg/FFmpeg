@@ -514,8 +514,10 @@ static int psy_channel(AVFilterContext *ctx, AVFrame *in, AVFrame *out, int ch)
     float *in_buffer = (float *)s->in_buffer->extended_data[ch];
     float *dst = (float *)out->extended_data[ch];
 
-    for (int n = 0; n < s->overlap; n++)
+    for (int n = 0; n < in->nb_samples; n++)
         in_buffer[n] = src[n] * s->level_in;
+    for (int n = in->nb_samples; n < s->overlap; n++)
+        in_buffer[n] = 0.f;
 
     feed(ctx, ch, in_buffer, dst, s->diff_only,
          (float *)(s->in_frame->extended_data[ch]),

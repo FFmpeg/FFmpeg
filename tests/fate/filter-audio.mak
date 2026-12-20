@@ -498,6 +498,17 @@ FATE_AFILTER-$(call FILTERFRAMECRC, SINE AFORMAT ASPLIT LOWPASS AMERGE AEVAL ARE
 fate-filter-biquads-tdi-disabled: CMD = framecrc -auto_conversion_filters -filter_complex "sine=f=440:r=48000:d=0.2,aformat=dblp,asplit[a][b];[b]lowpass=a=tdi:enable=0[y];[a][y]amerge,aeval=not(eq(val(0)\,val(1))):c=mono,aformat=s16"
 FATE_AFILTER-$(call FILTERFRAMECRC, SINE AFORMAT ASPLIT LOWPASS AMERGE AEVAL ARESAMPLE) += fate-filter-biquads-tdi-disabled
 
+# [x] ends in a short frame with loud samples past its end, [y] has that hop padded with silence
+# n=64 is the hop at 16 kHz, so the short frame reaches the filter without a copy
+LAST_FRAME_END    = 2583
+LAST_FRAME_SQUARE = 0.75*(2*mod(floor(n/5)\,2)-1)
+LAST_FRAME_SRC    = s=16000:n=64:d=0.2,aformat=fltp
+LAST_FRAME_TRIM   = atrim=end_sample=$(LAST_FRAME_END)
+LAST_FRAME_GRAPH  = aevalsrc=$(LAST_FRAME_SQUARE):$(LAST_FRAME_SRC),$(LAST_FRAME_TRIM),$(1)[x];aevalsrc=if(lt(n\,$(LAST_FRAME_END))\,$(LAST_FRAME_SQUARE)\,0):$(LAST_FRAME_SRC),$(1),$(LAST_FRAME_TRIM)[y];[x][y]amerge,aeval=not(eq(val(0)\,val(1))):c=mono,aformat=s16
+
+fate-filter-apsyclip-last-frame: CMD = framecrc -auto_conversion_filters -filter_complex "$(call LAST_FRAME_GRAPH,apsyclip=clip=0.25)"
+FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC AFORMAT ATRIM APSYCLIP AMERGE AEVAL ARESAMPLE) += fate-filter-apsyclip-last-frame
+
 FATE_AFILTER-yes += fate-filter-formats
 fate-filter-formats: libavfilter/tests/formats$(EXESUF)
 fate-filter-formats: CMD = run libavfilter/tests/formats$(EXESUF)
