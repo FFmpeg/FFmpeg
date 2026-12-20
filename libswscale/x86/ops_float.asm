@@ -596,7 +596,6 @@ IF W,   maxps mw2, m11
 %macro linear_row 3-4 ; dst, src, row, suffix
 %xdefine NEED(J) (!(ZERO_MASK & LIN_MASK(%3, J)))
 %xdefine LOAD(J) (NEED(J) && !(ONE_MASK & LIN_MASK(%3, J)))
-%xdefine FMA(J)  (EXACT_MASK & LIN_MASK(%3, J))
 %assign INIT 0 ; track whether `dst` already contains data
 
     %if !(ZERO_MASK & LIN_MASK(%3, 4)) ; nonzero output offset
@@ -607,18 +606,18 @@ IF LOAD(0), vbroadcastss m12, [%2 + 0 * BYTES]
 IF LOAD(1), vbroadcastss m13, [%2 + 1 * BYTES]
 IF LOAD(2), vbroadcastss m14, [%2 + 2 * BYTES]
 IF LOAD(3), vbroadcastss m15, [%2 + 3 * BYTES]
-IF NEED(0), linear_muladdps %1, mx%4, LOAD(0), m12, FMA(0)
-IF NEED(1), linear_muladdps %1, my%4, LOAD(1), m13, FMA(1)
-IF NEED(2), linear_muladdps %1, mz%4, LOAD(2), m14, FMA(2)
-IF NEED(3), linear_muladdps %1, mw%4, LOAD(3), m15, FMA(3)
+IF NEED(0), linear_muladdps %1, mx%4, LOAD(0), m12, USE_FMA
+IF NEED(1), linear_muladdps %1, my%4, LOAD(1), m13, USE_FMA
+IF NEED(2), linear_muladdps %1, mz%4, LOAD(2), m14, USE_FMA
+IF NEED(3), linear_muladdps %1, mw%4, LOAD(3), m15, USE_FMA
             assert INIT, SWS_UOP_LINEAR should not contain empty rows
 %endmacro
 
-%macro LINEAR_FMA 3
+%macro linear 3 ; one, zero, use_fma
 %assign PRIV_SIZE  4 * 5 * BYTES
 %assign ONE_MASK   %1
 %assign ZERO_MASK  %2
-%assign EXACT_MASK %3
+%assign USE_FMA    %3
 
         LOAD_CONT tmp1q
 %define MATRIX implq + SwsOpImpl.priv
@@ -643,7 +642,11 @@ IF W,   mova mw2, m11
 %endmacro
 
 %macro LINEAR 2
-        LINEAR_FMA %1, %2, 0
+        linear %1, %2, 0
+%endmacro
+
+%macro LINEAR_FMA 2
+        linear %1, %2, 1
 %endmacro
 
 ;---------------------------------------------------------
@@ -940,10 +943,12 @@ IF W,   addps mw2, m11
 
 %macro decl_filter_ops 1 ; type
     decl_suffix _4x4,   DECL_%1_READ_PLANAR_FH READ_PLANAR_FH_4X4
+%if HAVE_FMA3_EXTERNAL
+    decl_suffix _fma,   DECL_%1_READ_PLANAR_FV READ_PLANAR_FV_FMA
+%endif
 
     DECL_%1_READ_PLANAR_FH      READ_PLANAR_FH
     DECL_%1_READ_PLANAR_FV      READ_PLANAR_FV
-    DECL_%1_READ_PLANAR_FV_FMA  READ_PLANAR_FV_FMA
 %endmacro
 
 %macro decl_float_ops 1 ; type
@@ -952,9 +957,12 @@ IF W,   addps mw2, m11
     DECL_%1_MIN             MIN
     DECL_%1_MAX             MAX
     DECL_%1_LINEAR          LINEAR
-    DECL_%1_LINEAR_FMA      LINEAR_FMA
     DECL_%1_DITHER          DITHER
     DECL_%1_LUT_3D          LUT_3D
+
+%if HAVE_FMA3_EXTERNAL
+    decl_suffix _fma,   DECL_%1_LINEAR LINEAR_FMA
+%endif
 %endmacro
 
 INIT_YMM avx2

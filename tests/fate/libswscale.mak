@@ -125,9 +125,11 @@ SWS_CPUFLAGS_NEON      := neon
 FATE_SWS_COVERAGE-yes                        += fate-sws-coverage-memcpy
 ifeq ($(ARCH_X86_64),yes)
 FATE_SWS_COVERAGE-$(HAVE_SSE4_EXTERNAL)      += fate-sws-coverage-x86-sse4
+ifeq ($(HAVE_FMA3_EXTERNAL),yes)
 FATE_SWS_COVERAGE-$(HAVE_AVX2_EXTERNAL)      += fate-sws-coverage-x86-avx2
 FATE_SWS_COVERAGE-$(HAVE_AVX512_EXTERNAL)    += fate-sws-coverage-x86-avx512
 FATE_SWS_COVERAGE-$(HAVE_AVX512ICL_EXTERNAL) += fate-sws-coverage-x86-avx512icl
+endif
 endif
 ifeq ($(ARCH_AARCH64),yes)
 FATE_SWS_COVERAGE-$(HAVE_NEON)               += fate-sws-coverage-aarch64-neon

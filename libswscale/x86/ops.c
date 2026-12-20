@@ -24,6 +24,7 @@
 #include "libavutil/mem.h"
 #include "libavutil/x86/cpu.h"
 
+#include "../filters.h"
 #include "../ops_chain.h"
 #include "../uops.h"
 #include "uops_macros.h"
@@ -404,7 +405,6 @@ SWS_FOR_STRUCT(TYPE, PACK,            DECL_ENTRY, EXT, NULL, NULL)              
 SWS_FOR_STRUCT(TYPE, LSHIFT,          DECL_ENTRY, EXT, NULL, NULL)              \
 SWS_FOR_STRUCT(TYPE, RSHIFT,          DECL_ENTRY, EXT, NULL, NULL)              \
 SWS_FOR_STRUCT(TYPE, LINEAR,          DECL_ENTRY, EXT, NULL, setup_linear)      \
-SWS_FOR_STRUCT(TYPE, LINEAR_FMA,      DECL_ENTRY, EXT, NULL, setup_linear)      \
 SWS_FOR_STRUCT(TYPE, DITHER,          DECL_ENTRY, EXT, NULL, setup_dither)      \
 SWS_FOR_STRUCT(TYPE, LUT_3D,          DECL_ENTRY, EXT, NULL, setup_lut3d)       \
 /* end of macro */
@@ -430,7 +430,6 @@ SWS_FOR_STRUCT(TYPE, LUT_3D,          DECL_ENTRY, EXT, NULL, setup_lut3d)       
     SWS_FOR(TYPE, LSHIFT,         REF_ENTRY, EXT)                               \
     SWS_FOR(TYPE, RSHIFT,         REF_ENTRY, EXT)                               \
     SWS_FOR(TYPE, LINEAR,         REF_ENTRY, EXT)                               \
-    SWS_FOR(TYPE, LINEAR_FMA,     REF_ENTRY, EXT)                               \
     SWS_FOR(TYPE, DITHER,         REF_ENTRY, EXT)                               \
     SWS_FOR(TYPE, LUT_3D,         REF_ENTRY, EXT)                               \
     /* end of macro */
@@ -511,9 +510,6 @@ SWS_FOR_STRUCT(F32, READ_PLANAR_FH, DECL_ENTRY, _4x4##EXT,                      
 SWS_FOR_STRUCT(U8,  READ_PLANAR_FV, DECL_ENTRY, EXT, NULL, setup_filter_v)      \
 SWS_FOR_STRUCT(U16, READ_PLANAR_FV, DECL_ENTRY, EXT, NULL, setup_filter_v)      \
 SWS_FOR_STRUCT(F32, READ_PLANAR_FV, DECL_ENTRY, EXT, NULL, setup_filter_v)      \
-SWS_FOR_STRUCT(U8,  READ_PLANAR_FV_FMA, DECL_ENTRY, EXT, NULL, setup_filter_v)  \
-SWS_FOR_STRUCT(U16, READ_PLANAR_FV_FMA, DECL_ENTRY, EXT, NULL, setup_filter_v)  \
-SWS_FOR_STRUCT(F32, READ_PLANAR_FV_FMA, DECL_ENTRY, EXT, NULL, setup_filter_v)  \
                                                                                 \
 static const SwsUOpTable uops_f32##EXT = {                                      \
     .cpu_flags = AV_CPU_FLAG_##FLAG,                                            \
@@ -533,9 +529,6 @@ static const SwsUOpTable uops_f32##EXT = {                                      
         SWS_FOR(U8,  READ_PLANAR_FV, REF_ENTRY, EXT)                            \
         SWS_FOR(U16, READ_PLANAR_FV, REF_ENTRY, EXT)                            \
         SWS_FOR(F32, READ_PLANAR_FV, REF_ENTRY, EXT)                            \
-        SWS_FOR(U8,  READ_PLANAR_FV_FMA, REF_ENTRY, EXT)                        \
-        SWS_FOR(U16, READ_PLANAR_FV_FMA, REF_ENTRY, EXT)                        \
-        SWS_FOR(F32, READ_PLANAR_FV_FMA, REF_ENTRY, EXT)                        \
         NULL                                                                    \
     },                                                                          \
 };
@@ -549,7 +542,50 @@ DECL_TABLE_U16(_m2_avx2, 32, AVX2)
 DECL_TABLE_U32(_m2_avx2, 16, AVX2)
 DECL_TABLE_F32(_m2_avx2, 16, AVX2)
 
+/* Operations which have faster FMA variants */
+#if HAVE_FMA3_EXTERNAL
+static bool check_fma(const SwsImplParams *params)
+{
+    const SwsUOp *uop = params->uop;
+
+    if (uop->uop == SWS_UOP_READ_PLANAR_FV && uop->type == SWS_PIXEL_U8) {
+        /* Products of U8 pixels and filter weights are exact in float */
+        static_assert(UINT8_MAX * SWS_FILTER_SCALE <= 1 << 22, "U8 FMA bit-exact");
+        return true;
+    }
+
+    return !(params->ctx->flags & SWS_BITEXACT);
+}
+
+#define DECL_TABLE_FMA(EXT, SIZE, FLAG)                                         \
+SWS_FOR_STRUCT(U8,  READ_PLANAR_FV, DECL_ENTRY, _fma##EXT,                      \
+               check_fma, setup_filter_v)                                       \
+SWS_FOR_STRUCT(U16, READ_PLANAR_FV, DECL_ENTRY, _fma##EXT,                      \
+               check_fma, setup_filter_v)                                       \
+SWS_FOR_STRUCT(F32, READ_PLANAR_FV, DECL_ENTRY, _fma##EXT,                      \
+               check_fma, setup_filter_v)                                       \
+SWS_FOR_STRUCT(F32, LINEAR,         DECL_ENTRY, _fma##EXT,                      \
+               check_fma, setup_linear)                                         \
+                                                                                \
+static const SwsUOpTable uops_fma##EXT = {                                      \
+    .cpu_flags = AV_CPU_FLAG_##FLAG | AV_CPU_FLAG_FMA3,                         \
+    .block_size = SIZE,                                                         \
+    .entries = {                                                                \
+        SWS_FOR(U8,  READ_PLANAR_FV, REF_ENTRY, _fma##EXT)                      \
+        SWS_FOR(U16, READ_PLANAR_FV, REF_ENTRY, _fma##EXT)                      \
+        SWS_FOR(F32, READ_PLANAR_FV, REF_ENTRY, _fma##EXT)                      \
+        SWS_FOR(F32, LINEAR,         REF_ENTRY, _fma##EXT)                      \
+        NULL                                                                    \
+    },                                                                          \
+};
+
+DECL_TABLE_FMA(_m2_avx2, 16, AVX2)
+#endif
+
 static const SwsUOpTable *const tables[] = {
+#if HAVE_FMA3_EXTERNAL
+    &uops_fma_m2_avx2,
+#endif
     &uops_u8_m1_sse4,
     &uops_u8_m1_avx2, /* order before _m2_sse4 */
     &uops_u8_m2_sse4,
@@ -719,7 +755,6 @@ fail:
 
 static int compile_ops_x86(SwsContext *ctx, const SwsOpList *ops, SwsCompiledOp *out)
 {
-    const int cpu_flags = av_get_cpu_flags();
     const int mmsize = get_mmsize();
     if (mmsize < 0)
         return mmsize;
@@ -728,8 +763,6 @@ static int compile_ops_x86(SwsContext *ctx, const SwsOpList *ops, SwsCompiledOp 
                       | SWS_UOP_FLAG_EXPAND_BIT
                       | SWS_UOP_FLAG_READ_PALETTE
                       | SWS_UOP_FLAG_PUNNING;
-    if (EXTERNAL_FMA3(cpu_flags))
-        flags |= SWS_UOP_FLAG_FMA;
 
     SwsUOpList *uops = ff_sws_uop_list_alloc();
     if (!uops)
