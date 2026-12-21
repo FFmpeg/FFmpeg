@@ -414,7 +414,26 @@ fate-filter-overlay_rgba_rgba:       FILTER = "format=rgba[over];color=black:128
 fate-filter-overlay_gbrap_gbrap:     FILTER = "scale,format=gbrap[over];color=black:128x128,format=gbrap[main];[main][over]overlay=format=gbrp"
 
 FATE_FILTER_SAMPLES-yes += $(FATE_FILTER_OVERLAY_SAMPLES-yes) $(FATE_FILTER_OVERLAY_ALPHA)
-fate-filter-overlays: $(FATE_FILTER_OVERLAY) $(FATE_FILTER_OVERLAY_ALPHA)
+
+# The first letter describes the main input and the second the overlay.
+# s=straight, p=premultiplied. We premultiply in 4:4:4 before subsampling.
+FATE_OVERLAY_s = format=yuva444p:alpha_modes=straight
+FATE_OVERLAY_p = $(FATE_OVERLAY_s),premultiply=inplace=1
+FATE_OVERLAY_INPUT = $(FATE_OVERLAY_$(1)),scale=flags=accurate_rnd+bitexact,format=yuva420p
+FATE_OVERLAY_MAIN = gradients=s=127x97:r=5:d=1:seed=9:speed=0:c0=0x19dddd19:c1=0xe54444e5,scale=flags=accurate_rnd+bitexact,$(call FATE_OVERLAY_INPUT,$(1))
+FATE_OVERLAY_OVER = testsrc2=s=83x71:alpha=96:r=5:d=1,$(call FATE_OVERLAY_INPUT,$(1))
+FATE_OVERLAY_CMD = framecrc -lavfi \
+    "$(call FATE_OVERLAY_MAIN,$(1))[main];$(call FATE_OVERLAY_OVER,$(2))[over];[main][over]overlay=x=18:y=-4:format=yuv420:alpha=$(if $(filter p,$(2)),premultiplied,straight)"
+
+FATE_FILTER_OVERLAY_SYNTH-$(call FILTERFRAMECRC, GRADIENTS TESTSRC2 FORMAT SCALE OVERLAY) += fate-filter-overlay-ss
+FATE_FILTER_OVERLAY_SYNTH-$(call FILTERFRAMECRC, GRADIENTS TESTSRC2 FORMAT SCALE OVERLAY PREMULTIPLY) += $(addprefix fate-filter-overlay-, sp ps pp)
+fate-filter-overlay-ss: CMD = $(call FATE_OVERLAY_CMD,s,s)
+fate-filter-overlay-sp: CMD = $(call FATE_OVERLAY_CMD,s,p)
+fate-filter-overlay-ps: CMD = $(call FATE_OVERLAY_CMD,p,s)
+fate-filter-overlay-pp: CMD = $(call FATE_OVERLAY_CMD,p,p)
+
+FATE_FILTER-yes += $(FATE_FILTER_OVERLAY_SYNTH-yes)
+fate-filter-overlays: $(FATE_FILTER_OVERLAY) $(FATE_FILTER_OVERLAY_ALPHA) $(FATE_FILTER_OVERLAY_SYNTH-yes)
 
 # framesync options through overlay, the second input covers the main one
 # so each output frame is a frame of one of the two inputs
