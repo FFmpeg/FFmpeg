@@ -563,7 +563,6 @@ static int scale_eval_dimensions(AVFilterContext *ctx, int *out_w, int *out_h)
     const AVFilterLink *outlink = ctx->outputs[0];
     const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(inlink->format);
     const AVPixFmtDescriptor *out_desc = av_pix_fmt_desc_get(outlink->format);
-    char *expr;
     int eval_w, eval_h;
     int ret;
     double res;
@@ -620,17 +619,13 @@ static int scale_eval_dimensions(AVFilterContext *ctx, int *out_w, int *out_h)
         scale->var_values[VAR_OUT_W] = scale->var_values[VAR_OW] = eval_w;
 
     res = av_expr_eval(scale->h_pexpr, scale->var_values, NULL);
-    if ((ret = eval_to_dim(res, inlink->h, &eval_h)) < 0) {
-        expr = scale->h_expr;
+    if ((ret = eval_to_dim(res, inlink->h, &eval_h)) < 0)
         goto fail;
-    }
     scale->var_values[VAR_OUT_H] = scale->var_values[VAR_OH] = eval_h;
 
     res = av_expr_eval(scale->w_pexpr, scale->var_values, NULL);
-    if ((ret = eval_to_dim(res, inlink->w, &eval_w)) < 0) {
-        expr = scale->w_expr;
+    if ((ret = eval_to_dim(res, inlink->w, &eval_w)) < 0)
         goto fail;
-    }
     scale->var_values[VAR_OUT_W] = scale->var_values[VAR_OW] = eval_w;
 
     *out_w = eval_w;
@@ -640,7 +635,7 @@ static int scale_eval_dimensions(AVFilterContext *ctx, int *out_w, int *out_h)
 
 fail:
     av_log(ctx, AV_LOG_ERROR,
-           "Error when evaluating the expression '%s'.\n", expr);
+           "Error when evaluating the size '%s:%s'.\n", scale->w_expr, scale->h_expr);
     return ret;
 }
 

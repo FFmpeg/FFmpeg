@@ -1463,13 +1463,18 @@ FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER T
 fate-filter-scale-frame-num: CMD = $(SCALE_FRAME_PROBE) "testsrc2=s=160x90:r=4:d=2[m];testsrc2=s=64x48:r=2:d=2[r];[m][r]scale=eval=frame:w=100+n:h=50+ref_n"
 
 # sizes that do not evaluate to an int are rejected, ffprobe exits with 1
-FATE_SCALE_SIZE_INVALID = $(addprefix fate-filter-scale-size-, circular range)
+FATE_SCALE_SIZE_INVALID = $(addprefix fate-filter-scale-size-, circular range range-width nan-width)
 FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER SCALE_FILTER) += $(FATE_SCALE_SIZE_INVALID)
 $(FATE_SCALE_SIZE_INVALID): CMP = grep
 fate-filter-scale-size-circular: CMD = probe -f lavfi testsrc2=s=160x90:r=1:d=1,scale=oh:ow; test $$? -eq 1
-fate-filter-scale-size-circular: REF = Error when evaluating the expression .ow.
+fate-filter-scale-size-circular: REF = Error when evaluating the size .oh:ow.
 fate-filter-scale-size-range: CMD = probe -f lavfi testsrc2=s=160x90:r=1:d=1,scale=1e10:1e10; test $$? -eq 1
-fate-filter-scale-size-range: REF = Error when evaluating the expression .1e10.
+fate-filter-scale-size-range: REF = Error when evaluating the size .1e10:1e10.
+# only the width is out of range or NaN
+fate-filter-scale-size-range-width: CMD = probe -f lavfi testsrc2=s=160x90:r=1:d=1,scale=1e10:ow; test $$? -eq 1
+fate-filter-scale-size-range-width: REF = Error when evaluating the size .1e10:ow.
+fate-filter-scale-size-nan-width: CMD = probe -f lavfi testsrc2=s=160x90:r=1:d=1,scale=0/0:ow; test $$? -eq 1
+fate-filter-scale-size-nan-width: REF = Error when evaluating the size .0/0:ow.
 
 # rejected commands keep the size (parse error, self reference, ref
 # variable without a ref input, NaN, zero width)
