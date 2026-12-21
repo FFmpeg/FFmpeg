@@ -2138,11 +2138,13 @@ static int mxf_index_delta_count(AVFormatContext *s)
 }
 
 // Clip an index entry offset to 8 bits, setting the out of range flag if needed.
-static int mxf_clip_frame_offset(MXFIndexEntry *ie, int offset)
+static int mxf_clip_frame_offset(AVFormatContext *s, MXFIndexEntry *ie, int offset)
 {
     int clipped = av_clip_int8(offset);
 
-    if (clipped != offset)
+    // the flag is not defined by the FFV1 mapping, so its key frame offsets
+    // are inexact after 128 frames
+    if (clipped != offset && s->streams[0]->codecpar->codec_id != AV_CODEC_ID_FFV1)
         ie->flags |= 0x08;
     return clipped;
 }
@@ -2294,19 +2296,19 @@ static void mxf_write_index_table_segment(AVFormatContext *s)
                     }
                     if (j == mxf->edit_units_count)
                         av_log(s, AV_LOG_WARNING, "missing frames\n");
-                    temporal_offset = mxf_clip_frame_offset(&mxf->index_entries[i],
+                    temporal_offset = mxf_clip_frame_offset(s, &mxf->index_entries[i],
                                                             j - key_index - pic_num_in_gop);
                 }
             }
             avio_w8(pb, temporal_offset);
 
             if ((mxf->index_entries[i].flags & 0x30) == 0x30) { // back and forward prediction
-                int offset = mxf_clip_frame_offset(&mxf->index_entries[i],
+                int offset = mxf_clip_frame_offset(s, &mxf->index_entries[i],
                                                    mxf->last_key_index - i);
                 sc->b_picture_count = FFMAX(sc->b_picture_count, i - prev_non_b_picture);
                 avio_w8(pb, offset);
             } else {
-                int offset = mxf_clip_frame_offset(&mxf->index_entries[i],
+                int offset = mxf_clip_frame_offset(s, &mxf->index_entries[i],
                                                    key_index - i);
                 avio_w8(pb, offset); // key frame offset
                 if ((mxf->index_entries[i].flags & 0x20) == 0x20) // only forward
@@ -3794,9 +3796,12 @@ static int mxf_write_packet(AVFormatContext *s, AVPacket *pkt)
     // codecs without sequence headers: every key frame is a random access point
     if (st->codecpar->codec_type == AVMEDIA_TYPE_VIDEO &&
         st->codecpar->codec_id != AV_CODEC_ID_MPEG2VIDEO &&
-        st->codecpar->codec_id != AV_CODEC_ID_H264 &&
-        pkt->flags & AV_PKT_FLAG_KEY)
-        ie.flags |= 0x80;
+        st->codecpar->codec_id != AV_CODEC_ID_H264) {
+        if (pkt->flags & AV_PKT_FLAG_KEY)
+            ie.flags |= 0x80;
+        else if (st->codecpar->codec_id == AV_CODEC_ID_FFV1)
+            ie.flags |= 0x20; // needs the coder states of the previous frame
+    }
 
     if (mxf->cbr_index) {
         if (pkt->size != sc->frame_size && st->codecpar->codec_type == AVMEDIA_TYPE_VIDEO) {
