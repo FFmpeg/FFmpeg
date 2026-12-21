@@ -249,6 +249,69 @@ static int FUNC_H266(name) args
 
 
 
+// 8.3.1 Decoding process for picture order count
+int ff_vvc_compute_poc(const H266RawPictureHeader *ph, const H266RawSPS *sps,
+                       int poc_tid0, int is_clvss)
+{
+    const int max_poc_lsb       = 1 << (sps->sps_log2_max_pic_order_cnt_lsb_minus4 + 4);
+    const int prev_poc_lsb      = (unsigned)poc_tid0 & (max_poc_lsb - 1);
+    const int prev_poc_msb      = poc_tid0 - prev_poc_lsb;
+    const int poc_lsb           = ph->ph_pic_order_cnt_lsb;
+    unsigned poc_msb;
+
+    if (ph->ph_poc_msb_cycle_present_flag) {
+        poc_msb = ph->ph_poc_msb_cycle_val * max_poc_lsb;
+    } else if (is_clvss) {
+        poc_msb = 0;
+    } else {
+        if (poc_lsb < prev_poc_lsb && prev_poc_lsb - poc_lsb >= max_poc_lsb / 2)
+            poc_msb = prev_poc_msb + (unsigned)max_poc_lsb;
+        else if (poc_lsb > prev_poc_lsb && poc_lsb - prev_poc_lsb > max_poc_lsb / 2)
+            poc_msb = prev_poc_msb - (unsigned)max_poc_lsb;
+        else
+            poc_msb = prev_poc_msb;
+    }
+
+    return poc_msb + poc_lsb;
+}
+
+// 7.4.2.4.3 Order of PUs and their association to AUs
+int ff_vvc_is_au_start(H266AUContext *au, const H266RawSlice *slice,
+                       int nut, int aud, int is_clvss)
+{
+    const H266RawNALUnitHeader *nal = &slice->header.nal_unit_header;
+    const int layer_id              = nal->nuh_layer_id;
+    const uint64_t mask             = UINT64_C(1) << layer_id;
+    const int lsb                   = slice->ph->ph_pic_order_cnt_lsb;
+    int start = aud || !au->layers || layer_id <= au->last_layer || lsb != au->poc_lsb;
+    int poc;
+
+    // 8.3.1: a picture inherits the POC of a reference layer in the AU.
+    if (!start && slice->vps && (slice->vps->ref_layers[layer_id] & au->layers))
+        poc = au->poc;
+    else
+        poc = ff_vvc_compute_poc(slice->ph, slice->sps, au->poc_tid0[layer_id],
+                                 is_clvss || !(au->poc_tid0_valid & mask));
+
+    if (poc != au->poc)
+        start = 1;
+    if (start)
+        au->layers = 0;
+
+    au->last_layer = layer_id;
+    au->poc_lsb    = lsb;
+    au->poc        = poc;
+    au->layers    |= mask;
+
+    if (nal->nuh_temporal_id_plus1 == 1 && !slice->ph->ph_non_ref_pic_flag &&
+        nut != VVC_RADL_NUT && nut != VVC_RASL_NUT) {
+        au->poc_tid0[layer_id] = poc;
+        au->poc_tid0_valid    |= mask;
+    }
+
+    return start;
+}
+
 static int cbs_h266_split_fragment(CodedBitstreamContext *ctx,
                                    CodedBitstreamFragment *frag,
                                    int header)

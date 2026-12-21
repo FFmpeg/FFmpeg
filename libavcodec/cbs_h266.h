@@ -885,4 +885,20 @@ typedef struct CodedBitstreamH266Context {
     void *ph_ref; ///< RefStruct reference backing ph above
 } CodedBitstreamH266Context;
 
+typedef struct H266AUContext {
+    uint64_t layers;                      ///< layers seen in the current AU, by nuh_layer_id
+    uint64_t poc_tid0_valid;              ///< layers with a known poc_tid0[]
+    int poc_tid0[VVC_MAX_LAYERS];         ///< POC of prevTid0Pic, by nuh_layer_id
+    int last_layer;
+    int poc_lsb;
+    int poc;
+} H266AUContext;
+
+int ff_vvc_compute_poc(const H266RawPictureHeader *ph, const H266RawSPS *sps,
+                       int poc_tid0, int is_clvss);
+
+/** Update the AU state and return whether this picture starts a new AU. */
+int ff_vvc_is_au_start(H266AUContext *au, const H266RawSlice *slice,
+                       int nut, int aud, int is_clvss);
+
 #endif /* AVCODEC_CBS_H266_H */
