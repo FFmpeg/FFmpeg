@@ -1844,6 +1844,14 @@ fate-filter-metadata-signalstats-tout: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -of
 fate-filter-metadata-signalstats-tout10: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -of compact=p=0 -show_entries frame_tags=lavfi.signalstats.TOUT -bitexact -f lavfi "nullsrc=s=64x48:r=1:d=1,format=yuv420p10,geq=lum=160+8*eq(mod(Y\,4)\,2)+eq(mod(Y\,4)\,1)*if(lt(X\,26)\,32\,31):cb=512:cr=512,signalstats=stat=tout"
 fate-filter-metadata-signalstats-tout16: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -of compact=p=0 -show_entries frame_tags=lavfi.signalstats.TOUT -bitexact -f lavfi "nullsrc=s=64x48:r=1:d=1,format=yuv420p16,geq=lum=10240+512*eq(mod(Y\,4)\,2)+eq(mod(Y\,4)\,1)*if(lt(X\,26)\,2048\,2047):cb=32768:cr=32768,signalstats=stat=tout"
 
+# flat planes score close to 2*a*b/(a*a+b*b)
+SSIM360_SRC = nullsrc=s=128x64:r=1:d=1,format=$(1),geq=r=$(2):g=$(2):b=$(2)
+SSIM360_DEPS = FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER NULLSRC_FILTER FORMAT_FILTER GEQ_FILTER SSIM360_FILTER
+FATE_FILTER_FFPROBE-$(call ALLYES, $(SSIM360_DEPS)) += fate-filter-metadata-ssim360-tape8 fate-filter-metadata-ssim360-tape16
+fate-filter-metadata-ssim360-tape8: REF = $(SRC_PATH)/tests/ref/fate/filter-metadata-ssim360-tape16
+fate-filter-metadata-ssim360-tape8:  CMD = run $(FILTER_METADATA_COMMAND) "$(call SSIM360_SRC,gbrp,240)[a];$(call SSIM360_SRC,gbrp,160)[b];[a][b]ssim360=use_tape=1"
+fate-filter-metadata-ssim360-tape16: CMD = run $(FILTER_METADATA_COMMAND) "$(call SSIM360_SRC,gbrp16,60000)[a];$(call SSIM360_SRC,gbrp16,40000)[b];[a][b]ssim360=use_tape=1"
+
 SILENCEDETECT_DEPS = LAVFI_INDEV AMOVIE_FILTER TTA_DEMUXER TTA_DECODER SILENCEDETECT_FILTER
 FATE_METADATA_FILTER-$(call ALLYES, $(SILENCEDETECT_DEPS)) += fate-filter-metadata-silencedetect
 fate-filter-metadata-silencedetect: SRC = $(TARGET_SAMPLES)/lossless-audio/inside.tta

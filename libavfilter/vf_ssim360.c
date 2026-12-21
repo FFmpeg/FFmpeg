@@ -543,12 +543,12 @@ static double ssim360_db(double ssim360, double weight)
     return 10 * log10(weight / (weight - ssim360));
 }
 
-static int get_bilinear_sample(const uint8_t *data, BilinearMap *m, int max_value)
+static av_always_inline int get_bilinear_sample(const uint8_t *data, BilinearMap *m, int max_value)
 {
     static const int fixed_point_half = 1 << (FIXED_POINT_PRECISION - 1);
     static const int inv_byte_mask = UINT_MAX << 8;
 
-    int tl, tr, bl, br, v;
+    unsigned tl, tr, bl, br, v;
 
     if (max_value & inv_byte_mask) {
         uint16_t *data16 = (uint16_t *)data;
@@ -572,24 +572,25 @@ static int get_bilinear_sample(const uint8_t *data, BilinearMap *m, int max_valu
     return ((v + fixed_point_half) >> FIXED_POINT_PRECISION) & max_value;
 }
 
-static void
+static av_always_inline void
 ssim360_4x4x2_tape(const uint8_t *main, BilinearMap *main_maps,
                    const uint8_t *ref, BilinearMap *ref_maps,
-                   int offset_y, int max_value, int (*sums)[4])
+                   int offset_y, int max_value, int64_t (*sums)[4])
 {
     int offset_x = 0;
 
     // Two blocks along the width
     for (int z = 0; z < 2; z++) {
-        int s1 = 0, s2 = 0, ss = 0, s12 = 0;
+        int s1 = 0, s2 = 0;
+        int64_t ss = 0, s12 = 0;
 
         // 4 pixel block from (offset_x, offset_y)
         for (int y = offset_y; y < offset_y + 4; y++) {
             int y_stride = y << 3;
             for (int x = offset_x; x < offset_x + 4; x++) {
                 int map_index = x + y_stride;
-                int a = get_bilinear_sample(main, main_maps + map_index, max_value);
-                int b = get_bilinear_sample(ref, ref_maps + map_index, max_value);
+                unsigned a = get_bilinear_sample(main, main_maps + map_index, max_value);
+                unsigned b = get_bilinear_sample(ref, ref_maps + map_index, max_value);
 
                 s1  += a;
                 s2  += b;
@@ -659,20 +660,25 @@ ssim360_tape(uint8_t *main, BilinearMap *main_maps,
     double ssim360 = 0.0;
     double sum_weight = 0.0;
 
-    int (*sum0)[4] = temp;
-    int (*sum1)[4] = sum0 + horizontal_block_count + 3;
+    int64_t (*sum0)[4] = temp;
+    int64_t (*sum1)[4] = sum0 + horizontal_block_count + 3;
 
     for (y = 1; y < vertical_block_count; y++) {
-        int fs1, fs2, fss, fs12, hist_index;
+        int fs1, fs2;
+        int64_t fss, fs12;
+        int hist_index;
         float norm_tape_pos, weight;
         double sample_ssim360;
 
         for (; z <= y; z++) {
             FFSWAP(void*, sum0, sum1);
-            ssim360_4x4x2_tape(main, main_maps, ref, ref_maps, z*4, max_value, sum0);
+            // constant max_value to specialize the 8-bit loop
+            if (max_value > 255)
+                ssim360_4x4x2_tape(main, main_maps, ref, ref_maps, z*4, max_value, sum0);
+            else
+                ssim360_4x4x2_tape(main, main_maps, ref, ref_maps, z*4, 255, sum0);
         }
 
-        // Given we have only one 8x8 block, following sums fit within 26 bits even for 10bit videos
         fs1  = sum0[0][0] + sum0[1][0] + sum1[0][0] + sum1[1][0];
         fs2  = sum0[0][1] + sum0[1][1] + sum1[0][1] + sum1[1][1];
         fss  = sum0[0][2] + sum0[1][2] + sum1[0][2] + sum1[1][2];
@@ -691,8 +697,8 @@ ssim360_tape(uint8_t *main, BilinearMap *main_maps,
             static const int ssim_c1 = (int)(.01*.01*255*255*64 + .5);
             static const int ssim_c2 = (int)(.03*.03*255*255*64*63 + .5);
 
-            int vars = fss * 64 - fs1 * fs1 - fs2 * fs2;
-            int covar = fs12 * 64 - fs1 * fs2;
+            int vars = (int)fss * 64 - fs1 * fs1 - fs2 * fs2;
+            int covar = (int)fs12 * 64 - fs1 * fs2;
             sample_ssim360 = (double)(2 * fs1 * fs2 + ssim_c1) * (double)(2 * covar + ssim_c2)
                         / ((double)(fs1 * fs1 + fs2 * fs2 + ssim_c1) * (double)(vars + ssim_c2));
         }
@@ -1618,7 +1624,7 @@ static int config_output(AVFilterLink *outlink)
 
     if (s->use_tape) {
         // s->temp will be allocated for the tape width = 8. The tape is long downwards
-        s->temp = av_malloc_array((2 * 8 + 12), sizeof(*s->temp));
+        s->temp = av_malloc_array((2 * 8 + 12), sizeof(int64_t));
         if (!s->temp)
             return AVERROR(ENOMEM);
 
