@@ -6195,7 +6195,8 @@ static int mov_read_trak(MOVContext *c, AVIOContext *pb, MOVAtom atom)
 
     // Here stsc refers to a chunk not described in stco. This is technically invalid,
     // but we can overlook it (clearing stsc) whenever stts_count == 0 (indicating no samples).
-    if (!sc->chunk_count && !sc->stts_count && sc->stsc_count) {
+    if (!sc->chunk_count && !sc->stts_count && sc->stsc_count &&
+        !sc->stsc_fragment_count) {
         sc->stsc_count = 0;
         av_freep(&sc->stsc_data);
     }
