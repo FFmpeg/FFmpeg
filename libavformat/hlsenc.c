@@ -363,25 +363,25 @@ static void set_http_options(AVFormatContext *s, AVDictionary **options, HLSCont
         av_dict_set(options, "headers", c->headers, 0);
 }
 
-static void write_codec_attr(AVStream *st, VariantStream *vs)
+static void write_codec_attr(const AVCodecParameters *par,
+                             const AVRational *frame_rate, VariantStream *vs)
 {
     int codec_strlen = strlen(vs->codec_attr);
     char attr[64];
     AVBPrint buffer;
 
-    if (st->codecpar->codec_type == AVMEDIA_TYPE_SUBTITLE)
+    if (par->codec_type == AVMEDIA_TYPE_SUBTITLE)
         return;
     if (vs->attr_status == CODEC_ATTRIBUTE_WILL_NOT_BE_WRITTEN)
         return;
 
     av_bprint_init_for_buffer(&buffer, attr, sizeof(attr));
-    if (ff_make_codec_str(vs->avf, st->codecpar, &st->avg_frame_rate,
-                          &buffer) < 0 ||
+    if (ff_make_codec_str(vs->avf, par, frame_rate, &buffer) < 0 ||
         !av_bprint_is_complete(&buffer))
         goto fail;
 
     // Don't write the same attribute multiple times
-    if (!av_stristr(vs->codec_attr, attr)) {
+    if (!av_match_list(attr, vs->codec_attr, ',')) {
         snprintf(vs->codec_attr + codec_strlen,
                  sizeof(vs->codec_attr) - codec_strlen,
                  "%s%s", codec_strlen ? "," : "", attr);
@@ -2670,7 +2670,7 @@ static int hls_write_header(AVFormatContext *s)
                 outer_st->codecpar->codec_tag != MKTAG('h','e','v','1')) {
                 av_log(s, AV_LOG_WARNING, "Stream HEVC is not hvc1 or hev1, you should use tag:v hvc1 to set it.\n");
             }
-            write_codec_attr(outer_st, vs);
+            write_codec_attr(inner_st->codecpar, &outer_st->avg_frame_rate, vs);
 
         }
         /* Update the Codec Attr string for the mapped audio groups */
@@ -2680,7 +2680,8 @@ static int hls_write_header(AVFormatContext *s)
                 if (!vs_agroup->has_video && !vs_agroup->has_subtitle &&
                     vs_agroup->agroup &&
                     !av_strcasecmp(vs_agroup->agroup, vs->agroup)) {
-                    write_codec_attr(vs_agroup->streams[0], vs);
+                    write_codec_attr(vs_agroup->avf->streams[0]->codecpar,
+                                     &vs_agroup->streams[0]->avg_frame_rate, vs);
                 }
             }
         }

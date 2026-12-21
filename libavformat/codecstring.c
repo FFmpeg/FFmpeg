@@ -41,6 +41,7 @@ static const struct codec_string {
     { AV_CODEC_ID_VORBIS, "vorbis" },
     { AV_CODEC_ID_OPUS, "opus" },
     { AV_CODEC_ID_FLAC, "flac" },
+    { AV_CODEC_ID_ALAC, "alac" },
     { AV_CODEC_ID_NONE }
 };
 
@@ -113,16 +114,23 @@ static int set_hevc_codec_str(const AVCodecParameters *par, AVBPrint *out)
     return 0;
 }
 
-int ff_make_codec_str(void *logctx, const AVCodecParameters *par,
+int ff_make_codec_str(AVFormatContext *s, const AVCodecParameters *par,
                       const AVRational *frame_rate, struct AVBPrint *out)
 {
+    void *logctx = s;
+    int is_isobmff = s && s->oformat &&
+                    av_match_name(s->oformat->name, "mov,mp4,ismv,ipod,3gp,3g2,psp");
     int i;
 
     // common Webm codecs are not part of RFC 6381
+    // The mp4a sample entry requires additional object-type signaling.
     for (i = 0; codecs[i].id != AV_CODEC_ID_NONE; i++)
         if (codecs[i].id == par->codec_id) {
             if (codecs[i].id == AV_CODEC_ID_VP9) {
                 set_vp9_codec_str(logctx, par, frame_rate, out);
+            } else if (is_isobmff && par->codec_tag &&
+                       par->codec_tag != MKTAG('m', 'p', '4', 'a')) {
+                av_bprintf(out, "%s", av_fourcc2str(par->codec_tag));
             } else {
                 av_bprintf(out, "%s", codecs[i].str);
             }
@@ -196,6 +204,11 @@ int ff_make_codec_str(void *logctx, const AVCodecParameters *par,
             aot = par->extradata[0] >> 3;
             if (aot == 31)
                 aot = ((AV_RB16(par->extradata) >> 5) & 0x3f) + 32;
+            // The decoded profile can reveal implicit SBR or PS.
+            if ((aot == 2 || aot == 5) &&
+                (par->profile == AV_PROFILE_AAC_HE ||
+                 par->profile == AV_PROFILE_AAC_HE_V2))
+                aot = par->profile + 1;
         } else if (par->profile != AV_PROFILE_UNKNOWN)
             aot = par->profile + 1;
         av_bprintf(out, "mp4a.40.%d", aot);

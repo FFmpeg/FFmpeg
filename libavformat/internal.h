@@ -747,15 +747,15 @@ int ff_parse_opts_from_query_string(void *obj, const char *str, int allow_unknow
 /**
  * Make a RFC 4281/6381 like string describing a codec.
  *
- * @param logctx a context for potential log messages; if NULL, nothing is
- *               logged
+ * @param s output context describing the container and used for logging;
+ *          may be NULL when the container is unknown
  * @param par pointer to an AVCodecParameters struct describing the codec
  * @param frame_rate an optional pointer to AVRational for the frame rate,
  *                   for deciding the right profile for video codecs
  * @param out the AVBPrint to write the output to
  * @return <0 on error
  */
-int ff_make_codec_str(void *logctx, const AVCodecParameters *par,
+int ff_make_codec_str(AVFormatContext *s, const AVCodecParameters *par,
                       const AVRational *frame_rate, struct AVBPrint *out);
 
 /**

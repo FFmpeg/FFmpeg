@@ -154,6 +154,17 @@ fate-dash-mpeg4-tag-fallback: CMD = ffmpeg -fflags +genpts -i $(TARGET_SAMPLES)/
 	probe -show_entries stream=codec_tag_string -of compact $(TARGET_PATH)/tests/data/fate/dash-mpeg4-tag-fallback-stream0.mp4 && \
 	probe -show_entries stream=codec_tag_string -of compact $(TARGET_PATH)/tests/data/fate/dash-mpeg4-tag-fallback-stream1.mp4
 
+# Both manifests must use the MP4 child muxer's Opus sample entry.
+FATE_DASHENC_FFPROBE_SAMPLES-$(call ALLYES, MOV_DEMUXER MP4_MUXER DASH_MUXER FILE_PROTOCOL) += fate-dash-opus-copy-tag
+fate-dash-opus-copy-tag: CLEANFILES = tests/data/fate/dash-opus-copy-tag.dir/*
+fate-dash-opus-copy-tag: CMD = mkdir -p tests/data/fate/dash-opus-copy-tag.dir && \
+    ffmpeg -i $(TARGET_SAMPLES)/mov/opus-timescale1000-full.mp4 -c copy -y \
+        -f dash -dash_segment_type mp4 -hls_playlist 1 -init_seg_name init.mp4 \
+        $(TARGET_PATH)/tests/data/fate/dash-opus-copy-tag.dir/out.mpd && \
+    sed -n "s/.*codecs=\"\([^\"]*\)\".*/\1/p" tests/data/fate/dash-opus-copy-tag.dir/out.mpd && \
+    sed -n "s/.*CODECS=\"\([^\"]*\)\".*/\1/p" tests/data/fate/dash-opus-copy-tag.dir/master.m3u8 && \
+    probe -show_entries stream=codec_tag_string -of compact $(TARGET_PATH)/tests/data/fate/dash-opus-copy-tag.dir/init.mp4
+
 FATE_FFMPEG += $(FATE_DASHENC_LAVFI-yes)
 FATE_FFMPEG_FFPROBE += $(FATE_DASHENC_FFPROBE-yes)
 FATE_SAMPLES_FFMPEG_FFPROBE += $(FATE_DASHENC_FFPROBE_SAMPLES-yes)

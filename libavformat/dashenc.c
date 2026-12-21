@@ -1150,7 +1150,7 @@ static int write_manifest(AVFormatContext *s, int final)
                                              s->streams[i]->codecpar->ch_layout.nb_channels);
                 max_audio_bitrate = FFMAX(st->codecpar->bit_rate +
                                           os->muxer_overhead, max_audio_bitrate);
-                if (!av_strnstr(audio_codec_str, os->codec_str, sizeof(audio_codec_str))) {
+                if (os->codec_str[0] && !av_match_list(os->codec_str, audio_codec_str, ',')) {
                     if (strlen(audio_codec_str))
                         av_strlcat(audio_codec_str, ",", sizeof(audio_codec_str));
                     av_strlcat(audio_codec_str, os->codec_str, sizeof(audio_codec_str));
@@ -1572,7 +1572,7 @@ static int dash_init(AVFormatContext *s)
         }
 
         av_bprint_init_for_buffer(&buffer, os->codec_str, sizeof(os->codec_str));
-        ff_make_codec_str(s, st->codecpar, &st->avg_frame_rate, &buffer);
+        ff_make_codec_str(ctx, st->codecpar, &st->avg_frame_rate, &buffer);
         os->first_pts = AV_NOPTS_VALUE;
         os->max_pts = AV_NOPTS_VALUE;
         os->last_dts = AV_NOPTS_VALUE;
@@ -1687,7 +1687,7 @@ static void find_index_range(AVFormatContext *s, const char *full_path,
     *index_length = AV_RB32(&buf[0]);
 }
 
-static int update_stream_extradata(AVFormatContext *s, OutputStream *os,
+static int update_stream_extradata(OutputStream *os,
                                    AVPacket *pkt, AVRational *frame_rate)
 {
     AVCodecParameters *par = os->ctx->streams[0]->codecpar;
@@ -1710,7 +1710,7 @@ static int update_stream_extradata(AVFormatContext *s, OutputStream *os,
     memcpy(par->extradata, extradata, extradata_size);
 
     av_bprint_init_for_buffer(&buffer, os->codec_str, sizeof(os->codec_str));
-    ff_make_codec_str(s, par, frame_rate, &buffer);
+    ff_make_codec_str(os->ctx, par, frame_rate, &buffer);
 
     return 0;
 }
@@ -1943,7 +1943,7 @@ static int dash_write_packet(AVFormatContext *s, AVPacket *pkt)
     int64_t seg_end_duration, elapsed_duration;
     int ret;
 
-    ret = update_stream_extradata(s, os, pkt, &st->avg_frame_rate);
+    ret = update_stream_extradata(os, pkt, &st->avg_frame_rate);
     if (ret < 0)
         return ret;
 
