@@ -191,7 +191,7 @@ static void premultiply16(const uint8_t *mmsrc, const uint8_t *aasrc,
 
     for (y = 0; y < h; y++) {
         for (x = 0; x < w; x++) {
-            dst[x] = (msrc[x] * asrc[x] + half) >> shift;
+            dst[x] = ((unsigned)msrc[x] * asrc[x] + half) >> shift;
         }
 
         dst  += dlinesize / 2;
