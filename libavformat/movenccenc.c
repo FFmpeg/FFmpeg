@@ -1141,7 +1141,6 @@ static const CodedBitstreamUnitType hevc_decompose_unit_types[] = {
 static const CodedBitstreamUnitType av1_decompose_unit_types[] = {
     AV1_OBU_TEMPORAL_DELIMITER,
     AV1_OBU_SEQUENCE_HEADER,
-    AV1_OBU_METADATA,
     AV1_OBU_FRAME_HEADER,
     AV1_OBU_TILE_GROUP,
     AV1_OBU_FRAME,

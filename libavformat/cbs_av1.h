@@ -21,10 +21,6 @@
 
 #include "cbs.h"
 
-#define CBS_AV1_OBU_TILE_LIST 0
-#define CBS_AV1_OBU_METADATA 0
-#define CBS_AV1_OBU_PADDING 0
-
 #include "libavcodec/cbs_av1.h"
 
 #endif /* AVFORMAT_CBS_AV1_H */

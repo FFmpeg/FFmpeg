@@ -974,7 +974,6 @@ static int cbs_av1_read_unit(CodedBitstreamContext *ctx,
                 return err;
         }
         break;
-#if CBS_AV1_OBU_TILE_LIST
     case AV1_OBU_TILE_LIST:
         {
             err = cbs_av1_read_tile_list_obu(ctx, &gbc,
@@ -990,8 +989,6 @@ static int cbs_av1_read_unit(CodedBitstreamContext *ctx,
                 return err;
         }
         break;
-#endif
-#if CBS_AV1_OBU_METADATA
     case AV1_OBU_METADATA:
         {
             err = cbs_av1_read_metadata_obu(ctx, &gbc, &obu->obu.metadata);
@@ -999,8 +996,6 @@ static int cbs_av1_read_unit(CodedBitstreamContext *ctx,
                 return err;
         }
         break;
-#endif
-#if CBS_AV1_OBU_PADDING
     case AV1_OBU_PADDING:
         {
             err = cbs_av1_read_padding_obu(ctx, &gbc, &obu->obu.padding);
@@ -1008,7 +1003,6 @@ static int cbs_av1_read_unit(CodedBitstreamContext *ctx,
                 return err;
         }
         break;
-#endif
     default:
         return AVERROR(ENOSYS);
     }
@@ -1140,7 +1134,6 @@ static int cbs_av1_write_obu(CodedBitstreamContext *ctx,
             td = &tile_group->tile_data;
         }
         break;
-#if CBS_AV1_OBU_TILE_LIST
     case AV1_OBU_TILE_LIST:
         {
             err = cbs_av1_write_tile_list_obu(ctx, pbc, &obu->obu.tile_list);
@@ -1150,8 +1143,6 @@ static int cbs_av1_write_obu(CodedBitstreamContext *ctx,
             td = &obu->obu.tile_list.tile_data;
         }
         break;
-#endif
-#if CBS_AV1_OBU_METADATA
     case AV1_OBU_METADATA:
         {
             err = cbs_av1_write_metadata_obu(ctx, pbc, &obu->obu.metadata);
@@ -1159,8 +1150,6 @@ static int cbs_av1_write_obu(CodedBitstreamContext *ctx,
                 goto error;
         }
         break;
-#endif
-#if CBS_AV1_OBU_PADDING
     case AV1_OBU_PADDING:
         {
             err = cbs_av1_write_padding_obu(ctx, pbc, &obu->obu.padding);
@@ -1168,7 +1157,6 @@ static int cbs_av1_write_obu(CodedBitstreamContext *ctx,
                 goto error;
         }
         break;
-#endif
     default:
         err = AVERROR(ENOSYS);
         goto error;
@@ -1300,7 +1288,6 @@ static av_cold void cbs_av1_close(CodedBitstreamContext *ctx)
     av_buffer_unref(&priv->frame_header_ref);
 }
 
-#if CBS_AV1_OBU_METADATA
 static void cbs_av1_free_metadata(AVRefStructOpaque unused, void *content)
 {
     AV1RawOBU *obu = content;
@@ -1322,7 +1309,6 @@ static void cbs_av1_free_metadata(AVRefStructOpaque unused, void *content)
         av_buffer_unref(&md->metadata.unknown.payload_ref);
     }
 }
-#endif
 
 static CodedBitstreamUnitTypeDescriptor cbs_av1_unit_types[] = {
     CBS_UNIT_TYPE_POD(AV1_OBU_SEQUENCE_HEADER,        AV1RawOBU),
@@ -1352,19 +1338,13 @@ static CodedBitstreamUnitTypeDescriptor cbs_av1_unit_types[] = {
                             offsetof(AV1RawOBU, obu.frame.tile_group.tile_data.data) }
         },
     },
-#if CBS_AV1_OBU_TILE_LIST
     CBS_UNIT_TYPE_INTERNAL_REF(AV1_OBU_TILE_LIST,  AV1RawOBU,
                                obu.tile_list.tile_data.data),
-#endif
-#if CBS_AV1_OBU_PADDING
     CBS_UNIT_TYPE_INTERNAL_REF(AV1_OBU_PADDING,    AV1RawOBU,
                                obu.padding.payload),
-#endif
 
-#if CBS_AV1_OBU_METADATA
     CBS_UNIT_TYPE_COMPLEX(AV1_OBU_METADATA, AV1RawOBU,
                           &cbs_av1_free_metadata),
-#endif
 
     CBS_UNIT_TYPE_END_OF_LIST
 };
