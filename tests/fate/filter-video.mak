@@ -601,6 +601,25 @@ FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_SWAPRECT_FILTER) += $(FATE_SWAPRECT)
 FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_TBLEND_FILTER) += fate-filter-tblend
 fate-filter-tblend: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf tblend=all_mode=difference128
 
+# the same picture at two sizes has the same histogram, so the first input is unchanged
+MIDEQ_SMALL = nullsrc=s=32x24:r=1:d=1,format=gray,geq=lum=X*7+Y
+MIDEQ_LARGE = nullsrc=s=64x48:r=1:d=1,format=gray,geq=lum=floor(X/2)*7+floor(Y/2)
+# two flat halves in both inputs, each meets its counterpart halfway
+MIDEQ_HALVES = nullsrc=s=$(1)x256:r=1:d=1,format=gray10,geq=lum=if(lt(2*X\,W)\,$(2)\,$(3))
+FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC FORMAT GEQ MIDEQUALIZER) += fate-filter-midequalizer-larger
+FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC FORMAT GEQ) += fate-filter-midequalizer-larger-src
+FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC FORMAT GEQ MIDEQUALIZER SCALE) += fate-filter-midequalizer-smaller
+FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC FORMAT GEQ SCALE) += fate-filter-midequalizer-smaller-src
+fate-filter-midequalizer-larger:      CMD = framecrc -lavfi "$(MIDEQ_SMALL)[a];$(MIDEQ_LARGE)[b];[a][b]midequalizer"
+fate-filter-midequalizer-larger-src:  CMD = framecrc -lavfi "$(MIDEQ_SMALL)"
+# the pixel counts don't scale to whole numbers, the output is 0, 150, 200
+FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC FORMAT GEQ MIDEQUALIZER) += fate-filter-midequalizer-rounding
+fate-filter-midequalizer-rounding: CMD = framecrc -lavfi "nullsrc=s=3x1:r=1:d=1,format=gray,geq=lum=X*100[a];nullsrc=s=2x1:r=1:d=1,format=gray,geq=lum=X*200[b];[a][b]midequalizer"
+fate-filter-midequalizer-smaller:     CMD = framecrc -lavfi "$(call MIDEQ_HALVES,512,160,200)[a];$(call MIDEQ_HALVES,256,800,840)[b];[a][b]midequalizer,scale" -pix_fmt gray10le
+fate-filter-midequalizer-smaller-src: CMD = framecrc -lavfi "$(call MIDEQ_HALVES,512,480,520),scale" -pix_fmt gray10le
+fate-filter-midequalizer-larger-src:  REF = $(SRC_PATH)/tests/ref/fate/filter-midequalizer-larger
+fate-filter-midequalizer-smaller-src: REF = $(SRC_PATH)/tests/ref/fate/filter-midequalizer-smaller
+
 FATE_FILTER-$(call FILTERFRAMECRC, BLEND FORMAT NULLSRC SCALE SPLIT) += fate-filter-blend-expr-clipping
 fate-filter-blend-expr-clipping: CMD = framecrc -lavfi "nullsrc=s=1x1:d=1:r=1,format=gray10,split[a][b];[a][b]blend=c0_expr=1024,scale" -pix_fmt gray10le
 

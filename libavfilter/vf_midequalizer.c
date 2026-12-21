@@ -33,7 +33,7 @@ typedef struct MidEqualizerContext {
     int nb_planes;
     int planes;
     int histogram_size;
-    float *histogram[2];
+    unsigned *histogram[2];
     unsigned *cchange;
     FFFrameSync fs;
 
@@ -43,7 +43,7 @@ typedef struct MidEqualizerContext {
                          ptrdiff_t dlinesize,
                          int w0, int h0,
                          int w1, int h1,
-                         float *histogram1, float *histogram2,
+                         unsigned *histogram1, unsigned *histogram2,
                          unsigned *cchange, size_t hsize);
 } MidEqualizerContext;
 
@@ -128,7 +128,7 @@ static int process_frame(FFFrameSync *fs)
 }
 
 static void compute_histogram8(const uint8_t *src, ptrdiff_t linesize,
-                               int w, int h, float *histogram, size_t hsize)
+                               int w, int h, unsigned *histogram, size_t hsize)
 {
     int y, x;
 
@@ -141,15 +141,12 @@ static void compute_histogram8(const uint8_t *src, ptrdiff_t linesize,
         src += linesize;
     }
 
-    for (x = 0; x < hsize - 1; x++) {
+    for (x = 0; x < hsize - 1; x++)
         histogram[x + 1] += histogram[x];
-        histogram[x] /= hsize;
-    }
-    histogram[x] /= hsize;
 }
 
 static void compute_histogram16(const uint16_t *src, ptrdiff_t linesize,
-                                int w, int h, float *histogram, size_t hsize)
+                                int w, int h, unsigned *histogram, size_t hsize)
 {
     int y, x;
 
@@ -162,22 +159,24 @@ static void compute_histogram16(const uint16_t *src, ptrdiff_t linesize,
         src += linesize;
     }
 
-    for (x = 0; x < hsize - 1; x++) {
+    for (x = 0; x < hsize - 1; x++)
         histogram[x + 1] += histogram[x];
-        histogram[x] /= hsize;
-    }
-    histogram[x] /= hsize;
 }
 
-static void compute_contrast_change(float *histogram1, float *histogram2,
+static void compute_contrast_change(unsigned *histogram1, unsigned *histogram2,
                                     unsigned *cchange, size_t hsize)
 {
+    // the last bins hold the pixel counts
+    const uint64_t size1 = histogram1[hsize - 1];
+    const uint64_t size2 = histogram2[hsize - 1];
     int i;
 
     for (i = 0; i < hsize; i++) {
+        // histogram1[i] scaled to size2, rounded up
+        const unsigned count = (histogram1[i] * size2 + size1 - 1) / size1;
         int j;
 
-        for (j = 0; j < hsize && histogram2[j] < histogram1[i]; j++);
+        for (j = 0; j < hsize && histogram2[j] < count; j++);
 
         cchange[i] = (i + j) / 2;
     }
@@ -189,7 +188,7 @@ static void midequalizer8(const uint8_t *in0, const uint8_t *in1,
                           ptrdiff_t dlinesize,
                           int w0, int h0,
                           int w1, int h1,
-                          float *histogram1, float *histogram2,
+                          unsigned *histogram1, unsigned *histogram2,
                           unsigned *cchange,
                           size_t hsize)
 {
@@ -215,7 +214,7 @@ static void midequalizer16(const uint8_t *in0, const uint8_t *in1,
                            ptrdiff_t dlinesize,
                            int w0, int h0,
                            int w1, int h1,
-                           float *histogram1, float *histogram2,
+                           unsigned *histogram1, unsigned *histogram2,
                            unsigned *cchange,
                            size_t hsize)
 {
@@ -256,8 +255,8 @@ static int config_input0(AVFilterLink *inlink)
 
     s->histogram_size = 1 << desc->comp[0].depth;
 
-    s->histogram[0] = av_calloc(s->histogram_size, sizeof(float));
-    s->histogram[1] = av_calloc(s->histogram_size, sizeof(float));
+    s->histogram[0] = av_calloc(s->histogram_size, sizeof(unsigned));
+    s->histogram[1] = av_calloc(s->histogram_size, sizeof(unsigned));
     s->cchange      = av_calloc(s->histogram_size, sizeof(unsigned));
     if (!s->histogram[0] || !s->histogram[1] || !s->cchange)
         return AVERROR(ENOMEM);
