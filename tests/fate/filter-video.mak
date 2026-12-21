@@ -1948,6 +1948,24 @@ FATE_FILTER-$(call ALLYES, $(REFCMP_METADATA_DEPS) AVGBLUR_FILTER) += $(FATE_FIL
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC SCALE PREMULTIPLY, LAVFI_INDEV) += fate-filter-scale-premultiply
 fate-filter-scale-premultiply: CMD = framecrc -auto_conversion_filters -lavfi "testsrc,format=rgba,setparams=alpha_mode=premultiplied,format=rgba:alpha_modes=straight" -frames:v 10
 
+# the alpha input scales the main one, as in the expressions
+PREMULTIPLY_SRC = nullsrc=s=16x16:r=1:d=1,format=gray16,setrange=full,geq=lum=$(1)*65535/15
+FATE_PREMULTIPLY = fate-filter-premultiply-two-input fate-filter-premultiply-two-input-expr
+$(FATE_PREMULTIPLY): CMD = framecrc -lavfi "$(call PREMULTIPLY_SRC,X)[a];$(call PREMULTIPLY_SRC,Y)[b];[a][b]$(FILTER),scale" -pix_fmt gray16le
+$(FATE_PREMULTIPLY): REF = $(SRC_PATH)/tests/ref/fate/filter-premultiply-two-input
+FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC FORMAT SETRANGE GEQ PREMULTIPLY SCALE) += fate-filter-premultiply-two-input
+FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC FORMAT SETRANGE GEQ BLEND SCALE) += fate-filter-premultiply-two-input-expr
+fate-filter-premultiply-two-input:      FILTER = premultiply
+fate-filter-premultiply-two-input-expr: FILTER = blend=all_expr=(A*B+32768)/65536
+
+FATE_UNPREMULTIPLY = fate-filter-unpremultiply-two-input fate-filter-unpremultiply-two-input-expr
+$(FATE_UNPREMULTIPLY): CMD = framecrc -lavfi "$(call PREMULTIPLY_SRC,X)[a];$(call PREMULTIPLY_SRC,Y)[b];[a][b]$(FILTER),scale" -pix_fmt gray16le
+$(FATE_UNPREMULTIPLY): REF = $(SRC_PATH)/tests/ref/fate/filter-unpremultiply-two-input
+FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC FORMAT SETRANGE GEQ UNPREMULTIPLY SCALE) += fate-filter-unpremultiply-two-input
+FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC FORMAT SETRANGE GEQ BLEND SCALE) += fate-filter-unpremultiply-two-input-expr
+fate-filter-unpremultiply-two-input:      FILTER = unpremultiply
+fate-filter-unpremultiply-two-input-expr: FILTER = blend=all_expr=if(between(B\,1\,65534)\,min(A*65535/B\,65535)\,A)
+
 FATE_FILTER-$(call FILTERFRAMECRC, COLOR XFADE FORMAT) += fate-filter-xfade-slideleft
 fate-filter-xfade-slideleft: CMD = framecrc -filter_complex "color=c=red:s=8x8:r=8:d=4,format=yuv444p[a];color=c=0x0000ff:s=8x8:r=8:d=4,format=yuv444p[b];[a][b]xfade=transition=slideleft:offset=1:duration=2"
 
