@@ -55,6 +55,8 @@ typedef struct VVCParserContext {
 
     AuDetector au_detector;
 
+    int prefix_start;       ///< candidate PU boundary in the combine buffer
+    int pu_vcl_found;
     int parsed_extradata;
 
     int recovered, picture_recovered;
@@ -115,10 +117,11 @@ static int find_frame_end(AVCodecParserContext *s, const uint8_t *buf,
 {
     VVCParserContext *ctx = s->priv_data;
     ParseContext *pc = &ctx->pc;
-    int i;
+    const int buffered = pc->index + pc->overread;
 
-    for (i = 0; i < buf_size; i++) {
-        int nut, code_len;
+    for (int i = 0; i < buf_size; i++) {
+        int nut, code_len, start;
+        int next_pu = 0;
 
         pc->state64 = (pc->state64 << 8) | buf[i];
 
@@ -126,29 +129,40 @@ static int find_frame_end(AVCodecParserContext *s, const uint8_t *buf,
             continue;
 
         code_len = ((pc->state64 >> 3 * 8) & 0xFFFFFFFF) == 0x01 ? 4 : 3;
+        start    = i - (code_len + 2);
+        nut      = (pc->state64 >> (8 + 3)) & 0x1F;
 
-        nut = (pc->state64 >> (8 + 3)) & 0x1F;
-        // 7.4.2.4.3 and 7.4.2.4.4
-        if ((nut >= VVC_OPI_NUT && nut <= VVC_PREFIX_APS_NUT &&
-             nut != VVC_PH_NUT) || nut == VVC_AUD_NUT
-            || nut == VVC_PREFIX_SEI_NUT
-            || nut == VVC_RSV_NVCL_26 || nut == VVC_UNSPEC_28
-            || nut == VVC_UNSPEC_29) {
-            if (pc->frame_start_found) {
-                pc->frame_start_found = 0;
-                return i - (code_len + 2);
+        // 7.4.2.4.4: keep an ambiguous prefix NAL until the next VCL or PH.
+        if (nut == VVC_PREFIX_SEI_NUT || nut == VVC_RSV_NVCL_26 ||
+            nut == VVC_UNSPEC_28 || nut == VVC_UNSPEC_29) {
+            if (ctx->pu_vcl_found && ctx->prefix_start < 0) {
+                ctx->prefix_start = buffered + start;
             }
+        } else if ((nut >= VVC_OPI_NUT && nut <= VVC_PREFIX_APS_NUT) ||
+                   nut == VVC_AUD_NUT) {
+            next_pu = nut == VVC_PREFIX_APS_NUT ? ctx->pu_vcl_found : pc->frame_start_found;
         } else if (nut == VVC_PH_NUT || IS_H266_SLICE(nut)) {
-            int sh_picture_header_in_slice_header_flag = buf[i] >> 7;
+            const int first = nut == VVC_PH_NUT || (buf[i] >> 7);
 
-            if (nut == VVC_PH_NUT || sh_picture_header_in_slice_header_flag) {
-                if (!pc->frame_start_found) {
-                    pc->frame_start_found = 1;
-                } else {        // First slice of next frame found
-                    pc->frame_start_found = 0;
-                    return i - (code_len + 2);
+            if (first && pc->frame_start_found) {
+                next_pu = 1;
+            } else {
+                pc->frame_start_found |= first;
+                if (IS_H266_SLICE(nut)) {
+                    ctx->pu_vcl_found = 1;
+                    ctx->prefix_start = -1;
                 }
             }
+        }
+
+        if (next_pu) {
+            const int next = ctx->prefix_start >= 0 ? ctx->prefix_start - buffered : start;
+
+            pc->frame_start_found = 0;
+            ctx->pu_vcl_found     = 0;
+            ctx->prefix_start     = -1;
+
+            return next;
         }
     }
     return END_NOT_FOUND;
@@ -547,6 +561,7 @@ static av_cold int vvc_parser_init(AVCodecParserContext *s)
     ret = ff_cbs_init(&ctx->cbc, AV_CODEC_ID_VVC, NULL);
     if (ret < 0)
         return ret;
+    ctx->prefix_start = -1;
     au_detector_init(&ctx->au_detector);
     ctx->recovered = ctx->picture_recovered = -1;
 
