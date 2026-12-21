@@ -604,6 +604,15 @@ fate-filter-tblend: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf tblend=all_mode=dif
 FATE_FILTER-$(call FILTERFRAMECRC, BLEND FORMAT NULLSRC SCALE SPLIT) += fate-filter-blend-expr-clipping
 fate-filter-blend-expr-clipping: CMD = framecrc -lavfi "nullsrc=s=1x1:d=1:r=1,format=gray10,split[a][b];[a][b]blend=c0_expr=1024,scale" -pix_fmt gray10le
 
+# each mode matches its formula given as an expression
+BLEND_CLIP_SRC = nullsrc=s=16x16:r=1:d=1,format=gbrp10,geq=r=$(1)*1023/15:g=$(1)*1023/15:b=$(1)*1023/15
+FATE_BLEND_CLIP = fate-filter-blend-clip fate-filter-blend-clip-expr
+FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC FORMAT GEQ BLEND SCALE) += $(FATE_BLEND_CLIP)
+$(FATE_BLEND_CLIP): CMD = framecrc -lavfi "$(call BLEND_CLIP_SRC,X)[a];$(call BLEND_CLIP_SRC,Y)[b];[a][b]blend=$(MODES),scale" -pix_fmt gbrp10le
+$(FATE_BLEND_CLIP): REF = $(SRC_PATH)/tests/ref/fate/filter-blend-clip
+fate-filter-blend-clip:      MODES = c0_mode=bleach:c1_mode=stain
+fate-filter-blend-clip-expr: MODES = c0_expr=max(1023-A-B\,0):c1_expr=min(2046-A-B\,1023)
+
 # the frame kept for hstack is not writable, so the unprocessed right and bottom borders have to be copied
 FATE_FILTER_DCTDNOIZ_BORDER = fate-filter-dctdnoiz-border-gbrp fate-filter-dctdnoiz-border-rgb24
 $(FATE_FILTER_DCTDNOIZ_BORDER): CMD = framecrc -lavfi "testsrc2=s=64x64:r=1:d=2,format=$(@:fate-filter-dctdnoiz-border-%=%),split[a][b];[a]dctdnoiz=overlap=5[c];[b][c]hstack,split[d][e];[d]crop=2:64:126:0[right];[e]crop=64:2:64:62[bottom]" -map "[right]" -map "[bottom]"
