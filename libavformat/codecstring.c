@@ -194,7 +194,8 @@ int ff_make_codec_str(AVFormatContext *s, const AVCodecParameters *par,
         av_bprintf(out, "lvc1.vprf%u.vlev%u", lvcc.profile_idc, lvcc.level_idc);
     } else if (par->codec_id == AV_CODEC_ID_AV1) {
         // https://aomediacodec.github.io/av1-isobmff/#codecsparam
-        AV1SequenceParameters seq;
+        AV1RawSequenceHeader seq;
+        const AV1RawColorConfig *color = &seq.color_config;
         int err;
         if (!par->extradata_size)
             return AVERROR(EINVAL);
@@ -202,13 +203,13 @@ int ff_make_codec_str(AVFormatContext *s, const AVCodecParameters *par,
             return err;
 
         av_bprintf(out, "av01.%01u.%02u%s.%02u",
-                    seq.profile, seq.level, seq.tier ? "H" : "M", seq.bitdepth);
-        if (seq.color_description_present_flag)
+                    seq.seq_profile, seq.seq_level_idx[0], seq.seq_tier[0] ? "H" : "M",
+                    ff_av1_bit_depth(color));
+        if (color->color_description_present_flag)
             av_bprintf(out, ".%01u.%01u%01u%01u.%02u.%02u.%02u.%01u",
-                       seq.monochrome,
-                       seq.chroma_subsampling_x, seq.chroma_subsampling_y, seq.chroma_sample_position,
-                       seq.color_primaries, seq.transfer_characteristics, seq.matrix_coefficients,
-                       seq.color_range);
+                       color->mono_chrome, color->subsampling_x, color->subsampling_y,
+                       color->chroma_sample_position, color->color_primaries,
+                       color->transfer_characteristics, color->matrix_coefficients, color->color_range);
     } else if (par->codec_id == AV_CODEC_ID_MPEG2VIDEO) {
         // RFC 6381
         av_bprintf(out, "mp4v.%02x", ff_mp4_mpeg2_object_type(par->profile));

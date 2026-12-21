@@ -24,22 +24,12 @@
 #include <stdint.h>
 
 #include "avio.h"
+#include "cbs_av1.h"
 
-typedef struct AV1SequenceParameters {
-    uint8_t profile;
-    uint8_t level;
-    uint8_t tier;
-    uint8_t bitdepth;
-    uint8_t monochrome;
-    uint8_t chroma_subsampling_x;
-    uint8_t chroma_subsampling_y;
-    uint8_t chroma_sample_position;
-    uint8_t color_description_present_flag;
-    uint8_t color_primaries;
-    uint8_t transfer_characteristics;
-    uint8_t matrix_coefficients;
-    uint8_t color_range;
-} AV1SequenceParameters;
+static inline int ff_av1_bit_depth(const AV1RawColorConfig *color)
+{
+    return 8 + 2 * (color->high_bitdepth + color->twelve_bit);
+}
 
 /**
  * Filter out AV1 OBUs not meant to be present in ISOBMFF sample data and write
@@ -78,26 +68,24 @@ int ff_av1_filter_obus_buf(const uint8_t *in, uint8_t **out,
                            int *size, int *offset);
 
 /**
- * Parses a Sequence Header from the the provided buffer.
+ * Parses AV1 parameters from a Sequence Header OBU or an av1C record.
  *
- * @param seq pointer to the AV1SequenceParameters where the parsed values will
- *            be written
+ * @param seq parsed header, excluding operating_parameters_info
  * @param buf input data buffer
  * @param size size in bytes of the input data buffer
  *
- * @return >= 0 in case of success, a negative AVERROR code in case of failure
+ * @return 1 if a Sequence Header OBU was parsed, 0 if only the fixed av1C
+ *         fields were parsed, or a negative AVERROR code on failure
  */
-int ff_av1_parse_seq_header(AV1SequenceParameters *seq, const uint8_t *buf, int size);
+int ff_av1_parse_seq_header(AV1RawSequenceHeader *seq, const uint8_t *buf, int size);
 
 /**
- * Writes AV1 extradata (Sequence Header and Metadata OBUs) to the provided
- * AVIOContext.
+ * Copy a packed av1C record verbatim, or build one from raw OBUs.
  *
  * @param pb pointer to the AVIOContext where the av1C box shall be written
  * @param buf input data buffer
  * @param size size in bytes of the input data buffer
- * @param write_seq_header If 1, Sequence Header OBU will be written inside the
- *           av1C box. Otherwise, Sequence Header OBU will be omitted.
+ * @param write_seq_header Include the Sequence Header OBU when building a record.
  *
  * @return >= 0 in case of success, a negative AVERROR code in case of failure
  */

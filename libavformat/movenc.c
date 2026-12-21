@@ -3990,13 +3990,8 @@ static int mov_write_pixi_tag(AVIOContext *pb, MOVMuxContext *mov, AVFormatConte
         depth = pixdesc->comp[0].depth;
         nb_components = pixdesc->nb_components;
     } else {
-        AV1SequenceParameters seq;
-        int ret = ff_av1_parse_seq_header(&seq, trk->extradata[trk->last_stsd_index],
-                                                trk->extradata_size[trk->last_stsd_index]);
-        if (ret < 0)
-            return ret;
-        depth = seq.bitdepth;
-        nb_components = seq.monochrome ? 1 : 3;
+        depth = trk->av1_depth;
+        nb_components = trk->av1_color.mono_chrome ? 1 : 3;
     }
     avio_wb32(pb, 0); /* size */
     ffio_wfourcc(pb, "pixi");
@@ -6912,14 +6907,9 @@ static int mov_write_ftyp_tag(AVIOContext *pb, AVFormatContext *s)
             log2_chroma_w = pix_fmt_desc->log2_chroma_w;
             log2_chroma_h = pix_fmt_desc->log2_chroma_h;
         } else {
-            AV1SequenceParameters seq;
-            int ret = ff_av1_parse_seq_header(&seq, trk->extradata[trk->last_stsd_index],
-                                                    trk->extradata_size[trk->last_stsd_index]);
-            if (!ret) {
-                depth = seq.bitdepth;
-                log2_chroma_w = seq.chroma_subsampling_x;
-                log2_chroma_h = seq.chroma_subsampling_y;
-            }
+            depth = trk->av1_depth;
+            log2_chroma_w = trk->av1_color.subsampling_x;
+            log2_chroma_h = trk->av1_color.subsampling_y;
         }
         if (mov->is_animated_avif) {
             // For animated AVIF, major brand is "avis". Add "avif" as a
@@ -8079,6 +8069,16 @@ static int64_t mov_audio_durations(MOVMuxContext *mov, MOVTrack *trk, const AVPa
     return duration;
 }
 
+static void avif_parse_color(MOVTrack *trk, const uint8_t *buf, int size)
+{
+    AV1RawSequenceHeader seq;
+
+    if (ff_av1_parse_seq_header(&seq, buf, size) > 0) {
+        trk->av1_color = seq.color_config;
+        trk->av1_depth = ff_av1_bit_depth(&trk->av1_color);
+    }
+}
+
 int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
 {
     MOVMuxContext *mov = s->priv_data;
@@ -8350,6 +8350,9 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
             }
         }
     } else if (par->codec_id == AV_CODEC_ID_AV1 && !trk->cenc.aes_ctr && !trk->cenc.aes_cbc) {
+        if (trk->mode == MODE_AVIF && trk == mov->tracks && !trk->av1_depth)
+            avif_parse_color(trk, pkt->data, pkt->size);
+
         if (trk->hint_track >= 0 && trk->hint_track < mov->nb_tracks) {
             ret = ff_av1_filter_obus_buf(pkt->data, &reformatted_data,
                                          &size, &offset);
@@ -10648,11 +10651,19 @@ static int avif_write_trailer(AVFormatContext *s)
 {
     AVIOContext *pb = s->pb;
     MOVMuxContext *mov = s->priv_data;
+    MOVTrack *trk = &mov->tracks[0];
     int64_t pos_backup, extent_offsets[2];
     uint8_t *buf;
     int buf_size;
 
     if (mov->moov_written) return 0;
+
+    /* Prefer the first in-band sequence header over extradata. */
+    if (!trk->av1_depth) {
+        avif_parse_color(trk, trk->extradata[0], trk->extradata_size[0]);
+        if (!trk->av1_depth && !av_pix_fmt_desc_get(trk->par->format)->nb_components)
+            return AVERROR_INVALIDDATA;
+    }
 
     mov->is_animated_avif = s->streams[0]->nb_frames > 1;
     if (mov->is_animated_avif && mov->nb_streams > 1) {

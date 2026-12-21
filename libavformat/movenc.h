@@ -25,6 +25,7 @@
 #define AVFORMAT_MOVENC_H
 
 #include "avformat.h"
+#include "cbs_av1.h"
 #include "movenccenc.h"
 #include "packet_internal.h"
 
@@ -213,6 +214,8 @@ typedef struct MOVTrack {
 
     int is_unaligned_qt_rgb;
     int colr_warned;
+    AV1RawColorConfig av1_color;
+    int av1_depth; ///< zero until the first sequence header
 
     unsigned int squash_fragment_samples_to_one; //< flag to note formats where all samples for a fragment are to be squashed
 
