@@ -1482,14 +1482,15 @@ av_cold int ff_aac_decode_init(AVCodecContext *avctx)
 /**
  * Skip data_stream_element; reference: table 4.10.
  */
-static int skip_data_stream_element(AACDecContext *ac, GetBitContext *gb)
+static int skip_data_stream_element(AACDecContext *ac, GetBitContext *gb,
+                                    int byte_align_ref)
 {
     int byte_align = get_bits1(gb);
     int count = get_bits(gb, 8);
     if (count == 255)
         count += get_bits(gb, 8);
     if (byte_align)
-        align_get_bits(gb);
+        relative_align_get_bits(gb, byte_align_ref);
 
     if (get_bits_left(gb) < 8 * count) {
         av_log(ac->avctx, AV_LOG_ERROR, "skip_data_stream_element: "overread_err);
@@ -2735,7 +2736,7 @@ static int decode_frame_ga(AVCodecContext *avctx, AACDecContext *ac,
             break;
 
         case TYPE_DSE:
-            err = skip_data_stream_element(ac, gb);
+            err = skip_data_stream_element(ac, gb, payload_alignment);
             break;
 
         case TYPE_PCE: {

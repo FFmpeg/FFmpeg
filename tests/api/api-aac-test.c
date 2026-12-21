@@ -88,6 +88,9 @@ typedef struct Test {
 #define PS960 BYTES(0x01, 0x48, 0x09, 0x06, 0x40, 0x00, 0x00, 0x41, 0x08, 0x00, 0x00, 0x06, 0xcd, \
                     0xd0, 0x01, 0x00, 0x03, 0x28, 0x06, 0x14, 0xa8, 0x17, 0xc0, 0x00, 0x0e)
 
+#define LATM_DSE BYTES(0x56, 0xe0, 0x11, 0x20, 0x00, 0x11, 0x88, 0x1f, 0xe0, 0x54, \
+                       0x08, 0x08, 0x00, 0x0a, 0xa0, 0x04, 0x21, 0x0f, 0xe9, 0xc0)
+
 static const Test tests[] = {
     { "LD 480 windows", 1920,
       UNITS({ LD_SINE, LD480 }, { LD_LOW }, { LD_SINE }, { LD_LOW }),
@@ -154,6 +157,8 @@ static const Test tests[] = {
       SAMPLES({ 1152, 211 }, { 1511, 530 }, { 1869, 645 }) },
     { "PS 960 decorrelation", 6722, UNITS({ PS960, HE960 }, { PS960 }, { PS960 }),
       SAMPLES({ 3001, -18 }, { 5019, 62 }) },
+    { "LATM data stream alignment", 2048, UNITS({ LATM_DSE }, { LATM_DSE }),
+      SAMPLES({ 508, -3 }, { 1532, -517 }), .latm = 1 },
 };
 
 static int run_test(const AVCodec *codec, const Test *t)
