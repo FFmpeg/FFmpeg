@@ -873,9 +873,86 @@ static void test_use_saiz_versions(void)
     }
 }
 
+// A black 16x16 IDR picture followed by a one-byte EOS or EOSTREAM NAL.
+// With two-byte lengths the splitter stops before this three-byte unit.
+static void test_h264_tail(const char *scheme, const char *cenc_version)
+{
+    static const char key[] = "00112233445566778899aabbccddeeff";
+    static const uint8_t avcc[] = {
+        1, 0x42, 0xc0, 0x0a, 0xfd, 0xe1, 0, 19,
+        0x67, 0x42, 0xc0, 0x0a, 0xdd, 0xe8, 0x40, 0, 0, 3,
+        0, 0x40, 0, 0, 0x0c, 0xa3, 0xc4, 0x89, 0xe0,
+        1, 0, 4, 0x68, 0xce, 0x0f, 0xc8,
+    };
+    uint8_t data[15 + AV_INPUT_BUFFER_PADDING_SIZE] = {
+        0, 10, 0x65, 0x88, 0x84, 0x3a, 0x26, 0x28, 0, 9, 2, 0xe0, 0, 1, 10
+    };
+    AVFormatContext *ic = NULL;
+    AVStream *st;
+
+    if (avformat_alloc_output_context2(&ctx, NULL, "mp4", out_path) < 0 ||
+        avio_open(&ctx->pb, out_path, AVIO_FLAG_WRITE) < 0)
+        exit(1);
+    ctx->flags |= AVFMT_FLAG_BITEXACT;
+    st = avformat_new_stream(ctx, NULL);
+    if (!st)
+        exit(1);
+    st->time_base = (AVRational){ 1, 25 };
+    st->codecpar->codec_type = AVMEDIA_TYPE_VIDEO;
+    st->codecpar->codec_id = AV_CODEC_ID_H264;
+    st->codecpar->width = st->codecpar->height = 16;
+    st->codecpar->extradata = av_mallocz(sizeof(avcc) + AV_INPUT_BUFFER_PADDING_SIZE);
+    if (!st->codecpar->extradata)
+        exit(1);
+    memcpy(st->codecpar->extradata, avcc, sizeof(avcc));
+    st->codecpar->extradata_size = sizeof(avcc);
+    av_dict_set(&opts, "encryption_scheme", scheme, 0);
+    av_dict_set(&opts, "encryption_version", cenc_version, 0);
+    av_dict_set(&opts, "encryption_key", key, 0);
+    av_dict_set(&opts, "encryption_kid", key, 0);
+    if (avformat_write_header(ctx, &opts) < 0)
+        exit(1);
+    av_dict_free(&opts);
+    pkt->data = data;
+    pkt->size = 15;
+    pkt->flags = AV_PKT_FLAG_KEY;
+    pkt->duration = st->time_base.den / 25;
+    for (int i = 0; i < 2; i++) {
+        data[14] = 10 + i;
+        pkt->pts = pkt->dts = i * pkt->duration;
+        check(av_write_frame(ctx, pkt) >= 0, "Failed to write terminal NAL");
+    }
+    // A truncated length field, a zero length and a truncated payload.
+    for (int i = 0; i < 3; i++) {
+        pkt->size = i ? 15 : 13;
+        data[13] = i == 2 ? 2 : 0;
+        data[14] = i ? 10 : 0;
+        pkt->pts = pkt->dts = (2 + i) * pkt->duration;
+        check(av_write_frame(ctx, pkt) == AVERROR_INVALIDDATA,
+              "Accepted incomplete terminal NAL %d", i);
+    }
+    data[13] = 1;
+    av_packet_unref(pkt);
+    finish();
+
+    av_dict_set(&opts, "decryption_key", key, 0);
+    if (avformat_open_input(&ic, out_path, NULL, &opts) < 0)
+        exit(1);
+    av_dict_free(&opts);
+    for (int i = 0; i < 2; i++) {
+        data[14] = 10 + i;
+        check(av_read_frame(ic, pkt) >= 0 && pkt->size == 15 &&
+              !memcmp(pkt->data, data, 15), "Wrong packet with terminal NAL %d", 10 + i);
+        av_packet_unref(pkt);
+    }
+    check(av_read_frame(ic, pkt) == AVERROR_EOF, "Unexpected packet after terminal NALs");
+    avformat_close_input(&ic);
+}
+
 static void help(void)
 {
-    printf("movenc-test [-w] [-s file] [-r file] [-a file] [-e file] [-t file]\n"
+    printf("movenc-test [-w] [-s file] [-r file] [-a file] [-e file] [-v file] [-t file] [-n file]\n"
+           "-n file     check encrypted H.264 short terminal NALs\n"
            "-e file     check encrypted output after an oversized saiz entry\n"
            "-v file     check encrypted output after an saiz entry greater than 255 with use_saiz_versions\n"
            "-w          write output into files\n"
@@ -892,18 +969,23 @@ int main(int argc, char **argv)
     uint8_t content[HASH_SIZE];
     int aac_stsd = 0;
     int subtitle_fragment = 0;
+    int h264_tail = 0;
     int saiz_limit = 0;
     int use_saiz_versions = 0;
     int empty_moov_pos;
     int prev_pos;
 
     for (;;) {
-        c = getopt(argc, argv, "ws:r:a:e:v:t:h");
+        c = getopt(argc, argv, "ws:r:a:e:v:t:n:h");
         if (c == -1)
             break;
         switch (c) {
         case 'a':
             aac_stsd = 1;
+            out_path = optarg;
+            break;
+        case 'n':
+            h264_tail = 1;
             out_path = optarg;
             break;
         case 'e':
@@ -948,6 +1030,14 @@ int main(int argc, char **argv)
     if (subtitle_fragment) {
         test_subtitle_fragment(out_path, 0);
         test_subtitle_fragment(out_path, 1);
+        goto end;
+    }
+
+    if (h264_tail) {
+        test_h264_tail("cenc-aes-ctr", "cenc-v1");
+        test_h264_tail("cenc-aes-cbc", "cenc-v1");
+        test_h264_tail("cenc-aes-ctr", "cenc-v3");
+        test_h264_tail("cenc-aes-cbc", "cenc-v3");
         goto end;
     }
 

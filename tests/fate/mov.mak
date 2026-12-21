@@ -690,6 +690,14 @@ $(eval $(call FATE_MOV_CENC_TEST,hevc,HEVC,hevc,HEVC,hevc-conformance/ipcm_A_NEC
 $(eval $(call FATE_MOV_CENC_TEST,hevc_iso,HEVC,mov,MOV,hevc/extradata-reload-multi-stsd.mov,cbcs,cenc-aes-cbc,HEVC_DECODER))
 $(eval $(call FATE_MOV_CENC_TEST,vp9,VP9,matroska,MATROSKA,vp9-test-vectors/vp90-2-segmentation-sf-akiyo.webm,cbcs,cenc-aes-cbc,VP9_DECODER))
 
+# Append the first three zero bytes of the start code. These Annex B
+# trailing zeros must not appear after the final length-prefixed NAL.
+FATE_MOV_FFMPEG_SAMPLES-$(call ALLYES, MP4_MUXER H264_DEMUXER H264_PARSER H264_DECODER EXTRACT_EXTRADATA_BSF FILE_PROTOCOL CONCAT_PROTOCOL SUBFILE_PROTOCOL) += fate-mov-h264-cenc-v3-trailing-zeros
+fate-mov-h264-cenc-v3-trailing-zeros: INPUT = $(TARGET_SAMPLES)/h264-conformance/CAMACI3_Sony_C.jsv
+fate-mov-h264-cenc-v3-trailing-zeros: CMD = md5 -fflags +bitexact -f h264 -i "concat:$(INPUT)|subfile,,end,3,,:$(INPUT)" \
+    -c:v copy -fflags +bitexact -encryption_scheme cenc-aes-ctr -encryption_version cenc-v3 \
+    -encryption_key 00112233445566778899aabbccddeeff -encryption_kid 00112233445566778899aabbccddeeff -f mp4
+
 # Append the fixture's four-byte start code without a NAL after it. Converting
 # to length prefixes must give the same output as the unmodified input.
 FATE_MOV_FFMPEG_SAMPLES-$(call ALLYES, MP4_MUXER HEVC_DEMUXER HEVC_PARSER EXTRACT_EXTRADATA_BSF FILE_PROTOCOL CONCAT_PROTOCOL SUBFILE_PROTOCOL) += fate-mov-hevc-cbcs-final-start-code

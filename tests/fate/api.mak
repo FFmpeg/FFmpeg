@@ -194,6 +194,11 @@ fate-api-movenc-use-saiz-versions: $(APITESTSDIR)/api-movenc-test$(EXESUF)
 fate-api-movenc-use-saiz-versions: CMD = run $(APITESTSDIR)/api-movenc-test$(EXESUF) -v $(TARGET_PATH)/tests/data/fate/api-movenc-use-saiz-versions.mp4
 fate-api-movenc-use-saiz-versions: CMP = null
 
+FATE_API-$(call ALLYES, MP4_MUXER MOV_DEMUXER FILE_PROTOCOL) += fate-api-movenc-h264-tail
+fate-api-movenc-h264-tail: $(APITESTSDIR)/api-movenc-test$(EXESUF)
+fate-api-movenc-h264-tail: CMD = run $(APITESTSDIR)/api-movenc-test$(EXESUF) -n $(TARGET_PATH)/tests/data/fate/api-movenc-h264-tail.mp4
+fate-api-movenc-h264-tail: CMP = null
+
 FATE_API-$(HAVE_THREADS) += fate-api-threadmessage
 fate-api-threadmessage: $(APITESTSDIR)/api-threadmessage-test$(EXESUF)
 fate-api-threadmessage: CMD = run $(APITESTSDIR)/api-threadmessage-test$(EXESUF) 3 10 30 50 2 20 40
