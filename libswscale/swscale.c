@@ -694,10 +694,6 @@ av_cold void ff_sws_hscale_dsp_init(SwsHScaleDSP *dsp, int src_bits, int dst_bit
 static av_cold void sws_init_swscale(SwsInternal *c)
 {
     enum AVPixelFormat srcFormat = c->opts.src_format;
-    const int src_bits = ff_sws_hscale_src_bits(srcFormat);
-    const int dst_bits = ff_sws_hscale_dst_bits(c->dstBpc);
-    const int cpu_flags = av_get_cpu_flags();
-    SwsHScaleDSP dsp_y, dsp_c;
 
     ff_sws_init_xyzdsp(c);
 
@@ -708,10 +704,6 @@ static av_cold void sws_init_swscale(SwsInternal *c)
     ff_sws_init_input_funcs(c, &c->lumToYV12, &c->alpToYV12, &c->chrToYV12,
                             &c->readLumPlanar, &c->readAlpPlanar, &c->readChrPlanar);
 
-    ff_sws_hscale_dsp_init(&dsp_y, src_bits, dst_bits, c->hLumFilterSize, cpu_flags);
-    ff_sws_hscale_dsp_init(&dsp_c, src_bits, dst_bits, c->hChrFilterSize, cpu_flags);
-    c->hyScale = dsp_y.fn;
-    c->hcScale = dsp_c.fn;
     if (c->srcBpc == 8 && c->dstBpc <= 14 && c->opts.flags & SWS_FAST_BILINEAR) {
         c->hyscale_fast = ff_hyscale_fast_c;
         c->hcscale_fast = ff_hcscale_fast_c;
