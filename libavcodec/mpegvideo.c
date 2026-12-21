@@ -121,8 +121,9 @@ static av_cold void free_duplicate_context(MpegEncContext *s)
     if (!s)
         return;
 
-    av_freep(&s->sc.edge_emu_buffer);
+    av_freep(&s->sc.edge_emu_buffer_base);
     av_freep(&s->sc.scratchpad_buf);
+    s->sc.edge_emu_buffer = NULL;
     s->sc.obmc_scratchpad = NULL;
     s->sc.linesize = 0;
 }
@@ -153,7 +154,7 @@ int ff_update_duplicate_context(MpegEncContext *dst, const MpegEncContext *src)
 #define RESTORE(T, member) dst->member = member;
     COPY(RESTORE)
 
-    ret = ff_mpv_framesize_alloc(dst->avctx, &dst->sc, dst->linesize);
+    ret = ff_mpv_framesize_alloc(dst->avctx, &dst->sc, dst->linesize, dst->uvlinesize);
     if (ret < 0) {
         av_log(dst->avctx, AV_LOG_ERROR, "failed to allocate context "
                "scratch buffers.\n");

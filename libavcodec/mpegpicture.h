@@ -33,12 +33,14 @@
 
 typedef struct ScratchpadContext {
     uint8_t *edge_emu_buffer;     ///< temporary buffer for if MVs point to out-of-frame data
+    uint8_t *edge_emu_buffer_base; ///< allocation edge_emu_buffer points into
     uint8_t *obmc_scratchpad;
     union {
         uint8_t *scratchpad_buf;  ///< the other *_scratchpad point into this buffer
         uint8_t *rd_scratchpad;   ///< scratchpad for rate distortion mb decision
     };
     int      linesize;            ///< linesize that the buffers in this context have been allocated for
+    int      uvlinesize;          ///< uvlinesize that the buffers in this context have been allocated for
 } ScratchpadContext;
 
 typedef struct BufferPoolContext {
@@ -134,7 +136,7 @@ int ff_mpv_pic_check_linesize(void *logctx, const struct AVFrame *f,
                               ptrdiff_t *linesizep, ptrdiff_t *uvlinesizep);
 
 int ff_mpv_framesize_alloc(AVCodecContext *avctx,
-                           ScratchpadContext *sc, int linesize);
+                           ScratchpadContext *sc, int linesize, int uvlinesize);
 
 /**
  * Disable allocating the ScratchpadContext's buffers in future calls

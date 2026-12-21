@@ -31,7 +31,28 @@
 #include "libavutil/imgutils.h"
 #include "libavutil/timestamp.h"
 
-static int video_decode_example(const char *input_filename)
+/* Allocate bottom-up planes for any YUV format, no ffmpeg command does it for decoders. */
+static int get_buffer_bottom_up(AVCodecContext *ctx, AVFrame *f, int flags)
+{
+    int w = f->width, h = f->height;
+
+    avcodec_align_dimensions(ctx, &w, &h);
+    if (h <= 0 || FFALIGN((size_t)w, 64) * 32 > INT_MAX / (size_t)h)
+        return AVERROR(ENOMEM);
+    for (int i = 0; i < 3; i++) {
+        // Scratch buffers must also fit chroma strides larger than luma.
+        int ls = FFALIGN(w, 64) * (i ? 32 : 2);
+
+        f->buf[i] = av_buffer_allocz(ls * h);
+        if (!f->buf[i])
+            return AVERROR(ENOMEM);
+        f->data[i]     = f->buf[i]->data + (h - 1) * ls;
+        f->linesize[i] = -ls;
+    }
+    return 0;
+}
+
+static int video_decode_example(const char *input_filename, int bottom_up)
 {
     const AVCodec *codec = NULL;
     AVCodecContext *ctx= NULL;
@@ -84,6 +105,10 @@ static int video_decode_example(const char *input_filename)
         return result;
     }
 
+    ctx->flags |= AV_CODEC_FLAG_BITEXACT;
+    if (bottom_up)
+        ctx->get_buffer2 = get_buffer_bottom_up;
+
     result = avcodec_open2(ctx, codec, NULL);
     if (result < 0) {
         av_log(ctx, AV_LOG_ERROR, "Can't open decoder\n");
@@ -120,8 +145,10 @@ static int video_decode_example(const char *input_filename)
             continue;
         }
 
-        if (result < 0)
+        if (result == AVERROR_EOF)
             result = avcodec_send_packet(ctx, NULL);
+        else if (result < 0)
+            return result;
         else {
             if (pkt->pts == AV_NOPTS_VALUE)
                 pkt->pts = pkt->dts = i;
@@ -144,6 +171,11 @@ static int video_decode_example(const char *input_filename)
             } else if (result < 0) {
                 av_log(NULL, AV_LOG_ERROR, "Error decoding frame\n");
                 return result;
+            }
+
+            if (bottom_up && fr->linesize[0] >= 0) {
+                av_log(NULL, AV_LOG_ERROR, "Frame is not bottom-up\n");
+                return AVERROR_BUG;
             }
 
             number_of_written_bytes = av_image_copy_to_buffer(byte_buffer, byte_buffer_size,
@@ -180,7 +212,7 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    if (video_decode_example(argv[1]) != 0)
+    if (video_decode_example(argv[1], argc > 2) != 0)
         return 1;
 
     return 0;

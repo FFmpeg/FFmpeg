@@ -135,13 +135,15 @@ void ff_mpv_workpic_from_pic(MPVWorkPicture *wpic, MPVPicture *pic)
 }
 
 int ff_mpv_framesize_alloc(AVCodecContext *avctx,
-                           ScratchpadContext *sc, int linesize)
+                           ScratchpadContext *sc, int linesize, int uvlinesize)
 {
 #   define EMU_EDGE_HEIGHT (4 * 70)
+#   define SCRATCHPAD_HEIGHT (4 * 16 * 2)
     int linesizeabs = FFABS(linesize);
-    int alloc_size = FFALIGN(linesizeabs + 64, 32);
+    int alloc_size = FFALIGN(FFMAX(linesizeabs, FFABS(uvlinesize)) + 64, 32);
 
-    if (linesizeabs <= sc->linesize)
+    if (sc->linesize == INT_MAX ||
+        (sc->linesize == linesize && sc->uvlinesize == uvlinesize))
         return 0;
 
     if (avctx->hwaccel)
@@ -152,11 +154,22 @@ int ff_mpv_framesize_alloc(AVCodecContext *avctx,
         return AVERROR_PATCHWELCOME;
     }
 
-    if (av_image_check_size2(alloc_size, EMU_EDGE_HEIGHT, avctx->max_pixels, AV_PIX_FMT_NONE, 0, avctx) < 0)
+    // Luma and chroma share the origin of the scratch buffers.
+    if ((int64_t)linesize * uvlinesize < 0) {
+        av_log(avctx, AV_LOG_ERROR, "Mixed stride signs unsupported\n");
+        return AVERROR_PATCHWELCOME;
+    }
+
+    // Wider chroma padding must not count against max_pixels.
+    if (av_image_check_size2(FFALIGN(linesizeabs + 64, 32), EMU_EDGE_HEIGHT,
+                             avctx->max_pixels, AV_PIX_FMT_NONE, 0, avctx) < 0 ||
+        av_image_check_size(alloc_size, EMU_EDGE_HEIGHT, 0, avctx) < 0)
         return AVERROR(ENOMEM);
 
-    av_freep(&sc->edge_emu_buffer);
+    av_freep(&sc->edge_emu_buffer_base);
     av_freep(&sc->scratchpad_buf);
+    sc->edge_emu_buffer = NULL;
+    sc->obmc_scratchpad = NULL;
 
     // edge emu needs blocksize + filter length - 1
     // (= 17x17 for  halfpel / 21x21 for H.264)
@@ -164,15 +177,19 @@ int ff_mpv_framesize_alloc(AVCodecContext *avctx,
     // at uvlinesize. It supports only YUV420 so 24x24 is enough
     // linesize * interlaced * MBsize
     // we also use this buffer for encoding in encode_mb_internal() needig an additional 32 lines
-    if (!FF_ALLOCZ_TYPED_ARRAY(sc->edge_emu_buffer, alloc_size * EMU_EDGE_HEIGHT) ||
-        !FF_ALLOCZ_TYPED_ARRAY(sc->scratchpad_buf,  alloc_size * 4 * 16 * 2)) {
+    if (!FF_ALLOCZ_TYPED_ARRAY(sc->edge_emu_buffer_base, alloc_size * EMU_EDGE_HEIGHT) ||
+        !FF_ALLOCZ_TYPED_ARRAY(sc->scratchpad_buf,       alloc_size * SCRATCHPAD_HEIGHT)) {
         sc->linesize = 0;
-        av_freep(&sc->edge_emu_buffer);
+        av_freep(&sc->edge_emu_buffer_base);
         return AVERROR(ENOMEM);
     }
-    sc->linesize = linesizeabs;
+    sc->linesize   = linesize;
+    sc->uvlinesize = uvlinesize;
 
-    sc->obmc_scratchpad = sc->scratchpad_buf + 16;
+    // Users step rows by the signed stride, start at the last row if negative.
+    const int step = linesize < 0 ? alloc_size : 0;
+    sc->edge_emu_buffer = sc->edge_emu_buffer_base + step * (EMU_EDGE_HEIGHT - 1);
+    sc->obmc_scratchpad = sc->scratchpad_buf + 16 + step * (SCRATCHPAD_HEIGHT - 1);
 
     return 0;
 }
@@ -240,7 +257,7 @@ int ff_mpv_alloc_pic_accessories(AVCodecContext *avctx, MPVWorkPicture *wpic,
     MPVPicture *pic = wpic->ptr;
     int ret;
 
-    ret = ff_mpv_framesize_alloc(avctx, sc, pic->f->linesize[0]);
+    ret = ff_mpv_framesize_alloc(avctx, sc, pic->f->linesize[0], pic->f->linesize[1]);
     if (ret < 0)
         goto fail;
 

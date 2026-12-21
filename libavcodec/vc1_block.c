@@ -26,6 +26,7 @@
  * VC-1 and WMV3 block decoding routines
  */
 
+#include "libavutil/imgutils.h"
 #include "avcodec.h"
 #include "mpegutils.h"
 #include "mpegvideo.h"
@@ -2927,9 +2928,14 @@ static void vc1_decode_skip_blocks(VC1Context *v)
         s->mb_x = 0;
         init_block_index(v);
         update_block_index(s);
-        memcpy(s->dest[0], s->last_pic.data[0] + s->mb_y * 16 * s->linesize,   s->linesize   * 16);
-        memcpy(s->dest[1], s->last_pic.data[1] + s->mb_y *  8 * s->uvlinesize, s->uvlinesize *  8);
-        memcpy(s->dest[2], s->last_pic.data[2] + s->mb_y *  8 * s->uvlinesize, s->uvlinesize *  8);
+        for (int i = 0; i < 3; i++) {
+            const ptrdiff_t stride = i ? s->uvlinesize : s->linesize;
+            const int size = i ? 8 : 16;
+
+            av_image_copy_plane(s->dest[i], stride,
+                                s->last_pic.data[i] + s->mb_y * size * stride, stride,
+                                s->mb_width * size, size);
+        }
         s->first_slice_line = 0;
     }
 }
