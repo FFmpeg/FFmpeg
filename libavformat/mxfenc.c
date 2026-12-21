@@ -124,6 +124,7 @@ typedef struct MXFStreamContext {
     int frame_size;          ///< frame size in bytes
     int element_size;        ///< KAG aligned element size, constant for PCM and CBE
     int seq_closed_gop;      ///< all gops in sequence are closed, used in mpeg-2 descriptor
+    int long_gop;            ///< p or b pictures are present, used in mpeg-2 descriptor
     int max_gop;             ///< maximum gop size, used by mpeg-2 descriptor
     int b_picture_count;     ///< maximum number of consecutive b pictures, used in mpeg-2 descriptor
     int low_delay;           ///< low delay, used in mpeg-2 descriptor
@@ -2282,7 +2283,7 @@ static void mxf_write_index_table_segment(AVFormatContext *s)
             }
 
             if (!(mxf->index_entries[i].flags & 0x33)) { // I-frame
-                sc->max_gop = FFMAX(sc->max_gop, i - mxf->last_key_index);
+                sc->max_gop = FFMAX(sc->max_gop, i - key_index);
                 mxf->last_key_index = key_index;
                 key_index = i;
             }
@@ -3072,10 +3073,8 @@ static const UID mxf_mpeg2_codec_uls[] = {
     { 0x06,0x0E,0x2B,0x34,0x04,0x01,0x01,0x03,0x04,0x01,0x02,0x02,0x01,0x05,0x03,0x00 }, // MP@H-14 Long GOP
 };
 
-static const UID *mxf_get_mpeg2_codec_ul(AVCodecParameters *par)
+static const UID *mxf_get_mpeg2_codec_ul(AVCodecParameters *par, int long_gop)
 {
-    int long_gop = 1;
-
     if (par->profile == 4) { // Main
         if (par->level == 8) // Main
             return &mxf_mpeg2_codec_uls[0+long_gop];
@@ -3163,6 +3162,8 @@ static int mxf_parse_mpeg2_frame(AVFormatContext *s, AVStream *st,
         } else if (c == 0x100) { // pic
             int pict_type = (pkt->data[i+2]>>3) & 0x07;
             e->temporal_ref = (pkt->data[i+1]<<2) | (pkt->data[i+2]>>6);
+            if (pict_type == 2 || pict_type == 3)
+                sc->long_gop = 1;
             if (pict_type == 2) { // P-frame
                 e->flags |= 0x22;
                 sc->closed_gop = 0; // reset closed GOP, don't matter anymore
@@ -3179,7 +3180,7 @@ static int mxf_parse_mpeg2_frame(AVFormatContext *s, AVStream *st,
         }
     }
     if (!IS_D10(s)) {
-        const UID *codec_ul = mxf_get_mpeg2_codec_ul(st->codecpar);
+        const UID *codec_ul = mxf_get_mpeg2_codec_ul(st->codecpar, 1);
         if (!codec_ul)
             return 0;
         sc->codec_ul = codec_ul;
@@ -3950,6 +3951,15 @@ static int mxf_write_footer(AVFormatContext *s)
     mxf_write_random_index_pack(s);
 
     if (s->pb->seekable & AVIO_SEEKABLE_NORMAL) {
+        AVStream *st = s->streams[0];
+        MXFStreamContext *sc = st->priv_data;
+
+        // the opening header cannot tell yet and is always labelled long gop
+        if (st->codecpar->codec_id == AV_CODEC_ID_MPEG2VIDEO && !IS_D10(s) && !sc->long_gop) {
+            sc->codec_ul = mxf_get_mpeg2_codec_ul(st->codecpar, 0);
+            sc->max_gop = 1; // also with a single picture
+        }
+
         if (IS_OPATOM(s)) {
             /* rewrite body partition to update lengths */
             avio_seek(pb, mxf->body_partition_offset[0], SEEK_SET);
