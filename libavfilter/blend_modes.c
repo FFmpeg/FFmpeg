@@ -51,6 +51,7 @@
 #endif
 #endif
 
+#undef MULDIV
 #undef MULTIPLY
 #undef SCREEN
 #undef BURN
@@ -62,16 +63,19 @@
 #undef LRINTF
 
 #if DEPTH < 32
-#define MULTIPLY(x, a, b) ((x) * (((a) * (b)) / MAX))
-#define SCREEN(x, a, b)   (MAX - (x) * ((MAX - (a)) * (MAX - (b)) / MAX))
-#define BURN(a, b)        (((a) == 0) ? (a) : FFMAX(0, MAX - ((MAX - (b)) << DEPTH) / (a)))
-#define DODGE(a, b)       (((a) == MAX) ? (a) : FFMIN(MAX, (((b) << DEPTH) / (MAX - (a)))))
+// a * b / c limited to MAX, unsigned since 16-bit products overflow int
+#define MULDIV(a, b, c)   ((int)FFMIN((unsigned)(a) * (b) / (c), MAX))
+#define MULTIPLY(x, a, b) ((x) * MULDIV(a, b, MAX))
+#define SCREEN(x, a, b)   (MAX - (x) * MULDIV(MAX - (a), MAX - (b), MAX))
+#define BURN(a, b)        (((a) == 0) ? (a) : MAX - MULDIV(MAX - (b), 1 << DEPTH, a))
+#define DODGE(a, b)       (((a) == MAX) ? (a) : MULDIV(b, 1 << DEPTH, MAX - (a)))
 #define GEOMETRIC(a, b)   (lrintf(sqrtf((unsigned)A * B)))
 #define INT2FLOAT(x)  (x)
 #define FLOAT2INT(x)  (x)
 #define MDIV (0.125f * (1 << DEPTH))
 #define LRINTF(x) lrintf(x)
 #else
+#define MULDIV(a, b, c)   ((a) * (b) / (c))
 #define MULTIPLY(x, a, b) ((x) * (((a) * (b)) / 1.0))
 #define SCREEN(x, a, b)   (1.0 - (x) * ((1.0 - (a)) * (1.0 - (b)) / 1.0))
 #define BURN(a, b)        (((a) <= 0.0) ? (a) : FFMAX(0.0, 1.0 - (1.0 - (b)) / (a)))
@@ -123,24 +127,33 @@ fn(screen,     SCREEN(1, A, B))
 fn(overlay,    (A < HALF) ? MULTIPLY(2, A, B) : SCREEN(2, A, B))
 fn(hardlight,  (B < HALF) ? MULTIPLY(2, B, A) : SCREEN(2, B, A))
 fn(hardmix,    (A < (MAX - B)) ? 0: MAX)
-fn(heat,       (A == 0) ? 0 : MAX - FFMIN(((MAX - B) * (MAX - B)) / A, MAX))
-fn(freeze,     (B == 0) ? 0 : MAX - FFMIN(((MAX - A) * (MAX - A)) / B, MAX))
-fn(divide,     CLIP(B == 0 ? MAX : MAX * A / B))
+fn(heat,       (A == 0) ? 0 : MAX - FFMIN(MULDIV(MAX - B, MAX - B, A), MAX))
+fn(freeze,     (B == 0) ? 0 : MAX - FFMIN(MULDIV(MAX - A, MAX - A, B), MAX))
+fn(divide,     CLIP(B == 0 ? MAX : MULDIV(MAX, A, B)))
 fn(dodge,      DODGE(A, B))
 fn(burn,       BURN(A, B))
-fn(softlight,  CLIP(A * A / MAX + (2 * (B * ((A * (MAX - A)) / MAX) / MAX))))
+fn(softlight,  CLIP(MULDIV(A, A, MAX) + (2 * (B * ((A * (MAX - A)) / MAX) / MAX))))
+#if DEPTH == 16
+// same result as below, the unsigned wraparound cancels out
+fn(exclusion,  (int)(((unsigned)(A + B) * MAX - 2U * A * B + MAX - 1) / MAX))
+#else
 fn(exclusion,  A + B - 2 * A * B / MAX)
+#endif
 fn(pinlight,   (B < HALF) ? FFMIN(A, 2 * B) : FFMAX(A, 2 * (B - HALF)))
 fn(phoenix,    FFMIN(A, B) - FFMAX(A, B) + MAX)
-fn(reflect,    (B == MAX) ? B : FFMIN(MAX, (A * A / (MAX - B))))
-fn(glow,       (A == MAX) ? A : FFMIN(MAX, (B * B / (MAX - A))))
+fn(reflect,    (B == MAX) ? B : FFMIN(MAX, MULDIV(A, A, MAX - B)))
+fn(glow,       (A == MAX) ? A : FFMIN(MAX, MULDIV(B, B, MAX - A)))
 fn(vividlight, (A < HALF) ? BURN(2 * A, B) : DODGE(2 * (A - HALF), B))
 fn(linearlight,CLIP((B < HALF) ? B + 2 * A - MAX : B + 2 * (A - HALF)))
-fn(softdifference,CLIP((A > B) ? (B == MAX) ? 0 : (A - B) * MAX / (MAX - B) : (B == 0) ? 0 : (B - A) * MAX / B))
+fn(softdifference,CLIP((A > B) ? (B == MAX) ? 0 : MULDIV(A - B, MAX, MAX - B) : (B == 0) ? 0 : MULDIV(B - A, MAX, B)))
 fn(bleach,     CLIP((MAX - B) + (MAX - A) - MAX))
 fn(stain,      CLIP(2 * MAX - A - B))
 fn(interpolate,LRINTF(MAX * (2 - cosf(A * M_PI / MAX) - cosf(B * M_PI / MAX)) * 0.25f))
-fn(hardoverlay,A == MAX ? MAX : FFMIN(MAX, MAX * B / (2 * MAX - 2 * A) * (A > HALF) + 2 * A * B / MAX * (A <= HALF)))
+#if DEPTH == 32
+fn(hardoverlay,A == MAX ? MAX : FFMIN(MAX, MULDIV(MAX, B, 2 * MAX - 2 * A) * (A > HALF) + MULDIV(2 * A, B, MAX) * (A <= HALF)))
+#else
+fn(hardoverlay,A == MAX ? MAX : MULDIV(FFMIN(2 * A, MAX), B, A > HALF ? 2 * (MAX - A) : MAX))
+#endif
 
 #ifdef BUILD_TYPE_SPECIFIC_FUNCS
 fn(average,    (A + B) / 2)
