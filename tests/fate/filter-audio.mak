@@ -517,6 +517,7 @@ fate-filter-apsyclip-last-frame: CMD = framecrc -auto_conversion_filters -filter
 FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC AFORMAT ATRIM APSYCLIP AMERGE AEVAL ARESAMPLE) += fate-filter-apsyclip-last-frame
 
 fate-filter-adrc-last-frame: CMD = framecrc -auto_conversion_filters -filter_complex "$(call LAST_FRAME_GRAPH,adrc=transfer=min(p\,-24))"
+fate-filter-adrc-last-frame: REF = $(SRC_PATH)/tests/ref/fate/filter-apsyclip-last-frame
 FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC AFORMAT ATRIM ADRC AMERGE AEVAL ARESAMPLE) += fate-filter-adrc-last-frame
 
 # 8 silent samples (the order) bring the delay line back to its start, so [y] is [x] delayed
