@@ -293,7 +293,7 @@ static av_cold int init(AVFilterContext *ctx)
     for (i = 0; i < 4; i++) {
         if (n->all.seed >= 0)
             n->param[i].seed = n->all.seed;
-        else
+        else if (n->param[i].seed < 0)
             n->param[i].seed = 123457;
         if (n->all.strength)
             n->param[i].strength = n->all.strength;

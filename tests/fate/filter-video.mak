@@ -628,6 +628,14 @@ fate-filter-greyedge:     CMD = framecrc -lavfi "$(GREYEDGE_SRC),greyedge=diffor
 fate-filter-greyedge-src: CMD = framecrc -lavfi "$(GREYEDGE_SRC)"
 fate-filter-greyedge-src: REF = $(SRC_PATH)/tests/ref/fate/filter-greyedge
 
+# the same seed given per component and for all of them
+NOISE_SRC = nullsrc=s=64x48:r=1:d=1,format=yuv444p,geq=lum=128:cb=128:cr=128
+FATE_NOISE_SEED = fate-filter-noise-seed fate-filter-noise-seed-all
+FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC FORMAT GEQ NOISE) += $(FATE_NOISE_SEED)
+$(FATE_NOISE_SEED): REF = $(SRC_PATH)/tests/ref/fate/filter-noise-seed
+fate-filter-noise-seed:     CMD = framecrc -lavfi "$(NOISE_SRC),noise=alls=20:allf=u:c0_seed=5:c1_seed=5:c2_seed=5"
+fate-filter-noise-seed-all: CMD = framecrc -lavfi "$(NOISE_SRC),noise=alls=20:allf=u:all_seed=5"
+
 FATE_FILTER-$(call FILTERFRAMECRC, BLEND FORMAT NULLSRC SCALE SPLIT) += fate-filter-blend-expr-clipping
 fate-filter-blend-expr-clipping: CMD = framecrc -lavfi "nullsrc=s=1x1:d=1:r=1,format=gray10,split[a][b];[a][b]blend=c0_expr=1024,scale" -pix_fmt gray10le
 
