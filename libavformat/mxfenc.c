@@ -568,6 +568,14 @@ static void klv_encode_ber4_length(AVIOContext *pb, int len)
     avio_wb24(pb, len);
 }
 
+// 4-byte BER length, or 8-byte when the length does not fit in 24 bits.
+// The frame wrapped FFV1, AVC and ANC mappings only have 4-byte lengths, larger
+// elements are an extension: a truncated length would break the file.
+static int klv_ber_length_size(unsigned len)
+{
+    return len > 0xFFFFFF ? 8 : 4;
+}
+
 static void klv_encode_ber8_length(AVIOContext *pb, uint64_t len)
 {
     avio_wb64(pb, (UINT64_C(0x87) << 56) | (len & UINT64_C(0x00FFFFFFFFFFFFFF)));
@@ -2095,11 +2103,11 @@ static unsigned klv_fill_size(uint64_t size)
         return pad & (KAG_SIZE-1);
 }
 
-// KAG-aligned size including the 16-byte key and 4-byte BER length,
+// KAG-aligned size including the 16-byte key and the BER length,
 // and the fill KLV that always follows, ST 379-2 8.3.
 static unsigned mxf_element_size(unsigned payload)
 {
-    return FFALIGN(16 + 4 + payload + 16 + 4, KAG_SIZE);
+    return FFALIGN(16 + klv_ber_length_size(payload) + payload + 16 + 4, KAG_SIZE);
 }
 
 /**
@@ -3740,6 +3748,7 @@ static int mxf_write_packet(AVFormatContext *s, AVPacket *pkt)
     AVStream *st = s->streams[pkt->stream_index];
     MXFStreamContext *sc = st->priv_data;
     MXFIndexEntry ie = {0};
+    int length_size = klv_ber_length_size(pkt->size);
     int err, pad = 0;
 
     if (!mxf->header_written && pkt->stream_index != 0 &&
@@ -3864,7 +3873,7 @@ static int mxf_write_packet(AVFormatContext *s, AVPacket *pkt)
     // and pad to a constant element size
     if (sc->index != INDEX_D10_AUDIO) {
         unsigned element_size = sc->element_size ? sc->element_size : mxf_element_size(pkt->size);
-        unsigned max_size = element_size - 2 * (16 + 4);
+        unsigned max_size = element_size - (16 + length_size) - (16 + 4);
 
         if (sc->element_size && sc->frame_size)
             max_size = FFMIN(max_size, sc->frame_size);
@@ -3873,7 +3882,7 @@ static int mxf_write_packet(AVFormatContext *s, AVPacket *pkt)
                    st->index, pkt->size, max_size);
             return AVERROR(EINVAL);
         }
-        pad = element_size - 16 - 4 - pkt->size;
+        pad = element_size - 16 - length_size - pkt->size;
     }
 
     mxf_write_klv_fill(s);
@@ -3881,10 +3890,13 @@ static int mxf_write_packet(AVFormatContext *s, AVPacket *pkt)
     if (IS_D10(s) && st->codecpar->codec_type == AVMEDIA_TYPE_AUDIO) {
         mxf_write_d10_audio_packet(s, st, pkt);
     } else {
-        klv_encode_ber4_length(pb, pkt->size); // write length
+        if (length_size == 8)
+            klv_encode_ber8_length(pb, pkt->size);
+        else
+            klv_encode_ber4_length(pb, pkt->size);
         avio_write(pb, pkt->data, pkt->size);
         mxf_write_fill(pb, pad);
-        mxf->body_offset += 16 + 4 + (unsigned)pkt->size + pad;
+        mxf->body_offset += 16 + length_size + (unsigned)pkt->size + pad;
     }
 
     return 0;
