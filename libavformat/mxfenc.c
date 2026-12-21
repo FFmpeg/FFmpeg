@@ -2953,7 +2953,7 @@ static int mxf_parse_ffv1_frame(AVFormatContext *s, AVStream *st, AVPacket *pkt)
 
     if (st->codecpar->field_order > AV_FIELD_PROGRESSIVE) {
         sc->interlaced = 1;
-        sc->field_dominance = st->codecpar->field_order == (st->codecpar->field_order == AV_FIELD_TT || st->codecpar->field_order == AV_FIELD_TB) ? 1 : 2;
+        sc->field_dominance = st->codecpar->field_order == AV_FIELD_TT || st->codecpar->field_order == AV_FIELD_TB ? 1 : 2;
     }
     sc->aspect_ratio.num = st->codecpar->width * st->codecpar->sample_aspect_ratio.num;
     sc->aspect_ratio.den = st->codecpar->height * st->codecpar->sample_aspect_ratio.den;

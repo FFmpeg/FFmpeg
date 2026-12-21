@@ -99,7 +99,7 @@ $(FATE_MXF_PRORES_FIELDS-yes): tests/data/vsynth1.yuv
 FATE_MXF_FFV1-$(call ENCDEC, FFV1, MXF, FFMPEG FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER \
     TESTSRC2_FILTER SETFIELD_FILTER) += fate-mxf-ffv1-no-line-map
 fate-mxf-ffv1-no-line-map: CMD = run_with_temp \
-    "$(FFMPEG) -nostdin -v error -f lavfi -i testsrc2=size=640x486:rate=25,setfield=bff -frames:v 1 -c:v ffv1 -level 1 -threads 1 -flags +bitexact -fflags +bitexact -y" \
+    "$(FFMPEG) -nostdin -v error -f lavfi -i testsrc2=size=640x486:rate=25,setfield=tff -frames:v 1 -c:v ffv1 -level 1 -threads 1 -flags +bitexact -fflags +bitexact -y" \
     "ffprobe$(PROGSSUF)$(EXESUF) -bitexact -v error -fflags +noparse+nofillin -show_entries stream=field_order:frame=interlaced_frame,top_field_first -of compact" mxf && mxf_video_line_map "$$tmpfile"
 
 FATE_FFMPEG_FFPROBE += $(FATE_MXF_FFV1-yes)
