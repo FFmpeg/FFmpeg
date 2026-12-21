@@ -44,6 +44,7 @@
 
 #include "libavutil/attributes.h"
 #include "libavutil/crc.h"
+#include "libavutil/imgutils.h"
 #include "libavutil/mem.h"
 #include "libavutil/mem_internal.h"
 
@@ -452,11 +453,13 @@ static inline void svq3_mc_dir_part(SVQ3Context *s,
     src  = pic->f->data[0] + mx + my * linesize;
 
     if (emu) {
-        s->vdsp.emulated_edge_mc(s->edge_emu_buffer, src,
+        // start at the last row if the stride is negative
+        uint8_t *buf = s->edge_emu_buffer - FFMIN(linesize, 0) * height;
+        s->vdsp.emulated_edge_mc(buf, src,
                                  linesize, linesize,
                                  width + 1, height + 1,
                                  mx, my, s->h_edge_pos, s->v_edge_pos);
-        src = s->edge_emu_buffer;
+        src = buf;
     }
     if (thirdpel)
         (avg ? s->tdsp.avg_tpel_pixels_tab
@@ -479,12 +482,13 @@ static inline void svq3_mc_dir_part(SVQ3Context *s,
             src  = pic->f->data[i] + mx + my * uvlinesize;
 
             if (emu) {
-                s->vdsp.emulated_edge_mc(s->edge_emu_buffer, src,
+                uint8_t *buf = s->edge_emu_buffer - FFMIN(uvlinesize, 0) * height;
+                s->vdsp.emulated_edge_mc(buf, src,
                                          uvlinesize, uvlinesize,
                                          width + 1, height + 1,
                                          mx, my, (s->h_edge_pos >> 1),
                                          s->v_edge_pos >> 1);
-                src = s->edge_emu_buffer;
+                src = buf;
             }
             if (thirdpel)
                 (avg ? s->tdsp.avg_tpel_pixels_tab
@@ -646,7 +650,7 @@ static av_always_inline void hl_decode_mb_predict_luma(SVQ3Context *s,
             uint8_t *topright;
             int nnz;
             if (dir == DIAG_DOWN_LEFT_PRED || dir == VERT_LEFT_PRED) {
-                av_assert2(s->mb_y || linesize <= block_offset[i]);
+                av_assert2(s->mb_y || FFABS(linesize) <= FFABS(block_offset[i]));
                 topright = ptr + 4 - linesize;
             } else
                 topright = NULL;
@@ -1363,7 +1367,8 @@ static int get_buffer(AVCodecContext *avctx, SVQ3Frame *pic)
         return ret;
 
     if (!s->edge_emu_buffer) {
-        s->edge_emu_buffer = av_calloc(pic->f->linesize[0], 17);
+        s->edge_emu_buffer = av_calloc(FFMAX(FFABS(pic->f->linesize[0]),
+                                             FFABS(pic->f->linesize[1])), 17);
         if (!s->edge_emu_buffer)
             return AVERROR(ENOMEM);
     }
@@ -1373,19 +1378,17 @@ static int get_buffer(AVCodecContext *avctx, SVQ3Frame *pic)
 
 static av_cold int alloc_dummy_frame(AVCodecContext *avctx, SVQ3Frame *pic)
 {
+    const SVQ3Context *s = avctx->priv_data;
+
     av_log(avctx, AV_LOG_ERROR, "Missing reference frame.\n");
     av_frame_unref(pic->f);
     int ret = get_buffer(avctx, pic);
     if (ret < 0)
         return ret;
 
-    memset(pic->f->data[0], 0, avctx->height * pic->f->linesize[0]);
-    memset(pic->f->data[1], 0x80, (avctx->height / 2) *
-            pic->f->linesize[1]);
-    memset(pic->f->data[2], 0x80, (avctx->height / 2) *
-            pic->f->linesize[2]);
-
-    return 0;
+    const ptrdiff_t linesizes[4] = { pic->f->linesize[0], pic->f->linesize[1], pic->f->linesize[2] };
+    return av_image_fill_black(pic->f->data, linesizes, avctx->pix_fmt, AVCOL_RANGE_JPEG,
+                               s->h_edge_pos, s->v_edge_pos);
 }
 
 static int svq3_decode_frame(AVCodecContext *avctx, AVFrame *rframe,
