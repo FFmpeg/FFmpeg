@@ -185,6 +185,8 @@ typedef struct PreMuxQueue {
     size_t          data_size;
     /* Threshold after which max_packets will be in effect */
     size_t          data_threshold;
+    /* EOF to be forwarded once the FIFO is empty */
+    int             eof_pending;
 } PreMuxQueue;
 
 typedef struct SchMuxStream {
@@ -1163,8 +1165,11 @@ static int mux_task_start(SchMux *mux)
         for (unsigned i = 0; i < mux->nb_streams; i++) {
             SchMuxStream *ms = &mux->streams[i];
 
-            if (av_fifo_peek(ms->pre_mux_queue.fifo, &pkt, 1, 0) < 0)
-                continue;
+            if (av_fifo_peek(ms->pre_mux_queue.fifo, &pkt, 1, 0) < 0) {
+                if (!ms->pre_mux_queue.eof_pending)
+                    continue;
+                pkt = NULL;
+            }
 
             if (!pkt || pkt->dts == AV_NOPTS_VALUE) {
                 min_stream = i;
@@ -1180,11 +1185,12 @@ static int mux_task_start(SchMux *mux)
 
         if (min_stream >= 0) {
             SchMuxStream *ms = &mux->streams[min_stream];
+            PreMuxQueue *q = &ms->pre_mux_queue;
 
-            ret = av_fifo_read(ms->pre_mux_queue.fifo, &pkt, 1);
-            av_assert0(ret >= 0);
+            if (av_fifo_can_read(q->fifo)) {
+                ret = av_fifo_read(q->fifo, &pkt, 1);
+                av_assert0(ret >= 0);
 
-            if (pkt) {
                 if (!ms->init_eof)
                     ret = tq_send(mux->queue, min_stream, pkt);
                 av_packet_free(&pkt);
@@ -1192,8 +1198,11 @@ static int mux_task_start(SchMux *mux)
                     ms->init_eof = 1;
                 else if (ret < 0)
                     return ret;
-            } else
+            } else {
+                av_assert0(q->eof_pending);
+                q->eof_pending = 0;
                 tq_send_finish(mux->queue, min_stream);
+            }
 
             continue;
         }
@@ -2015,13 +2024,17 @@ static int send_to_enc(Scheduler *sch, SchEnc *enc, AVFrame *frame)
 static int mux_queue_packet(SchMux *mux, SchMuxStream *ms, AVPacket *pkt)
 {
     PreMuxQueue *q = &ms->pre_mux_queue;
-    AVPacket *tmp_pkt = NULL;
+    AVPacket *tmp_pkt;
     int ret;
+
+    if (!pkt) {
+        q->eof_pending = 1;
+        return 0;
+    }
 
     if (!av_fifo_can_write(q->fifo)) {
         size_t     packets = av_fifo_can_read(q->fifo);
-        size_t    pkt_size = pkt ? pkt->size : 0;
-        int thresh_reached = (q->data_size + pkt_size) > q->data_threshold;
+        int thresh_reached = (q->data_size + pkt->size) > q->data_threshold;
         size_t max_packets = thresh_reached ? q->max_packets : SIZE_MAX;
         size_t new_size = FFMIN(2 * packets, max_packets);
 
@@ -2035,14 +2048,12 @@ static int mux_queue_packet(SchMux *mux, SchMuxStream *ms, AVPacket *pkt)
             return ret;
     }
 
-    if (pkt) {
-        tmp_pkt = av_packet_alloc();
-        if (!tmp_pkt)
-            return AVERROR(ENOMEM);
+    tmp_pkt = av_packet_alloc();
+    if (!tmp_pkt)
+        return AVERROR(ENOMEM);
 
-        av_packet_move_ref(tmp_pkt, pkt);
-        q->data_size += tmp_pkt->size;
-    }
+    av_packet_move_ref(tmp_pkt, pkt);
+    q->data_size += tmp_pkt->size;
     av_fifo_write(q->fifo, &tmp_pkt, 1);
 
     return 0;

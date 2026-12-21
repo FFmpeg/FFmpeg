@@ -164,6 +164,23 @@ FATE_FFMPEG-$(call FILTERDEMDEC, AMIX ARESAMPLE SINE, RAWVIDEO, \
 fate-shortest: tests/data/vsynth1.yuv
 fate-shortest: CMD = framecrc -auto_conversion_filters -f lavfi -i "sine=3000:d=10" -f lavfi -i "sine=1000:d=1" -sws_flags +accurate_rnd+bitexact -fflags +bitexact -flags +bitexact -idct simple -f rawvideo -s 352x288 -pix_fmt yuv420p -i $(TARGET_PATH)/tests/data/vsynth1.yuv -filter_complex "[0:a:0][1:a:0]amix=inputs=2[audio]" -map 2:v:0 -map "[audio]" -sws_flags +accurate_rnd+bitexact -fflags +bitexact -flags +bitexact -idct simple -dct fastint -qscale 10 -threads 1 -c:v mpeg4 -c:a ac3_fixed -shortest
 
+# Fill the pre-mux FIFO with eight audio packets before video is ready.
+# Map audio first so its EOF is sent before video EOF can start the muxer.
+# The framecrc header exceeds -fs 1, so the muxer stops on the first packet
+# even if the audio EOF was lost. This lets the broken version exit
+# successfully, so reject error, fatal and panic log-level markers instead.
+# This avoids matching the message text and ignores ordinary diagnostics
+# from external executors.
+FATE_FFMPEG-$(call ALLYES, LAVFI_INDEV TESTSRC2_FILTER SINE_FILTER TRIM_FILTER \
+                           WRAPPED_AVFRAME_DECODER WRAPPED_AVFRAME_ENCODER \
+                           FRAMECRC_MUXER PIPE_PROTOCOL) += fate-ffmpeg-premux-eof
+fate-ffmpeg-premux-eof: CMP = null
+fate-ffmpeg-premux-eof: CMD = framecrc -loglevel level+error -f lavfi \
+    -i "testsrc2=s=64x64:r=10:d=0.2[out0];sine=r=8000:samples_per_frame=256:d=0.256[out1]" \
+    -map 0:a -map 0:v -vf trim=start=0.4 -c:v wrapped_avframe -c:a copy \
+    -max_muxing_queue_size:a 8 -muxing_queue_data_threshold:a 8 -fs 1 \
+    && awk "/[[](error|fatal|panic)[]]/ { exit 1 }" "$$errfile"
+
 # -shortest used to stall when the audio frames reaching the sync queue were
 # smaller than the encoder frame size: the audio FIFO grew until
 # av_fifo_write() returned ENOSPC. Both sources share one lavfi input:
