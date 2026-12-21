@@ -29,6 +29,7 @@
 #include "avformat.h"
 #include "hevc.h"
 #include "internal.h"
+#include "isom.h"
 #include "lcevc.h"
 #include "vpcc.h"
 
@@ -187,6 +188,9 @@ int ff_make_codec_str(AVFormatContext *s, const AVCodecParameters *par,
                        seq.chroma_subsampling_x, seq.chroma_subsampling_y, seq.chroma_sample_position,
                        seq.color_primaries, seq.transfer_characteristics, seq.matrix_coefficients,
                        seq.color_range);
+    } else if (par->codec_id == AV_CODEC_ID_MPEG2VIDEO) {
+        // RFC 6381
+        av_bprintf(out, "mp4v.%02x", ff_mp4_mpeg2_object_type(par->profile));
     } else if (par->codec_id == AV_CODEC_ID_MPEG4) {
         // RFC 6381
         av_bprintf(out, "mp4v.20");

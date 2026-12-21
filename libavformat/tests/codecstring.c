@@ -112,6 +112,12 @@ typedef struct TestCase {
 } TestCase;
 
 static const TestCase cases[] = {
+    { "mpeg2-422-ts", AV_CODEC_ID_MPEG2VIDEO, 0,
+      AV_PROFILE_MPEG2_422, NULL, 0, "mpegts" },
+    { "mpeg2-simple-mp4v", AV_CODEC_ID_MPEG2VIDEO, MKTAG('m', 'p', '4', 'v'),
+      AV_PROFILE_MPEG2_SIMPLE, NULL, 0 },
+    { "mpeg2-unknown", AV_CODEC_ID_MPEG2VIDEO, 0,
+      AV_PROFILE_UNKNOWN, NULL, 0, "mpegts" },
     { "vorbis-mp4-tagged", AV_CODEC_ID_VORBIS, MKTAG('m', 'p', '4', 'a'),
       AV_PROFILE_UNKNOWN, NULL, 0, "mp4" },
     { "vp9-mp4-special", AV_CODEC_ID_VP9, MKTAG('v', 'p', '0', '9'),

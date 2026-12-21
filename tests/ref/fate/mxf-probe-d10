@@ -6,6 +6,7 @@ level=5
 codec_type=video
 codec_tag_string=[0][0][0][0]
 codec_tag=0x0000
+mime_codec_string=mp4v.65
 width=720
 height=608
 coded_width=0

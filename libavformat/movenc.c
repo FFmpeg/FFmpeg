@@ -890,6 +890,8 @@ static int mov_write_esds_tag(AVIOContext *pb, MOVTrack *track) // Basic
               track->par->codec_id == AV_CODEC_ID_MP3) &&
              track->par->sample_rate > 24000)
         avio_w8(pb, 0x6B); // 11172-3
+    else if (track->par->codec_id == AV_CODEC_ID_MPEG2VIDEO)
+        avio_w8(pb, ff_mp4_mpeg2_object_type(track->par->profile));
     else
         avio_w8(pb, ff_codec_get_tag(ff_mp4_obj_type, track->par->codec_id));
 

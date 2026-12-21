@@ -1,3 +1,6 @@
+mpeg2-422-ts: mp4v.65
+mpeg2-simple-mp4v: mp4v.60
+mpeg2-unknown: mp4v.61
 vorbis-mp4-tagged: vorbis
 vp9-mp4-special: vp9
 opus-untagged: opus
