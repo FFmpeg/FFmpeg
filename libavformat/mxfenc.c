@@ -3292,12 +3292,16 @@ static enum AVChromaLocation choose_chroma_location(AVFormatContext *s, AVStream
     AVCodecParameters *par = st->codecpar;
     const AVPixFmtDescriptor *pix_desc = av_pix_fmt_desc_get(par->format);
 
+    // left and top left are the same without vertical subsampling
+    if (pix_desc->log2_chroma_h == 0 &&
+        (par->chroma_location == AVCHROMA_LOC_UNSPECIFIED ||
+         par->chroma_location == AVCHROMA_LOC_LEFT))
+        return AVCHROMA_LOC_TOPLEFT;
+
     if (par->chroma_location != AVCHROMA_LOC_UNSPECIFIED)
         return par->chroma_location;
 
-    if (pix_desc->log2_chroma_h == 0) {
-        return AVCHROMA_LOC_TOPLEFT;
-    } else if (pix_desc->log2_chroma_w == 1 && pix_desc->log2_chroma_h == 1) {
+    if (pix_desc->log2_chroma_w == 1 && pix_desc->log2_chroma_h == 1) {
         if (par->field_order == AV_FIELD_UNKNOWN || par->field_order == AV_FIELD_PROGRESSIVE) {
             switch (par->codec_id) {
             case AV_CODEC_ID_MJPEG:
