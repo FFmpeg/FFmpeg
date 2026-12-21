@@ -61,7 +61,7 @@ typedef struct NVDECDecoder {
     int unsafe_output;
     int opaque_output;
 
-    unsigned int target_width, target_height;
+    unsigned int coded_width, coded_height; // picture size last sent to NVDEC
     unsigned int min_width, min_height;
     CUVIDRECONFIGUREDECODERINFO reconfig;
 #ifdef NVDEC_HAVE_OPAQUE_OUTPUT_SUPPORT
@@ -677,8 +677,8 @@ int ff_nvdec_decode_init(AVCodecContext *avctx)
     decoder = ctx->decoder;
     decoder->unsafe_output = unsafe_output;
     decoder->opaque_output = opaque_output;
-    decoder->target_width  = params.ulTargetWidth;
-    decoder->target_height = params.ulTargetHeight;
+    decoder->coded_width   = params.ulWidth;
+    decoder->coded_height  = params.ulHeight;
 
     decoder->reconfig.ulWidth             = params.ulWidth;
     decoder->reconfig.ulHeight            = params.ulHeight;
@@ -815,15 +815,18 @@ static int nvdec_set_target(NVDECDecoder *decoder, unsigned int width,
     CUVIDRECONFIGUREDECODERINFO reconfig = decoder->reconfig;
     int ret;
 
-    reconfig.ulTargetWidth  = width;
-    reconfig.ulTargetHeight = height;
+    /* NVDEC scales a picture whose coded size differs from the target */
+    reconfig.ulWidth        = width;
+    reconfig.ulHeight       = height;
+    reconfig.ulTargetWidth  = FFALIGN(width,  2);
+    reconfig.ulTargetHeight = FFALIGN(height, 2);
     ret = CHECK_CU(decoder->cvdl->cuvidReconfigureDecoder(decoder->decoder,
                                                           &reconfig));
     if (ret < 0)
         return ret;
 
-    decoder->target_width  = width;
-    decoder->target_height = height;
+    decoder->coded_width   = width;
+    decoder->coded_height  = height;
     return 0;
 }
 
@@ -843,8 +846,8 @@ static int nvdec_retrieve_data(void *logctx, AVFrame *frame)
 
     unsigned int pitch, i;
     unsigned int offset = 0;
-    unsigned int target_width  = FFALIGN(decoder->reconfig.ulWidth,  2);
-    unsigned int target_height = FFALIGN(decoder->reconfig.ulHeight, 2);
+    unsigned int coded_width  = decoder->reconfig.ulWidth;
+    unsigned int coded_height = decoder->reconfig.ulHeight;
     int shift_h = 0, shift_v = 0;
     int reconfigured = 0;
     int ret = 0;
@@ -957,12 +960,12 @@ static int nvdec_retrieve_data(void *logctx, AVFrame *frame)
         cf->height >= decoder->min_height &&
         cf->width  <= decoder->reconfig.ulWidth &&
         cf->height <= decoder->reconfig.ulHeight) {
-        target_width  = FFALIGN(cf->width,  2);
-        target_height = FFALIGN(cf->height, 2);
+        coded_width   = cf->width;
+        coded_height  = cf->height;
     }
-    if (target_width  != decoder->target_width ||
-        target_height != decoder->target_height) {
-        ret = nvdec_set_target(decoder, target_width, target_height, logctx);
+    if (coded_width  != decoder->coded_width ||
+        coded_height != decoder->coded_height) {
+        ret = nvdec_set_target(decoder, coded_width, coded_height, logctx);
         if (ret < 0)
             goto finish;
         reconfigured = 1;
@@ -999,7 +1002,7 @@ static int nvdec_retrieve_data(void *logctx, AVFrame *frame)
     for (i = 0; frame->linesize[i]; i++) {
         frame->data[i] = (uint8_t*)(devptr + offset);
         frame->linesize[i] = pitch;
-        offset += pitch * (decoder->target_height >> (i ? shift_v : 0));
+        offset += pitch * (FFALIGN(decoder->coded_height, 2) >> (i ? shift_v : 0));
     }
 
     goto finish;
