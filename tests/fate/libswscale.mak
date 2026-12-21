@@ -164,15 +164,18 @@ ifeq ($(HAVE_INT128),yes)
 FATE_LIBSWSCALE += $(FATE_SWS_UOPS_MACROS)
 endif
 
+# Set EXHAUSTIVE=1 to enumerate every combination of options (very slow)
+SWS_UOPS_MACROS_FLAGS = $(if $(filter-out 0,$(EXHAUSTIVE)),-exhaustive)
+
 # Disable on bigendian because it would result in a different iteration order
 # (and thus output) due to sorting by memcmp() on the parameters struct.
 fate-sws-uops-macros-c: libswscale/uops_macros_gen$(EXESUF)
 fate-sws-uops-macros-c: REF = $(SRC_PATH)/libswscale/uops_macros.h
-fate-sws-uops-macros-c: CMD = run libswscale/uops_macros_gen$(EXESUF)
+fate-sws-uops-macros-c: CMD = run libswscale/uops_macros_gen$(EXESUF) $(SWS_UOPS_MACROS_FLAGS)
 
 fate-sws-uops-macros-x86: libswscale/uops_macros_gen$(EXESUF)
 fate-sws-uops-macros-x86: REF = $(SRC_PATH)/libswscale/x86/uops_macros.h
-fate-sws-uops-macros-x86: CMD = run libswscale/uops_macros_gen$(EXESUF) -backend x86 \
+fate-sws-uops-macros-x86: CMD = run libswscale/uops_macros_gen$(EXESUF) -backend x86 $(SWS_UOPS_MACROS_FLAGS) \
                                 -nasm $(TARGET_PATH)/tests/data/fate/sws-uops-macros-x86.asm
 
 # Generated together with fate-sws-uops-macros-x86, since enumeration is slow

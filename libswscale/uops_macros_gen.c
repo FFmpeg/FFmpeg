@@ -391,6 +391,22 @@ static int enum_subset(SwsContext *ctx, struct EnumPriv *threads)
 #undef REGISTER
 }
 
+/* Exhaustively enumerate all possible conversion paths */
+static int enum_exhaustive(SwsContext *ctx, struct EnumPriv *threads)
+{
+    SwsEnumFlags flags = ENUM_SCALE_ALL | ENUM_COLOR_ALL | ENUM_ROUNDING |
+                         ENUM_DITHER    | ENUM_LUT3D;
+
+    int ret = ff_sws_enum_op_lists(ctx, threads, NULL, NULL, flags, register_all_uops);
+    if (ret < 0)
+        return ret;
+
+    /* Exception: Scaler variants only affect the scaling ops themselves */
+    return ff_sws_enum_op_lists(ctx, threads, NULL, NULL,
+                                ENUM_SCALE_ALL | ENUM_SCALER,
+                                register_all_uops);
+}
+
 /**
  * Collect all unique SwsUOps used by `backend` into a newly allocated tree.
  *
@@ -400,7 +416,8 @@ static int enum_subset(SwsContext *ctx, struct EnumPriv *threads)
  * Returns 0 or a negative error code. On success, the tree is returned via
  * `root`, and must be freed with free_uops() by the caller.
  */
-static int collect_uops(struct AVTreeNode **root, const Backend *backend)
+static int collect_uops(struct AVTreeNode **root, const Backend *backend,
+                        bool exhaustive)
 {
     int ret;
 
@@ -437,7 +454,8 @@ static int collect_uops(struct AVTreeNode **root, const Backend *backend)
     ctx->scaler  = SWS_SCALE_BILINEAR; /* cheaper to generate filter kernels */
     ctx->threads = nb_threads;
 
-    ret = enum_subset(ctx, threads);
+    ret = exhaustive ? enum_exhaustive(ctx, threads)
+                     : enum_subset(ctx, threads);
     if (ret < 0)
         goto fail;
 
@@ -576,9 +594,10 @@ static int write_file(const char *path, const char *str)
 
 static int usage(void)
 {
-    fprintf(stderr, "Usage: uops_macros_gen [-backend BACKEND] [-nasm FILE]\n"
+    fprintf(stderr, "Usage: uops_macros_gen [-backend BACKEND] [-nasm FILE] [-exhaustive]\n"
                     "Writes C macros to stdout, and optionally NASM macros to FILE\n"
-                    "BACKEND is one of: c (default), x86\n");
+                    "BACKEND is one of: c (default), x86\n"
+                    "-exhaustive enumerates every combination of options (slow)\n");
     return 1;
 }
 
@@ -590,22 +609,25 @@ int main(int argc, char **argv)
 
     const Backend *backend = &backends[0];
     const char *nasm_path = NULL;
-    for (int i = 1; i < argc; i += 2) {
-        if (i + 1 >= argc)
+    bool exhaustive = false;
+    for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "-exhaustive")) {
+            exhaustive = true;
+        } else if (i + 1 >= argc) {
             return usage();
-        if (!strcmp(argv[i], "-backend")) {
-            backend = find_backend(argv[i + 1]);
+        } else if (!strcmp(argv[i], "-backend")) {
+            backend = find_backend(argv[++i]);
             if (!backend)
                 return usage();
         } else if (!strcmp(argv[i], "-nasm")) {
-            nasm_path = argv[i + 1];
+            nasm_path = argv[++i];
         } else {
             return usage();
         }
     }
 
     struct AVTreeNode *root = NULL;
-    int ret = collect_uops(&root, backend);
+    int ret = collect_uops(&root, backend, exhaustive);
     if (ret < 0)
         return ret;
 
