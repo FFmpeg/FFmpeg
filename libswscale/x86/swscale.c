@@ -25,6 +25,7 @@
 #include "libavutil/attributes.h"
 #include "libavutil/avassert.h"
 #include "libavutil/intreadwrite.h"
+#include "libavutil/mem.h"
 #include "libavutil/x86/cpu.h"
 #include "libavutil/cpu.h"
 #include "libavutil/mem_internal.h"
@@ -515,10 +516,67 @@ av_cold void ff_sws_init_range_convert_x86(SwsInternal *c)
              break; \
     }
 
+#if ARCH_X86_64
+static int shuffle_filter_avx2(int32_t *filterPos, int filterSize,
+                               int16_t *filter, int dstW)
+{
+    int16_t *filterCopy = NULL;
+    int i, j, k;
+
+    if (filterSize > 4) {
+        filterCopy = av_malloc_array(dstW, filterSize * sizeof(*filterCopy));
+        if (!filterCopy)
+            return AVERROR(ENOMEM);
+        memcpy(filterCopy, filter, dstW * filterSize * sizeof(int16_t));
+    }
+    // Do not swap filterPos for pixels which won't be processed by
+    // the main loop.
+    for (i = 0; i + 16 <= dstW; i += 16) {
+        FFSWAP(int32_t, filterPos[i + 2], filterPos[i + 4]);
+        FFSWAP(int32_t, filterPos[i + 3], filterPos[i + 5]);
+        FFSWAP(int32_t, filterPos[i + 10], filterPos[i + 12]);
+        FFSWAP(int32_t, filterPos[i + 11], filterPos[i + 13]);
+    }
+    if (filterSize > 4) {
+        // 16 pixels are processed at a time.
+        for (i = 0; i + 16 <= dstW; i += 16) {
+            // 4 filter coeffs are processed at a time.
+            for (k = 0; k + 4 <= filterSize; k += 4) {
+                for (j = 0; j < 16; ++j) {
+                    int from = (i + j) * filterSize + k;
+                    int to = i * filterSize + j * 4 + k * 16;
+                    memcpy(&filter[to], &filterCopy[from], 4 * sizeof(int16_t));
+                }
+            }
+        }
+        // 4 pixels are processed at a time in the tail.
+        for (; i < dstW; i += 4) {
+            // 4 filter coeffs are processed at a time.
+            int rem = dstW - i >= 4 ? 4 : dstW - i;
+            for (k = 0; k + 4 <= filterSize; k += 4) {
+                for (j = 0; j < rem; ++j) {
+                    int from = (i + j) * filterSize + k;
+                    int to = i * filterSize + j * 4 + k * 4;
+                    memcpy(&filter[to], &filterCopy[from], 4 * sizeof(int16_t));
+                }
+            }
+        }
+    }
+    av_free(filterCopy);
+    return 0;
+}
+#endif
+
 #define ASSIGN_AVX2_SCALE_FUNC(dsp, filtersize) \
     switch (filtersize) { \
-    case 4:  SWS_HSCALE_ASSIGN(dsp, ff_hscale8to15_4_avx2);  break; \
-    default: SWS_HSCALE_ASSIGN(dsp, ff_hscale8to15_X4_avx2); break; \
+    case 4: \
+        SWS_HSCALE_ASSIGN(dsp, ff_hscale8to15_4_avx2, \
+                          .shuffle = shuffle_filter_avx2); \
+        break; \
+    default: \
+        SWS_HSCALE_ASSIGN(dsp, ff_hscale8to15_X4_avx2, \
+                          .shuffle = shuffle_filter_avx2); \
+        break; \
              break; \
     }
 
