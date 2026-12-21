@@ -375,6 +375,9 @@ typedef void (*hscale_fn)(enum AVPixelFormat src_format, int16_t *dst,
 
 typedef struct SwsHScaleDSP {
     hscale_fn fn;   ///< horizontal scaler function to call
+
+    /* Function to shuffle the filter coefficients (optional) */
+    int (*shuffle)(int32_t *filterPos, int filterSize, int16_t *filter, int dstW);
 } SwsHScaleDSP;
 
 struct SwsSlice;
