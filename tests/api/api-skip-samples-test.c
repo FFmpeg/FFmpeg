@@ -577,12 +577,13 @@ static int test_flac(void)
     const AVCodec *codec = avcodec_find_decoder(AV_CODEC_ID_FLAC);
     AVCodecContext *ctx = avcodec_alloc_context3(codec);
     AVPacket *pkt = av_packet_alloc();
+    AVPacket *plain = NULL;
     AVFrame *frame = av_frame_alloc();
     int ret = AVERROR(ENOMEM);
 
     if (!codec || !ctx || !pkt || !frame)
         goto end;
-    ctx->thread_count = 2;
+    ctx->thread_count = 3;
     ctx->pkt_timebase = (AVRational){ 1, 48000 };
     ctx->flags2 |= AV_CODEC_FLAG2_SKIP_MANUAL;
     ret = avcodec_open2(ctx, codec, NULL);
@@ -598,6 +599,7 @@ static int test_flac(void)
         goto end;
     memcpy(pkt->data, data, sizeof(data));
     pkt->pts = 0;
+    pkt->dts = -16;
     pkt->duration = 256;
 
     /* Change skip mode between packets and the parent time base before draining. */
@@ -605,7 +607,22 @@ static int test_flac(void)
     if (ret < 0)
         goto end;
     ctx->flags2 &= ~AV_CODEC_FLAG2_SKIP_MANUAL;
-    pkt->pts += pkt->duration;
+
+    /* A new skip would mask any leftover manual skip. */
+    plain = av_packet_clone(pkt);
+    if (!plain) {
+        ret = AVERROR(ENOMEM);
+        goto end;
+    }
+    av_packet_free_side_data(plain);
+    plain->pts += plain->duration;
+    plain->dts += plain->duration;
+    ret = avcodec_send_packet(ctx, plain);
+    if (ret < 0)
+        goto end;
+
+    pkt->pts += 2 * pkt->duration;
+    pkt->dts += 2 * pkt->duration;
     ret = avcodec_send_packet(ctx, pkt);
     if (ret < 0)
         goto end;
@@ -615,8 +632,9 @@ static int test_flac(void)
         goto end;
     while ((ret = avcodec_receive_frame(ctx, frame)) >= 0) {
         const AVFrameSideData *sd = av_frame_get_side_data(frame, AV_FRAME_DATA_SKIP_SAMPLES);
-        printf("%d samples, pts=%"PRId64", duration=%"PRId64", skip %u\n",
-               frame->nb_samples, frame->pts, frame->duration, sd ? AV_RL32(sd->data) : 0);
+        printf("%d samples, pts=%"PRId64", dts=%"PRId64", duration=%"PRId64", skip %u\n",
+               frame->nb_samples, frame->pts, frame->pkt_dts, frame->duration,
+               sd ? AV_RL32(sd->data) : 0);
     }
     if (ret != AVERROR_EOF)
         goto end;
@@ -635,17 +653,18 @@ static int test_flac(void)
     }
 
     avcodec_flush_buffers(ctx);
-    av_packet_free_side_data(pkt);
-    pkt->pts = 0;
-    ret = avcodec_send_packet(ctx, pkt);
+    plain->pts = plain->dts = 0;
+    ret = avcodec_send_packet(ctx, plain);
     if (ret < 0)
         goto end;
     ret = avcodec_receive_frame_flags(ctx, frame, AV_CODEC_RECEIVE_FRAME_FLAG_SYNCHRONOUS);
     if (ret >= 0)
-        printf("after flush: %d samples, pts=%"PRId64"\n", frame->nb_samples, frame->pts);
+        printf("after flush: %d samples, pts=%"PRId64", dts=%"PRId64"\n",
+               frame->nb_samples, frame->pts, frame->pkt_dts);
 
 end:
     av_frame_free(&frame);
+    av_packet_free(&plain);
     av_packet_free(&pkt);
     avcodec_free_context(&ctx);
     return ret < 0;

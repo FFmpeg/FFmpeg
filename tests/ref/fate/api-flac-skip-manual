@@ -1,3 +1,4 @@
-256 samples, pts=0, duration=256, skip 17
-239 samples, pts=273, duration=239, skip 0
-after flush: 256 samples, pts=0
+256 samples, pts=0, dts=-16, duration=256, skip 17
+256 samples, pts=256, dts=240, duration=256, skip 0
+239 samples, pts=529, dts=513, duration=239, skip 0
+after flush: 256 samples, pts=0, dts=0
