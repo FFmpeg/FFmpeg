@@ -467,11 +467,12 @@ static void check_hscale(void)
                     filter[SRC_PIXELS * width + i] = rnd();
                 }
                 memcpy(filterAvx2, filter, sizeof(uint16_t) * (SRC_PIXELS * MAX_FILTER_WIDTH + MAX_FILTER_WIDTH));
-                ff_shuffle_filter_coefficients(src_bits, dst_bits, cpu_flags,
-                                               filterPosAvx, width, filterAvx2, dstW);
 
                 ff_sws_hscale_dsp_init(&dsp_c, src_bits, dst_bits, width, 0);
                 ff_sws_hscale_dsp_init(&dsp_a, src_bits, dst_bits, width, cpu_flags);
+                assert(!dsp_c.shuffle);
+                if (dsp_a.shuffle)
+                    dsp_a.shuffle(filterPosAvx, width, filterAvx2, dstW);
                 if (check_func(dsp_a.fn, "hscale_%d_to_%d__fs_%d_dstW_%d", src_bits, dst_bits, width, dstW)) {
                     memset(dst0, 0, SRC_PIXELS * sizeof(dst0[0]));
                     memset(dst1, 0, SRC_PIXELS * sizeof(dst1[0]));
