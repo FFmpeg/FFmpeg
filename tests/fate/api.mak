@@ -85,8 +85,10 @@ fate-api-band: CMD = run $(APITESTSDIR)/api-band-test$(EXESUF) $(TARGET_SAMPLES)
 fate-api-band: CMP = null
 
 FATE_API_NEGATIVE_STRIDE-$(call DEMDEC, VC1, VC1, VC1_PARSER EXTRACT_EXTRADATA_BSF) += fate-api-negative-stride-vc1
+FATE_API_NEGATIVE_STRIDE-$(call DEMDEC, RM, RV30, RV34_PARSER) += fate-api-negative-stride-rv30
 
 fate-api-negative-stride-vc1: SRC = vc1/SA00040.vc1
+fate-api-negative-stride-rv30: SRC = real/rv30.rm
 $(FATE_API_NEGATIVE_STRIDE-yes): $(APITESTSDIR)/api-h264-test$(EXESUF)
 $(FATE_API_NEGATIVE_STRIDE-yes): CMD = run $(APITESTSDIR)/api-h264-test$(EXESUF) $(TARGET_SAMPLES)/$(SRC) bottom_up
 FATE_API_SAMPLES-yes += $(FATE_API_NEGATIVE_STRIDE-yes)

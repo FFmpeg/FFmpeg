@@ -1719,16 +1719,19 @@ int ff_rv34_decode_frame(AVCodecContext *avctx, AVFrame *pict,
             return -1;
         ff_mpeg_er_frame_start(s);
         if (!r->tmp_b_block_base) {
+            const ptrdiff_t stride = FFMAX(FFABS(s->linesize), FFABS(s->uvlinesize));
+            uint8_t *buf;
             int i;
 
-            r->tmp_b_block_base = av_malloc(s->linesize * 48);
+            r->tmp_b_block_base = av_malloc(stride * 48);
             if (!r->tmp_b_block_base)
                 return AVERROR(ENOMEM);
+            // Rows are stepped by the signed stride, start at the last row if negative.
+            buf = r->tmp_b_block_base + (s->linesize < 0 ? stride * 47 : 0);
             for (i = 0; i < 2; i++)
-                r->tmp_b_block_y[i] = r->tmp_b_block_base
-                                      + i * 16 * s->linesize;
+                r->tmp_b_block_y[i] = buf + i * 16 * s->linesize;
             for (i = 0; i < 4; i++)
-                r->tmp_b_block_uv[i] = r->tmp_b_block_base + 32 * s->linesize
+                r->tmp_b_block_uv[i] = buf + 32 * s->linesize
                                        + (i >> 1) * 8 * s->uvlinesize
                                        + (i &  1) * 16;
         }
