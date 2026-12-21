@@ -189,6 +189,12 @@ static int config_input(AVFilterLink *inlink)
     PullupContext *s = ctx->priv;
     const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(inlink->format);
     int mp = s->metric_plane;
+    int ret;
+
+    ret = av_image_check_size2(inlink->w, inlink->h, INT64_MAX,
+                                inlink->format, 0, ctx);
+    if (ret < 0)
+        return ret;
 
     s->nb_planes = av_pix_fmt_count_planes(inlink->format);
 
@@ -205,6 +211,12 @@ static int config_input(AVFilterLink *inlink)
     s->metric_w      = (s->planewidth[mp]  - ((s->junk_left + s->junk_right)  << 3)) >> 3;
     s->metric_h      = (s->planeheight[mp] - ((s->junk_top  + s->junk_bottom) << 1)) >> 3;
     s->metric_offset = (s->junk_left << 3) + (s->junk_top << 1) * s->planewidth[mp];
+
+    if (s->metric_w < 0 || s->metric_h < 0 ||
+        (s->metric_h && s->metric_w > INT_MAX / s->metric_h)) {
+        av_log(ctx, AV_LOG_ERROR, "Invalid metric dimensions %dx%d\n", s->metric_w, s->metric_h);
+        return AVERROR(EINVAL);
+    }
     s->metric_length = s->metric_w * s->metric_h;
 
     av_log(ctx, AV_LOG_DEBUG, "w: %d h: %d\n", s->metric_w, s->metric_h);
@@ -250,7 +262,7 @@ static int alloc_buffer(PullupContext *s, PullupBuffer *b)
     if (b->planes[0])
         return 0;
     for (i = 0; i < s->nb_planes; i++) {
-        b->planes[i] = av_malloc(s->planeheight[i] * s->planewidth[i]);
+        b->planes[i] = av_malloc_array(s->planeheight[i], s->planewidth[i]);
     }
     if (s->nb_planes == 1)
         b->planes[1] = av_malloc(4*256);

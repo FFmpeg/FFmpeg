@@ -134,9 +134,9 @@ static int config_props(AVFilterLink *inlink)
 
         plane->width      = AV_CEIL_RSHIFT(inlink->w, hsub);
         plane->height     = AV_CEIL_RSHIFT(inlink->h, vsub);
-        plane->tmpbuf     = av_malloc(plane->width * plane->height);
-        plane->gradients  = av_calloc(plane->width * plane->height, sizeof(*plane->gradients));
-        plane->directions = av_malloc(plane->width * plane->height);
+        plane->tmpbuf     = av_malloc_array(plane->width, plane->height);
+        plane->gradients  = av_calloc(plane->width, plane->height * sizeof(*plane->gradients));
+        plane->directions = av_malloc_array(plane->width, plane->height);
         if (!plane->tmpbuf || !plane->gradients || !plane->directions)
             return AVERROR(ENOMEM);
     }
