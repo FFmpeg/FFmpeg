@@ -536,6 +536,19 @@ static enum AVPixelFormat get_sw_pixel_format(void *logctx,
     return pix_fmt;
 }
 
+static void av1_frame_unref(AV1Frame *f)
+{
+    av_refstruct_unref(&f->hwaccel_picture_private);
+    ff_progress_frame_unref(&f->pf);
+    av_refstruct_unref(&f->header_ref);
+    f->raw_frame_header = NULL;
+    f->spatial_id = f->temporal_id = 0;
+    memset(f->skip_mode_frame_idx, 0,
+           2 * sizeof(uint8_t));
+    memset(&f->film_grain, 0, sizeof(f->film_grain));
+    f->coded_lossless = 0;
+}
+
 static int get_pixel_format(AVCodecContext *avctx)
 {
     AV1DecContext *s = avctx->priv_data;
@@ -726,19 +739,6 @@ static int get_pixel_format(AVCodecContext *avctx)
            av_get_pix_fmt_name(avctx->pix_fmt));
 
     return 0;
-}
-
-static void av1_frame_unref(AV1Frame *f)
-{
-    av_refstruct_unref(&f->hwaccel_picture_private);
-    ff_progress_frame_unref(&f->pf);
-    av_refstruct_unref(&f->header_ref);
-    f->raw_frame_header = NULL;
-    f->spatial_id = f->temporal_id = 0;
-    memset(f->skip_mode_frame_idx, 0,
-           2 * sizeof(uint8_t));
-    memset(&f->film_grain, 0, sizeof(f->film_grain));
-    f->coded_lossless = 0;
 }
 
 static void av1_frame_replace(AV1Frame *dst, const AV1Frame *src)
