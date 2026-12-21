@@ -452,22 +452,23 @@ static int filter_slice_grey_edge(AVFilterContext* ctx, void* arg, int jobnr, in
         const int slice_end     = ff_slice_pos(height, jobnr + 1, nb_jobs);
         const uint8_t *img_data = in->data[plane];
         const double *src       = td->data[INDEX_NORM][plane];
-        double *dst             = td->data[INDEX_DST][plane];
+        double *dst             = td->data[INDEX_TEMP][plane]; // one value per row, INDEX_NORM is still being read
         int r, c;
 
-        dst[jobnr] = 0;
         if (!minknorm) {
             for (r = slice_start; r < slice_end; ++r) {
+                dst[r] = 0;
                 for (c = 0; c < width; ++c) {
-                    dst[jobnr] = FFMAX( dst[jobnr], fabs(src[INDX2D(r, c, width)])
-                                        * (img_data[INDX2D(r, c, in_linesize)] < thresh) );
+                    dst[r] = FFMAX( dst[r], fabs(src[INDX2D(r, c, width)])
+                                    * (img_data[INDX2D(r, c, in_linesize)] < thresh) );
                 }
             }
         } else {
             for (r = slice_start; r < slice_end; ++r) {
+                dst[r] = 0;
                 for (c = 0; c < width; ++c) {
-                    dst[jobnr] += ( pow( fabs(src[INDX2D(r, c, width)] / 255.), minknorm)
-                                    * (img_data[INDX2D(r, c, in_linesize)] < thresh) );
+                    dst[r] += ( pow( fabs(src[INDX2D(r, c, width)] / 255.), minknorm)
+                                * (img_data[INDX2D(r, c, in_linesize)] < thresh) );
                 }
             }
         }
@@ -492,7 +493,7 @@ static int filter_grey_edge(AVFilterContext *ctx, AVFrame *in)
     int difford   = s->difford;
     double *white = s->white;
     int nb_jobs   = FFMIN3(s->planeheight[1], s->planewidth[1], s->nb_threads);
-    int plane, job, ret;
+    int plane, r, ret;
 
     td.in = in;
     ret = setup_derivative_buffers(ctx, &td);
@@ -508,15 +509,15 @@ static int filter_grey_edge(AVFilterContext *ctx, AVFrame *in)
     if (!minknorm) {
         for (plane = 0; plane < NUM_PLANES; ++plane) {
             white[plane] = 0; // All values are absolute
-            for (job = 0; job < nb_jobs; ++job) {
-                white[plane] = FFMAX(white[plane] , td.data[INDEX_DST][plane][job]);
+            for (r = 0; r < s->planeheight[plane]; ++r) {
+                white[plane] = FFMAX(white[plane] , td.data[INDEX_TEMP][plane][r]);
             }
         }
     } else {
         for (plane = 0; plane < NUM_PLANES; ++plane) {
             white[plane] = 0;
-            for (job = 0; job < nb_jobs; ++job) {
-                white[plane] += td.data[INDEX_DST][plane][job];
+            for (r = 0; r < s->planeheight[plane]; ++r) {
+                white[plane] += td.data[INDEX_TEMP][plane][r];
             }
             white[plane] = pow(white[plane], 1./minknorm);
         }

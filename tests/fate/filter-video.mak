@@ -620,6 +620,14 @@ fate-filter-midequalizer-smaller-src: CMD = framecrc -lavfi "$(call MIDEQ_HALVES
 fate-filter-midequalizer-larger-src:  REF = $(SRC_PATH)/tests/ref/fate/filter-midequalizer-larger
 fate-filter-midequalizer-smaller-src: REF = $(SRC_PATH)/tests/ref/fate/filter-midequalizer-smaller
 
+# planes with the same mean, so the output is the input
+GREYEDGE_SRC = nullsrc=s=4x4:r=1:d=1,format=gbrp,geq=r=160*not(X+Y):g=10:b=10
+FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC FORMAT GEQ GREYEDGE) += fate-filter-greyedge
+FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC FORMAT GEQ) += fate-filter-greyedge-src
+fate-filter-greyedge:     CMD = framecrc -lavfi "$(GREYEDGE_SRC),greyedge=difford=0:minknorm=1:sigma=0"
+fate-filter-greyedge-src: CMD = framecrc -lavfi "$(GREYEDGE_SRC)"
+fate-filter-greyedge-src: REF = $(SRC_PATH)/tests/ref/fate/filter-greyedge
+
 FATE_FILTER-$(call FILTERFRAMECRC, BLEND FORMAT NULLSRC SCALE SPLIT) += fate-filter-blend-expr-clipping
 fate-filter-blend-expr-clipping: CMD = framecrc -lavfi "nullsrc=s=1x1:d=1:r=1,format=gray10,split[a][b];[a][b]blend=c0_expr=1024,scale" -pix_fmt gray10le
 
