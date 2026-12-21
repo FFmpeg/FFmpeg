@@ -37,6 +37,11 @@ typedef enum SwsEnumFlags {
     ENUM_SCALE_HORZ     = 1 << 2, /* horizontally scaled */
     ENUM_SCALE_BOTH     = ENUM_SCALE_VERT | ENUM_SCALE_HORZ,
     ENUM_SCALE_ALL      = ENUM_SCALE_NONE | ENUM_SCALE_BOTH,
+
+    /* Colorspace metadata to vary */
+    ENUM_COLOR_RANGE    = 1 << 3, /* enum AVColorRange */
+    ENUM_COLOR_SPACE    = 1 << 4, /* enum AVColorSpace */
+    ENUM_COLOR_ALL      = ENUM_COLOR_RANGE | ENUM_COLOR_SPACE,
 } SwsEnumFlags;
 
 struct EnumFmtPriv {
@@ -51,15 +56,11 @@ struct EnumFmtPriv {
     int nb_src, nb_dst;
 };
 
-static int enum_ops_fmt(const struct EnumFmtPriv *s, int threadnr,
-                        enum AVPixelFormat src_fmt,
-                        enum AVPixelFormat dst_fmt)
+static int enum_ops_size(const struct EnumFmtPriv *s, int threadnr,
+                         SwsFormat src, SwsFormat dst)
 {
     int ret = 0;
     SwsOpList *ops = NULL;
-    SwsFormat src, dst;
-    ff_fmt_from_pixfmt(src_fmt, &src);
-    ff_fmt_from_pixfmt(dst_fmt, &dst);
     bool incomplete = ff_infer_colors(&src.color, &dst.color);
     src.width = src.height = DUMMY_SIZE;
 
@@ -103,6 +104,86 @@ static int enum_ops_fmt(const struct EnumFmtPriv *s, int threadnr,
 fail:
     ff_sws_op_list_free(&ops);
     return ret;
+}
+
+static bool fmt_is_yuv(const SwsFormat *fmt)
+{
+    return fmt->csp != AVCOL_SPC_RGB && fmt->desc->nb_components >= 3 &&
+           !(fmt->desc->flags & AV_PIX_FMT_FLAG_XYZ);
+}
+
+static bool fmt_has_range(const SwsFormat *fmt)
+{
+    return fmt_is_yuv(fmt) && !(fmt->desc->flags & AV_PIX_FMT_FLAG_FLOAT);
+}
+
+static int enum_ops_range(const struct EnumFmtPriv *s, int threadnr,
+                          SwsFormat src, SwsFormat dst)
+{
+    const bool enum_range = s->flags & ENUM_COLOR_RANGE;
+    const bool enum_src   = enum_range && fmt_has_range(&src);
+    const bool enum_dst   = enum_range && fmt_has_range(&dst);
+
+    for (int src_r = 0; src_r < 1 + enum_src; src_r++) {
+        for (int dst_r = 0; dst_r < 1 + enum_dst; dst_r++) {
+            if (enum_src)
+                src.range = src_r ? AVCOL_RANGE_JPEG : AVCOL_RANGE_MPEG;
+            if (enum_dst)
+                dst.range = dst_r ? AVCOL_RANGE_JPEG : AVCOL_RANGE_MPEG;
+            int ret = enum_ops_size(s, threadnr, src, dst);
+            if (ret < 0)
+                return ret;
+        }
+    }
+
+    return 0;
+}
+
+static int enum_ops_space(const struct EnumFmtPriv *s, int threadnr,
+                          SwsFormat src, SwsFormat dst)
+{
+    int ret = enum_ops_range(s, threadnr, src, dst);
+    if (ret || !(s->flags & ENUM_COLOR_SPACE))
+        return ret;
+
+    const bool src_yuv = fmt_is_yuv(&src);
+    const bool dst_yuv = fmt_is_yuv(&dst);
+    SwsFormat src_c = src, dst_c = dst;
+
+    /**
+     * This only checks each src and dst colorspace pair independently,
+     * rather than testing every possible cross combination. However,
+     * this results in the exact same set of uops being generated.
+     */
+    for (enum AVColorSpace csp = 0; csp < AVCOL_SPC_NB; csp++) {
+        if (csp == AVCOL_SPC_UNSPECIFIED)
+            continue;
+
+        const bool src_ok = src_yuv && sws_test_colorspace(csp, 0);
+        const bool dst_ok = dst_yuv && sws_test_colorspace(csp, 1);
+        src_c.csp = dst_c.csp = csp;
+
+        if (src_ok)
+            ret = enum_ops_range(s, threadnr, src_c, dst);
+        if (!ret && dst_ok)
+            ret = enum_ops_range(s, threadnr, src, dst_c);
+        if (!ret && src_ok && dst_ok)
+            ret = enum_ops_range(s, threadnr, src_c, dst_c);
+        if (ret)
+            return ret;
+    }
+
+    return 0;
+}
+
+static int enum_ops_fmt(const struct EnumFmtPriv *s, int threadnr,
+                        enum AVPixelFormat src_fmt,
+                        enum AVPixelFormat dst_fmt)
+{
+    SwsFormat src, dst;
+    ff_fmt_from_pixfmt(src_fmt, &src);
+    ff_fmt_from_pixfmt(dst_fmt, &dst);
+    return enum_ops_space(s, threadnr, src, dst);
 }
 
 static int enum_fmt_slice(void *priv, int jobnr, int threadnr, int nb_jobs,
