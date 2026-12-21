@@ -1837,6 +1837,10 @@ fate-filter-metadata-corr-gbrp: NEG = =components=r
 # 2 then 6 of 8 rows flipped in the second input, for correlations of 0.5 and -0.5
 CORR_GRAY_SRC = nullsrc=s=8x8:r=5:d=0.4,format=gray
 fate-filter-metadata-corr-gray: CMD = run $(FILTER_METADATA_COMMAND) "$(CORR_GRAY_SRC),geq=lum=255*mod(X\,2)[a];$(CORR_GRAY_SRC),geq=lum=255*mod(X+lt(Y\,2+4*N)\,2)[b];[a][b]corr"
+# flat planes score 0, and blue scores exactly -0.5 with samples that differ by 1
+CORR_GBRP16_SRC = nullsrc=s=15x15:r=1:d=1,format=gbrp16
+FATE_FILTER_FFPROBE-$(call ALLYES, $(CORR_DEPS) NULLSRC_FILTER GEQ_FILTER) += fate-filter-metadata-corr-gbrp16
+fate-filter-metadata-corr-gbrp16: CMD = run $(FILTER_METADATA_COMMAND) "$(CORR_GBRP16_SRC),geq=r=X*4369:g=40000:b=65534+not(mod(X\,3))[a];$(CORR_GBRP16_SRC),geq=r=60000:g=60000:b=65534+eq(mod(X\,3)\,2)[b];[a][b]corr"
 
 FREEZEDETECT_DEPS = LAVFI_INDEV MPTESTSRC_FILTER SCALE_FILTER FREEZEDETECT_FILTER
 FATE_METADATA_FILTER-$(call ALLYES, $(FREEZEDETECT_DEPS)) += fate-filter-metadata-freezedetect

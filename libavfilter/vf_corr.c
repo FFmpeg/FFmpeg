@@ -35,7 +35,7 @@ typedef struct Sums {
 } Sums;
 
 typedef struct QSums {
-    float s[3];
+    int64_t s[3];
 } QSums;
 
 typedef struct CorrContext {
@@ -46,9 +46,8 @@ typedef struct CorrContext {
     int nb_threads;
     int is_rgb;
     uint8_t rgba_map[4];
-    int max[4];
     char comps[4];
-    float mean[4][2];
+    int mean[4][2];
     Sums *sums;
     QSums *qsums;
     int nb_components;
@@ -149,10 +148,9 @@ static int corr_##name(AVFilterContext *ctx, void *arg,      \
         const int w = s->planewidth[c];                      \
         const int slice_start = ff_slice_pos(h, jobnr, nb_jobs); \
         const int slice_end = ff_slice_pos(h, jobnr + 1, nb_jobs); \
-        const float scale = 1.f / s->max[c];                 \
-        const float mean1 = s->mean[c][0];                   \
-        const float mean2 = s->mean[c][1];                   \
-        float sum12 = 0.f, sum1q = 0.f, sum2q = 0.f;         \
+        const int mean1 = s->mean[c][0];                     \
+        const int mean2 = s->mean[c][1];                     \
+        int64_t sum12 = 0, sum1q = 0, sum2q = 0;             \
                                                              \
         src1 = (const type *)master->data[c] +               \
                      slice_start * linesize1;                \
@@ -161,12 +159,12 @@ static int corr_##name(AVFilterContext *ctx, void *arg,      \
                                                              \
         for (int y = slice_start; y < slice_end; y++) {      \
             for (int x = 0; x < w; x++) {                    \
-                const float f1 = scale * src1[x] - mean1;    \
-                const float f2 = scale * src2[x] - mean2;    \
+                const int64_t d1 = src1[x] - mean1;          \
+                const int64_t d2 = src2[x] - mean2;          \
                                                              \
-                sum12 += f1 * f2;                            \
-                sum1q += f1 * f1;                            \
-                sum2q += f2 * f2;                            \
+                sum12 += d1 * d2;                            \
+                sum1q += d1 * d1;                            \
+                sum2q += d2 * d2;                            \
             }                                                \
                                                              \
             src1 += linesize1;                               \
@@ -190,6 +188,7 @@ static int do_corr(FFFrameSync *fs)
     CorrContext *s = ctx->priv;
     AVFrame *master, *ref;
     double comp_score[4], score = 0.;
+    int64_t rest[4][2];
     AVDictionary **metadata;
     ThreadData td;
     int ret;
@@ -207,29 +206,38 @@ static int do_corr(FFFrameSync *fs)
                       FFMIN(s->planeheight[1], s->nb_threads));
 
     for (int c = 0; c < s->nb_components; c++) {
-        const double scale = 1.f / s->max[c];
-        uint64_t sum1 = 0, sum2 = 0;
+        const int64_t size = (int64_t)s->planewidth[c] * s->planeheight[c];
+        int64_t sum1 = 0, sum2 = 0;
 
         for (int n = 0; n < s->nb_threads; n++) {
             sum1 += s->sums[n * s->nb_components + c].s[0];
             sum2 += s->sums[n * s->nb_components + c].s[1];
         }
 
-        s->mean[c][0] = scale * (sum1 /(double)(s->planewidth[c] * s->planeheight[c]));
-        s->mean[c][1] = scale * (sum2 /(double)(s->planewidth[c] * s->planeheight[c]));
+        s->mean[c][0] = (sum1 + size / 2) / size;
+        s->mean[c][1] = (sum2 + size / 2) / size;
+        rest[c][0] = sum1 - size * s->mean[c][0];
+        rest[c][1] = sum2 - size * s->mean[c][1];
     }
 
     ff_filter_execute(ctx, s->corr_slice, &td, NULL,
                       FFMIN(s->planeheight[1], s->nb_threads));
 
     for (int c = 0; c < s->nb_components; c++) {
-        double sumq, sum12 = 0.0, sum1q = 0.0, sum2q = 0.0;
+        const double size  = (double)s->planewidth[c] * s->planeheight[c];
+        const double rest1 = rest[c][0], rest2 = rest[c][1];
+        double sumq, sum12, sum1q, sum2q;
+        int64_t sums[3] = { 0 };
 
         for (int n = 0; n < s->nb_threads; n++) {
-            sum12 += s->qsums[n * s->nb_components + c].s[0];
-            sum1q += s->qsums[n * s->nb_components + c].s[1];
-            sum2q += s->qsums[n * s->nb_components + c].s[2];
+            for (int i = 0; i < 3; i++)
+                sums[i] += s->qsums[n * s->nb_components + c].s[i];
         }
+
+        // correct for the rounded means
+        sum12 = size * sums[0] - rest1 * rest2;
+        sum1q = size * sums[1] - rest1 * rest1;
+        sum2q = size * sums[2] - rest2 * rest2;
 
         sumq = sqrt(sum1q * sum2q);
         if (sumq > 0.0) {
@@ -316,11 +324,6 @@ static int config_input_ref(AVFilterLink *inlink)
 
     s->min_score = +INFINITY;
     s->max_score = -INFINITY;
-
-    s->max[0] = (1 << desc->comp[0].depth) - 1;
-    s->max[1] = (1 << desc->comp[1].depth) - 1;
-    s->max[2] = (1 << desc->comp[2].depth) - 1;
-    s->max[3] = (1 << desc->comp[3].depth) - 1;
 
     s->sum_slice = desc->comp[0].depth > 8 ? sum_slice16 : sum_slice8;
     s->corr_slice = desc->comp[0].depth > 8 ? corr_slice16 : corr_slice8;
