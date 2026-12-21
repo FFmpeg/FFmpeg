@@ -239,31 +239,31 @@ static void ff_yuv2nv12cX_neon(enum AVPixelFormat dstFormat, const uint8_t *chrD
     }
 }
 
-#define ASSIGN_SCALE_FUNC2(hscalefn, filtersize, opt) do {              \
-    if (c->srcBpc == 8) {                                               \
-        if(c->dstBpc <= 14) {                                           \
-            hscalefn =                                                  \
-                ff_hscale8to15_ ## filtersize ## _ ## opt;              \
+#define ASSIGN_SCALE_FUNC2(dsp, filtersize, opt) do {                   \
+    if (src_bits == 8) {                                                \
+        if (dst_bits == 15) {                                           \
+            SWS_HSCALE_ASSIGN(dsp,                                      \
+                ff_hscale8to15_ ## filtersize ## _ ## opt);             \
         } else                                                          \
-            hscalefn =                                                  \
-                ff_hscale8to19_ ## filtersize ## _ ## opt;              \
+            SWS_HSCALE_ASSIGN(dsp,                                      \
+                ff_hscale8to19_ ## filtersize ## _ ## opt);             \
     } else {                                                            \
-        if (c->dstBpc <= 14)                                            \
-            hscalefn =                                                  \
-                ff_hscale16to15_ ## filtersize ## _ ## opt;             \
+        if (dst_bits == 15)                                             \
+            SWS_HSCALE_ASSIGN(dsp,                                      \
+                ff_hscale16to15_ ## filtersize ## _ ## opt);            \
         else                                                            \
-            hscalefn =                                                  \
-                ff_hscale16to19_ ## filtersize ## _ ## opt;             \
+            SWS_HSCALE_ASSIGN(dsp,                                      \
+                ff_hscale16to19_ ## filtersize ## _ ## opt);            \
     }                                                                   \
 } while (0)
 
-#define ASSIGN_SCALE_FUNC(hscalefn, filtersize, opt) do {               \
+#define ASSIGN_SCALE_FUNC(dsp, filtersize, opt) do {                    \
     if (filtersize == 4)                                                \
-        ASSIGN_SCALE_FUNC2(hscalefn, 4, opt);                           \
+        ASSIGN_SCALE_FUNC2(dsp, 4, opt);                                \
     else if (filtersize % 8 == 0)                                       \
-        ASSIGN_SCALE_FUNC2(hscalefn, X8, opt);                          \
+        ASSIGN_SCALE_FUNC2(dsp, X8, opt);                               \
     else if (filtersize % 4 == 0 && filtersize % 8 != 0)                \
-        ASSIGN_SCALE_FUNC2(hscalefn, X4, opt);                          \
+        ASSIGN_SCALE_FUNC2(dsp, X4, opt);                               \
 } while (0)
 
 #define ASSIGN_VSCALE_FUNC(vscalefn, opt)                               \
@@ -347,6 +347,13 @@ av_cold void ff_sws_init_xyzdsp_aarch64(SwsInternal *c)
     }
 }
 
+av_cold void ff_sws_hscale_dsp_init_aarch64(SwsHScaleDSP *dsp, int src_bits, int dst_bits,
+                                            int filter_size, int cpu_flags)
+{
+    if (have_neon(cpu_flags))
+        ASSIGN_SCALE_FUNC(dsp, filter_size, neon);
+}
+
 av_cold void ff_sws_init_swscale_aarch64(SwsInternal *c)
 {
     int cpu_flags = av_get_cpu_flags();
@@ -354,8 +361,6 @@ av_cold void ff_sws_init_swscale_aarch64(SwsInternal *c)
     const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(dstFormat);
 
     if (have_neon(cpu_flags)) {
-        ASSIGN_SCALE_FUNC(c->hyScale, c->hLumFilterSize, neon);
-        ASSIGN_SCALE_FUNC(c->hcScale, c->hChrFilterSize, neon);
         ASSIGN_VSCALE_FUNC(c->yuv2plane1, neon);
         if (c->dstBpc == 8) {
             c->yuv2planeX = ff_yuv2planeX_8_neon;
