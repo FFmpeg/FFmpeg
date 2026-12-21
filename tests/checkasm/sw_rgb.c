@@ -119,6 +119,112 @@ static void check_interleaved_to_planar(void *func, const char *report, int odd_
     }
 }
 
+static int packed_padding_changed(const uint8_t *buf, int size, int offset,
+                                  int row_size, int height, int stride)
+{
+    int start = 0;
+
+    /* Visit the gaps between rows and the guards at each end. */
+    for (int row = 0; row <= height; row++) {
+        int end = row < height ? offset + row * stride : size;
+
+        for (int i = start; i < end; i++)
+            if (buf[i] != 0xAA)
+                return 1;
+        start = end + row_size;
+    }
+    return 0;
+}
+
+static void check_planar_to_packed(void *func, const char *report)
+{
+    /* The C reference stores words to dst, while src is byte-addressed. */
+    static const struct { int y, u, v; } src_offs[] = {
+        { 0, 0, 0 }, { 1, 1, 1 }, { 0, 0, 1 }, { 0, 1, 0 },
+    };
+    static const int dst_offs[] = { 0, 8 };
+    static const struct { int y, uv, dst; } strides[] = {
+        { MAX_STRIDE,     MAX_STRIDE / 2,     2 * MAX_STRIDE     },
+        { MAX_STRIDE,     MAX_STRIDE / 2 + 8, 2 * MAX_STRIDE     },
+        { MAX_STRIDE,     MAX_STRIDE / 2,     2 * MAX_STRIDE + 8 },
+        { MAX_STRIDE,     MAX_STRIDE / 2 + 8, 2 * MAX_STRIDE + 8 },
+        { MAX_STRIDE + 1, MAX_STRIDE / 2,     2 * MAX_STRIDE     },
+        { MAX_STRIDE + 1, MAX_STRIDE / 2 + 8, 2 * MAX_STRIDE     },
+        {-MAX_STRIDE,     MAX_STRIDE / 2,     2 * MAX_STRIDE     },
+        { MAX_STRIDE,    -MAX_STRIDE / 2,     2 * MAX_STRIDE     },
+        { MAX_STRIDE,     MAX_STRIDE / 2,    -2 * MAX_STRIDE     },
+    };
+
+    /* The packers advance the pointers even after processing the last row. */
+    enum {
+        PACKED_Y_SIZE   = (MAX_STRIDE + 1) * (MAX_HEIGHT + 4),
+        PACKED_UV_SIZE  = (MAX_STRIDE / 2 + 8) * (MAX_HEIGHT + 1) + 8,
+        PACKED_DST_SIZE = (2 * MAX_STRIDE + 8) * (MAX_HEIGHT + 1) + 8,
+    };
+    DECLARE_ALIGNED_32(uint8_t, src_y0)[PACKED_Y_SIZE];
+    DECLARE_ALIGNED_32(uint8_t, src_y1)[PACKED_Y_SIZE];
+    DECLARE_ALIGNED_32(uint8_t, src_u0)[PACKED_UV_SIZE];
+    DECLARE_ALIGNED_32(uint8_t, src_u1)[PACKED_UV_SIZE];
+    DECLARE_ALIGNED_32(uint8_t, src_v0)[PACKED_UV_SIZE];
+    DECLARE_ALIGNED_32(uint8_t, src_v1)[PACKED_UV_SIZE];
+    static DECLARE_ALIGNED(32, uint8_t, dst0)[PACKED_DST_SIZE];
+    static DECLARE_ALIGNED(32, uint8_t, dst1)[PACKED_DST_SIZE];
+
+    declare_func(void, const uint8_t *ysrc, const uint8_t *usrc,
+                 const uint8_t *vsrc, uint8_t *dst, int width, int height,
+                 int lumStride, int chromStride, int dstStride);
+
+    randomize_buffers(src_y0, PACKED_Y_SIZE);
+    memcpy(src_y1, src_y0, PACKED_Y_SIZE);
+    randomize_buffers(src_u0, PACKED_UV_SIZE);
+    memcpy(src_u1, src_u0, PACKED_UV_SIZE);
+    randomize_buffers(src_v0, PACKED_UV_SIZE);
+    memcpy(src_v1, src_v0, PACKED_UV_SIZE);
+
+    if (check_func(func, "%s", report)) {
+        for (int i = 0; i < FF_ARRAY_ELEMS(planes); i++) {
+            int w = planes[i].w, h = planes[i].h;
+            int row_size = 4 * AV_CEIL_RSHIFT(w, 1);
+
+            for (int j = 0; j < FF_ARRAY_ELEMS(strides); j++) {
+                int lum_stride = strides[j].y;
+                int chrom_stride = strides[j].uv;
+                int dst_stride = strides[j].dst;
+                int y_base = lum_stride < 0 ? -h * lum_stride : 0;
+                int uv_base = chrom_stride < 0 ? -h * chrom_stride : 0;
+                int dst_base = dst_stride < 0 ? -h * dst_stride : 0;
+
+                for (int k = 0; k < FF_ARRAY_ELEMS(src_offs); k++) {
+                    for (int l = 0; l < FF_ARRAY_ELEMS(dst_offs); l++) {
+                        int y = y_base + src_offs[k].y;
+                        int u = uv_base + src_offs[k].u;
+                        int v = uv_base + src_offs[k].v;
+                        int dst = dst_base + dst_offs[l];
+                        int first = dst_stride < 0 ? dst + (h - 1) * dst_stride : dst;
+
+                        memset(dst0, 0xAA, PACKED_DST_SIZE);
+                        memset(dst1, 0xAA, PACKED_DST_SIZE);
+                        /* Detect bytes left unwritten by the shared scalar tail. */
+                        for (int row = 0; row < h; row++)
+                            memset(dst1 + first + row * FFABS(dst_stride), 0x55, row_size);
+
+                        call_ref(src_y0 + y, src_u0 + u, src_v0 + v, dst0 + dst,
+                                 w, h, lum_stride, chrom_stride, dst_stride);
+                        call_new(src_y1 + y, src_u1 + u, src_v1 + v, dst1 + dst,
+                                 w, h, lum_stride, chrom_stride, dst_stride);
+                        if (memcmp(dst0, dst1, PACKED_DST_SIZE) ||
+                            packed_padding_changed(dst0, PACKED_DST_SIZE, first, row_size, h,
+                                                   FFABS(dst_stride)))
+                            fail();
+                    }
+                }
+            }
+        }
+        bench_new(src_y1, src_u1, src_v1, dst1, planes[5].w, planes[5].h,
+                  MAX_STRIDE, MAX_STRIDE / 2, 2 * MAX_STRIDE);
+    }
+}
+
 #define NUM_LINES 5
 #define MAX_LINE_SIZE 1920
 #define BUFSIZE (NUM_LINES * MAX_LINE_SIZE)
@@ -141,6 +247,95 @@ static int check_rgb24toyv12_plane(const uint8_t *ref, const uint8_t *test,
         }
     }
     return 0;
+}
+
+static int cmp_planar2x(const uint8_t *ref, const uint8_t *test, int size,
+                        int offset, int width, int height, int stride)
+{
+    /* MMXEXT rounds only the vector prefix of the intermediate rows.
+     * The scalar tail overwrites the last byte of that prefix. */
+    int rounded = FFMAX(2 * (width & ~15) - 1, 0);
+
+    if (memcmp(ref, test, offset))
+        return 1;
+
+    ref  += offset;
+    test += offset;
+    for (int y = 0; y < 2 * height; y++) {
+        int n = y && y < 2 * height - 1 ? rounded : 0;
+
+        for (int x = 0; x < n; x++)
+            if (abs(ref[x] - test[x]) > 1)
+                return 1;
+        if (memcmp(ref + n, test + n, stride - n))
+            return 1;
+
+        ref  += stride;
+        test += stride;
+    }
+    return memcmp(ref, test, size - offset - 2 * height * stride);
+}
+
+static void check_planar2x(void)
+{
+    enum {
+        PLANAR2X_SRC_SIZE = (MAX_HEIGHT + 4) * (MAX_STRIDE + 1),
+        PLANAR2X_DST_SIZE = (2 * MAX_HEIGHT + 4) * (2 * MAX_STRIDE + 8),
+    };
+    static const int widths[] = {1, 2, 3, 7, 8, 15, 16, 17, 24, 32, 64, 128};
+    static const int heights[] = {1, 2, 3, 8, 16, 128};
+    /* Both the reference and the optimized implementation work on bytes. */
+    static const int offs[] = { 0, 1 };
+    static const struct { int src, dst; } strides[] = {
+        { MAX_STRIDE,     2 * MAX_STRIDE     },
+        { MAX_STRIDE,     2 * MAX_STRIDE + 8 },
+        { MAX_STRIDE + 1, 2 * MAX_STRIDE     },
+        {-MAX_STRIDE,     2 * MAX_STRIDE     },
+        { MAX_STRIDE,    -2 * MAX_STRIDE     },
+    };
+
+    DECLARE_ALIGNED_32(uint8_t, src0)[PLANAR2X_SRC_SIZE];
+    DECLARE_ALIGNED_32(uint8_t, src1)[PLANAR2X_SRC_SIZE];
+    static DECLARE_ALIGNED(32, uint8_t, dst0)[PLANAR2X_DST_SIZE];
+    static DECLARE_ALIGNED(32, uint8_t, dst1)[PLANAR2X_DST_SIZE];
+
+    declare_func(void, const uint8_t *src, uint8_t *dst, int width,
+                 int height, int srcStride, int dstStride);
+
+    randomize_buffers(src0, PLANAR2X_SRC_SIZE);
+    memcpy(src1, src0, PLANAR2X_SRC_SIZE);
+
+    if (check_func(planar2x, "planar2x")) {
+        for (int i = 0; i < FF_ARRAY_ELEMS(widths); i++) {
+            int w = widths[i];
+            for (int j = 0; j < FF_ARRAY_ELEMS(heights); j++) {
+                int h = heights[j];
+                for (int k = 0; k < FF_ARRAY_ELEMS(strides); k++) {
+                    int src_stride = strides[k].src;
+                    int dst_stride = strides[k].dst;
+                    int src_base = src_stride < 0 ? -(h - 1) * src_stride : 0;
+                    int dst_base = dst_stride < 0 ? -(2 * h - 1) * dst_stride : 0;
+
+                    for (int l = 0; l < FF_ARRAY_ELEMS(offs); l++) {
+                        for (int m = 0; m < FF_ARRAY_ELEMS(offs); m++) {
+                            int src = src_base + offs[l];
+                            int dst = dst_base + offs[m];
+
+                            memset(dst0, 0xAA, PLANAR2X_DST_SIZE);
+                            memset(dst1, 0xAA, PLANAR2X_DST_SIZE);
+                            call_ref(src0 + src, dst0 + dst, w, h, src_stride, dst_stride);
+                            call_new(src1 + src, dst1 + dst, w, h, src_stride, dst_stride);
+                            /* The first and last rows are exact in either order. */
+                            if (cmp_planar2x(dst0, dst1, PLANAR2X_DST_SIZE, offs[m],
+                                             w, h, FFABS(dst_stride)))
+                                fail();
+                        }
+                    }
+                }
+            }
+        }
+        bench_new(src1, dst1, 128, 128, MAX_STRIDE, 2 * MAX_STRIDE);
+    }
 }
 
 static void check_rgb24toyv12(SwsContext *sws)
@@ -1054,6 +1249,18 @@ void checkasm_check_sw_rgb(void)
     report("uyvytoyuv420");
     check_interleaved_to_planar(yuyvtoyuv420, "yuyvtoyuv420", 2);
     report("yuyvtoyuv420");
+
+    check_planar_to_packed(yv12toyuy2, "yv12toyuy2");
+    report("yv12toyuy2");
+    check_planar_to_packed(yv12touyvy, "yv12touyvy");
+    report("yv12touyvy");
+    check_planar_to_packed(yuv422ptoyuy2, "yuv422ptoyuy2");
+    report("yuv422ptoyuy2");
+    check_planar_to_packed(yuv422ptouyvy, "yuv422ptouyvy");
+    report("yuv422ptouyvy");
+
+    check_planar2x();
+    report("planar2x");
 
     check_interleave_bytes();
     report("interleave_bytes");
