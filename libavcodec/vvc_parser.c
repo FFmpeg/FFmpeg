@@ -39,11 +39,18 @@ typedef struct PuInfo {
     int pic_type;
 } PuInfo;
 
+typedef struct PuTiming {
+    int64_t pts, dts, pos, offset;
+} PuTiming;
+
 typedef struct VVCParserContext {
     ParseContext pc;
     CodedBitstreamContext *cbc;
 
     CodedBitstreamFragment picture_unit;
+    PuInfo pending;         ///< first PU of the next AU, backed by picture_unit
+    int pending_nut;
+    PuTiming pu_timing, next_timing;
 
     AVPacket au;
     AVPacket last_au;
@@ -103,6 +110,18 @@ static int get_format(const H266RawSPS *sps)
     return AV_PIX_FMT_NONE;
 }
 
+// A lookahead PU can outlive its entry in the parser timestamp ring.
+static void save_pu_timing(AVCodecParserContext *s, int offset)
+{
+    VVCParserContext *ctx    = s->priv_data;
+    AVCodecParserContext tmp = *s;
+
+    tmp.frame_offset      = s->next_frame_offset;
+    tmp.next_frame_offset = s->cur_offset + offset;
+    ff_fetch_timestamp(&tmp, offset, 0, 0);
+    ctx->next_timing = (PuTiming) { tmp.pts, tmp.dts, tmp.pos, tmp.offset };
+}
+
 /**
  * Find the end of the current frame in the bitstream.
  * @return the position of the first byte of the next frame, or END_NOT_FOUND
@@ -132,6 +151,8 @@ static int find_frame_end(AVCodecParserContext *s, const uint8_t *buf,
             nut == VVC_UNSPEC_28 || nut == VVC_UNSPEC_29) {
             if (ctx->pu_vcl_found && ctx->prefix_start < 0) {
                 ctx->prefix_start = buffered + start;
+                if (i >= 3)
+                    save_pu_timing(s, start);
             }
         } else if ((nut >= VVC_OPI_NUT && nut <= VVC_PREFIX_APS_NUT) ||
                    nut == VVC_AUD_NUT) {
@@ -153,6 +174,9 @@ static int find_frame_end(AVCodecParserContext *s, const uint8_t *buf,
         if (next_pu) {
             const int next = ctx->prefix_start >= 0 ? ctx->prefix_start - buffered : start;
 
+            if (ctx->prefix_start < 0 && start < 0 && i >= 3)
+                save_pu_timing(s, start);
+
             pc->frame_start_found = 0;
             ctx->pu_vcl_found     = 0;
             ctx->prefix_start     = -1;
@@ -160,6 +184,17 @@ static int find_frame_end(AVCodecParserContext *s, const uint8_t *buf,
             return next;
         }
     }
+
+    // For a split NAL header, save the timing as soon as the start code
+    // is complete. Even its four bytes may come from separate packets.
+    if (ctx->pu_vcl_found && ctx->prefix_start < 0) {
+        for (int i = 0; i < FFMIN(buf_size, 3); i++) {
+            const uint32_t state = pc->state64 >> (8 * i);
+            if ((state & 0xFFFFFF) == START_CODE)
+                save_pu_timing(s, buf_size - i - (state == START_CODE ? 4 : 3));
+        }
+    }
+
     return END_NOT_FOUND;
 }
 
@@ -341,6 +376,7 @@ static int parse_nal_units(AVCodecParserContext *s, const uint8_t *buf,
     const CodedBitstreamH266Context *h266 = ctx->cbc->priv_data;
 
     CodedBitstreamFragment *pu = &ctx->picture_unit;
+    const H266RawVPS *vps;
     int nut, start, ret;
     PuInfo info;
 
@@ -359,22 +395,36 @@ static int parse_nal_units(AVCodecParserContext *s, const uint8_t *buf,
     if ((ret = get_pu_info(&info, pu, avctx)) < 0)
         goto end;
 
+    vps   = info.slice->vps;
     nut   = ff_vvc_get_picture_nal_unit_type(ctx->cbc, info.slice, 0, h266->common.read_packet.nb_nals);
     start = ff_vvc_is_au_start(&ctx->au_detector, info.slice, nut,
                                 !!info.aud, IS_IDR(nut));
     handle_eos(&ctx->au_detector, &h266->common.read_packet);
 
+    if (start && ctx->au.size)
+        av_packet_move_ref(&ctx->last_au, &ctx->au);
+
     ret = append_au(&ctx->au, buf, buf_size);
     if (ret < 0)
         goto end;
 
+    if (ctx->last_au.size) {
+        // Keep the parser metadata of the AU being returned.
+        ctx->pending     = info;
+        ctx->pending_nut = nut;
+        return 0;
+    }
+
     if (start || (s->flags & PARSER_FLAG_COMPLETE_FRAMES)) {
         update_recovery(ctx, &info, nut, ctx->au_detector.poc);
         set_parser_ctx(s, avctx, &info, nut);
-        av_packet_move_ref(&ctx->last_au, &ctx->au);
-    } else {
-        ret = 1; //not a completed au
     }
+
+    if ((s->flags & PARSER_FLAG_COMPLETE_FRAMES) || !vps ||
+        ctx->au_detector.last_layer == vps->vps_layer_id[vps->vps_max_layers_minus1])
+        av_packet_move_ref(&ctx->last_au, &ctx->au);
+    else
+        ret = 1;
 end:
     ff_cbs_fragment_reset(pu);
     return ret;
@@ -419,13 +469,27 @@ static int vvc_parser_parse(AVCodecParserContext *s, AVCodecContext *avctx,
     VVCParserContext *ctx = s->priv_data;
     ParseContext *pc = &ctx->pc;
     CodedBitstreamFragment *pu = &ctx->picture_unit;
-
-    int is_dummy_buf = !buf_size;
-    int flush = !buf_size;
-    const uint8_t *dummy_buf = buf;
+    const int flush            = !buf_size;
 
     *poutbuf = NULL;
     *poutbuf_size = 0;
+
+    if (ctx->pending.slice || (!ctx->au.size && pc->overread)) {
+        const PuTiming *ts = ctx->pending.slice ? &ctx->pu_timing : &ctx->next_timing;
+        s->pts    = ts->pts;
+        s->dts    = ts->dts;
+        s->pos    = ts->pos;
+        s->offset = ts->offset;
+    }
+
+    if (ctx->pending.slice) {
+        // The previous call consumed the first PU of this AU.
+        s->next_frame_offset -= ctx->au.size;
+        update_recovery(ctx, &ctx->pending, ctx->pending_nut, ctx->au_detector.poc);
+        set_parser_ctx(s, avctx, &ctx->pending, ctx->pending_nut);
+        ctx->pending.slice = NULL;
+        ff_cbs_fragment_reset(pu);
+    }
 
     if (avctx->extradata_size && !ctx->parsed_extradata) {
         ctx->parsed_extradata = 1;
@@ -440,22 +504,24 @@ static int vvc_parser_parse(AVCodecParserContext *s, AVCodecContext *avctx,
     if (s->flags & PARSER_FLAG_COMPLETE_FRAMES) {
         next = buf_size;
     } else {
-        next = find_frame_end(s, buf, buf_size);
+        if (ctx->au.size && !pc->index) {
+            if (!pc->overread)
+                save_pu_timing(s, 0);
+            ctx->pu_timing = ctx->next_timing;
+        }
+
+        next = flush ? 0 : find_frame_end(s, buf, buf_size);
         if (ff_combine_frame(pc, next, &buf, &buf_size) < 0)
             return buf_size;
     }
 
-    is_dummy_buf &= (dummy_buf == buf);
-
-    if (!is_dummy_buf) {
+    ret = combine_au(s, avctx, &buf, &buf_size);
+    if (ret > 0 && flush && buf_size) {
+        buf_size = 0;
         ret = combine_au(s, avctx, &buf, &buf_size);
-        if (ret > 0 && flush) {
-            buf_size = 0;
-            ret = combine_au(s, avctx, &buf, &buf_size);
-        }
-        if (ret != 0)
-            return next;
     }
+    if (ret != 0)
+        return next;
 
     *poutbuf = buf;
     *poutbuf_size = buf_size;
