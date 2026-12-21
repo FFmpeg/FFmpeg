@@ -66,11 +66,6 @@ typedef enum {
     HLS_START_SEQUENCE_LAST, // unused
 } StartSequenceSourceType;
 
-typedef enum {
-    CODEC_ATTRIBUTE_WRITTEN = 0,
-    CODEC_ATTRIBUTE_WILL_NOT_BE_WRITTEN,
-} CodecAttributeStatus;
-
 #define KEYSIZE 16
 #define LINE_BUFFER_SIZE MAX_URL_SIZE
 #define HLS_MICROSECOND_UNIT   1000000
@@ -189,8 +184,7 @@ typedef struct VariantStream {
     char iv_string[KEYSIZE*2 + 1];
 
     AVStream **streams;
-    char codec_attr[128];
-    CodecAttributeStatus attr_status;
+    char (*codec_str)[64]; ///< codec string of each stream, for the master playlist
     unsigned int nb_streams;
     int m3u8_created; /* status of media play-list creation */
     int is_default; /* default status of audio group */
@@ -363,35 +357,40 @@ static void set_http_options(AVFormatContext *s, AVDictionary **options, HLSCont
         av_dict_set(options, "headers", c->headers, 0);
 }
 
-static void write_codec_attr(const AVCodecParameters *par,
-                             const AVRational *frame_rate, VariantStream *vs)
+/* Other streams, such as timed ID3, are not listed in CODECS. */
+static int needs_codec_str(const AVStream *st)
 {
-    int codec_strlen = strlen(vs->codec_attr);
-    char attr[64];
-    AVBPrint buffer;
+    return st->codecpar->codec_type == AVMEDIA_TYPE_VIDEO ||
+           st->codecpar->codec_type == AVMEDIA_TYPE_AUDIO;
+}
 
-    if (par->codec_type == AVMEDIA_TYPE_SUBTITLE)
-        return;
-    if (vs->attr_status == CODEC_ATTRIBUTE_WILL_NOT_BE_WRITTEN)
-        return;
-
-    av_bprint_init_for_buffer(&buffer, attr, sizeof(attr));
-    if (ff_make_codec_str(vs->avf, par, frame_rate, &buffer) < 0 ||
-        !av_bprint_is_complete(&buffer))
-        goto fail;
-
-    // Don't write the same attribute multiple times
-    if (!av_match_list(attr, vs->codec_attr, ',')) {
-        snprintf(vs->codec_attr + codec_strlen,
-                 sizeof(vs->codec_attr) - codec_strlen,
-                 "%s%s", codec_strlen ? "," : "", attr);
+/* Whether every audio and video stream had a packet, which gives its codec string.
+ * At the end, streams without packets use their parameters. */
+static int has_codec_strs(VariantStream *vs, int final)
+{
+    for (int i = 0, inner = 0; i < vs->nb_streams; i++) {
+        const AVStream *st = vs->streams[i];
+        if (st->codecpar->codec_type == AVMEDIA_TYPE_SUBTITLE)
+            continue;
+        if (needs_codec_str(st) && !vs->codec_str[i][0]) {
+            if (!final)
+                return 0;
+            ff_make_segment_codec_str(vs->avf, vs->avf->streams[inner], NULL, &st->avg_frame_rate,
+                                      vs->codec_str[i], sizeof(vs->codec_str[i]));
+        }
+        inner++;
     }
-    return;
+    return 1;
+}
 
-fail:
-    vs->codec_attr[0] = '\0';
-    vs->attr_status = CODEC_ATTRIBUTE_WILL_NOT_BE_WRITTEN;
-    return;
+static void append_variant_codecs(AVBPrint *codecs, const VariantStream *vs)
+{
+    for (int i = 0; i < vs->nb_streams; i++) {
+        const char *str = vs->codec_str[i];
+
+        if (*str && !av_match_list(str, codecs->str, ','))
+            av_bprintf(codecs, "%s%s", codecs->len ? "," : "", str);
+    }
 }
 
 static int replace_str_data_in_filename(char **s, const char *filename, char placeholder, const char *datastring)
@@ -1574,9 +1573,11 @@ static int create_master_playlist(AVFormatContext *s,
 
     input_vs->m3u8_created = 1;
     if (!hls->master_m3u8_created) {
-        /* For the first time, wait until all the media playlists are created */
+        /* For the first time, wait until all the media playlists are created
+         * and, as in DASH, for one packet of every stream */
         for (i = 0; i < hls->nb_varstreams; i++)
-            if (!hls->var_streams[i].m3u8_created)
+            if (!hls->var_streams[i].m3u8_created ||
+                !has_codec_strs(&hls->var_streams[i], final))
                 return 0;
     } else {
          /* Keep publishing the master playlist at the configured rate */
@@ -1630,6 +1631,9 @@ static int create_master_playlist(AVFormatContext *s,
 
     /* For variant streams with video add #EXT-X-STREAM-INF tag with attributes*/
     for (i = 0; i < hls->nb_varstreams; i++) {
+        char codec_attr[128];
+        AVBPrint codecs;
+
         vs = &(hls->var_streams[i]);
 
         m3u8_rel_name = get_relative_url(hls->master_m3u8_url, vs->m3u8_name);
@@ -1638,6 +1642,8 @@ static int create_master_playlist(AVFormatContext *s,
             goto fail;
         }
 
+        av_bprint_init_for_buffer(&codecs, codec_attr, sizeof(codec_attr));
+        append_variant_codecs(&codecs, vs);
         vid_st = NULL;
         aud_st = NULL;
         for (j = 0; j < vs->nb_streams; j++) {
@@ -1662,6 +1668,7 @@ static int create_master_playlist(AVFormatContext *s,
                 if (!temp_vs->has_video && !temp_vs->has_subtitle &&
                     temp_vs->agroup &&
                     !av_strcasecmp(temp_vs->agroup, vs->agroup)) {
+                    append_variant_codecs(&codecs, temp_vs);
                     if (!aud_st)
                         aud_st = temp_vs->streams[0];
                     if (temp_vs->streams[0]->codecpar->bit_rate >
@@ -1670,6 +1677,9 @@ static int create_master_playlist(AVFormatContext *s,
                 }
             }
         }
+
+        if (!av_bprint_is_complete(&codecs))
+            codec_attr[0] = '\0';
 
         if (final) {
             bandwidth = vs->max_bitrate;
@@ -1713,11 +1723,11 @@ static int create_master_playlist(AVFormatContext *s,
 
         if (!hls->has_default_key || !hls->has_video_m3u8) {
             ff_hls_write_stream_info(vid_st, hls->m3u8_out, bandwidth, avg_bandwidth, m3u8_rel_name,
-                    aud_st ? vs->agroup : NULL, vs->codec_attr, ccgroup, sgroup);
+                    aud_st ? vs->agroup : NULL, codec_attr, ccgroup, sgroup);
         } else {
             if (vid_st) {
                 ff_hls_write_stream_info(vid_st, hls->m3u8_out, bandwidth, avg_bandwidth, m3u8_rel_name,
-                                         aud_st ? vs->agroup : NULL, vs->codec_attr, ccgroup, sgroup);
+                                         aud_st ? vs->agroup : NULL, codec_attr, ccgroup, sgroup);
             }
         }
     }
@@ -2670,19 +2680,10 @@ static int hls_write_header(AVFormatContext *s)
                 outer_st->codecpar->codec_tag != MKTAG('h','e','v','1')) {
                 av_log(s, AV_LOG_WARNING, "Stream HEVC is not hvc1 or hev1, you should use tag:v hvc1 to set it.\n");
             }
-            write_codec_attr(inner_st->codecpar, &outer_st->avg_frame_rate, vs);
-
-        }
-        /* Update the Codec Attr string for the mapped audio groups */
-        if (vs->has_video && vs->agroup) {
-            for (j = 0; j < hls->nb_varstreams; j++) {
-                VariantStream *vs_agroup = &(hls->var_streams[j]);
-                if (!vs_agroup->has_video && !vs_agroup->has_subtitle &&
-                    vs_agroup->agroup &&
-                    !av_strcasecmp(vs_agroup->agroup, vs->agroup)) {
-                    write_codec_attr(vs_agroup->avf->streams[0]->codecpar,
-                                     &vs_agroup->streams[0]->avg_frame_rate, vs);
-                }
+            if (vs->codec_str && needs_codec_str(inner_st)) {
+                ret = ff_check_segment_codec(vs->avf, inner_st);
+                if (ret < 0)
+                    return ret;
             }
         }
     }
@@ -2808,6 +2809,13 @@ static int hls_write_packet(AVFormatContext *s, AVPacket *pkt)
     if (!oc) {
         av_log(s, AV_LOG_ERROR, "Unable to find mapping variant stream\n");
         return AVERROR(ENOMEM);
+    }
+
+    if (vs->codec_str && !vs->codec_str[j][0] && needs_codec_str(st)) {
+        ret = ff_make_segment_codec_str(vs->avf, oc->streams[stream_index], pkt, &st->avg_frame_rate,
+                                        vs->codec_str[j], sizeof(vs->codec_str[j]));
+        if (ret < 0)
+            return ret;
     }
 
     /* Empty packets can update the MP4 configuration without adding media. */
@@ -3095,6 +3103,7 @@ static void hls_deinit(AVFormatContext *s)
         hls_free_segments(vs->old_segments);
         av_freep(&vs->m3u8_name);
         av_freep(&vs->streams);
+        av_freep(&vs->codec_str);
     }
 
     ff_format_io_close(s, &hls->m3u8_out);
@@ -3403,6 +3412,12 @@ static int hls_init(AVFormatContext *s)
         ret = format_name(s->url, &vs->m3u8_name, i, vs->varname);
         if (ret < 0)
             return ret;
+
+        if (hls->master_pl_name) {
+            vs->codec_str = av_calloc(vs->nb_streams, sizeof(*vs->codec_str));
+            if (!vs->codec_str)
+                return AVERROR(ENOMEM);
+        }
 
         vs->sequence  = hls->start_sequence;
         vs->start_pts = AV_NOPTS_VALUE;

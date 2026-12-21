@@ -186,6 +186,13 @@ fate-hls-fmp4-movflags: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -v error -count_pa
     run ffprobe$(PROGSSUF)$(EXESUF) -v error -count_packets \
     -show_entries stream=nb_read_packets -of default=nw=1 $(TARGET_PATH)/tests/data/hls_fmp4_hybrid_fragmented.m3u8
 
+FATE_HLSENC-$(call ALLYES, MPEGTS_DEMUXER HLS_MUXER MPEGTS_MUXER LAVFI_INDEV SINE_FILTER PCM_S16$(if $(filter yes,$(HAVE_BIGENDIAN)),BE,LE)_DECODER MP2FIXED_ENCODER FILE_PROTOCOL) += fate-hls-id3-codecs
+fate-hls-id3-codecs: CLEANFILES = tests/data/fate/hls-id3-codecs.dir/*
+fate-hls-id3-codecs: CMD = mkdir -p tests/data/fate/hls-id3-codecs.dir && \
+    ffmpeg -i $(TARGET_SAMPLES)/mpegts/id3.ts -f lavfi -i sine=r=48000:d=1 -map 0 -map 1 -c copy -c:a mp2fixed -f hls -master_pl_name master.m3u8 \
+        -y $(TARGET_PATH)/tests/data/fate/hls-id3-codecs.dir/out.m3u8 && \
+    grep -o "CODECS=.*" tests/data/fate/hls-id3-codecs.dir/master.m3u8
+
 FATE_SAMPLES_FFMPEG += $(FATE_HLSENC-yes)
 tests/data/hls-fmp4-cbcs.m3u8: TAG = GEN
 tests/data/hls-fmp4-cbcs.m3u8: ffmpeg$(PROGSSUF)$(EXESUF) | tests/data
@@ -456,6 +463,13 @@ tests/data/hls_fmp4_audio_alac.m3u8 tests/data/hls_fmp4_audio_flac.m3u8 tests/da
 	$(TARGET_PATH)/$@ 2>/dev/null
 
 FATE_HLSENC_LAVFI-yes := $(if $(call FRAMECRC), $(FATE_HLSENC_LAVFI-yes))
+
+FATE_HLSENC_LAVFI-$(call ALLYES, HLS_MUXER MP4_MUXER LAVFI_INDEV SINE_FILTER PCM_S16$(if $(filter yes,$(HAVE_BIGENDIAN)),BE,LE)_DECODER PCM_S16LE_ENCODER FILE_PROTOCOL) += fate-hls-unsupported-codec
+fate-hls-unsupported-codec: CLEANFILES = tests/data/fate/hls-unsupported-codec.dir/*
+fate-hls-unsupported-codec: CMD = mkdir -p tests/data/fate/hls-unsupported-codec.dir && \
+    ffmpeg -f lavfi -i sine=r=48000:d=0.1 -c:a pcm_s16le -f hls -hls_segment_type fmp4 -master_pl_name master.m3u8 \
+        -y $(TARGET_PATH)/tests/data/fate/hls-unsupported-codec.dir/out.m3u8 2>tests/data/fate/hls-unsupported-codec.dir/log; \
+    test $$? -ne 0 && grep -o "No codec string for .*" tests/data/fate/hls-unsupported-codec.dir/log
 
 FATE_HLSENC_LAVFI-$(call ALLYES, AEVALSRC_FILTER ARESAMPLE_FILTER LAVFI_INDEV PCM_F64$(if $(filter yes,$(HAVE_BIGENDIAN)),BE,LE)_DECODER ALAC_ENCODER HLS_MUXER MP4_MUXER FILE_PROTOCOL) += fate-hls-fmp4-audio-alac
 FATE_HLSENC_LAVFI-$(call ALLYES, AEVALSRC_FILTER ARESAMPLE_FILTER LAVFI_INDEV PCM_F64$(if $(filter yes,$(HAVE_BIGENDIAN)),BE,LE)_DECODER FLAC_ENCODER HLS_MUXER MP4_MUXER FILE_PROTOCOL) += fate-hls-fmp4-audio-flac

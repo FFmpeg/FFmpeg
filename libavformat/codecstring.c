@@ -25,6 +25,8 @@
 #include "libavutil/intreadwrite.h"
 #include "libavutil/rational.h"
 
+#include "libavcodec/internal.h"
+
 #include "av1.h"
 #include "avc.h"
 #include "avformat.h"
@@ -32,6 +34,7 @@
 #include "internal.h"
 #include "isom.h"
 #include "lcevc.h"
+#include "nal.h"
 #include "vpcc.h"
 
 static const struct codec_string {
@@ -85,13 +88,13 @@ static int set_hevc_codec_str(const AVCodecParameters *par, AVBPrint *out)
         const AVDOVIDecoderConfigurationRecord *dovi;
 
         if (!sd)
-            return AVERROR(EINVAL);
+            return AVERROR_INVALIDDATA;
         dovi = (const AVDOVIDecoderConfigurationRecord *)sd->data;
         av_bprintf(out, "%s.%02d.%02d", av_fourcc2str(par->codec_tag),
                    dovi->dv_profile, dovi->dv_level);
         return 0;
     }
-    if (!par->extradata)
+    if (!par->extradata_size)
         return AVERROR(EINVAL);
 
     ret = ff_hevc_get_profile_tier_level(&ptl, par->extradata,
@@ -127,6 +130,24 @@ static int set_hevc_codec_str(const AVCodecParameters *par, AVBPrint *out)
     return 0;
 }
 
+/** Find the profile and level bytes in avcC or in the SPS of Annex B data. */
+static const uint8_t *h264_profile_level(const uint8_t *p, int size)
+{
+    const uint8_t *end;
+
+    if (size < 4)
+        return NULL;
+    if (p[0] == 0x01)
+        return p + 1;
+    end = p + size;
+    for (p = ff_nal_find_startcode(p, end); p < end; p = ff_nal_find_startcode(p, end)) {
+        while (p < end && !*p++);
+        if (end - p >= 4 && (*p & 0x1F) == 7)
+            return p + 1;
+    }
+    return NULL;
+}
+
 int ff_make_codec_str(AVFormatContext *s, const AVCodecParameters *par,
                       const AVRational *frame_rate, struct AVBPrint *out)
 {
@@ -152,27 +173,15 @@ int ff_make_codec_str(AVFormatContext *s, const AVCodecParameters *par,
 
     if (par->codec_id == AV_CODEC_ID_H264) {
         // RFC 6381
-        uint8_t *data = par->extradata;
-        if (data) {
-            const uint8_t *p;
-
-            if (AV_RB32(data) == 0x01 && (data[4] & 0x1F) == 7)
-                p = &data[5];
-            else if (AV_RB24(data) == 0x01 && (data[3] & 0x1F) == 7)
-                p = &data[4];
-            else if (data[0] == 0x01)  /* avcC */
-                p = &data[1];
-            else
-                return AVERROR(EINVAL);
-            /* avc3 differs from avc1 by where the parameter sets are
-             * stored; the profile and level part is the same
-             * (ISO/IEC 14496-15) */
-            av_bprintf(out, "%s.%02x%02x%02x",
-                       par->codec_tag == MKTAG('a','v','c','3') ? "avc3" : "avc1",
-                       p[0], p[1], p[2]);
-        } else {
+        const uint8_t *p = h264_profile_level(par->extradata, par->extradata_size);
+        if (!p)
             return AVERROR(EINVAL);
-        }
+        /* avc3 differs from avc1 by where the parameter sets are
+         * stored; the profile and level part is the same
+         * (ISO/IEC 14496-15) */
+        av_bprintf(out, "%s.%02x%02x%02x",
+                   par->codec_tag == MKTAG('a','v','c','3') ? "avc3" : "avc1",
+                   p[0], p[1], p[2]);
     } else if (par->codec_id == AV_CODEC_ID_HEVC) {
         return set_hevc_codec_str(par, out);
     } else if (par->codec_id == AV_CODEC_ID_LCEVC) {
@@ -233,9 +242,76 @@ int ff_make_codec_str(AVFormatContext *s, const AVCodecParameters *par,
     } else if (par->codec_id == AV_CODEC_ID_EAC3) {
         av_bprintf(out, "ec-3");
     } else {
-        return AVERROR(EINVAL);
+        return AVERROR_PATCHWELCOME;
     }
     return 0;
+}
+
+/* The MP4 muxer matches the tag without case and writes its own spelling. */
+static AVCodecParameters segment_codecpar(const AVFormatContext *child, const AVStream *st)
+{
+    const AVCodecTag *const *tags = child->oformat->codec_tag;
+    AVCodecParameters par = *st->codecpar;
+
+    for (int i = 0; tags && tags[i]; i++)
+        for (const AVCodecTag *t = tags[i]; t->id != AV_CODEC_ID_NONE; t++)
+            if (t->id == par.codec_id && ff_toupper4(t->tag) == ff_toupper4(par.codec_tag))
+                par.codec_tag = t->tag;
+    /* MPEG-TS has no tags, so DVH1 is dvh1 there too. */
+    if (!tags)
+        par.codec_tag |= 0x20202020;
+    return par;
+}
+
+int ff_check_segment_codec(AVFormatContext *child, const AVStream *st)
+{
+    const AVCodecParameters par = segment_codecpar(child, st);
+    AVBPrint buf;
+    int ret;
+
+    av_bprint_init(&buf, 0, AV_BPRINT_SIZE_COUNT_ONLY);
+    ret = ff_make_codec_str(NULL, &par, NULL, &buf);
+    /* The first packet can bring missing extradata. */
+    if (ret >= 0 || !par.extradata_size && ret == AVERROR(EINVAL))
+        return 0;
+    av_log(child, AV_LOG_ERROR, "No codec string for %s\n", avcodec_get_name(par.codec_id));
+    return ret;
+}
+
+int ff_make_segment_codec_str(AVFormatContext *child, const AVStream *st,
+                              const AVPacket *pkt, const AVRational *frame_rate,
+                              char *str, int size)
+{
+    AVCodecParameters par = segment_codecpar(child, st);
+    AVBPrint buf;
+    int ret;
+
+    /* As in the MP4 muxer, an empty packet can replace the configuration. */
+    if (pkt && (!par.extradata_size || !pkt->size)) {
+        size_t len;
+        uint8_t *side = av_packet_get_side_data(pkt, AV_PKT_DATA_NEW_EXTRADATA, &len);
+        if (side) {
+            par.extradata      = side;
+            par.extradata_size = len;
+        /* Some encoders only write the parameter sets in-band. */
+        } else if (!par.extradata_size && par.codec_type == AVMEDIA_TYPE_VIDEO) {
+            par.extradata      = pkt->data;
+            par.extradata_size = pkt->size;
+        }
+        if (!pkt->size && !par.extradata_size)
+            return 0;
+    }
+
+    av_bprint_init_for_buffer(&buf, str, size);
+    ret = ff_make_codec_str(child, &par, frame_rate, &buf);
+    if (ret >= 0 && !av_bprint_is_complete(&buf))
+        ret = AVERROR(ENOSPC);
+    if (ret >= 0)
+        return 0;
+
+    str[0] = '\0';
+    av_log(child, AV_LOG_ERROR, "No codec string for %s\n", avcodec_get_name(par.codec_id));
+    return ret;
 }
 
 int av_mime_codec_str(const AVCodecParameters *par,

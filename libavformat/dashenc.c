@@ -677,6 +677,7 @@ static int write_adaptation_set(AVFormatContext *s, AVIOContext *out, int as_ind
         AVStream *st = s->streams[i];
         OutputStream *os = &c->streams[i];
         char bandwidth_str[64] = {'\0'};
+        char codecs[128] = "";
 
         if (os->as_idx - 1 != as_index)
             continue;
@@ -691,9 +692,12 @@ static int write_adaptation_set(AVFormatContext *s, AVIOContext *out, int as_ind
         } else if (os->first_segment_bit_rate > 0)
             snprintf(bandwidth_str, sizeof(bandwidth_str), " bandwidth=\"%d\"", os->first_segment_bit_rate);
 
+        if (os->codec_str[0])
+            snprintf(codecs, sizeof(codecs), " codecs=\"%s\"", os->codec_str);
+
         if (as->media_type == AVMEDIA_TYPE_VIDEO) {
-            avio_printf(out, "\t\t\t<Representation id=\"%d\" mimeType=\"video/%s\" codecs=\"%s\"%s width=\"%d\" height=\"%d\"",
-                i, os->format_name, os->codec_str, bandwidth_str, s->streams[i]->codecpar->width, s->streams[i]->codecpar->height);
+            avio_printf(out, "\t\t\t<Representation id=\"%d\" mimeType=\"video/%s\"%s%s width=\"%d\" height=\"%d\"",
+                i, os->format_name, codecs, bandwidth_str, s->streams[i]->codecpar->width, s->streams[i]->codecpar->height);
             if (st->codecpar->field_order == AV_FIELD_UNKNOWN)
                 avio_printf(out, " scanType=\"unknown\"");
             else if (st->codecpar->field_order != AV_FIELD_PROGRESSIVE)
@@ -710,8 +714,8 @@ static int write_adaptation_set(AVFormatContext *s, AVIOContext *out, int as_ind
                 avio_printf(out, " codingDependency=\"false\"");
             avio_printf(out, ">\n");
         } else {
-            avio_printf(out, "\t\t\t<Representation id=\"%d\" mimeType=\"audio/%s\" codecs=\"%s\"%s audioSamplingRate=\"%d\">\n",
-                i, os->format_name, os->codec_str, bandwidth_str, s->streams[i]->codecpar->sample_rate);
+            avio_printf(out, "\t\t\t<Representation id=\"%d\" mimeType=\"audio/%s\"%s%s audioSamplingRate=\"%d\">\n",
+                i, os->format_name, codecs, bandwidth_str, s->streams[i]->codecpar->sample_rate);
             avio_printf(out, "\t\t\t\t<AudioChannelConfiguration schemeIdUri=\"urn:mpeg:dash:23003:3:audio_channel_configuration:2011\" value=\"%d\" />\n",
                 s->streams[i]->codecpar->ch_layout.nb_channels);
         }
@@ -995,6 +999,17 @@ static int write_manifest(AVFormatContext *s, int final)
     AVDictionaryEntry *title = av_dict_get(s->metadata, "title", NULL, 0);
     AVDictionary *opts = NULL;
 
+    /* Wait for one packet of every stream, which gives its codec string. */
+    for (i = 0; i < s->nb_streams; i++) {
+        OutputStream *os = &c->streams[i];
+        if (os->codec_str[0])
+            continue;
+        if (!final)
+            return 0;
+        ff_make_segment_codec_str(os->ctx, os->ctx->streams[0], NULL, &s->streams[i]->avg_frame_rate,
+                                  os->codec_str, sizeof(os->codec_str));
+    }
+
     if (!use_rename && !warned_non_file++)
         av_log(s, AV_LOG_ERROR, "Cannot use rename on non file protocol, this may lead to races and temporary partial files\n");
 
@@ -1179,7 +1194,8 @@ static int write_manifest(AVFormatContext *s, int final)
                 if (max_audio_bitrate) {
                     agroup = audio_group;
                     stream_bitrate += max_audio_bitrate;
-                    av_strlcat(codec_str, ",", sizeof(codec_str));
+                    if (codec_str[0] && audio_codec_str[0])
+                        av_strlcat(codec_str, ",", sizeof(codec_str));
                     av_strlcat(codec_str, audio_codec_str, sizeof(codec_str));
                 }
                 get_hls_playlist_name(playlist_file, sizeof(playlist_file), NULL, i);
@@ -1351,7 +1367,6 @@ static int dash_init(AVFormatContext *s)
         AVStream *st;
         AVDictionary *opts = NULL;
         char filename[1024];
-        AVBPrint buffer;
 
         os->bit_rate = s->streams[i]->codecpar->bit_rate;
         if (!os->bit_rate) {
@@ -1571,8 +1586,9 @@ static int dash_init(AVFormatContext *s)
             c->has_video = 1;
         }
 
-        av_bprint_init_for_buffer(&buffer, os->codec_str, sizeof(os->codec_str));
-        ff_make_codec_str(ctx, st->codecpar, &st->avg_frame_rate, &buffer);
+        ret = ff_check_segment_codec(ctx, st);
+        if (ret < 0)
+            return ret;
         os->first_pts = AV_NOPTS_VALUE;
         os->max_pts = AV_NOPTS_VALUE;
         os->last_dts = AV_NOPTS_VALUE;
@@ -1687,14 +1703,12 @@ static void find_index_range(AVFormatContext *s, const char *full_path,
     *index_length = AV_RB32(&buf[0]);
 }
 
-static int update_stream_extradata(OutputStream *os,
-                                   AVPacket *pkt, AVRational *frame_rate)
+static int update_stream_extradata(OutputStream *os, AVPacket *pkt)
 {
     AVCodecParameters *par = os->ctx->streams[0]->codecpar;
     uint8_t *extradata;
     size_t extradata_size;
     int ret;
-    AVBPrint buffer;
 
     if (par->extradata_size)
         return 0;
@@ -1708,9 +1722,6 @@ static int update_stream_extradata(OutputStream *os,
         return ret;
 
     memcpy(par->extradata, extradata, extradata_size);
-
-    av_bprint_init_for_buffer(&buffer, os->codec_str, sizeof(os->codec_str));
-    ff_make_codec_str(os->ctx, par, frame_rate, &buffer);
 
     return 0;
 }
@@ -1943,9 +1954,16 @@ static int dash_write_packet(AVFormatContext *s, AVPacket *pkt)
     int64_t seg_end_duration, elapsed_duration;
     int ret;
 
-    ret = update_stream_extradata(os, pkt, &st->avg_frame_rate);
+    ret = update_stream_extradata(os, pkt);
     if (ret < 0)
         return ret;
+    if (!os->codec_str[0]) {
+        ret = ff_make_segment_codec_str(os->ctx, os->ctx->streams[0], pkt, &st->avg_frame_rate,
+                                        os->codec_str, sizeof(os->codec_str));
+        /* An empty packet without configuration does not start the stream. */
+        if (ret < 0 || !os->codec_str[0])
+            return ret;
+    }
 
     // Fill in a heuristic guess of the packet duration, if none is available.
     // The mp4 muxer will do something similar (for the last packet in a fragment)

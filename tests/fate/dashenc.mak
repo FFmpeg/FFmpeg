@@ -158,7 +158,7 @@ fate-dash-mpeg4-tag-fallback: CMD = ffmpeg -fflags +genpts -i $(TARGET_SAMPLES)/
 FATE_DASHENC_FFPROBE_SAMPLES-$(call ALLYES, MOV_DEMUXER MP4_MUXER DASH_MUXER FILE_PROTOCOL) += fate-dash-opus-copy-tag
 fate-dash-opus-copy-tag: CLEANFILES = tests/data/fate/dash-opus-copy-tag.dir/*
 fate-dash-opus-copy-tag: CMD = mkdir -p tests/data/fate/dash-opus-copy-tag.dir && \
-    ffmpeg -i $(TARGET_SAMPLES)/mov/opus-timescale1000-full.mp4 -c copy -y \
+    ffmpeg -i $(TARGET_SAMPLES)/mov/opus-timescale1000-full.mp4 -c copy -tag:a opus -y \
         -f dash -dash_segment_type mp4 -hls_playlist 1 -init_seg_name init.mp4 \
         $(TARGET_PATH)/tests/data/fate/dash-opus-copy-tag.dir/out.mpd && \
     sed -n "s/.*codecs=\"\([^\"]*\)\".*/\1/p" tests/data/fate/dash-opus-copy-tag.dir/out.mpd && \
@@ -171,6 +171,13 @@ fate-dash-dovi-codecs: CMD = mkdir -p tests/data/fate/dash-dovi-codecs.dir && \
     ffmpeg -i $(TARGET_SAMPLES)/mov/dovi-p5.mp4 -map 0:v -c copy -tag:v dvh1 -strict unofficial -f dash \
         -y $(TARGET_PATH)/tests/data/fate/dash-dovi-codecs.dir/out.mpd && \
     grep -o " codecs=\"[^\"]*\"" tests/data/fate/dash-dovi-codecs.dir/out.mpd
+
+FATE_DASHENC_LAVFI-$(call ALLYES, DASH_MUXER MP4_MUXER LAVFI_INDEV SINE_FILTER PCM_S16$(if $(filter yes,$(HAVE_BIGENDIAN)),BE,LE)_DECODER PCM_S16LE_ENCODER FILE_PROTOCOL) += fate-dash-unsupported-codec
+fate-dash-unsupported-codec: CLEANFILES = tests/data/fate/dash-unsupported-codec.dir/*
+fate-dash-unsupported-codec: CMD = mkdir -p tests/data/fate/dash-unsupported-codec.dir && \
+    ffmpeg -f lavfi -i sine=r=48000:d=0.1 -c:a pcm_s16le -f dash -dash_segment_type mp4 \
+        -y $(TARGET_PATH)/tests/data/fate/dash-unsupported-codec.dir/out.mpd 2>tests/data/fate/dash-unsupported-codec.dir/log; \
+    test $$? -ne 0 && grep -o "No codec string for .*" tests/data/fate/dash-unsupported-codec.dir/log
 
 FATE_FFMPEG += $(FATE_DASHENC_LAVFI-yes)
 FATE_FFMPEG_FFPROBE += $(FATE_DASHENC_FFPROBE-yes)

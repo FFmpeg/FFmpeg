@@ -759,6 +759,25 @@ int ff_make_codec_str(AVFormatContext *s, const AVCodecParameters *par,
                       const AVRational *frame_rate, struct AVBPrint *out);
 
 /**
+ * Check in an HLS or DASH muxer's init that a stream can have a codec string.
+ *
+ * @return <0 if it cannot, even with configuration from the first packet
+ */
+int ff_check_segment_codec(AVFormatContext *child, const AVStream *st);
+
+/**
+ * Make the codec string of a stream in an HLS or DASH segment muxer.
+ *
+ * An empty packet without configuration leaves the string empty, for the next packet.
+ *
+ * @param pkt first packet, which can bring the configuration, or NULL if there was none
+ * @return <0 if the codec has no string
+ */
+int ff_make_segment_codec_str(AVFormatContext *child, const AVStream *st,
+                              const AVPacket *pkt, const AVRational *frame_rate,
+                              char *str, int size);
+
+/**
  * Allocate copy of a structure and copy contents of an AVBPrint buffer to the
  * flexible array member of the copied struct. AVBPrint buffer is freed.
  *

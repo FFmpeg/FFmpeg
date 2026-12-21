@@ -35,6 +35,14 @@ static const uint8_t h264_annexb[] = {
     0x83, 0xc5, 0x0a, 0x65, 0x80,
 };
 
+/* Access unit delimiter first, as in a packet with in-band parameter sets */
+static const uint8_t h264_annexb_aud[] = {
+    0x00, 0x00, 0x00, 0x01, 0x09, 0xf0,
+    0x00, 0x00, 0x00, 0x01, 0x67, 0x64, 0x00, 0x0b, 0xac, 0xd9, 0x42, 0x84,
+    0x7e, 0x5c, 0x04, 0x40, 0x00, 0x00, 0x03, 0x00, 0x40, 0x00, 0x00, 0x0c,
+    0x83, 0xc5, 0x0a, 0x65, 0x80,
+};
+
 static const uint8_t h264_avcc[] = {
     0x01, 0x64, 0x00, 0x0b, 0xff, 0xe1,
 };
@@ -140,6 +148,8 @@ static const TestCase cases[] = {
       AV_PROFILE_AAC_HE, (const uint8_t[]){ 0xe9, 0x90 }, 2 },
     { "h264-annexb",          AV_CODEC_ID_H264, 0,
       AV_PROFILE_UNKNOWN, h264_annexb, sizeof(h264_annexb) },
+    { "h264-annexb-aud",      AV_CODEC_ID_H264, 0,
+      AV_PROFILE_UNKNOWN, h264_annexb_aud, sizeof(h264_annexb_aud) },
     { "h264-annexb-avc3",     AV_CODEC_ID_H264, MKTAG('a', 'v', 'c', '3'),
       AV_PROFILE_UNKNOWN, h264_annexb, sizeof(h264_annexb) },
     { "h264-avcc",            AV_CODEC_ID_H264, MKTAG('a', 'v', 'c', '1'),
