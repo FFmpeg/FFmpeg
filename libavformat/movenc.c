@@ -2009,7 +2009,7 @@ static int mov_get_mpeg2_xdcam_codec_tag(AVFormatContext *s, MOVTrack *track)
     int rate = defined_frame_rate(s, st);
 
     if (!tag)
-        tag = MKTAG('m', '2', 'v', '1'); //fallback tag
+        tag = ff_codec_get_tag(ff_codec_movvideo_tags, AV_CODEC_ID_MPEG2VIDEO); //fallback tag
 
     if (track->par->format == AV_PIX_FMT_YUV420P) {
         if (track->par->width == 1280 && track->par->height == 720) {
