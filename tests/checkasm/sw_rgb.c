@@ -827,6 +827,55 @@ static void check_yuv2packedX(void)
 #undef INPUT_SIZE
 #undef LARGEST_FILTER
 
+/* Remaining (src, dst, src_size) converters: compare the dispatched
+ * implementation against the C reference over sizes straddling each
+ * vector-loop threshold, plus a guard region past the output. */
+static void check_rgb_convert(void (*func)(const uint8_t *, uint8_t *, int),
+                              const char *name, int src_step, int dst_step)
+{
+    enum {
+        RGB_CONVERT_BENCH_PIXELS = 1920,
+        /* Some small-width loop limits are formed by subtracting from src_end. */
+        RGB_CONVERT_SRC_PAD  = 32,
+        RGB_CONVERT_SRC_SIZE = RGB_CONVERT_SRC_PAD + RGB_CONVERT_BENCH_PIXELS * 4 + 8,
+        RGB_CONVERT_DST_SIZE = RGB_CONVERT_BENCH_PIXELS * 4 + 32,
+    };
+    static const int pixels[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 16,
+                                  24, 32, 48, 64, 128, 256, RGB_CONVERT_BENCH_PIXELS };
+    /* Exercise SIMD misalignment while respecting the C word accesses.
+     * Byte-only inputs and outputs can still use a one-byte offset. */
+    const int src_offs[] = { 0, src_step == 3 ? 1 : 4 };
+    const int dst_offs[] = { 0, dst_step == 2 ? 4 : 1 };
+    DECLARE_ALIGNED_32(uint8_t, src0)[RGB_CONVERT_SRC_SIZE];
+    DECLARE_ALIGNED_32(uint8_t, src1)[RGB_CONVERT_SRC_SIZE];
+    DECLARE_ALIGNED_32(uint8_t, dst0)[RGB_CONVERT_DST_SIZE];
+    DECLARE_ALIGNED_32(uint8_t, dst1)[RGB_CONVERT_DST_SIZE];
+
+    declare_func(void, const uint8_t *src, uint8_t *dst, int src_size);
+
+    randomize_buffers(src0, RGB_CONVERT_SRC_SIZE);
+    memcpy(src1, src0, RGB_CONVERT_SRC_SIZE);
+
+    if (check_func(func, "%s", name)) {
+        for (int i = 0; i < FF_ARRAY_ELEMS(pixels); i++) {
+            int src_size = pixels[i] * src_step;
+            for (int j = 0; j < FF_ARRAY_ELEMS(src_offs); j++) {
+                for (int k = 0; k < FF_ARRAY_ELEMS(dst_offs); k++) {
+                    memset(dst0, 0xAA, RGB_CONVERT_DST_SIZE);
+                    memset(dst1, 0xAA, RGB_CONVERT_DST_SIZE);
+                    call_ref(src0 + RGB_CONVERT_SRC_PAD + src_offs[j], dst0 + dst_offs[k], src_size);
+                    call_new(src1 + RGB_CONVERT_SRC_PAD + src_offs[j], dst1 + dst_offs[k], src_size);
+                    /* Include the destination guard bytes in the comparison. */
+                    if (memcmp(dst0, dst1, RGB_CONVERT_DST_SIZE))
+                        fail();
+                }
+            }
+        }
+        bench_new(src0 + RGB_CONVERT_SRC_PAD, dst0, RGB_CONVERT_BENCH_PIXELS * src_step);
+    }
+    report("%s", name);
+}
+
 void checkasm_check_sw_rgb(void)
 {
     SwsContext *sws;
@@ -981,6 +1030,21 @@ void checkasm_check_sw_rgb(void)
 #undef RGB24TO32_BENCH_WIDTH
     }
     report("rgb24tobgr32");
+
+    check_rgb_convert(rgb15to16,    "rgb15to16",    2, 2);
+    check_rgb_convert(rgb16to15,    "rgb16to15",    2, 2);
+    check_rgb_convert(rgb32to16,    "rgb32to16",    4, 2);
+    check_rgb_convert(rgb32tobgr16, "rgb32tobgr16", 4, 2);
+    check_rgb_convert(rgb32to15,    "rgb32to15",    4, 2);
+    check_rgb_convert(rgb32tobgr15, "rgb32tobgr15", 4, 2);
+    check_rgb_convert(rgb24tobgr16, "rgb24tobgr16", 3, 2);
+    check_rgb_convert(rgb24to16,    "rgb24to16",    3, 2);
+    check_rgb_convert(rgb24tobgr15, "rgb24tobgr15", 3, 2);
+    check_rgb_convert(rgb24to15,    "rgb24to15",    3, 2);
+    check_rgb_convert(rgb15tobgr24, "rgb15tobgr24", 2, 3);
+    check_rgb_convert(rgb16tobgr24, "rgb16tobgr24", 2, 3);
+    check_rgb_convert(rgb15to32,    "rgb15to32",    2, 4);
+    check_rgb_convert(rgb16to32,    "rgb16to32",    2, 4);
 
     check_interleaved_to_planar(uyvytoyuv422, "uyvytoyuv422", 1);
     report("uyvytoyuv422");
