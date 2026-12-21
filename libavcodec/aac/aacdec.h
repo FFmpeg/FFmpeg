@@ -432,6 +432,7 @@ typedef struct OutputConfiguration {
     uint8_t pce_order[MAX_CHANNELS][2]; /* PCE order before height and speaker remapping */
     AVChannelLayout ch_layout;
     enum OCStatus status;
+    int ps_signaled; ///< PS is explicitly signaled, not only allowed
     AACUSACConfig usac;
 } OutputConfiguration;
 

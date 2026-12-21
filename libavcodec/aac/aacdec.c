@@ -1041,6 +1041,7 @@ static int decode_ga_specific_config(AACDecContext *ac, AVCodecContext *avctx,
         oc->layout_map_tags = tags;
     }
 
+    oc->ps_signaled = m4ac->ps == 1;
     if (count_channels(layout_map, tags) > 1) {
         m4ac->ps = 0;
     } else if (m4ac->sbr == 1 && m4ac->ps == -1)
@@ -2183,12 +2184,14 @@ static int decode_extension_payload(AACDecContext *ac, GetBitContext *gb, int cn
                    ac->avctx->ch_layout.nb_channels == 1) {
             ac->oc[1].m4ac.sbr = 1;
             ac->oc[1].m4ac.ps = 1;
+            ac->oc[1].ps_signaled = 0;
             ac->avctx->profile = AV_PROFILE_AAC_HE_V2;
             ff_aac_output_configure(ac, ac->oc[1].layout_map, ac->oc[1].layout_map_tags,
                                     ac->oc[1].status, 1);
         } else {
             ac->oc[1].m4ac.sbr = 1;
-            ac->avctx->profile = AV_PROFILE_AAC_HE;
+            ac->avctx->profile = ac->oc[1].m4ac.ps == 1 && ac->oc[1].ps_signaled ?
+                                 AV_PROFILE_AAC_HE_V2 : AV_PROFILE_AAC_HE;
         }
 
         ac->proc.sbr_decode_extension(ac, che, gb, crc_flag, cnt, elem_type,
