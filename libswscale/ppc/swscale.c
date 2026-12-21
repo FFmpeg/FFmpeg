@@ -22,6 +22,15 @@
 
 #include "libswscale/swscale_internal.h"
 
+av_cold void ff_sws_hscale_dsp_init_ppc(SwsHScaleDSP *dsp, int src_bits, int dst_bits,
+                                        int filter_size, int cpu_flags)
+{
+    if (PPC_ALTIVEC(cpu_flags))
+        ff_sws_hscale_dsp_init_altivec(dsp, src_bits, dst_bits, filter_size, cpu_flags);
+    if (PPC_VSX(cpu_flags))
+        ff_sws_hscale_dsp_init_vsx(dsp, src_bits, dst_bits, filter_size, cpu_flags);
+}
+
 av_cold void ff_sws_init_swscale_ppc(SwsInternal *c)
 {
     int cpu_flags = av_get_cpu_flags();

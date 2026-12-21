@@ -2017,6 +2017,25 @@ static void hScale16To15_vsx(SwsInternal *c, int16_t *dst, int dstW,
 
 #endif /* !HAVE_BIGENDIAN */
 
+av_cold void ff_sws_hscale_dsp_init_vsx(SwsHScaleDSP *dsp, int src_bits, int dst_bits,
+                                        int filter_size, int cpu_flags)
+{
+#if !HAVE_BIGENDIAN
+    const unsigned char power8 = HAVE_POWER8 && cpu_flags & AV_CPU_FLAG_POWER8;
+
+    if (src_bits == 8) {
+        switch (dst_bits) {
+        case 15: SWS_HSCALE_ASSIGN(dsp, hScale_real_vsx); break;
+        }
+    } else if (power8) {
+        switch (dst_bits) {
+        case 15: SWS_HSCALE_ASSIGN(dsp, hScale16To15_vsx); break;
+        case 19: SWS_HSCALE_ASSIGN(dsp, hScale16To19_vsx); break;
+        }
+    }
+#endif
+}
+
 av_cold void ff_sws_init_swscale_vsx(SwsInternal *c)
 {
     enum AVPixelFormat dstFormat = c->opts.dst_format;
@@ -2026,16 +2045,10 @@ av_cold void ff_sws_init_swscale_vsx(SwsInternal *c)
 #if !HAVE_BIGENDIAN
     if (c->srcBpc == 8) {
         if (c->dstBpc <= 14) {
-            c->hyScale = c->hcScale = hScale_real_vsx;
             if (c->opts.flags & SWS_FAST_BILINEAR && c->opts.dst_w >= c->opts.src_w && c->chrDstW >= c->chrSrcW) {
                 c->hyscale_fast = hyscale_fast_vsx;
                 c->hcscale_fast = hcscale_fast_vsx;
             }
-        }
-    } else {
-        if (power8) {
-            c->hyScale = c->hcScale = c->dstBpc > 14 ? hScale16To19_vsx
-                                                     : hScale16To15_vsx;
         }
     }
     if (!is16BPS(dstFormat) && !isNBPS(dstFormat) && !isSemiPlanarYUV(dstFormat) && !isDataInHighBits(dstFormat) &&

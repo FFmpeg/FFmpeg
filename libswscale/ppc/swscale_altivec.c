@@ -105,14 +105,20 @@
 
 #endif /* HAVE_BIGENDIAN */
 
+av_cold void ff_sws_hscale_dsp_init_altivec(SwsHScaleDSP *dsp, int src_bits, int dst_bits,
+                                            int filter_size, int cpu_flags)
+{
+#if HAVE_BIGENDIAN
+    if (src_bits == 8 && dst_bits == 15)
+        SWS_HSCALE_ASSIGN(dsp, hScale_real_altivec);
+#endif
+}
+
 av_cold void ff_sws_init_swscale_altivec(SwsInternal *c)
 {
 #if HAVE_BIGENDIAN
     enum AVPixelFormat dstFormat = c->opts.dst_format;
 
-    if (c->srcBpc == 8 && c->dstBpc <= 14) {
-        c->hyScale = c->hcScale = hScale_real_altivec;
-    }
     if (!is16BPS(dstFormat) && !isNBPS(dstFormat) && !isSemiPlanarYUV(dstFormat) && !isDataInHighBits(dstFormat) &&
         dstFormat != AV_PIX_FMT_GRAYF32BE && dstFormat != AV_PIX_FMT_GRAYF32LE &&
         !c->needAlpha) {
