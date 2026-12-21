@@ -482,6 +482,66 @@ av_cold void ff_sws_init_range_convert_x86(SwsInternal *c)
     }
 }
 
+#define ASSIGN_SCALE_FUNC2(dsp, filtersize, opt1, opt2) do { \
+    if (src_bits == 8) { \
+        SWS_HSCALE_ASSIGN(dsp, dst_bits == 15 ? ff_hscale8to15_ ## filtersize ## _ ## opt2 : \
+                                                ff_hscale8to19_ ## filtersize ## _ ## opt1); \
+    } else if (src_bits == 9) { \
+        SWS_HSCALE_ASSIGN(dsp, dst_bits == 15 ? ff_hscale9to15_ ## filtersize ## _ ## opt2 : \
+                                                ff_hscale9to19_ ## filtersize ## _ ## opt1); \
+    } else if (src_bits == 10) { \
+        SWS_HSCALE_ASSIGN(dsp, dst_bits == 15 ? ff_hscale10to15_ ## filtersize ## _ ## opt2 : \
+                                                ff_hscale10to19_ ## filtersize ## _ ## opt1); \
+    } else if (src_bits == 12) { \
+        SWS_HSCALE_ASSIGN(dsp, dst_bits == 15 ? ff_hscale12to15_ ## filtersize ## _ ## opt2 : \
+                                                ff_hscale12to19_ ## filtersize ## _ ## opt1); \
+    } else if (src_bits == 14) { \
+        SWS_HSCALE_ASSIGN(dsp, dst_bits == 15 ? ff_hscale14to15_ ## filtersize ## _ ## opt2 : \
+                                                ff_hscale14to19_ ## filtersize ## _ ## opt1); \
+    } else { \
+        av_assert0(src_bits == 16);\
+        SWS_HSCALE_ASSIGN(dsp, dst_bits == 15 ? ff_hscale16to15_ ## filtersize ## _ ## opt2 : \
+                                                ff_hscale16to19_ ## filtersize ## _ ## opt1); \
+    } \
+} while (0)
+
+#define ASSIGN_SSE_SCALE_FUNC(dsp, filtersize, opt1, opt2) \
+    switch (filtersize) { \
+    case 4:  ASSIGN_SCALE_FUNC2(dsp, 4, opt1, opt2); break; \
+    case 8:  ASSIGN_SCALE_FUNC2(dsp, 8, opt1, opt2); break; \
+    default: if (filtersize & 4) ASSIGN_SCALE_FUNC2(dsp, X4, opt1, opt2); \
+             else                ASSIGN_SCALE_FUNC2(dsp, X8, opt1, opt2); \
+             break; \
+    }
+
+#define ASSIGN_AVX2_SCALE_FUNC(dsp, filtersize) \
+    switch (filtersize) { \
+    case 4:  SWS_HSCALE_ASSIGN(dsp, ff_hscale8to15_4_avx2);  break; \
+    default: SWS_HSCALE_ASSIGN(dsp, ff_hscale8to15_X4_avx2); break; \
+             break; \
+    }
+
+av_cold void ff_sws_hscale_dsp_init_x86(SwsHScaleDSP *dsp, int src_bits, int dst_bits,
+                                        int filter_size, int cpu_flags)
+{
+    if (EXTERNAL_SSE2(cpu_flags))
+        ASSIGN_SSE_SCALE_FUNC(dsp, filter_size, sse2, sse2);
+    if (EXTERNAL_SSSE3(cpu_flags))
+        ASSIGN_SSE_SCALE_FUNC(dsp, filter_size, ssse3, ssse3);
+    if (EXTERNAL_SSE4(cpu_flags)) {
+        /* Xto15 don't need special sse4 functions */
+        ASSIGN_SSE_SCALE_FUNC(dsp, filter_size, sse4, ssse3);
+    }
+
+#if ARCH_X86_64
+    if (EXTERNAL_AVX2_FAST(cpu_flags) && !(cpu_flags & AV_CPU_FLAG_SLOW_GATHER)) {
+        if (src_bits == 8 && dst_bits == 15) {
+            ASSIGN_AVX2_SCALE_FUNC(dsp, filter_size);
+        }
+    }
+#endif
+}
+
 av_cold void ff_sws_init_swscale_x86(SwsInternal *c)
 {
     int cpu_flags = av_get_cpu_flags();
@@ -584,28 +644,6 @@ av_cold void ff_sws_init_swscale_x86(SwsInternal *c)
 #endif
     }
 
-#define ASSIGN_SCALE_FUNC2(hscalefn, filtersize, opt1, opt2) do { \
-    if (c->srcBpc == 8) { \
-        hscalefn = c->dstBpc <= 14 ? ff_hscale8to15_ ## filtersize ## _ ## opt2 : \
-                                     ff_hscale8to19_ ## filtersize ## _ ## opt1; \
-    } else if (c->srcBpc == 9) { \
-        hscalefn = c->dstBpc <= 14 ? ff_hscale9to15_ ## filtersize ## _ ## opt2 : \
-                                     ff_hscale9to19_ ## filtersize ## _ ## opt1; \
-    } else if (c->srcBpc == 10) { \
-        hscalefn = c->dstBpc <= 14 ? ff_hscale10to15_ ## filtersize ## _ ## opt2 : \
-                                     ff_hscale10to19_ ## filtersize ## _ ## opt1; \
-    } else if (c->srcBpc == 12) { \
-        hscalefn = c->dstBpc <= 14 ? ff_hscale12to15_ ## filtersize ## _ ## opt2 : \
-                                     ff_hscale12to19_ ## filtersize ## _ ## opt1; \
-    } else if (c->srcBpc == 14 || ((c->opts.src_format==AV_PIX_FMT_PAL8||isAnyRGB(c->opts.src_format)) && av_pix_fmt_desc_get(c->opts.src_format)->comp[0].depth<16)) { \
-        hscalefn = c->dstBpc <= 14 ? ff_hscale14to15_ ## filtersize ## _ ## opt2 : \
-                                     ff_hscale14to19_ ## filtersize ## _ ## opt1; \
-    } else { /* c->srcBpc == 16 */ \
-        av_assert0(c->srcBpc == 16);\
-        hscalefn = c->dstBpc <= 14 ? ff_hscale16to15_ ## filtersize ## _ ## opt2 : \
-                                     ff_hscale16to19_ ## filtersize ## _ ## opt1; \
-    } \
-} while (0)
 #define ASSIGN_VSCALEX_FUNC(vscalefn, opt, do_16_case) \
 switch(c->dstBpc){ \
     case 16:                          do_16_case;                          break; \
@@ -627,17 +665,7 @@ switch(c->dstBpc){ \
             if (!c->chrSrcHSubSample) \
                 c->chrToYV12 = ff_ ## x ## ToUV_ ## opt; \
             break
-#define ASSIGN_SSE_SCALE_FUNC(hscalefn, filtersize, opt1, opt2) \
-    switch (filtersize) { \
-    case 4:  ASSIGN_SCALE_FUNC2(hscalefn, 4, opt1, opt2); break; \
-    case 8:  ASSIGN_SCALE_FUNC2(hscalefn, 8, opt1, opt2); break; \
-    default: if (filtersize & 4) ASSIGN_SCALE_FUNC2(hscalefn, X4, opt1, opt2); \
-             else                ASSIGN_SCALE_FUNC2(hscalefn, X8, opt1, opt2); \
-             break; \
-    }
     if (EXTERNAL_SSE2(cpu_flags)) {
-        ASSIGN_SSE_SCALE_FUNC(c->hyScale, c->hLumFilterSize, sse2, sse2);
-        ASSIGN_SSE_SCALE_FUNC(c->hcScale, c->hChrFilterSize, sse2, sse2);
         ASSIGN_VSCALEX_FUNC(c->yuv2planeX, sse2, );
         if (!(c->opts.flags & SWS_ACCURATE_RND))
             ASSIGN_VSCALE_FUNC(c->yuv2plane1, sse2);
@@ -673,8 +701,6 @@ switch(c->dstBpc){ \
         }
     }
     if (EXTERNAL_SSSE3(cpu_flags)) {
-        ASSIGN_SSE_SCALE_FUNC(c->hyScale, c->hLumFilterSize, ssse3, ssse3);
-        ASSIGN_SSE_SCALE_FUNC(c->hcScale, c->hChrFilterSize, ssse3, ssse3);
         switch (c->opts.src_format) {
         case_rgb(rgb24, RGB24, ssse3);
         case_rgb(bgr24, BGR24, ssse3);
@@ -683,9 +709,6 @@ switch(c->dstBpc){ \
         }
     }
     if (EXTERNAL_SSE4(cpu_flags)) {
-        /* Xto15 don't need special sse4 functions */
-        ASSIGN_SSE_SCALE_FUNC(c->hyScale, c->hLumFilterSize, sse4, ssse3);
-        ASSIGN_SSE_SCALE_FUNC(c->hcScale, c->hChrFilterSize, sse4, ssse3);
         ASSIGN_VSCALEX_FUNC(c->yuv2planeX, sse4,
                             if (!isBE(c->opts.dst_format)) c->yuv2planeX = ff_yuv2planeX_16_sse4);
         if (c->dstBpc == 16 && !isBE(c->opts.dst_format) && !(c->opts.flags & SWS_ACCURATE_RND))
@@ -722,20 +745,6 @@ switch(c->dstBpc){ \
     }
 
 #if ARCH_X86_64
-#define ASSIGN_AVX2_SCALE_FUNC(hscalefn, filtersize) \
-    switch (filtersize) { \
-    case 4:  hscalefn = ff_hscale8to15_4_avx2; break; \
-    default:  hscalefn = ff_hscale8to15_X4_avx2; break; \
-             break; \
-    }
-
-    if (EXTERNAL_AVX2_FAST(cpu_flags) && !(cpu_flags & AV_CPU_FLAG_SLOW_GATHER)) {
-        if ((c->srcBpc == 8) && (c->dstBpc <= 14)) {
-            ASSIGN_AVX2_SCALE_FUNC(c->hcScale, c->hChrFilterSize);
-            ASSIGN_AVX2_SCALE_FUNC(c->hyScale, c->hLumFilterSize);
-        }
-    }
-
     if (EXTERNAL_AVX2_FAST(cpu_flags)) {
         if (ARCH_X86_64)
             switch (c->opts.src_format) {

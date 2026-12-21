@@ -677,6 +677,10 @@ av_cold void ff_sws_hscale_dsp_init(SwsHScaleDSP *dsp, int src_bits, int dst_bit
         SWS_HSCALE_ASSIGN(dsp, dst_bits == 15 ? hScale8To15_c : hScale8To19_c);
     else
         SWS_HSCALE_ASSIGN(dsp, dst_bits == 15 ? hScale16To15_c : hScale16To19_c);
+
+#if ARCH_X86
+    ff_sws_hscale_dsp_init_x86(dsp, src_bits, dst_bits, filter_size, cpu_flags);
+#endif
 }
 
 static av_cold void sws_init_swscale(SwsInternal *c)
