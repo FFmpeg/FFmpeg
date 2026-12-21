@@ -682,6 +682,8 @@ av_cold void ff_sws_hscale_dsp_init(SwsHScaleDSP *dsp, int src_bits, int dst_bit
     ff_sws_hscale_dsp_init_x86(dsp, src_bits, dst_bits, filter_size, cpu_flags);
 #elif ARCH_AARCH64
     ff_sws_hscale_dsp_init_aarch64(dsp, src_bits, dst_bits, filter_size, cpu_flags);
+#elif ARCH_ARM
+    ff_sws_hscale_dsp_init_arm(dsp, src_bits, dst_bits, filter_size, cpu_flags);
 #endif
 }
 

@@ -30,17 +30,22 @@ void ff_yuv2planeX_8_neon(const int16_t *filter, int filterSize,
                           const int16_t **src, uint8_t *dest, int dstW,
                           const uint8_t *dither, int offset);
 
+av_cold void ff_sws_hscale_dsp_init_arm(SwsHScaleDSP *dsp, int src_bits, int dst_bits,
+                                        int filter_size, int cpu_flags)
+{
+    if (have_neon(cpu_flags)) {
+        if (src_bits == 8 && dst_bits == 15) {
+            if ((filter_size % 8) == 0)
+                SWS_HSCALE_ASSIGN(dsp, ff_hscale_8_to_15_neon);
+        }
+    }
+}
+
 av_cold void ff_sws_init_swscale_arm(SwsInternal *c)
 {
     int cpu_flags = av_get_cpu_flags();
 
     if (have_neon(cpu_flags)) {
-        if (c->srcBpc == 8 && c->dstBpc <= 14) {
-            if ((c->hLumFilterSize % 8) == 0)
-                c->hyScale = ff_hscale_8_to_15_neon;
-            if ((c->hChrFilterSize % 8) == 0)
-                c->hcScale = ff_hscale_8_to_15_neon;
-        }
         if (c->dstBpc == 8) {
             c->yuv2planeX = ff_yuv2planeX_8_neon;
         }

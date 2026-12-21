@@ -1178,6 +1178,7 @@ void NAME(SwsHScaleDSP *dsp, int src_bits, int dst_bits,    \
 SWS_HSCALE_DSP_INIT(ff_sws_hscale_dsp_init);
 SWS_HSCALE_DSP_INIT(ff_sws_hscale_dsp_init_x86);
 SWS_HSCALE_DSP_INIT(ff_sws_hscale_dsp_init_aarch64);
+SWS_HSCALE_DSP_INIT(ff_sws_hscale_dsp_init_arm);
 
 int ff_sws_init_altivec_bufs(SwsInternal *c);
 void ff_sws_free_altivec_bufs(SwsInternal *c);
