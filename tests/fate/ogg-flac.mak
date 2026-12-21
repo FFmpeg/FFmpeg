@@ -72,6 +72,18 @@ fate-ogg-flac-seek-shifted-page: libavformat/tests/seek$(EXESUF)
 fate-ogg-flac-seek-shifted-page: CMD = seek_output ogg "-itsoffset 1 -f lavfi -i anullsrc=r=48000:cl=stereo:d=0.6 -copyts -auto_conversion_filters -c:a flac -frame_size 1024 -flags +bitexact -page_duration 200000" \
     -readfirst 32 -stream_id 0 -seekmin 58240 -seekforw 58240 -seekmax 58240 -frames 1 -duration 0
 
+# Probing without a FLAC decoder or parser still reads the sample rate and
+# channel layout from STREAMINFO and stops after the first packet.
+FATE_OGG_FLAC_CHAIN-$(call ALLYES, LAVFI_INDEV ANULLSRC_FILTER ARESAMPLE_FILTER PCM_U8_DECODER FLAC_ENCODER OGG_MUXER OGG_DEMUXER NULL_MUXER FD_PROTOCOL) += fate-ogg-flac-no-decoder
+fate-ogg-flac-no-decoder: CMD = \
+    ffmpeg -loglevel error -f lavfi -i anullsrc=r=44100:cl=quad:d=0.5 -auto_conversion_filters \
+           -c:a flac -sample_fmt s32 -bits_per_raw_sample 24 -frame_size 1024 \
+           -flags +bitexact -fflags +bitexact -f ogg fd: | \
+    ffmpeg -loglevel debug -fflags +noparse+nofillin -max_ts_probe 1 \
+           -codec_whitelist rawvideo -guess_layout_max 0 -i - -map 0 -c copy -f null -
+fate-ogg-flac-no-decoder: CMP = grep
+fate-ogg-flac-no-decoder: REF = 0:0, 1, 1/44100: Audio: flac, 44100 Hz, quad
+
 FATE_OGG_FLAC-$(call DEMDEC, OGG, FLAC, FLAC_PARSER) += $(FATE_OGG_FLAC)
 
 FATE_SAMPLES_DUMP_STREAM_META += $(FATE_OGG_FLAC-yes)

@@ -20,6 +20,7 @@
 
 #include <stdlib.h>
 #include "config_components.h"
+#include "libavutil/channel_layout.h"
 #include "libavutil/mem.h"
 #include "libavcodec/avcodec.h"
 #include "libavcodec/bytestream.h"
@@ -33,6 +34,17 @@
 #define OGG_FLAC_MAGIC "\177FLAC"
 #define OGG_FLAC_MAGIC_SIZE sizeof(OGG_FLAC_MAGIC)-1
 #define OGG_FLAC_STREAMINFO_OFFSET (OGG_FLAC_MAGIC_SIZE + 1 + 1 + 2 + 4 + 4)
+
+static const AVChannelLayout flac_channel_layouts[8] = {
+    AV_CHANNEL_LAYOUT_MONO,
+    AV_CHANNEL_LAYOUT_STEREO,
+    AV_CHANNEL_LAYOUT_SURROUND,
+    AV_CHANNEL_LAYOUT_QUAD,
+    AV_CHANNEL_LAYOUT_5POINT0,
+    AV_CHANNEL_LAYOUT_5POINT1,
+    AV_CHANNEL_LAYOUT_6POINT1,
+    AV_CHANNEL_LAYOUT_7POINT1,
+};
 
 static int
 flac_header (AVFormatContext * s, int idx)
@@ -76,6 +88,9 @@ flac_header (AVFormatContext * s, int idx)
         if (!samplerate)
             return AVERROR_INVALIDDATA;
 
+        st->codecpar->sample_rate = samplerate;
+        av_channel_layout_uninit(&st->codecpar->ch_layout);
+        st->codecpar->ch_layout = flac_channel_layouts[(st->codecpar->extradata[12] >> 1) & 0x7];
         avpriv_set_pts_info(st, 64, 1, samplerate);
     } else if (mdt == FLAC_METADATA_TYPE_VORBIS_COMMENT) {
         ff_vorbis_comment_read_stream(s, st, os->buf + os->pstart + 4, os->psize - 4);
