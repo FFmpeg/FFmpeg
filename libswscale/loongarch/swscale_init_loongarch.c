@@ -53,6 +53,39 @@ av_cold void ff_sws_init_range_convert_loongarch(SwsInternal *c)
 #endif // #if HAVE_LASX
 }
 
+av_cold void ff_sws_hscale_dsp_init_loongarch(SwsHScaleDSP *dsp, int src_bits, int dst_bits,
+                                              int filter_size, int cpu_flags)
+{
+#if HAVE_LASX
+    if (have_lasx(cpu_flags)) {
+        if (src_bits == 8) {
+            switch (dst_bits) {
+            case 15: SWS_HSCALE_ASSIGN(dsp, ff_hscale_8_to_15_lasx); return;
+            case 19: SWS_HSCALE_ASSIGN(dsp, ff_hscale_8_to_19_lasx); return;
+            }
+        } else if (src_bits <= 16) {
+            switch (dst_bits) {
+            case 15: SWS_HSCALE_ASSIGN(dsp, ff_hscale_16_to_15_lasx); return;
+            case 19: SWS_HSCALE_ASSIGN(dsp, ff_hscale_16_to_19_lasx); return;
+            }
+        }
+    }
+#endif // #if HAVE_LASX
+    if (have_lsx(cpu_flags)) {
+        if (src_bits == 8) {
+            switch (dst_bits) {
+            case 15: SWS_HSCALE_ASSIGN(dsp, ff_hscale_8_to_15_lsx); return;
+            case 19: SWS_HSCALE_ASSIGN(dsp, ff_hscale_8_to_19_lsx); return;
+            }
+        } else if (src_bits <= 16) {
+            switch (dst_bits) {
+            case 15: SWS_HSCALE_ASSIGN(dsp, ff_hscale_16_to_15_lsx); return;
+            case 19: SWS_HSCALE_ASSIGN(dsp, ff_hscale_16_to_19_lsx); return;
+            }
+        }
+    }
+}
+
 av_cold void ff_sws_init_swscale_loongarch(SwsInternal *c)
 {
     int cpu_flags = av_get_cpu_flags();
@@ -61,16 +94,6 @@ av_cold void ff_sws_init_swscale_loongarch(SwsInternal *c)
                                &c->yuv2nv12cX, &c->yuv2packed1,
                                &c->yuv2packed2, &c->yuv2packedX, &c->yuv2anyX);
         ff_sws_init_input_lsx(c);
-        if (c->srcBpc == 8) {
-            if (c->dstBpc <= 14) {
-                c->hyScale = c->hcScale = ff_hscale_8_to_15_lsx;
-            } else {
-                c->hyScale = c->hcScale = ff_hscale_8_to_19_lsx;
-            }
-        } else {
-            c->hyScale = c->hcScale = c->dstBpc > 14 ? ff_hscale_16_to_19_lsx
-                                                     : ff_hscale_16_to_15_lsx;
-        }
         if (c->srcBpc == 8 && c->dstBpc <= 14 &&
             c->opts.flags & SWS_FAST_BILINEAR &&
             c->lumXInc <= (1 << 18) && c->chrXInc <= (1 << 18)) {
@@ -84,16 +107,6 @@ av_cold void ff_sws_init_swscale_loongarch(SwsInternal *c)
                                 &c->yuv2nv12cX, &c->yuv2packed1,
                                 &c->yuv2packed2, &c->yuv2packedX, &c->yuv2anyX);
         ff_sws_init_input_lasx(c);
-        if (c->srcBpc == 8) {
-            if (c->dstBpc <= 14) {
-                c->hyScale = c->hcScale = ff_hscale_8_to_15_lasx;
-            } else {
-                c->hyScale = c->hcScale = ff_hscale_8_to_19_lasx;
-            }
-        } else {
-            c->hyScale = c->hcScale = c->dstBpc > 14 ? ff_hscale_16_to_19_lasx
-                                                     : ff_hscale_16_to_15_lasx;
-        }
     }
 #endif // #if HAVE_LASX
 }
