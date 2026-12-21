@@ -142,13 +142,13 @@ pps:
     if (pps_offset) {
         uint8_t *sps;
 
-        s->sps_size = pps_offset;
-        sps = av_fast_realloc(s->sps, &s->sps_buf_size, s->sps_size);
+        sps = av_fast_realloc(s->sps, &s->sps_buf_size, pps_offset);
         if (!sps) {
             av_free(out);
             return AVERROR(ENOMEM);
         }
-        s->sps = sps;
+        s->sps      = sps;
+        s->sps_size = pps_offset;
         memcpy(s->sps, out, s->sps_size);
     } else {
         av_log(ctx, AV_LOG_WARNING,
@@ -158,14 +158,15 @@ pps:
     if (pps_offset < total_size) {
         uint8_t *pps;
 
-        s->pps_size = total_size - pps_offset;
-        pps = av_fast_realloc(s->pps, &s->pps_buf_size, s->pps_size);
+        pps = av_fast_realloc(s->pps, &s->pps_buf_size, total_size - pps_offset);
         if (!pps) {
             av_freep(&s->sps);
+            s->sps_size = s->sps_buf_size = 0;
             av_free(out);
             return AVERROR(ENOMEM);
         }
-        s->pps = pps;
+        s->pps      = pps;
+        s->pps_size = total_size - pps_offset;
         memcpy(s->pps, out + pps_offset, s->pps_size);
     } else {
         av_log(ctx, AV_LOG_WARNING,
