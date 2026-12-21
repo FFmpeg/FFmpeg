@@ -423,15 +423,22 @@ The Gopher protocol with TLS encapsulation.
 
 Windows handle access protocol.
 
-The accepted syntax is:
+The URL is @code{handle:}. With @command{ffmpeg}, place @option{-handle}
+before the input or output it applies to. The following example reads
+from an inherited handle.
 @example
-handle: -handle @var{handle}
+-handle @var{input_handle} -i handle:
 @end example
 
-If @option{handle} is not specified, by default the output handle will be
-used for writing, input handle for reading. This protocol is only available
-on Windows. It has seek support if the handle corresponds to a regular file.
-It doesn't support passing the handle via URL.
+To write to an inherited handle, specify the output format explicitly.
+@example
+-f @var{format} -handle @var{output_handle} handle:
+@end example
+
+If @option{-handle} is omitted, the protocol reads from standard input
+or writes to standard output. This protocol is only available on Windows.
+It supports seeking if the handle corresponds to a regular file.
+The handle cannot be passed in the URL.
 
 This protocol accepts the following options:
 
