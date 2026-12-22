@@ -1,0 +1,3 @@
+nullsrc=s=16x8:r=1:d=1, format=yuv420p, geq=lum='mod(37*X+101*Y,256)':cb='mod(59*X+83*Y,256)':cr='mod(71*X+29*Y,256)', split [l0][r0]; [r0] lut=c0=val/2:c1=val/2:c2=val/2 [n0]; [l0][n0] vstack [out0];
+nullsrc=s=256x128:r=1:d=1, format=yuv420p, geq=lum='mod(37*floor(X/16)+101*floor(Y/16),256)':cb='mod(59*floor(X/16)+83*floor(Y/16),256)':cr='mod(71*floor(X/16)+29*floor(Y/16),256)', split [l1][r1]; [r1] lut=c0=val/2:c1=val/2:c2=val/2 [n1]; [l1][n1] hstack, v360=e:e:interp=near:w=16:h=8:in_stereo=sbs:out_stereo=tb [out1];
+[out0][out1] concat, setpts=N/TB

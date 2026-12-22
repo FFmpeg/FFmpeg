@@ -1,0 +1,9 @@
+nullsrc=s=3x2:r=1:d=1, format=gray, geq=lum='255*eq(X,1)*eq(Y,1)' [gray0];
+color=s=8x8:r=1:d=1, format=yuva444p, v360=flat:c3x2:w=3:h=2:alpha_mask=1, alphaextract [gray1];
+[gray0][gray1] concat, setpts=N/TB, scale, format=gray10le;
+nullsrc=s=3x2:r=1:d=1, format=gray10, geq=lum='1023*eq(X,1)*eq(Y,1)' [gray100];
+color=s=8x8:r=1:d=1, format=yuva444p10le, scale, format=yuva444p10, v360=flat:c3x2:w=3:h=2:alpha_mask=1, format=yuva444p10, alphaextract [gray101];
+[gray100][gray101] concat, setpts=N/TB, scale, format=gray10le;
+nullsrc=s=4x4:r=1:d=1, format=gray, geq=lum='255*(1-eq(mod(X,3),0)*eq(mod(Y,3),0))' [circle0];
+color=s=16x8:r=1:d=1, format=yuva444p, v360=e:og:w=4:h=4:alpha_mask=1, alphaextract [circle1];
+[circle0][circle1] concat, setpts=N/TB, scale, format=gray10le

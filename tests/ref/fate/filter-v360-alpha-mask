@@ -1,0 +1,21 @@
+#tb 0: 1/1
+#media_type 0: video
+#codec_id 0: rawvideo
+#dimensions 0: 3x2
+#sar 0: 1/1
+#tb 1: 1/1
+#media_type 1: video
+#codec_id 1: rawvideo
+#dimensions 1: 3x2
+#sar 1: 1/1
+#tb 2: 1/1
+#media_type 2: video
+#codec_id 2: rawvideo
+#dimensions 2: 4x4
+#sar 2: 1/1
+0,          0,          0,        1,       12, 0x04050102
+1,          0,          0,        1,       12, 0x04050102
+2,          0,          0,        1,       32, 0xcd740c18
+0,          1,          1,        1,       12, 0x04050102
+1,          1,          1,        1,       12, 0x04050102
+2,          1,          1,        1,       32, 0xcd740c18
