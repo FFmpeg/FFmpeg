@@ -90,16 +90,9 @@ static int enum_fmt_slice(void *priv, int jobnr, int threadnr, int nb_jobs,
                           int nb_threads)
 {
     const struct EnumFmtPriv *s = priv;
-    const enum AVPixelFormat src = s->srcs[jobnr];
-    int ret = 0;
-
-    for (int i = 0; i < s->nb_dst; i++) {
-        ret = enum_ops_fmt(s, src, s->dsts[i]);
-        if (ret < 0)
-            break;
-    }
-
-    return ret;
+    const int src_idx = jobnr / s->nb_dst;
+    const int dst_idx = jobnr % s->nb_dst;
+    return enum_ops_fmt(s, s->srcs[src_idx], s->dsts[dst_idx]);
 }
 
 static int count_pix_fmts(const enum AVPixelFormat *fmts)
@@ -150,8 +143,9 @@ int ff_sws_enum_op_lists(SwsContext *ctx, void *opaque, const SwsLut3D *lut3d,
         .nb_dst = dst_fmts ? count_pix_fmts(dst_fmts) : nb_fmts,
     };
 
-    if (!s.nb_src || !s.nb_dst)
+    const int nb_jobs = s.nb_src * s.nb_dst;
+    if (!nb_jobs)
         return 0;
 
-    return ff_sws_thread_exec(&s, enum_fmt_slice, ctx->threads, s.nb_src);
+    return ff_sws_thread_exec(&s, enum_fmt_slice, ctx->threads, nb_jobs);
 }
