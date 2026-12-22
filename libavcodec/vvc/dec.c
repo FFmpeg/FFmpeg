@@ -207,11 +207,6 @@ static void min_tu_nz_tl_init(TabList *l, VVCFrameContext *fc)
         TL_ADD(tb_height[i], pic_size_in_min_tu);
     }
 
-    for (int vertical = 0; vertical < 2; vertical++) {
-        TL_ADD(max_len_p[vertical], pic_size_in_min_tu);
-        TL_ADD(max_len_q[vertical], pic_size_in_min_tu);
-    }
-
     // For chroma, considering the joint CbCr, the QP tab size is related to the TU.
     for (int i = CB; i < VVC_MAX_SAMPLE_ARRAYS; i++)
         TL_ADD(qp[i], pic_size_in_min_tu);
