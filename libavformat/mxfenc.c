@@ -3420,6 +3420,11 @@ static int mxf_init(AVFormatContext *s)
             av_log(s, AV_LOG_ERROR, "there must be exactly one stream for mxf opatom\n");
             return -1;
         }
+        // the clip length and the closed header are only known at the end, ST 390 5
+        if (!(s->pb->seekable & AVIO_SEEKABLE_NORMAL)) {
+            av_log(s, AV_LOG_ERROR, "MXF OPAtom requires seekable output\n");
+            return AVERROR(EINVAL);
+        }
         par = s->streams[0]->codecpar;
         // This muxer writes one clip KLV; ProRes and ANC mappings use frame elements.
         if (par->codec_id == AV_CODEC_ID_PRORES ||
@@ -4062,9 +4067,8 @@ static int mxf_write_footer(AVFormatContext *s)
     AVIOContext *pb = s->pb;
     AVStream *st = s->streams[0];
     MXFStreamContext *sc = st->priv_data;
-    // the header partition cannot be closed, repeat the final header metadata,
-    // except in OPAtom which only allows header metadata in the header, ST 390 5
-    int footer_metadata = !(pb->seekable & AVIO_SEEKABLE_NORMAL) && !IS_OPATOM(s);
+    // the header partition cannot be closed, repeat the final header metadata
+    int footer_metadata = !(pb->seekable & AVIO_SEEKABLE_NORMAL);
     int indexsid = !mxf->edit_unit_byte_count || IS_OPATOM(s) ? 2 : 0;
     int i, err;
 
