@@ -138,10 +138,24 @@ static void dnn_free_model_th(DNNModel **model)
         ff_safe_queue_destroy(th_model->request_queue);
     }
 
-    if (th_model->lltask_queue)
+    if (th_model->lltask_queue) {
+        while (ff_queue_size(th_model->lltask_queue) != 0) {
+            LastLevelTaskItem *item = (LastLevelTaskItem *)ff_queue_pop_front(th_model->lltask_queue);
+            av_freep(&item);
+        }
         ff_queue_destroy(th_model->lltask_queue);
-    if (th_model->task_queue)
+    }
+    if (th_model->task_queue) {
+        while (ff_queue_size(th_model->task_queue) != 0) {
+            TaskItem *item = (TaskItem *)ff_queue_pop_front(th_model->task_queue);
+            if (item->out_frame == item->in_frame)
+                item->out_frame = NULL;
+            av_frame_free(&item->in_frame);
+            av_frame_free(&item->out_frame);
+            av_freep(&item);
+        }
         ff_queue_destroy(th_model->task_queue);
+    }
 
     if (th_model->jit_model)
         delete th_model->jit_model;
@@ -456,12 +470,27 @@ static void infer_completion_callback(void *args) {
     THModel *th_model = (THModel *)lltask->task->model;
     torch::Tensor *output = infer_request->output;
     DNNData outputs = { 0 };
+    std::vector<torch::Tensor> slices;
+    int ret = 0;
 
-    auto slices = torch::split(*output, /*split_size=*/1, /*dim=*/0);
+    if (output->dim() < 1) {
+        avpriv_report_missing_feature(th_model->ctx, "Support of this kind of model");
+        ret = AVERROR(ENOSYS);
+        goto err;
+    }
+    if (output->size(0) < (int64_t)request->lltask_count) {
+        av_log(th_model->ctx, AV_LOG_ERROR,
+               "Model output batch size (%" PRId64 ") is smaller than expected batch size (%u)\n",
+               (int64_t)output->size(0), request->lltask_count);
+        ret = AVERROR(EINVAL);
+        goto err;
+    }
+
+    slices = torch::split(*output, /*split_size=*/1, /*dim=*/0);
     for (uint32_t i = 0; i < request->lltask_count; i++) {
         lltask = request->lltasks[i];
         TaskItem *task = lltask->task;
-        int ret = 0;
+        ret = 0;
         torch::Tensor out_slice = slices[i];
         c10::IntArrayRef sizes = out_slice.sizes();
 
@@ -478,6 +507,7 @@ static void infer_completion_callback(void *args) {
             outputs.dims[3] = sizes.at(3); // W
         } else {
             avpriv_report_missing_feature(th_model->ctx, "Support of this kind of model");
+            ret = AVERROR(ENOSYS);
             goto err;
         }
 
@@ -490,6 +520,7 @@ static void infer_completion_callback(void *args) {
                         av_log(th_model->ctx, AV_LOG_ERROR,
                                "UINT8 output is not supported for CUDA frames; the "
                                "model must return a FLOAT tensor for CUDA inference\n");
+                        ret = AVERROR(ENOSYS);
                         goto err;
                     }
                     fill_model_output_th_cuda(th_model, task, out_slice);
@@ -516,13 +547,18 @@ static void infer_completion_callback(void *args) {
             break;
         default:
             avpriv_report_missing_feature(th_model->ctx, "model function type %d", th_model->model.func_type);
+            ret = AVERROR(ENOSYS);
             goto err;
         }
         ff_dnn_complete_lltask(task, ret);
+        av_freep(&request->lltasks[i]);
     }
 
 err:
     for (uint32_t i = 0; i < request->lltask_count; i++) {
+        if (!request->lltasks[i])
+            continue;
+        ff_dnn_complete_lltask(request->lltasks[i]->task, ret < 0 ? ret : AVERROR_BUG);
         av_freep(&request->lltasks[i]);
     }
     request->lltask_count = 0;
@@ -640,8 +676,12 @@ static int get_output_th(DNNModel *model, const char *input_name, int input_widt
     }
 
     ret = execute_model_th(request, th_model->lltask_queue);
-    *output_width = task.out_frame->width;
-    *output_height = task.out_frame->height;
+    if (ret == 0 && task.status < 0)
+        ret = task.status;
+    if (ret == 0) {
+        *output_width = task.out_frame->width;
+        *output_height = task.out_frame->height;
+    }
 
 err:
     av_frame_free(&task.out_frame);
