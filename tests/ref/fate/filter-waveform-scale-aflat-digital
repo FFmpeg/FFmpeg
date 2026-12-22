@@ -1,0 +1,28 @@
+#tb 0: 1/5
+#media_type 0: video
+#codec_id 0: rawvideo
+#dimensions 0: 64x1536
+#sar 0: 1/1
+#tb 1: 1/5
+#media_type 1: video
+#codec_id 1: rawvideo
+#dimensions 1: 64x3072
+#sar 1: 1/1
+#tb 2: 1/5
+#media_type 2: video
+#codec_id 2: rawvideo
+#dimensions 2: 64x6144
+#sar 2: 1/1
+#tb 3: 1/5
+#media_type 3: video
+#codec_id 3: rawvideo
+#dimensions 3: 64x24576
+#sar 3: 1/1
+0,          0,          0,        1,   294912, 0x0e70deb8
+1,          0,          0,        1,  1179648, 0x47614b24
+2,          0,          0,        1,  2359296, 0x4c2830dd
+3,          0,          0,        1,  9437184, 0x76e78049
+0,          1,          1,        1,   294912, 0x7658deae
+1,          1,          1,        1,  1179648, 0x1483ff24
+2,          1,          1,        1,  2359296, 0xc752cf87
+3,          1,          1,        1,  9437184, 0x8010a408

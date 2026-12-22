@@ -325,9 +325,29 @@ WAVEFORM_4WAY = $(call WAVEFORM_IN,null):m=column:r=1,$(call WAVEFORM_OUT,null);
                 $(call WAVEFORM_IN,transpose):m=row:r=0,$(call WAVEFORM_OUT,transpose=cclock)
 FATE_WAVEFORM = $(addprefix fate-filter-waveform-envelope-, yuv444p yuv444p10le)
 fate-filter-waveform-envelope-%: OPTS = e=peak+instant
+FATE_WAVEFORM_FILTERS = $(foreach F,lowpass flat aflat chroma color acolor xflat yflat,fate-filter-waveform-$(F)-yuv420p fate-filter-waveform-$(F)-yuv444p10le)
+$(FATE_WAVEFORM_FILTERS): OPTS = f=$(call FATE_TARGET_WORD,4):e=instant
+FATE_WAVEFORM += $(FATE_WAVEFORM_FILTERS)
+FATE_WAVEFORM += $(addprefix fate-filter-waveform-tint-, yuv444p yuv444p10le)
+fate-filter-waveform-tint-%: OPTS = t0=0.5:t1=-0.75
+FATE_WAVEFORM += $(addprefix fate-filter-waveform-overlay-, gbrp gbrp12le yuv444p yuv444p9le gray gray12le)
+fate-filter-waveform-overlay-%: OPTS = d=overlay
 $(FATE_WAVEFORM): FMT = $(call FATE_TARGET_WORD,5)
 $(FATE_WAVEFORM): CMD = framecrc -lavfi "$(WAVEFORM_4WAY)"
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE NULL FORMAT TRANSPOSE VFLIP WAVEFORM) += $(FATE_WAVEFORM)
+
+WAVEFORM_GRAT_IN = $(call FATE_TSRC2,$(call FATE_NE,$(1))),waveform=c=7:$(OPTS)
+FATE_WAVEFORM_GRATICULE = $(foreach G,green orange invert,fate-filter-waveform-graticule-$(G)-yuv444p fate-filter-waveform-graticule-$(G)-yuv444p10le)
+fate-filter-waveform-graticule-%: FMT = $(call FATE_TARGET_WORD,6)
+fate-filter-waveform-graticule-%: OPTS = g=$(call FATE_TARGET_WORD,5):d=parade
+fate-filter-waveform-graticule-%: CMD = framecrc -lavfi "$(call WAVEFORM_GRAT_IN,$(FMT)):m=column,scale,format=$(FMT);$(call WAVEFORM_GRAT_IN,$(FMT)):m=row,scale,format=$(FMT)"
+
+# one output for every bit depth
+FATE_WAVEFORM_SCALE = $(foreach F,lowpass chroma aflat flat,$(foreach S,digital millivolts ire,fate-filter-waveform-scale-$(F)-$(S)))
+fate-filter-waveform-scale-%: OPTS = f=$(call FATE_TARGET_WORD,5):s=$(call FATE_TARGET_WORD,6):g=green:o=1
+fate-filter-waveform-scale-%: CMD = framecrc -lavfi "$(call WAVEFORM_GRAT_IN,yuv444p);$(call WAVEFORM_GRAT_IN,yuv444p9),scale,format=yuv444p9le;$(call WAVEFORM_GRAT_IN,yuv444p10),scale,format=yuv444p10le;$(call WAVEFORM_GRAT_IN,yuv444p12),scale,format=yuv444p12le"
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT WAVEFORM) += $(FATE_WAVEFORM_GRATICULE) $(FATE_WAVEFORM_SCALE) fate-filter-waveform-fitmode
+fate-filter-waveform-fitmode: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv444p),waveform=fm=size;$(call FATE_TSRC2,yuv444p),waveform=fm=size:m=row"
 
 FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_VECTORSCOPE_FILTER) += fate-filter-vectorscope_gray
 fate-filter-vectorscope_gray: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf vectorscope=gray -sws_flags +accurate_rnd+bitexact -frames:v 3
