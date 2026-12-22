@@ -47,6 +47,7 @@ typedef enum SwsEnumFlags {
 
     /* Extra options to vary */
     ENUM_LUT3D          = 1 << 5, /* also with static and dynamic 3DLUTs */
+    ENUM_ROUNDING       = 1 << 6, /* with and without SWS_ACCURATE_RND */
 } SwsEnumFlags;
 
 struct EnumFmtPriv {
@@ -229,6 +230,25 @@ static int enum_lut3d(struct EnumFmtPriv *s)
     return ret;
 }
 
+static int enum_rounding(struct EnumFmtPriv *s)
+{
+    int ret = 0;
+    if (!(s->flags & ENUM_ROUNDING))
+        return enum_lut3d(s);
+
+    const SwsFlags flags = s->ctx->flags;
+    for (int i = 0; i < 2; i++) {
+        s->ctx->flags = i ? (flags |  SWS_ACCURATE_RND)
+                          : (flags & ~SWS_ACCURATE_RND);
+        ret = enum_lut3d(s);
+        if (ret < 0)
+            break;
+    }
+
+    s->ctx->flags = flags;
+    return ret;
+}
+
 static int count_pix_fmts(const enum AVPixelFormat *fmts)
 {
     int count = 0;
@@ -241,6 +261,8 @@ static int count_pix_fmts(const enum AVPixelFormat *fmts)
  * Helper function to enumerate over all possible (optimized) operation lists,
  * under the current set of options in `ctx`, and run the given callback on
  * each list.
+ *
+ * @note `ctx` may be temporarily mutated depending on ENUM_* flags.
  *
  * @param src_fmts List of src formats, terminated by AV_PIX_FMT_NONE, or NULL
  * @param dst_fmts List of dst formats, terminated by AV_PIX_FMT_NONE, or NULL
@@ -282,5 +304,5 @@ int ff_sws_enum_op_lists(SwsContext *ctx, void *opaque,
     if (!s.nb_src || !s.nb_dst)
         return 0;
 
-    return enum_lut3d(&s);
+    return enum_rounding(&s);
 }

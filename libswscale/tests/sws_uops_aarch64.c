@@ -485,17 +485,9 @@ int main(int argc, char *argv[])
     ctx->opaque = &s;
     ctx->threads = 0; /* use slice threading to speed up tree building */
 
-    static const SwsFlags flags_list[] = {
-        0,
-        SWS_ACCURATE_RND,   /* may insert extra 1x1 dither ops (for accurate rounding) */
-    };
-    for (int i = 0; i < FF_ARRAY_ELEMS(flags_list); i++) {
-        ctx->flags = flags_list[i];
-        ret = ff_sws_enum_op_lists(ctx, graph, NULL, NULL,
-                                   ENUM_SCALE_ALL, register_op);
-        if (ret < 0)
-            break;
-    }
+    ret = ff_sws_enum_op_lists(ctx, graph, NULL, NULL,
+                               ENUM_SCALE_ALL | ENUM_ROUNDING,
+                               register_op);
 
     /**
      * Generate a C file with all the unique function parameter entries

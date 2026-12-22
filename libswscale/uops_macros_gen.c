@@ -283,11 +283,6 @@ static int register_all_uops(SwsContext *ctx, void *opaque, int threadnr,
     return ff_sws_compile_pass(s->graph, &backend_uops, &copy, flags, NULL, NULL);
 }
 
-static const SwsFlags flags_list[] = {
-    0,
-    SWS_ACCURATE_RND,   /* may insert extra 1x1 dither ops (for accurate rounding) */
-};
-
 /* Limit the range of av_tree_enumerate() to only matching uop and type */
 static int enum_type(void *opaque, void *elem)
 {
@@ -368,15 +363,11 @@ static int collect_uops(struct AVTreeNode **root, const Backend *backend)
     ctx->threads = nb_threads;
 
     /* Register all unique uops over every relevant combination of flags */
-    for (int i = 0; i < FF_ARRAY_ELEMS(flags_list); i++) {
-        for (int n = 0; n < nb_threads; n++)
-            threads[n].ctx->flags = flags_list[i];
-        const SwsEnumFlags lut3d = i == 0 ? ENUM_LUT3D : 0;
-        ret = ff_sws_enum_op_lists(ctx, threads, NULL, NULL,
-                                   ENUM_SCALE_ALL | lut3d, register_all_uops);
-        if (ret < 0)
-            goto fail;
-    }
+    ret = ff_sws_enum_op_lists(ctx, threads, NULL, NULL,
+                               ENUM_SCALE_ALL | ENUM_ROUNDING |
+                               ENUM_LUT3D, register_all_uops);
+    if (ret < 0)
+        goto fail;
 
     /* Merge the resulting uop trees into the first thread's */
     for (int i = 1; i < nb_threads; i++)
