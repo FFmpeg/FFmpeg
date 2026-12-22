@@ -416,12 +416,15 @@ static VVCAffineCP *affine_edge_cp(const VVCFrameContext *fc, int x, int y, int 
 //8.5.5.9 Derivation process for motion vector arrays from affine control point motion vectors
 void ff_vvc_store_sb_mvs(VVCLocalContext *lc, PredictionUnit *pu)
 {
-    const CodingUnit *cu  = lc->cu;
-    const MotionInfo *mi  = &pu->mi;
-    const int sbw         = cu->cb_width / mi->num_sb_x;
-    const int sbh         = cu->cb_height / mi->num_sb_y;
-    const int ctu_mask    = lc->fc->ps.sps->ctb_size_y - 1;
-    VVCAffineCP *cp       = affine_edge_cp(lc->fc, cu->x0, cu->y0, cu->cb_width);
+    const VVCFrameContext *fc = lc->fc;
+    const CodingUnit *cu      = lc->cu;
+    const MotionInfo *mi      = &pu->mi;
+    const int stride          = fc->ps.pps->min_pu_width;
+    const int first           = (cu->y0 >> MIN_PU_LOG2) * stride + (cu->x0 >> MIN_PU_LOG2);
+    CTU *ctu                  = lc->parse.ctu;
+    const int start           = ctu->nb_mvf;
+    const int ctu_mask        = fc->ps.sps->ctb_size_y - 1;
+    VVCAffineCP *cp           = affine_edge_cp(fc, cu->x0, cu->y0, cu->cb_width);
     SubblockParams params[2];
     MvField mvf = {0};
 
@@ -443,10 +446,13 @@ void ff_vvc_store_sb_mvs(VVCLocalContext *lc, PredictionUnit *pu)
         }
     }
 
-    for (int sby = 0; sby < mi->num_sb_y; sby++) {
+    ctu->nb_mvf += mi->num_sb_x * mi->num_sb_y;
+    av_assert2(ctu->nb_mvf <= MAX_PARTS_IN_CTU);
+    for (int sby = 0, row = first; sby < mi->num_sb_y; sby++, row += stride) {
         for (int sbx = 0; sbx < mi->num_sb_x; sbx++) {
-            const int x0 = cu->x0 + sbx * sbw;
-            const int y0 = cu->y0 + sby * sbh;
+            const int index = row + sbx;
+            const int slot  = start + sby * mi->num_sb_x + sbx;
+
             for (int i = 0; i < 2; i++) {
                 const PredFlag mask = i + 1;
                 if (mi->pred_flag & mask) {
@@ -461,7 +467,8 @@ void ff_vvc_store_sb_mvs(VVCLocalContext *lc, PredictionUnit *pu)
                     ff_vvc_clip_mv(mv);
                 }
             }
-            ff_vvc_set_mvf(lc, x0, y0, sbw, sbh, &mvf);
+            ctu->mvf[slot]         = mvf;
+            fc->tab.mvf_idx[index] = slot;
         }
     }
 }

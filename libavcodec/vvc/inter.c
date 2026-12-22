@@ -1071,12 +1071,8 @@ static void pred_regular_blk(VVCLocalContext *lc, const int skip_ciip)
     }
 }
 
-static void derive_affine_mvc(MvField *mvc, const VVCFrameContext *fc, const MvField *mv,
-    const int x0, const int y0, const int sbw, const int sbh)
+static void derive_affine_mvc(MvField *mvc, const MvField *mv, const MvField *mv2)
 {
-    const int hs = fc->ps.sps->hshift[1];
-    const int vs = fc->ps.sps->vshift[1];
-    const MvField* mv2 = ff_vvc_get_mvf(fc, x0 + hs * sbw, y0 + vs * sbh);
     *mvc = *mv;
 
     // Due to different pred_flag, one of the motion vectors may have an invalid value.
@@ -1108,8 +1104,10 @@ static int identical_affine_motion(const VVCLocalContext *lc)
 }
 
 static void pred_affine_plane(VVCLocalContext *lc, VVCRefPic *const refp[2],
-    const MvField *first, int c_idx, int sbw, int sbh)
+    const MvField *first, int c_idx)
 {
+    const int sbw                   = AFFINE_MIN_BLOCK_SIZE;
+    const int sbh                   = AFFINE_MIN_BLOCK_SIZE;
     const VVCFrameContext *fc       = lc->fc;
     const CodingUnit *cu            = lc->cu;
     const PredictionUnit *pu        = &cu->pu;
@@ -1133,6 +1131,9 @@ static void pred_affine_plane(VVCLocalContext *lc, VVCRefPic *const refp[2],
     const int last_lx               = is_bi ? L1 : first_lx;
     const ptrdiff_t dst_stride      = fc->frame->linesize[c_idx];
     uint8_t *const dst_base         = fc->frame->data[c_idx];
+    const int mv_stride             = mi->num_sb_x;
+    const MvField *base             = ff_vvc_get_mvf(fc, cu->x0, cu->y0);
+    const int mv_delta              = vs * mv_stride + hs;
     int16_t *const tmp[]            = { lc->pred.tmp, lc->pred.tmp1 };
     int16_t *const prof_tmp         = (is_bi ? lc->pred.prof_tmp : tmp[0]) +
         PROF_TEMP_OFFSET * HIGHBD_MULTIPLIER(sps->bit_depth);
@@ -1161,13 +1162,13 @@ static void pred_affine_plane(VVCLocalContext *lc, VVCRefPic *const refp[2],
     for (int sby = 0; sby < mi->num_sb_y; sby += 1 << vs) {
         const int y0       = cu->y0 + sby * sbh;
         const int y        = y0 >> vs;
+        const MvField *row = base + sby * mv_stride;
 
         for (int sbx = 0; sbx < mi->num_sb_x; sbx += 1 << hs) {
             const int x0       = cu->x0 + sbx * sbw;
             const int x        = x0 >> hs;
-            const MvField *mvf = ff_vvc_get_mvf(fc, x0, y0);
+            const MvField *mvf = row + sbx;
             uint8_t *dst       = dst_base + y * dst_stride + x * pixel_size;
-            MvField mvc;
 
             if (!is_chroma) {
                 if (is_bi) {
@@ -1183,14 +1184,15 @@ static void pred_affine_plane(VVCLocalContext *lc, VVCRefPic *const refp[2],
                 continue;
             }
 
-            derive_affine_mvc(&mvc, fc, mvf, x0, y0, sbw, sbh);
-
             for (int lx = first_lx; lx <= last_lx; lx++) {
-                const Mv *mv       = &mvc.mv[lx];
-                const int mx       = ((unsigned)mv->x & mask_x) << (1 - hs);
-                const int my       = ((unsigned)mv->y & mask_y) << (1 - vs);
-                const int ox       = x + (mv->x >> mv_shift_x);
-                const int oy       = y + (mv->y >> mv_shift_y);
+                const Mv *a        = &mvf->mv[lx];
+                const Mv *b        = &(mvf + mv_delta)->mv[lx];
+                const int dx       = (a->x + b->x) / 2;
+                const int dy       = (a->y + b->y) / 2;
+                const int mx       = ((unsigned)dx & mask_x) << (1 - hs);
+                const int my       = ((unsigned)dy & mask_y) << (1 - vs);
+                const int ox       = x + (dx >> mv_shift_x);
+                const int oy       = y + (dy >> mv_shift_y);
                 const int8_t *hf   = ff_vvc_inter_chroma_filters[0][mx];
                 const int8_t *vf   = ff_vvc_inter_chroma_filters[0][my];
                 ptrdiff_t stride   = src_stride[lx];
@@ -1218,11 +1220,13 @@ static void pred_affine_blk(VVCLocalContext *lc)
     const VVCFrameContext *fc = lc->fc;
     const CodingUnit *cu      = lc->cu;
     const PredictionUnit *pu  = &cu->pu;
-    const MotionInfo *mi      = &pu->mi;
     const VVCSPS *sps         = fc->ps.sps;
-    const int sbw             = cu->cb_width / mi->num_sb_x;
-    const int sbh             = cu->cb_height / mi->num_sb_y;
-    MvField first             = *ff_vvc_get_mvf(fc, cu->x0, cu->y0);
+    const MotionInfo *mi      = &pu->mi;
+    const int sbw             = AFFINE_MIN_BLOCK_SIZE;
+    const int sbh             = AFFINE_MIN_BLOCK_SIZE;
+    const int mv_stride       = mi->num_sb_x;
+    const MvField *base       = ff_vvc_get_mvf(fc, cu->x0, cu->y0);
+    MvField first             = *base;
     VVCRefPic *refp[2]        = { NULL };
 
     if (pred_get_refs(lc, refp, &first) < 0)
@@ -1231,7 +1235,7 @@ static void pred_affine_blk(VVCLocalContext *lc)
     if (identical_affine_motion(lc))
         first.pred_flag = PF_L0;
 
-    pred_affine_plane(lc, refp, &first, LUMA, sbw, sbh);
+    pred_affine_plane(lc, refp, &first, LUMA);
 
     if (!sps->r->sps_chroma_format_idc)
         return;
@@ -1239,24 +1243,25 @@ static void pred_affine_blk(VVCLocalContext *lc)
     if (cu->ciip_flag || pu->dmvr_flag ||
         ((first.pred_flag & PF_L0) && refp[L0]->is_scaled) ||
         ((first.pred_flag & PF_L1) && refp[L1]->is_scaled)) {
-        const int hs = sps->hshift[CB];
-        const int vs = sps->vshift[CB];
+        const int hs       = sps->hshift[CB];
+        const int vs       = sps->vshift[CB];
+        const int mv_delta = vs * mv_stride + hs;
 
         for (int sby = 0; sby < mi->num_sb_y; sby += 1 << vs) {
             for (int sbx = 0; sbx < mi->num_sb_x; sbx += 1 << hs) {
                 const int x       = cu->x0 + sbx * sbw;
                 const int y       = cu->y0 + sby * sbh;
-                const MvField *mv = ff_vvc_get_mvf(fc, x, y);
+                const MvField *mv = base + sby * mv_stride + sbx;
                 MvField mvc;
 
-                derive_affine_mvc(&mvc, fc, mv, x, y, sbw, sbh);
+                derive_affine_mvc(&mvc, mv, mv + mv_delta);
                 mvc.pred_flag = first.pred_flag;
                 pred_regular(lc, &mvc, NULL, x, y, sbw << hs, sbh << vs, 0, CB);
             }
         }
     } else {
         for (int c_idx = CB; c_idx <= CR; c_idx++)
-            pred_affine_plane(lc, refp, &first, c_idx, sbw, sbh);
+            pred_affine_plane(lc, refp, &first, c_idx);
     }
 }
 
