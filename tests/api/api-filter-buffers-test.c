@@ -48,6 +48,7 @@
 static AVFilterGraph   *graph;
 static AVFilterContext *src, *sink;
 static AVFrame         *in, *out;
+static int              next_sample;
 
 static void check(int ret)
 {
@@ -124,6 +125,20 @@ static void video_frame(enum AVPixelFormat format, int w, int h, int64_t pts)
 static void gray_frame(int64_t pts)
 {
     video_frame(AV_PIX_FMT_GRAY8, 16, 16, pts);
+}
+
+/* every sample holds its position in the stream */
+static void audio_frame(int nb_samples)
+{
+    av_frame_unref(in);
+    in->format      = AV_SAMPLE_FMT_S16;
+    in->sample_rate = 8000;
+    in->ch_layout   = (AVChannelLayout)AV_CHANNEL_LAYOUT_MONO;
+    in->nb_samples  = nb_samples;
+    in->pts         = next_sample;
+    check(av_frame_get_buffer(in, 0));
+    for (int i = 0; i < nb_samples; i++)
+        ((int16_t *)in->data[0])[i] = next_sample++;
 }
 
 static int print_out(int ret)
@@ -303,6 +318,33 @@ static void test_frame_props(void)
     print_props();
 }
 
+static void test_samples(void)
+{
+    open_graph("abuffer@in=" S16 ",abuffersink@out");
+    for (int i = 0; i < 5; i++) {
+        audio_frame(64);
+        add_frame(0);
+        print_out(av_buffersink_get_samples(sink, out, 100));
+    }
+    check(av_buffersrc_add_frame(src, NULL));
+    while (print_out(av_buffersink_get_samples(sink, out, 100)) >= 0);
+}
+
+static void test_frame_size(void)
+{
+    create_filters("abuffer", S16 ":time_base=1/16000", "abuffersink", NULL);
+    av_buffersink_set_frame_size(sink, 100);
+    connect_filters();
+    audio_frame(250);
+    in->duration = 500;
+    add_frame(0);
+    while (get_frame(0) >= 0);
+    av_buffersink_set_frame_size(sink, 20);
+    while (get_frame(0) >= 0);
+    check(av_buffersrc_add_frame(src, NULL));
+    while (get_frame(0) >= 0);
+}
+
 static void test_push(void)
 {
     open_graph(VIDEO ",null,buffersink@out");
@@ -373,6 +415,8 @@ static const struct {
     { "params-video",   test_params_video   },
     { "params-invalid", test_params_invalid },
     { "frame-props",    test_frame_props    },
+    { "samples",        test_samples        },
+    { "frame-size",     test_frame_size     },
     { "push",           test_push           },
     { "requests",       test_requests       },
     { "sink-video",     test_sink_video     },

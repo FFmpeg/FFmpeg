@@ -95,9 +95,12 @@ int av_buffersink_get_frame_flags(AVFilterContext *ctx, AVFrame *frame, int flag
 /**
  * Set the frame size for an audio buffer sink.
  *
- * All calls to av_buffersink_get_buffer_ref will return a buffer with
- * exactly the specified number of samples, or AVERROR(EAGAIN) if there is
- * not enough. The last buffer at EOF will be padded with 0.
+ * With a nonzero frame size, av_buffersink_get_frame() returns exactly
+ * that many samples on success, except that the last frame before EOF or
+ * an error may be shorter. If more input is needed, it returns
+ * AVERROR(EAGAIN).
+ * A frame already cached by AV_BUFFERSINK_FLAG_PEEK or
+ * avfilter_graph_request_oldest() keeps its size.
  */
 void av_buffersink_set_frame_size(AVFilterContext *ctx, unsigned frame_size);
 

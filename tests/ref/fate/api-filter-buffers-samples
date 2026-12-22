@@ -1,0 +1,7 @@
+get: EAGAIN
+get: pts 0 duration 100 samples 100 from 0
+get: EAGAIN
+get: pts 100 duration 100 samples 100 from 100
+get: pts 200 duration 100 samples 100 from 200
+get: pts 300 duration 20 samples 20 from 300
+get: EOF

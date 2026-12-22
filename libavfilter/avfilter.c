@@ -1211,6 +1211,8 @@ static int take_samples(FilterLinkInternal *li, unsigned min, unsigned max,
         av_frame_free(&buf);
         return ret;
     }
+    buf->duration = av_rescale_q(nb_samples, (AVRational){ 1, link->sample_rate },
+                                 link->time_base);
 
     p = 0;
     for (i = 0; i < nb_frames; i++) {
