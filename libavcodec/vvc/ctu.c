@@ -2974,6 +2974,42 @@ static int pred_get_affine_chroma_y(const VVCLocalContext *lc, const VVCRefPic *
     return pred_get_y(lc, refp, y0, &mvc, sbh << vs, CB);
 }
 
+static int affine_max_y(const CodingUnit *cu, int max_y[2][VVC_MAX_REF_ENTRIES],
+                        const VVCLocalContext *lc)
+{
+    const PredictionUnit *pu = &cu->pu;
+    const RefPicList *rpl    = lc->sc->rpl;
+    const MvField *first     = ff_vvc_get_mvf(lc->fc, cu->x0, cu->y0);
+    const int stride         = pu->affine_mv_step ? pu->mi.num_sb_x : 1;
+    const int height         = pu->affine_mv_step ? AFFINE_MIN_BLOCK_SIZE : cu->cb_height;
+
+    for (int lx = L0; lx <= L1; lx++) {
+        if ((first->pred_flag & (1 << lx)) && rpl[lx].refs[first->ref_idx[lx]].is_scaled)
+            return 0;
+    }
+
+    for (int lx = L0; lx <= L1; lx++) {
+        if (first->pred_flag & (1 << lx)) {
+            const int idx         = first->ref_idx[lx];
+            const VVCRefPic *refp = rpl[lx].refs + idx;
+            const MvField *row    = first;
+            Mv mv                 = first->mv[lx];
+            int y;
+
+            // The vertical displacement is monotonic along each affine row.
+            for (int off = 0; off < cu->cb_height; off += height, row += stride) {
+                const int dy = FFMAX(row[0].mv[lx].y, row[stride - 1].mv[lx].y);
+                mv.y = FFMAX(mv.y, dy + (off << 4));
+            }
+
+            y = pred_get_y(lc, refp, cu->y0, &mv, height, LUMA);
+            max_y[lx][idx] = FFMAX(max_y[lx][idx], y);
+        }
+    }
+
+    return 1;
+}
+
 static void cu_get_max_y(const CodingUnit *cu, int max_y[2][VVC_MAX_REF_ENTRIES], const VVCLocalContext *lc)
 {
     const VVCFrameContext *fc   = lc->fc;
@@ -2992,11 +3028,17 @@ static void cu_get_max_y(const CodingUnit *cu, int max_y[2][VVC_MAX_REF_ENTRIES]
     } else {
         const MotionInfo *mi    = &pu->mi;
         const int max_dmvr_off  = (!pu->inter_affine_flag && pu->dmvr_flag) ? 2 : 0;
-        const int sbw           = cu->cb_width / mi->num_sb_x;
-        const int sbh           = cu->cb_height / mi->num_sb_y;
+        const int split         = pu->inter_affine_flag || pu->merge_subblock_flag;
+        const int nx            = split ? mi->num_sb_x : 1;
+        const int ny            = split ? mi->num_sb_y : 1;
+        const int sbw           = cu->cb_width / nx;
+        const int sbh           = cu->cb_height / ny;
 
-        for (int sby = 0; sby < mi->num_sb_y; sby++) {
-            for (int sbx = 0; sbx < mi->num_sb_x; sbx++) {
+        if (pu->inter_affine_flag && affine_max_y(cu, max_y, lc))
+            return;
+
+        for (int sby = 0; sby < ny; sby++) {
+            for (int sbx = 0; sbx < nx; sbx++) {
                 const int x0       = cu->x0 + sbx * sbw;
                 const int y0       = cu->y0 + sby * sbh;
                 const MvField *mvf = ff_vvc_get_mvf(fc, x0, y0);
