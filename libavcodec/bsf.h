@@ -567,7 +567,7 @@ int av_bsf_graph_config(AVBitStreamFilterGraph *graphctx, void *log_ctx);
  * Get the index of the source filter in the filtergraph that reported needing
  * input more urgently.
  *
- * @return the index value of a source filter in the filtergraph, or AVERROR(EOF)
+ * @return the index value of a source filter in the filtergraph, or AVERROR_EOF
  *         if no source is accepting more packets.
  */
 int av_bsf_graph_source_needs_input(const AVBitStreamFilterGraph *graph);
@@ -633,7 +633,7 @@ int av_bsf_source_add_packet(AVBitStreamFilterContext *ctx, AVPacket *pkt, int f
 
 /**
  * Returns 0 or a negative AVERROR code. Currently, this will only ever
- * return AVERROR(EOF), to indicate that the buffer source has been closed,
+ * return AVERROR_EOF, to indicate that the buffer source has been closed,
  * either as a result of av_bsf_source_close(), or because the downstream
  * filter is no longer accepting new data.
  */
