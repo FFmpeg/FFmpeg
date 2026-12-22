@@ -1,0 +1,25 @@
+frame:0    pts:0       pts_time:0
+lavfi.vif.scale.0=1.000000
+lavfi.vif.scale.1=1.000000
+lavfi.vif.scale.2=1.000000
+lavfi.vif.scale.3=1.000000
+frame:1    pts:1       pts_time:1
+lavfi.vif.scale.0=1.000000
+lavfi.vif.scale.1=1.000000
+lavfi.vif.scale.2=1.000000
+lavfi.vif.scale.3=1.000000
+frame:2    pts:2       pts_time:2
+lavfi.vif.scale.0=1.000000
+lavfi.vif.scale.1=1.000000
+lavfi.vif.scale.2=1.000000
+lavfi.vif.scale.3=1.000000
+frame:3    pts:3       pts_time:3
+lavfi.vif.scale.0=1.000000
+lavfi.vif.scale.1=1.000000
+lavfi.vif.scale.2=1.000000
+lavfi.vif.scale.3=1.000000
+frame:4    pts:4       pts_time:4
+lavfi.vif.scale.0=1.000000
+lavfi.vif.scale.1=1.000000
+lavfi.vif.scale.2=1.000000
+lavfi.vif.scale.3=1.000000

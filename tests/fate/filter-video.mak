@@ -1877,6 +1877,9 @@ fate-filter-refcmp-siti-yuv: CMD = cmp_metadata siti yuv420p 0.015
 FATE_FILTER-$(call ALLYES, TESTSRC2_FILTER FORMAT_FILTER METADATA_FILTER WRAPPED_AVFRAME_ENCODER \
                            NULL_MUXER PIPE_PROTOCOL) += $(FATE_FILTER_CMP_METADATA-yes)
 
+REFCMP_METADATA_DEPS = TESTSRC2_FILTER FORMAT_FILTER SPLIT_FILTER METADATA_FILTER \
+                       WRAPPED_AVFRAME_ENCODER NULL_MUXER PIPE_PROTOCOL
+
 FATE_FILTER_REFCMP_METADATA-$(call ALLYES, PSNR_FILTER SCALE_FILTER) += fate-filter-refcmp-psnr-rgb
 fate-filter-refcmp-psnr-rgb: CMD = refcmp_metadata psnr rgb24 0.002
 
@@ -1893,15 +1896,23 @@ fate-filter-refcmp-ssim-rgb: CMD = refcmp_metadata ssim rgb24 0.015
 FATE_FILTER_REFCMP_METADATA-$(CONFIG_SSIM_FILTER) += fate-filter-refcmp-ssim-yuv
 fate-filter-refcmp-ssim-yuv: CMD = refcmp_metadata ssim yuv422p 0.015
 
+FATE_FILTER_REFCMP_METADATA-$(CONFIG_VIF_FILTER) += fate-filter-refcmp-vif-yuv420p
+fate-filter-refcmp-vif-yuv420p: CMD = refcmp_metadata vif yuv420p 0.002
+
+FATE_FILTER_REFCMP_METADATA-$(call ALLYES, SCALE_FILTER VIF_FILTER) += fate-filter-refcmp-vif-yuv420p10
+fate-filter-refcmp-vif-yuv420p10: CMD = refcmp_metadata vif yuv420p10le,scale,format=yuv420p10 0.002
+
+# identical inputs score 1
+FATE_FILTER-$(call ALLYES, $(REFCMP_METADATA_DEPS) NULL_FILTER VIF_FILTER) += fate-filter-refcmp-vif-identical
+fate-filter-refcmp-vif-identical: CMD = refcmp_metadata vif yuv420p 0.0001 null
+
 FATE_FILTER_REFCMP_METADATA-$(call ALLYES, XPSNR_FILTER SCALE_FILTER) += fate-filter-refcmp-xpsnr-rgb
 fate-filter-refcmp-xpsnr-rgb: CMD = refcmp_metadata xpsnr rgb24 0.002
 
 FATE_FILTER_REFCMP_METADATA-$(CONFIG_XPSNR_FILTER) += fate-filter-refcmp-xpsnr-yuv
 fate-filter-refcmp-xpsnr-yuv: CMD = refcmp_metadata xpsnr yuv422p 0.0015
 
-FATE_FILTER-$(call ALLYES, TESTSRC2_FILTER SPLIT_FILTER AVGBLUR_FILTER        \
-                           METADATA_FILTER WRAPPED_AVFRAME_ENCODER NULL_MUXER \
-                           PIPE_PROTOCOL) += $(FATE_FILTER_REFCMP_METADATA-yes)
+FATE_FILTER-$(call ALLYES, $(REFCMP_METADATA_DEPS) AVGBLUR_FILTER) += $(FATE_FILTER_REFCMP_METADATA-yes)
 
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC SCALE PREMULTIPLY, LAVFI_INDEV) += fate-filter-scale-premultiply
 fate-filter-scale-premultiply: CMD = framecrc -auto_conversion_filters -lavfi "testsrc,format=rgba,setparams=alpha_mode=premultiplied,format=rgba:alpha_modes=straight" -frames:v 10

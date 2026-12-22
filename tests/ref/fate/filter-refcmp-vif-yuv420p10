@@ -1,0 +1,25 @@
+frame:0    pts:0       pts_time:0
+lavfi.vif.scale.0=0.133746
+lavfi.vif.scale.1=0.487706
+lavfi.vif.scale.2=0.683288
+lavfi.vif.scale.3=0.850830
+frame:1    pts:1       pts_time:1
+lavfi.vif.scale.0=0.136573
+lavfi.vif.scale.1=0.486027
+lavfi.vif.scale.2=0.679248
+lavfi.vif.scale.3=0.843804
+frame:2    pts:2       pts_time:2
+lavfi.vif.scale.0=0.140494
+lavfi.vif.scale.1=0.491533
+lavfi.vif.scale.2=0.683659
+lavfi.vif.scale.3=0.852932
+frame:3    pts:3       pts_time:3
+lavfi.vif.scale.0=0.137931
+lavfi.vif.scale.1=0.486141
+lavfi.vif.scale.2=0.675478
+lavfi.vif.scale.3=0.837872
+frame:4    pts:4       pts_time:4
+lavfi.vif.scale.0=0.134966
+lavfi.vif.scale.1=0.480731
+lavfi.vif.scale.2=0.671912
+lavfi.vif.scale.3=0.843038
