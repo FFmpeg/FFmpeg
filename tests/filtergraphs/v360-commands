@@ -1,0 +1,3 @@
+nullsrc=s=96x64:r=1:d=4, format=gray, geq=lum='mod(37*floor(X/16)+101*floor(Y/16),256)', split [a][b];
+[a] sendcmd='1 v360@a yaw 90; 2 v360@a yaw 90; 3 v360@a pitch 90', v360@a=c3x2:c3x2:interp=near:w=6:h=4;
+[b] sendcmd='1 v360@b yaw 90; 2 v360@b yaw -90; 3 v360@b pitch 90', v360@b=c3x2:c3x2:interp=near:w=6:h=4:reset_rot=1

@@ -1,0 +1,8 @@
+nullsrc=s=16x8:r=1:d=1, format=gray, geq=lum='mod(37*X+101*Y,256)' [grid0];
+nullsrc=s=256x128:r=1:d=1, format=gray, geq=lum='mod(37*floor(X/16)+101*floor(Y/16),256)', split=4 [a][b][c][d];
+[a] transpose=0, v360=e:e:interp=near:w=16:h=8:in_trans=1 [grid1];
+[b] v360=e:e:interp=near:w=8:h=16:out_trans=1, transpose=0 [grid2];
+[grid0][grid1][grid2] concat=n=3, setpts=N/TB;
+[c] v360=e:c3x2:interp=near [size0];
+[d] v360=e:c3x2:interp=near:out_trans=1, transpose=0 [size1];
+[size0][size1] concat, setpts=N/TB
