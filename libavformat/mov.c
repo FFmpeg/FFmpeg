@@ -5705,6 +5705,7 @@ static int mov_build_index(MOVContext *mov, AVStream *st)
                        size, samples);
 
                 current_offset += size;
+                stream_size += size;
                 if (current_dts > INT64_MAX - samples)
                     return 0;
                 current_dts += samples;
@@ -5716,6 +5717,8 @@ static int mov_build_index(MOVContext *mov, AVStream *st)
         if (ret < 0)
             goto fail;
     }
+    if (sc->stsz_sample_size > 0) /* not counted in mov_read_stsz() */
+        sc->data_size = stream_size;
 
     // Update start time of the stream.
     if (st->start_time == AV_NOPTS_VALUE && st->codecpar->codec_type == AVMEDIA_TYPE_VIDEO && sti->nb_index_entries > 0) {
@@ -13781,7 +13784,7 @@ static int mov_read_header(AVFormatContext *s)
         for (i = 0; i < s->nb_streams; i++) {
             AVStream *st = s->streams[i];
             MOVStreamContext *sc = st->priv_data;
-            if (sc->duration_for_fps > 0) {
+            if (sc->duration_for_fps > 0 && sc->data_size > 0) {
                 /* Akin to sc->data_size * 8 * sc->time_scale / sc->duration_for_fps but accounting for overflows. */
                 st->codecpar->bit_rate = av_rescale(sc->data_size, ((int64_t) sc->time_scale) * 8, sc->duration_for_fps);
                 if (st->codecpar->bit_rate == INT64_MIN) {
