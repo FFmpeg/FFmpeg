@@ -200,7 +200,9 @@ int av_buffersrc_add_frame(AVFilterContext *ctx, AVFrame *frame);
  * ownership of the reference(s) and reset the frame. This can be controlled
  * using the flags.
  *
- * If this function returns an error, the input frame is not touched.
+ * If this function returns an error, the input frame is not touched, except
+ * that a frame whose reference was taken stays reset when running the graph for
+ * AV_BUFFERSRC_FLAG_PUSH fails.
  *
  * @param buffer_src  pointer to a buffer source context
  * @param frame       a frame, or NULL to mark EOF

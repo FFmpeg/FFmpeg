@@ -1,0 +1,7 @@
+add 32x16: EINVAL, frame kept
+get: EAGAIN
+add 32x16: EINVAL, 1 failed requests
+add 32x16: EINVAL
+get: pts 2 16x16 value 2
+get: EOF
+add 48000 Hz: PATCHWELCOME, frame kept

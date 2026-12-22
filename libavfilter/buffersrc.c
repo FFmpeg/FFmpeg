@@ -221,19 +221,28 @@ static int push_frame(AVFilterGraph *graph)
 int attribute_align_arg av_buffersrc_add_frame_flags(AVFilterContext *ctx, AVFrame *frame, int flags)
 {
     BufferSourceContext *s = ctx->priv;
+    enum AVColorSpace colorspace;
+    enum AVColorRange color_range;
+    enum AVAlphaMode alpha_mode;
+    enum AVChromaLocation chroma_location;
     AVFrame *copy;
-    int refcounted, ret;
+    int64_t last_pts;
+    int move, ret;
 
-    s->nb_failed_requests = 0;
-
-    if (!frame)
+    if (!frame) {
+        s->nb_failed_requests = 0;
         return av_buffersrc_close(ctx, s->last_pts, flags);
+    }
     if (s->eof)
         return AVERROR_EOF;
 
-    s->last_pts = frame->pts + frame->duration;
+    last_pts        = frame->pts + frame->duration;
+    colorspace      = frame->colorspace;
+    color_range     = frame->color_range;
+    alpha_mode      = frame->alpha_mode;
+    chroma_location = frame->chroma_location;
 
-    refcounted = !!frame->buf[0];
+    move = frame->buf[0] && !(flags & AV_BUFFERSRC_FLAG_KEEP_REF);
 
     if (!(flags & AV_BUFFERSRC_FLAG_NO_CHECK_FORMAT)) {
 
@@ -260,7 +269,7 @@ int attribute_align_arg av_buffersrc_add_frame_flags(AVFilterContext *ctx, AVFra
 
     }
 
-    if (refcounted && !(flags & AV_BUFFERSRC_FLAG_KEEP_REF)) {
+    if (move) {
         if (!(copy = av_frame_alloc()))
             return AVERROR(ENOMEM);
         av_frame_move_ref(copy, frame);
@@ -286,9 +295,21 @@ int attribute_align_arg av_buffersrc_add_frame_flags(AVFilterContext *ctx, AVFra
                         av_chroma_location_name(copy->chroma_location));
     }
 
-    ret = ff_filter_frame(ctx->outputs[0], copy);
-    if (ret < 0)
+    ret = ff_filter_frame_keep(ctx->outputs[0], copy);
+    if (ret < 0) {
+        if (move) {
+            copy->colorspace      = colorspace;
+            copy->color_range     = color_range;
+            copy->alpha_mode      = alpha_mode;
+            copy->chroma_location = chroma_location;
+            av_frame_move_ref(frame, copy);
+        }
+        av_frame_free(&copy);
         return ret;
+    }
+
+    s->last_pts           = last_pts;
+    s->nb_failed_requests = 0;
 
     if ((flags & AV_BUFFERSRC_FLAG_PUSH)) {
         ret = push_frame(ctx->graph);

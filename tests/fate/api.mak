@@ -155,13 +155,15 @@ FATE_API-$(call ALLYES, MP4_MUXER MOV_DEMUXER FILE_PROTOCOL) += fate-api-mov-unu
 fate-api-mov-unused-aac-stsd: $(APITESTSDIR)/api-movenc-test$(EXESUF)
 fate-api-mov-unused-aac-stsd: CMD = run $(APITESTSDIR)/api-movenc-test$(EXESUF) -a $(TARGET_PATH)/tests/data/fate/api-mov-unused-aac-stsd.mp4
 
-FATE_API_BUFFERS-yes                        += frame-props frame-size params-invalid \
+FATE_API_BUFFERS-yes                        += frame-props frame-size full-queue params-invalid \
                                                params-video refs requests samples
 FATE_API_BUFFERS-$(CONFIG_ARESAMPLE_FILTER) += sink-audio
 FATE_API_BUFFERS-$(CONFIG_FPS_FILTER)       += eof-pts
 FATE_API_BUFFERS-$(CONFIG_NULL_FILTER)      += push
 FATE_API_BUFFERS-$(CONFIG_SCALE_FILTER)     += sink-video
 FATE_API_BUFFERS-$(CONFIG_TRIM_FILTER)      += status
+FATE_API_BUFFERS-$(CONFIG_DRAWBOX_FILTER)   += writable
+FATE_API_BUFFERS-$(call ALLYES, FPS_FILTER VFLIP_FILTER) += rejected
 FATE_API_BUFFERS = $(FATE_API_BUFFERS-yes:%=fate-api-filter-buffers-%)
 FATE_API-$(CONFIG_AVFILTER) += $(FATE_API_BUFFERS)
 $(FATE_API_BUFFERS): $(APITESTSDIR)/api-filter-buffers-test$(EXESUF)

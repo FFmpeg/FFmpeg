@@ -192,6 +192,74 @@ static void test_status(void)
     get_frame(0);
 }
 
+static void test_rejected(void)
+{
+    int ret;
+
+    open_graph(VIDEO ",vflip,fps=25,buffersink@out");
+    video_frame(AV_PIX_FMT_GRAY8, 32, 16, 1);
+    ret = av_buffersrc_add_frame(src, in);
+    printf("add 32x16: %s, frame %s\n", result(ret), in->buf[0] ? "kept" : "lost");
+    gray_frame(2);
+    add_frame(0);
+    get_frame(0);
+
+    /* a rejected frame does not reset the count */
+    video_frame(AV_PIX_FMT_GRAY8, 32, 16, 3);
+    ret = av_buffersrc_add_frame(src, in);
+    printf("add 32x16: %s, %u failed requests\n", result(ret),
+           av_buffersrc_get_nb_failed_requests(src));
+
+    /* closes at the end of the last accepted frame */
+    video_frame(AV_PIX_FMT_GRAY8, 32, 16, 100);
+    ret = av_buffersrc_add_frame(src, in);
+    printf("add 32x16: %s\n", result(ret));
+    check(av_buffersrc_add_frame(src, NULL));
+    while (get_frame(0) >= 0);
+
+    open_graph("abuffer@in=" S16 ",abuffersink@out");
+    audio_frame(64);
+    in->sample_rate = 48000;
+    ret = av_buffersrc_add_frame_flags(src, in, AV_BUFFERSRC_FLAG_NO_CHECK_FORMAT);
+    printf("add 48000 Hz: %s, frame %s\n", result(ret), in->buf[0] ? "kept" : "lost");
+}
+
+static void test_full_queue(void)
+{
+    int ret;
+
+    open_graph("buffer@in=" YUV ",buffersink@out");
+    check(avfilter_graph_set_max_buffered_frames(graph, AVMEDIA_TYPE_VIDEO, 1));
+    video_frame(AV_PIX_FMT_YUV420P, 16, 16, 0);
+    add_frame(0);
+    video_frame(AV_PIX_FMT_YUV420P, 16, 16, 1);
+    ret = av_buffersrc_add_frame_flags(src, in, AV_BUFFERSRC_FLAG_NO_CHECK_FORMAT);
+    printf("add: %s, frame %s, colorspace %s\n", result(ret), in->buf[0] ? "kept" : "lost",
+           av_color_space_name(in->colorspace));
+    get_frame(0);
+    add_frame(AV_BUFFERSRC_FLAG_NO_CHECK_FORMAT);
+    get_frame(0);
+}
+
+/* drawbox writes to its input, so it copies frames that are still referenced */
+static void test_writable(void)
+{
+    static const int flags[] = { 0, AV_BUFFERSRC_FLAG_PUSH, AV_BUFFERSRC_FLAG_KEEP_REF };
+
+    open_graph("buffer@in=video_size=16x16:pix_fmt=yuv420p:time_base=1/25,"
+               "drawbox=w=2:h=2,buffersink@out");
+    for (int i = 0; i < FF_ARRAY_ELEMS(flags); i++) {
+        const uint8_t *data;
+
+        video_frame(AV_PIX_FMT_YUV420P, 16, 16, i);
+        data = in->data[0];
+        add_frame(flags[i]);
+        check(av_buffersink_get_frame(sink, out));
+        printf("flags %d: %s\n", flags[i], out->data[0] == data ? "same buffer" : "copied");
+        av_frame_unref(out);
+    }
+}
+
 static void test_refs(void)
 {
     uint8_t pixels[16 * 16];
@@ -430,6 +498,9 @@ static const struct {
     void (*run)(void);
 } tests[] = {
     { "status",         test_status         },
+    { "rejected",       test_rejected       },
+    { "full-queue",     test_full_queue     },
+    { "writable",       test_writable       },
     { "refs",           test_refs           },
     { "eof-pts",        test_eof_pts        },
     { "params-video",   test_params_video   },

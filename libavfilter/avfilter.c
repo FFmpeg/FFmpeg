@@ -1109,7 +1109,7 @@ fail:
     return ret;
 }
 
-int ff_filter_frame(AVFilterLink *link, AVFrame *frame)
+int ff_filter_frame_keep(AVFilterLink *link, AVFrame *frame)
 {
     FilterLinkInternal * const li = ff_link_internal(link);
     int ret;
@@ -1119,49 +1119,51 @@ int ff_filter_frame(AVFilterLink *link, AVFrame *frame)
     if (link->type == AVMEDIA_TYPE_VIDEO) {
         int dynamic_flags = fffilter(link->dst->filter)->flags_internal;
 
-        if ((ret = ff_inlink_check_frame_params(link, frame, dynamic_flags)) < 0) {
-            av_frame_free(&frame);
+        if ((ret = ff_inlink_check_frame_params(link, frame, dynamic_flags)) < 0)
             return ret;
-        }
         if (!(dynamic_flags & FF_FILTER_FLAG_DYNAMIC_FRAME_FORMAT) &&
             av_pix_fmt_desc_get(link->format)->flags & AV_PIX_FMT_FLAG_ALPHA)
             av_assert1(frame->alpha_mode == link->alpha_mode);
     } else {
         if (frame->format != link->format) {
             av_log(link->dst, AV_LOG_ERROR, "Format change is not supported\n");
-            goto error;
+            return AVERROR_PATCHWELCOME;
         }
         if (av_channel_layout_compare(&frame->ch_layout, &link->ch_layout)) {
             av_log(link->dst, AV_LOG_ERROR, "Channel layout change is not supported\n");
-            goto error;
+            return AVERROR_PATCHWELCOME;
         }
         if (frame->sample_rate != link->sample_rate) {
             av_log(link->dst, AV_LOG_ERROR, "Sample rate change is not supported\n");
-            goto error;
+            return AVERROR_PATCHWELCOME;
         }
-
-        frame->duration = av_rescale_q(frame->nb_samples, (AVRational){ 1, frame->sample_rate },
-                                       link->time_base);
     }
 
-    li->frame_blocked_in = li->frame_wanted_out = 0;
-    li->l.frame_count_in++;
-    li->l.sample_count_in += frame->nb_samples;
-    filter_unblock(link->dst);
     ret = ff_framequeue_add(&li->fifo, frame);
     if (ret < 0) {
         const FFFrameQueueGlobal *global = li->fifo.global;
         if (ret == AVERROR(ENOMEM) && global->queued >= global->max_queued)
             av_log(link->dst, AV_LOG_ERROR, "Exhausted frame queue capacity (%zu frames)\n", global->max_queued);
-        av_frame_free(&frame);
         return ret;
     }
+
+    if (link->type == AVMEDIA_TYPE_AUDIO)
+        frame->duration = av_rescale_q(frame->nb_samples, (AVRational){ 1, frame->sample_rate },
+                                       link->time_base);
+    li->frame_blocked_in = li->frame_wanted_out = 0;
+    li->l.frame_count_in++;
+    li->l.sample_count_in += frame->nb_samples;
+    filter_unblock(link->dst);
     ff_filter_set_ready(link->dst, 300);
     return 0;
+}
 
-error:
-    av_frame_free(&frame);
-    return AVERROR_PATCHWELCOME;
+int ff_filter_frame(AVFilterLink *link, AVFrame *frame)
+{
+    int ret = ff_filter_frame_keep(link, frame);
+    if (ret < 0)
+        av_frame_free(&frame);
+    return ret;
 }
 
 static int samples_ready(FilterLinkInternal *link, unsigned min)

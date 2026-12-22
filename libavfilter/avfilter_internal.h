@@ -171,6 +171,12 @@ void ff_avfilter_graph_update_heap(AVFilterGraph *graph,
                                    struct FilterLinkInternal *li);
 
 /**
+ * Like ff_filter_frame(), but on failure the caller keeps the frame,
+ * which is unchanged.
+ */
+int ff_filter_frame_keep(AVFilterLink *link, AVFrame *frame);
+
+/**
  * Allocate a new filter context and return it.
  *
  * @param filter what filter to create an instance of
