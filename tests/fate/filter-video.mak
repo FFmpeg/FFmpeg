@@ -367,6 +367,23 @@ fate-filter-vectorscope_color4: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf vectors
 FATE_FILTER_VSYNTH_PGMYUV-$(call ALLYES, VECTORSCOPE_FILTER SCALE_FILTER) += fate-filter-vectorscope_xy
 fate-filter-vectorscope_xy: CMD = framecrc -auto_conversion_filters -c:v pgmyuv -i $(SRC) -vf vectorscope=x=0:y=1 -sws_flags +accurate_rnd+bitexact -frames:v 3
 
+# swapping x and y mirrors the output along the diagonal, both outputs are equal
+VECTORSCOPE_IN = $(call FATE_TSRC2,$(call FATE_NE,$(FMT)),46x34,0.6),vectorscope=i=0.1
+FATE_VECTORSCOPE_MODES = $(foreach M,tint color color2 color3 color4 color5,$(foreach F,yuva444p yuv444p9le gbrp gbrp9le,fate-filter-vectorscope-$(M)-$(F)))
+$(FATE_VECTORSCOPE_MODES): OPTS = m=$(call FATE_TARGET_WORD,4):e=peak+instant
+fate-filter-vectorscope-threshold-yuv444p fate-filter-vectorscope-threshold-yuv444p9le: OPTS = m=color3:l=0.25:h=0.5
+fate-filter-vectorscope-color4-yuv420p: OPTS = m=color4
+FATE_VECTORSCOPE = $(FATE_VECTORSCOPE_MODES) $(addprefix fate-filter-vectorscope-, threshold-yuv444p threshold-yuv444p9le color4-yuv420p)
+$(FATE_VECTORSCOPE): FMT = $(call FATE_TARGET_WORD,5)
+$(FATE_VECTORSCOPE): CMD = framecrc -lavfi "$(VECTORSCOPE_IN):$(OPTS):x=1:y=2,scale,format=$(subst 420,444,$(FMT));$(VECTORSCOPE_IN):$(OPTS):x=2:y=1,transpose=clock_flip,scale,format=$(subst 420,444,$(FMT))"
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT TRANSPOSE VECTORSCOPE) += $(FATE_VECTORSCOPE)
+
+FATE_VECTORSCOPE_GRATICULE = $(foreach G,green color invert,$(foreach F,yuva444p yuva444p10le,fate-filter-vectorscope-graticule-$(G)-$(F)))
+fate-filter-vectorscope-graticule-%: FMT = $(call FATE_TARGET_WORD,6)
+fate-filter-vectorscope-graticule-%: OPTS = m=color3:g=$(call FATE_TARGET_WORD,5):f=white+black+name
+fate-filter-vectorscope-graticule-%: CMD = framecrc -lavfi "$(VECTORSCOPE_IN):$(OPTS):c=601,scale,format=$(FMT);$(VECTORSCOPE_IN):$(OPTS):c=709,scale,format=$(FMT)"
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT VECTORSCOPE) += $(FATE_VECTORSCOPE_GRATICULE)
+
 FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_MERGEPLANES_FILTER) += fate-filter-mergeplanes
 fate-filter-mergeplanes: tests/data/filtergraphs/mergeplanes
 fate-filter-mergeplanes: CMD = framecrc -c:v pgmyuv -i $(SRC) -c:v pgmyuv -i $(SRC) -/filter_complex $(TARGET_PATH)/tests/data/filtergraphs/mergeplanes
