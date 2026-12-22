@@ -1,0 +1,16 @@
+nullsrc=s=96x96:r=1:d=1, format=gray, geq=lum='mod(37*X+101*Y,256)', crop=40:24:28:36 [out0];
+nullsrc=s=96x96:r=1:d=1, format=gray, geq=lum='mod(37*X+101*Y,256)', split=13 [in1][in2][in3][in4][in5][in6][in7][in8][in9][in10][in11][in12][in13];
+[in1] v360=ball:ball:interp=near:w=96:h=96, crop=40:24:28:36 [out1];
+[in2] v360=hequirect:hequirect:interp=near:w=96:h=96, crop=40:24:28:36 [out2];
+[in3] v360=sinusoidal:sinusoidal:interp=near:w=96:h=96, crop=40:24:28:36 [out3];
+[in4] v360=mercator:mercator:interp=near:w=96:h=96, crop=40:24:28:36 [out4];
+[in5] v360=octahedron:octahedron:interp=near:w=96:h=96, crop=40:24:28:36 [out5];
+[in6] v360=cylindricalea:cylindricalea:interp=near:w=96:h=96, crop=40:24:28:36 [out6];
+[in7] v360=fisheye:fisheye:interp=near:w=96:h=96:h_fov=200:v_fov=150:ih_fov=200:iv_fov=150, crop=40:24:28:36 [out7];
+[in8] v360=sg:sg:interp=near:w=96:h=96:h_fov=200:v_fov=150:ih_fov=200:iv_fov=150, crop=40:24:28:36 [out8];
+[in9] v360=equisolid:equisolid:interp=near:w=96:h=96:h_fov=200:v_fov=150:ih_fov=200:iv_fov=150, crop=40:24:28:36 [out9];
+[in10] v360=og:og:interp=near:w=96:h=96:h_fov=150:v_fov=120:ih_fov=150:iv_fov=120, crop=40:24:28:36 [out10];
+[in11] v360=flat:flat:interp=near:w=96:h=96:h_fov=100:v_fov=80:ih_fov=100:iv_fov=80, crop=40:24:28:36 [out11];
+[in12] v360=cylindrical:cylindrical:interp=near:w=96:h=96:h_fov=200:v_fov=80:ih_fov=200:iv_fov=80, crop=40:24:28:36 [out12];
+[in13] v360=pannini:pannini:interp=near:w=96:h=96:h_fov=1:v_fov=1:ih_fov=1:iv_fov=1, crop=40:24:28:36 [out13];
+[out0][out1][out2][out3][out4][out5][out6][out7][out8][out9][out10][out11][out12][out13] concat=n=14, setpts=N/TB

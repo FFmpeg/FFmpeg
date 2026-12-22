@@ -1,0 +1,25 @@
+nullsrc=s=99x66:r=1:d=1, format=gray, geq=lum='mod(37*floor(X/3)+101*floor(Y/3),256)', split=23 [in1][in2][in3][in4][in5][in6][in7][in8][in9][in10][in11][in12][in13][in14][in15][in16][in17][in18][in19][in20][in21][in22][in23];
+[in1] v360=c3x2:e:interp=near:w=30:h=24 [out1];
+[in2] v360=c3x2:c3x2:interp=near:w=30:h=24 [out2];
+[in3] v360=c3x2:c6x1:interp=near:w=30:h=24 [out3];
+[in4] v360=c3x2:c1x6:interp=near:w=30:h=24 [out4];
+[in5] v360=c3x2:eac:interp=near:w=30:h=24 [out5];
+[in6] v360=c3x2:flat:interp=near:w=30:h=24:h_fov=120:v_fov=80 [out6];
+[in7] v360=c3x2:barrel:interp=near:w=30:h=24 [out7];
+[in8] v360=c3x2:barrelsplit:interp=near:w=30:h=24 [out8];
+[in9] v360=c3x2:tsp:interp=near:w=30:h=24 [out9];
+[in10] v360=c3x2:ball:interp=near:w=30:h=24 [out10];
+[in11] v360=c3x2:hammer:interp=near:w=30:h=24 [out11];
+[in12] v360=c3x2:sinusoidal:interp=near:w=30:h=24 [out12];
+[in13] v360=c3x2:mercator:interp=near:w=30:h=24 [out13];
+[in14] v360=c3x2:tetrahedron:interp=near:w=30:h=24 [out14];
+[in15] v360=c3x2:cylindricalea:interp=near:w=30:h=24:h_fov=310 [out15];
+[in16] v360=c3x2:cylindrical:interp=near:w=30:h=24:h_fov=200:v_fov=110 [out16];
+[in17] v360=c3x2:pannini:interp=near:w=30:h=24:h_fov=150 [out17];
+[in18] v360=c3x2:perspective:interp=near:w=30:h=24:v_fov=2 [out18];
+[in19] v360=c3x2:fisheye:interp=near:w=30:h=24:h_fov=300:v_fov=200 [out19];
+[in20] v360=c3x2:dfisheye:interp=near:w=30:h=24:h_fov=200:v_fov=170 [out20];
+[in21] v360=c3x2:sg:interp=near:w=30:h=24:h_fov=250:v_fov=150 [out21];
+[in22] v360=c3x2:equisolid:interp=near:w=30:h=24:h_fov=300:v_fov=200 [out22];
+[in23] v360=c3x2:og:interp=near:w=30:h=24:h_fov=150:v_fov=100 [out23];
+[out1][out2][out3][out4][out5][out6][out7][out8][out9][out10][out11][out12][out13][out14][out15][out16][out17][out18][out19][out20][out21][out22][out23] concat=n=23, setpts=N/TB

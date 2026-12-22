@@ -1,0 +1,4 @@
+nullsrc=s=16x8:r=1:d=1, format=gray, geq=lum='mod(37*X+101*Y,256)', crop=8:4:6:1 [out0];
+nullsrc=s=256x128:r=1:d=1, format=gray, geq=lum='mod(37*floor(X/16)+101*floor(Y/16),256)' [in1];
+[in1] v360=flat:flat:interp=near:w=8:h=4:id_fov=131.8103:h_fov=90:v_fov=53.1301:h_offset=0.5:v_offset=-0.25 [out1];
+[out0][out1] concat=n=2, setpts=N/TB

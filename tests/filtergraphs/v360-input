@@ -1,0 +1,21 @@
+nullsrc=s=16x8:r=1:d=1, format=gray, geq=lum='mod(37*X+101*Y,256)' [out0];
+nullsrc=s=256x128:r=1:d=1, format=gray, geq=lum='mod(37*floor(X/16)+101*floor(Y/16),256)', split=18 [in1][in2][in3][in4][in5][in6][in7][in8][in9][in10][in11][in12][in13][in14][in15][in16][in17][in18];
+[in1] v360=e:c3x2:interp=near:w=512:h=512, v360=c3x2:e:interp=near:w=16:h=8 [out1];
+[in2] v360=e:c6x1:interp=near:w=512:h=512, v360=c6x1:e:interp=near:w=16:h=8 [out2];
+[in3] v360=e:c1x6:interp=near:w=512:h=512, v360=c1x6:e:interp=near:w=16:h=8 [out3];
+[in4] v360=e:eac:interp=near:w=512:h=512, v360=eac:e:interp=near:w=16:h=8 [out4];
+[in5] v360=e:barrel:interp=near:w=512:h=512, v360=barrel:e:interp=near:w=16:h=8 [out5];
+[in6] v360=e:barrelsplit:interp=near:w=512:h=512, v360=barrelsplit:e:interp=near:w=16:h=8 [out6];
+[in7] v360=e:tsp:interp=near:w=512:h=512, v360=tsp:e:interp=near:w=16:h=8 [out7];
+[in8] v360=e:ball:interp=near:w=512:h=512, v360=ball:e:interp=near:w=16:h=8 [out8];
+[in9] v360=e:hammer:interp=near:w=512:h=512, v360=hammer:e:interp=near:w=16:h=8 [out9];
+[in10] v360=e:sinusoidal:interp=near:w=512:h=512, v360=sinusoidal:e:interp=near:w=16:h=8 [out10];
+[in11] v360=e:mercator:interp=near:w=512:h=512, v360=mercator:e:interp=near:w=16:h=8 [out11];
+[in12] v360=e:octahedron:interp=near:w=512:h=512, v360=octahedron:e:interp=near:w=16:h=8 [out12];
+[in13] v360=e:tetrahedron:interp=near:w=512:h=512, v360=tetrahedron:e:interp=near:w=16:h=8 [out13];
+[in14] v360=e:cylindricalea:interp=near:w=512:h=512, v360=cylindricalea:e:interp=near:w=16:h=8 [out14];
+[in15] v360=e:dfisheye:interp=near:w=512:h=512, v360=dfisheye:e:interp=near:w=16:h=8 [out15];
+[in16] v360=e:fisheye:interp=near:w=512:h=512:h_fov=360:v_fov=360, v360=fisheye:e:interp=near:w=16:h=8:ih_fov=360:iv_fov=360 [out16];
+[in17] v360=e:equisolid:interp=near:w=512:h=512:h_fov=360:v_fov=360, v360=equisolid:e:interp=near:w=16:h=8:ih_fov=360:iv_fov=360 [out17];
+[in18] v360=e:sg:interp=near:w=512:h=512:h_fov=340:v_fov=320, v360=sg:e:interp=near:w=16:h=8:ih_fov=340:iv_fov=320 [out18];
+[out0][out1][out2][out3][out4][out5][out6][out7][out8][out9][out10][out11][out12][out13][out14][out15][out16][out17][out18] concat=n=19, setpts=N/TB

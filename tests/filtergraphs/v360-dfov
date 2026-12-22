@@ -1,0 +1,10 @@
+nullsrc=s=16x8:r=1:d=1, format=gray, geq=lum='mod(37*X+101*Y,256)', crop=8:4:4:2 [out0];
+nullsrc=s=256x128:r=1:d=1, format=gray, geq=lum='mod(37*floor(X/16)+101*floor(Y/16),256)', split=7 [in1][in2][in3][in4][in5][in6][in7];
+[in1] v360=e:fisheye:interp=near:w=512:h=256:d_fov=223.607, v360=fisheye:he:interp=near:w=8:h=8:ih_fov=200:iv_fov=100, crop=8:4:0:2 [out1];
+[in2] v360=e:dfisheye:interp=near:w=1024:h=256:d_fov=223.607, v360=dfisheye:he:interp=near:w=8:h=8:ih_fov=200:iv_fov=100, crop=8:4:0:2 [out2];
+[in3] v360=e:sg:interp=near:w=512:h=256:d_fov=213.203, v360=sg:he:interp=near:w=8:h=8:ih_fov=200.778:iv_fov=123.855, crop=8:4:0:2 [out3];
+[in4] v360=e:equisolid:interp=near:w=512:h=256:d_fov=279.636, v360=equisolid:he:interp=near:w=8:h=8:ih_fov=228.56:iv_fov=99.338, crop=8:4:0:2 [out4];
+[in5] v360=flat:flat:interp=near:w=8:h=4:id_fov=118.386:d_fov=79.9614 [out5];
+[in6] v360=flat:flat:interp=near:w=8:id_fov=131.8103:h_fov=90:v_fov=53.1301 [out6];
+[in7] v360=flat:flat:interp=near:h=4:id_fov=131.8103:h_fov=90:v_fov=53.1301 [out7];
+[out0][out1][out2][out3][out4][out5][out6][out7] concat=n=8, setpts=N/TB
