@@ -643,11 +643,14 @@ static void itransform_packed(VVCLocalContext *lc, const TransformUnit *tu,
 
         if (tb->packed_coeffs && !!tb->c_idx == target_ch_type) {
             const int16_t *src = (const int16_t *)tb->coeffs;
-            const int count    = tb->tb_width * tb->tb_height;
+            const int count    = tb->tb_width * tb->packed_coeffs;
+            const int zero     = tb->tb_width * tb->tb_height - count;
 
             tb->coeffs = lc->unpacked_coeffs[tb->c_idx];
             for (int j = 0; j < count; j++)
                 tb->coeffs[j] = src[j];
+
+            memset(tb->coeffs + count, 0, zero * sizeof(*tb->coeffs));
         }
     }
     itransform_coeffs(lc, &unpacked, target_ch_type);

@@ -2280,9 +2280,13 @@ static int hls_residual_ts_coding(VVCLocalContext *lc, TransformBlock *tb)
 static av_noinline void widen_coeffs(TransformBlock *tb)
 {
     const uint8_t *const packed = (const uint8_t *)tb->coeffs;
+    const int count = tb->tb_width * tb->packed_coeffs;
+    const int zero  = tb->tb_width * tb->tb_height - count;
 
-    for (int i = tb->tb_width * tb->tb_height - 1; i >= 0; i--)
+    for (int i = count - 1; i >= 0; i--)
         tb->coeffs[i] = (int16_t)AV_RN16(packed + i * sizeof(int16_t));
+
+    memset(tb->coeffs + count, 0, zero * sizeof(*tb->coeffs));
     tb->packed_coeffs = 0;
 }
 
@@ -2530,19 +2534,30 @@ static int hls_residual_coding(VVCLocalContext *lc, TransformBlock *tb)
     if ((rc.last_sub_block > 0 || rc.last_scan_pos > 0 ) && !c_idx)
         lc->parse.mts_dc_only = 0;
 
-    memset(tb->coeffs, 0, tb->tb_width * tb->tb_height *
-           (tb->packed_coeffs ? sizeof(int16_t) : sizeof(*tb->coeffs)));
-    memset(rc.abs_level, 0, tb->tb_width * tb->tb_height * sizeof(rc.abs_level[0]));
+    const int diagonal = (rc.last_significant_coeff_x >> rc.log2_sb_w) +
+                         (rc.last_significant_coeff_y >> rc.log2_sb_h);
+    const int rows     = FFMIN(diagonal + 1, rc.height_in_sbs) << rc.log2_sb_h;
+    const int abs_rows = FFMIN(rows + 2, tb->tb_height);
+
+    if (tb->packed_coeffs) {
+        tb->packed_coeffs = rows;
+        memset(tb->coeffs, 0, tb->tb_width * rows * sizeof(int16_t));
+    } else {
+        memset(tb->coeffs, 0, tb->tb_width * tb->tb_height * sizeof(*tb->coeffs));
+    }
+    memset(rc.abs_level, 0, tb->tb_width * abs_rows * sizeof(rc.abs_level[0]));
     memset(rc.sb_coded_flag, 0, rc.nb_sbs);
     rc.pass1_stride = (1 << log2_zo_tb_width) + 2;
-    memset(rc.pass1_context, 0, ((1 << log2_zo_tb_height) + 2) *
-           rc.pass1_stride * sizeof(rc.pass1_context[0]));
+    memset(rc.pass1_context, 0, (rows + 2) * rc.pass1_stride * sizeof(rc.pass1_context[0]));
 
     for (int i = rc.last_sub_block; i >= 0; i--) {
         int ret = residual_coding_subblock(lc, &rc, i);
         if (ret < 0)
             return ret;
     }
+
+    if (tb->packed_coeffs)
+        tb->packed_coeffs = tb->max_scan_y + 1;
 
     return 0;
 }
