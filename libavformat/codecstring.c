@@ -21,6 +21,7 @@
 
 #include "libavutil/avstring.h"
 #include "libavutil/bprint.h"
+#include "libavutil/dovi_meta.h"
 #include "libavutil/intreadwrite.h"
 #include "libavutil/rational.h"
 
@@ -76,9 +77,20 @@ static int set_hevc_codec_str(const AVCodecParameters *par, AVBPrint *out)
     int constraint_bytes = 6;
     int ret;
 
-    if (par->codec_tag != MKTAG('h','v','c','1') &&
-        par->codec_tag != MKTAG('h','e','v','1'))
-        return AVERROR(EINVAL);
+    if (par->codec_tag == MKTAG('d','v','h','1') ||
+        par->codec_tag == MKTAG('d','v','h','e')) {
+        const AVPacketSideData *sd =
+            av_packet_side_data_get(par->coded_side_data, par->nb_coded_side_data,
+                                    AV_PKT_DATA_DOVI_CONF);
+        const AVDOVIDecoderConfigurationRecord *dovi;
+
+        if (!sd)
+            return AVERROR(EINVAL);
+        dovi = (const AVDOVIDecoderConfigurationRecord *)sd->data;
+        av_bprintf(out, "%s.%02d.%02d", av_fourcc2str(par->codec_tag),
+                   dovi->dv_profile, dovi->dv_level);
+        return 0;
+    }
     if (!par->extradata)
         return AVERROR(EINVAL);
 
@@ -98,7 +110,7 @@ static int set_hevc_codec_str(const AVCodecParameters *par, AVBPrint *out)
     compatibility = ((compatibility & 0x00FF00FFU) << 8) | ((compatibility >> 8) & 0x00FF00FFU);
     compatibility = (compatibility << 16) | (compatibility >> 16);
 
-    av_bprintf(out, "%s.", av_fourcc2str(par->codec_tag));
+    av_bprintf(out, "%s.", par->codec_tag == MKTAG('h','e','v','1') ? "hev1" : "hvc1");
     /* general_profile_space 1 to 3 is a letter A to C before the profile */
     if (ptl.profile_space)
         av_bprint_chars(out, 'A' + ptl.profile_space - 1, 1);

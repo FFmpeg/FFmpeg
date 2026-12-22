@@ -165,6 +165,13 @@ fate-dash-opus-copy-tag: CMD = mkdir -p tests/data/fate/dash-opus-copy-tag.dir &
     sed -n "s/.*CODECS=\"\([^\"]*\)\".*/\1/p" tests/data/fate/dash-opus-copy-tag.dir/master.m3u8 && \
     probe -show_entries stream=codec_tag_string -of compact $(TARGET_PATH)/tests/data/fate/dash-opus-copy-tag.dir/init.mp4
 
+FATE_DASHENC_FFPROBE_SAMPLES-$(call ALLYES, MOV_DEMUXER MP4_MUXER DASH_MUXER FILE_PROTOCOL) += fate-dash-dovi-codecs
+fate-dash-dovi-codecs: CLEANFILES = tests/data/fate/dash-dovi-codecs.dir/*
+fate-dash-dovi-codecs: CMD = mkdir -p tests/data/fate/dash-dovi-codecs.dir && \
+    ffmpeg -i $(TARGET_SAMPLES)/mov/dovi-p5.mp4 -map 0:v -c copy -tag:v dvh1 -strict unofficial -f dash \
+        -y $(TARGET_PATH)/tests/data/fate/dash-dovi-codecs.dir/out.mpd && \
+    grep -o " codecs=\"[^\"]*\"" tests/data/fate/dash-dovi-codecs.dir/out.mpd
+
 FATE_FFMPEG += $(FATE_DASHENC_LAVFI-yes)
 FATE_FFMPEG_FFPROBE += $(FATE_DASHENC_FFPROBE-yes)
 FATE_SAMPLES_FFMPEG_FFPROBE += $(FATE_DASHENC_FFPROBE_SAMPLES-yes)

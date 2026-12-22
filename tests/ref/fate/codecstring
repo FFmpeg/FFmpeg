@@ -17,7 +17,7 @@ h264-avcc: avc1.64000b
 hevc-annexb-hvc1: hvc1.1.6.L30.90
 hevc-annexb-hev1: hev1.1.6.L30.90
 hevc-annexb-3byte-start-code: hvc1.1.6.L30.90
-hevc-annexb-untagged: error
+hevc-annexb-untagged: hvc1.1.6.L30.90
 hevc-hvcc-hvc1: hvc1.1.6.L30.90
 hevc-hvcc-hev1: hev1.1.6.L30.90
 hevc-hvcc-version0: hvc1.1.6.L30.90
