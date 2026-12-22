@@ -2021,19 +2021,12 @@ static int coeff_sign_flag_decode(VVCLocalContext *lc)
 }
 
 //9.3.4.2.10 Derivation process of ctxInc for the syntax element coeff_sign_flag for transform skip mode
-static int coeff_sign_flag_ts_decode(VVCLocalContext *lc, int bdpcm_flag, int left, int above)
+static int coeff_sign_flag_ts_decode(VVCLocalContext *lc, int bdpcm, int num_sig,
+    int left, int above)
 {
-    const int left_sign  = FFDIFFSIGN(left, 0);
-    const int above_sign = FFDIFFSIGN(above, 0);
-    int inc;
+    const int sum = num_sig - 2 * ((left < 0) + (above < 0));
 
-    if (left_sign == -above_sign)
-        inc = bdpcm_flag ? 3 : 0;
-    else if (left_sign >= 0 && above_sign >= 0)
-        inc = bdpcm_flag ? 4 : 1;
-    else
-        inc = bdpcm_flag ? 5 : 2;
-    return GET_CABAC(COEFF_SIGN_FLAG + inc);
+    return GET_CABAC(COEFF_SIGN_FLAG + 3 * bdpcm + !!sum + (sum < 0));
 }
 
 static int abs_level_gt1_flag_ts_decode(VVCLocalContext *lc, int bdpcm, int num_sig)
@@ -2164,7 +2157,7 @@ static int residual_ts_coding_subblock(VVCLocalContext *lc, ResidualCoding *rc, 
         }
 
         if (sig_coeff_flag) {
-            const int negative = coeff_sign_flag_ts_decode(lc, bdpcm_flag, left, above);
+            const int negative = coeff_sign_flag_ts_decode(lc, bdpcm_flag, num, left, above);
             const int gt1      = abs_level_gt1_flag_ts_decode(lc, bdpcm_flag, num);
             int level = 1;
 
