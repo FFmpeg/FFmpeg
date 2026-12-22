@@ -17,9 +17,12 @@
  */
 
 #include <stdio.h>
+#include <string.h>
 
+#include "libavutil/dict.h"
 #include "libavutil/error.h"
 #include "libavutil/log.h"
+#include "libavutil/pixdesc.h"
 #include "libavutil/pixfmt.h"
 #include "libavformat/avformat.h"
 #include "libavformat/demux.h"
@@ -73,9 +76,63 @@ static const FFInputFormat test_demuxer = {
     .read_packet = read_packet,
 };
 
-int main(void)
+static int read_two_headers(AVFormatContext *s)
+{
+    int ret = read_header(s);
+
+    return ret < 0 ? ret : read_header(s);
+}
+
+/* The first packet is one of the second stream. */
+static int read_two_packets(AVFormatContext *s, AVPacket *pkt)
+{
+    int ret = read_packet(s, pkt);
+
+    if (ret >= 0) {
+        pkt->stream_index = packets_read & 1;
+        pkt->pts = pkt->dts = pkt->pts / 2;
+    }
+    return ret;
+}
+
+static const FFInputFormat test_two_streams_demuxer = {
+    .p.name      = "test-two-streams",
+    .p.flags     = AVFMT_NOFILE,
+    .read_header = read_two_headers,
+    .read_packet = read_two_packets,
+};
+
+/* The decoder of each stream is opened with the options of that stream. */
+static int test_stream_options(void)
+{
+    AVFormatContext *s = NULL;
+    AVDictionary *opts[2] = { NULL };
+    int ret;
+
+    packets_read = 0;
+    corrupt_after = 450;
+    ret = av_dict_set(&opts[0], "color_primaries", "bt709", 0);
+    if (ret >= 0)
+        ret = av_dict_set(&opts[1], "color_primaries", "smpte170m", 0);
+    if (ret >= 0)
+        ret = avformat_open_input(&s, NULL, &test_two_streams_demuxer.p, NULL);
+    if (ret >= 0)
+        ret = avformat_find_stream_info(s, opts);
+    for (int i = 0; ret >= 0 && i < 2; i++)
+        printf("options of stream %d: color_primaries=%s\n", i,
+               av_color_primaries_name(s->streams[i]->codecpar->color_primaries));
+    avformat_close_input(&s);
+    av_dict_free(&opts[0]);
+    av_dict_free(&opts[1]);
+    return ret;
+}
+
+int main(int argc, char **argv)
 {
     av_log_set_level(AV_LOG_ERROR);
+    if (argc > 1 && !strcmp(argv[1], "stream-options"))
+        return test_stream_options() < 0;
+
     for (int corrupt = 0; corrupt < 3; corrupt++) {
         AVFormatContext *s = avformat_alloc_context();
         int ret;

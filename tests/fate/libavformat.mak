@@ -15,6 +15,10 @@ FATE_LIBAVFORMAT += fate-demux-probe
 fate-demux-probe: libavformat/tests/demux_probe$(EXESUF)
 fate-demux-probe: CMD = run libavformat/tests/demux_probe$(EXESUF)
 
+FATE_LIBAVFORMAT-$(CONFIG_RAWVIDEO_DECODER) += fate-demux-probe-stream-options
+fate-demux-probe-stream-options: libavformat/tests/demux_probe$(EXESUF)
+fate-demux-probe-stream-options: CMD = run libavformat/tests/demux_probe$(EXESUF) stream-options
+
 #FATE_LIBAVFORMAT-$(HAVE_PTHREADS) += fate-async
 #fate-async: libavformat/tests/async$(EXESUF)
 #fate-async: CMD = run libavformat/tests/async
