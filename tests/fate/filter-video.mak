@@ -2109,6 +2109,16 @@ fate-filter-zoompan-previous: CMD = framecrc -lavfi "$(ZOOMPAN_IN),zoompan=z=if(
 fate-filter-zoompan-limits: CMD = framecrc -lavfi "$(ZOOMPAN_IN),zoompan=z=2:x=1000:y=1000:d=1:s=32x24:fps=5;$(ZOOMPAN_IN),crop=32:24:32:24"
 fate-filter-zoompan-time: CMD = framecrc -lavfi "$(ZOOMPAN_IN),zoompan=z=2:x=round(ot*10):y=round(it*10):d=2:s=32x24:fps=5;$(ZOOMPAN_IN),setpts=2*PTS,fps=5,trim=end_frame=10,crop=32:24:n*2:trunc(n/2)*2"
 
+# transposing before and after has no effect, both outputs are equal
+YAEPBLUR_IN = $(call FATE_TSRC2,$(call FATE_NE,$(FMT)),46x34)
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT TRANSPOSE YAEPBLUR) += $(addprefix fate-filter-yaepblur-, yuv420p gbrp10le)
+fate-filter-yaepblur-%: FMT = $(call FATE_TARGET_WORD,4)
+fate-filter-yaepblur-%: CMD = framecrc -lavfi "$(YAEPBLUR_IN),yaepblur=planes=5,scale,format=$(FMT);$(YAEPBLUR_IN),transpose,yaepblur=planes=5,transpose,scale,format=$(FMT)"
+
+# the second output is the unchanged input, like the third
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT SPLIT NULL YAEPBLUR) += fate-filter-yaepblur-shared
+fate-filter-yaepblur-shared: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p,46x34),split[a][b];[a]yaepblur=planes=5;[b]null;$(call FATE_TSRC2,yuv420p,46x34)"
+
 # Top-bottom stereo with an odd view height: the second view has to stay inside
 # the chroma planes of the input and of the output frame. With vflip, a row
 # written past the end of a plane is in front of the buffer.
