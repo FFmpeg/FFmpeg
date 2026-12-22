@@ -155,6 +155,17 @@ FATE_API-$(call ALLYES, MP4_MUXER MOV_DEMUXER FILE_PROTOCOL) += fate-api-mov-unu
 fate-api-mov-unused-aac-stsd: $(APITESTSDIR)/api-movenc-test$(EXESUF)
 fate-api-mov-unused-aac-stsd: CMD = run $(APITESTSDIR)/api-movenc-test$(EXESUF) -a $(TARGET_PATH)/tests/data/fate/api-mov-unused-aac-stsd.mp4
 
+FATE_API_BUFFERS-yes                        += frame-props params-invalid params-video refs \
+                                               requests
+FATE_API_BUFFERS-$(CONFIG_ARESAMPLE_FILTER) += sink-audio
+FATE_API_BUFFERS-$(CONFIG_FPS_FILTER)       += eof-pts
+FATE_API_BUFFERS-$(CONFIG_NULL_FILTER)      += push
+FATE_API_BUFFERS-$(CONFIG_SCALE_FILTER)     += sink-video
+FATE_API_BUFFERS = $(FATE_API_BUFFERS-yes:%=fate-api-filter-buffers-%)
+FATE_API-$(CONFIG_AVFILTER) += $(FATE_API_BUFFERS)
+$(FATE_API_BUFFERS): $(APITESTSDIR)/api-filter-buffers-test$(EXESUF)
+$(FATE_API_BUFFERS): CMD = run $(APITESTSDIR)/api-filter-buffers-test$(EXESUF) $(@:fate-api-filter-buffers-%=%)
+
 FATE_API-$(HAVE_THREADS) += fate-api-threadmessage
 fate-api-threadmessage: $(APITESTSDIR)/api-threadmessage-test$(EXESUF)
 fate-api-threadmessage: CMD = run $(APITESTSDIR)/api-threadmessage-test$(EXESUF) 3 10 30 50 2 20 40

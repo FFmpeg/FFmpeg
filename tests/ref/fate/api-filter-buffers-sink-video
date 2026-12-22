@@ -1,0 +1,5 @@
+pixel_formats=gray,yuv420p: 16x16 yuv420p sar 0/1 tb 1/25 fps 0/1 bt709 tv left
+pixel_formats=yuv444p,yuv422p: 16x16 yuv422p sar 0/1 tb 1/25 fps 0/1 bt709 tv left
+colorspaces=9,5: 16x16 yuv420p sar 0/1 tb 1/25 fps 0/1 bt470bg tv left
+colorranges=2: 16x16 yuv420p sar 0/1 tb 1/25 fps 0/1 bt709 pc left
+chromalocations=3: 16x16 yuv420p sar 0/1 tb 1/25 fps 0/1 bt709 tv topleft

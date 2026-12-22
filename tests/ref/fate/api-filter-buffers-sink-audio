@@ -1,0 +1,6 @@
+sample_formats=flt,s16: s16 8000 Hz mono
+sample_formats=u8,s32: s32 8000 Hz mono
+samplerates=44100,8000: s16 8000 Hz mono
+samplerates=48000: s16 48000 Hz mono
+channel_layouts=stereo,mono: s16 8000 Hz mono
+channel_layouts=5.1,stereo: s16 8000 Hz stereo

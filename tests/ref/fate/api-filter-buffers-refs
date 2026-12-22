@@ -1,0 +1,8 @@
+write: 2 references
+get: pts 1 16x16 value 1
+add, keep: 2 references
+get: pts 2 16x16 value 2
+add: frame taken
+get: pts 3 16x16 value 3
+add, not refcounted: frame kept
+get: pts 4 16x16 value 4

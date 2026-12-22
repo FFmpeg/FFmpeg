@@ -1,0 +1,7 @@
+buffer=video_size=16x16:time_base=1/25: EINVAL
+buffer=width=16:pix_fmt=gray:time_base=1/25: EINVAL
+buffer=video_size=16x16:pix_fmt=gray: EINVAL
+abuffer=sample_rate=8000:channel_layout=mono: EINVAL
+abuffer=sample_fmt=s16:channel_layout=mono: EINVAL
+abuffer=sample_fmt=s16:sample_rate=8000: EINVAL
+abuffer=sample_fmt=s16:sample_rate=8000:channel_layout=mono:channels=2: EINVAL

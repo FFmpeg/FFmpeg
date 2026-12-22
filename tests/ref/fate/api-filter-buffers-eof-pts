@@ -1,0 +1,12 @@
+NULL frame
+get: pts 0 16x16 value 0
+get: pts 1 16x16 value 0
+get: EOF
+close at 3
+get: pts 0 16x16 value 0
+get: pts 1 16x16 value 0
+get: pts 2 16x16 value 0
+get: pts 3 16x16 value 0
+get: pts 4 16x16 value 0
+get: pts 5 16x16 value 0
+get: EOF
