@@ -49,6 +49,7 @@ typedef enum SwsEnumFlags {
     ENUM_LUT3D          = 1 << 5, /* also with static and dynamic 3DLUTs */
     ENUM_ROUNDING       = 1 << 6, /* with and without SWS_ACCURATE_RND */
     ENUM_DITHER         = 1 << 7, /* with every SwsDither */
+    ENUM_SCALER         = 1 << 8, /* with every SwsScaler */
 } SwsEnumFlags;
 
 struct EnumFmtPriv {
@@ -270,6 +271,24 @@ static int enum_dither(struct EnumFmtPriv *s)
     return ret;
 }
 
+static int enum_scaler(struct EnumFmtPriv *s)
+{
+    int ret = 0;
+    if (!(s->flags & ENUM_SCALER))
+        return enum_dither(s);
+
+    const SwsScaler scaler = s->ctx->scaler;
+    for (SwsScaler sc = SWS_SCALE_AUTO + 1; sc < SWS_SCALE_NB; sc++) {
+        s->ctx->scaler = sc;
+        ret = enum_dither(s);
+        if (ret < 0)
+            break;
+    }
+
+    s->ctx->scaler = scaler;
+    return ret;
+}
+
 static int count_pix_fmts(const enum AVPixelFormat *fmts)
 {
     int count = 0;
@@ -325,5 +344,5 @@ int ff_sws_enum_op_lists(SwsContext *ctx, void *opaque,
     if (!s.nb_src || !s.nb_dst)
         return 0;
 
-    return enum_dither(&s);
+    return enum_scaler(&s);
 }
