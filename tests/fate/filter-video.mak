@@ -900,6 +900,10 @@ fate-filter-exposure: CMD = framecrc -lavfi "$(call FATE_TSRC2,gbrpf32),exposure
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT EXTRACTPLANES) += fate-filter-extractplanes-gb-rgba64le
 fate-filter-extractplanes-gb-rgba64le: CMD = framecrc -lavfi "$(call FATE_TSRC2,rgba64le),extractplanes=g+b"
 
+# the second plane continues after the first one is closed
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT EXTRACTPLANES TRIM) += fate-filter-extractplanes-eof
+fate-filter-extractplanes-eof: CMD = framecrc -filter_complex "testsrc2=s=64x48:r=5:d=1,format=yuv420p,extractplanes=y+u[y][u];[y]trim=end_frame=1[y1]" -map "[y1]" -map "[u]"
+
 ENTROPY_METADATA_DEPS = FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER NULLSRC_FILTER \
                         FORMAT_FILTER GEQ_FILTER ENTROPY_FILTER
 FATE_FILTER_FFPROBE-$(call ALLYES, $(ENTROPY_METADATA_DEPS)) += fate-filter-metadata-entropy
