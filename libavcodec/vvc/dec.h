@@ -196,10 +196,7 @@ typedef struct VVCFrameContext {
         struct VVCAffineCP *cp_mv;                      ///< right edge of each CTU
         uint16_t *mvf_idx;
 
-        uint8_t *tu_coded_flag[VVC_MAX_SAMPLE_ARRAYS];  ///< tu_y_coded_flag[][],  tu_cb_coded_flag[][],  tu_cr_coded_flag[][]
-        uint8_t *tu_joint_cbcr_residual_flag;           ///< tu_joint_cbcr_residual_flag[][]
-        uint8_t *tb_width[2];
-        uint8_t *tb_height[2];
+        uint8_t *tu_filter_flags;                       ///< luma followed by chroma
 
         uint8_t *bs;                                    ///< boundary strengths by CTU
         int bs_size;
@@ -216,7 +213,7 @@ typedef struct VVCFrameContext {
 
         uint8_t *ibc_vir_buf[VVC_MAX_SAMPLE_ARRAYS];    ///< IbcVirBuf[]
 
-        //used in arrays_init only
+        // Allocated table dimensions
         struct {
             int ctu_count;
             int ctu_size;

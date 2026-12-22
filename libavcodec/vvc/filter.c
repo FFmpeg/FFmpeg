@@ -492,22 +492,27 @@ static int boundary_strength(const VVCLocalContext *lc, const MvField *curr, con
     return 1;
 }
 
+static inline int get_tu_filter_flags(const VVCFrameContext *fc, int x, int y, int chroma)
+{
+    const int off = (y >> MIN_TU_LOG2) * fc->ps.pps->min_tu_width + (x >> MIN_TU_LOG2);
+    return fc->tab.tu_filter_flags[chroma * fc->tab.sz.pic_size_in_min_tu + off];
+}
+
 //part of 8.8.3.3 Derivation process of transform block boundary
 static void derive_max_filter_length_luma(const VVCFrameContext *fc, const int qx, const int qy,
     const int size_q, const int has_subblock, const int vertical, uint8_t *max_len_p, uint8_t *max_len_q)
 {
     const int px =  vertical ? qx - 1 : qx;
     const int py = !vertical ? qy - 1 : qy;
-    const uint8_t *tb_size = vertical ? fc->tab.tb_width[LUMA] : fc->tab.tb_height[LUMA];
-    const int size_p = tb_size[(py >> MIN_TU_LOG2) * fc->ps.pps->min_tu_width + (px >> MIN_TU_LOG2)];
+    const int flags = get_tu_filter_flags(fc, px, py, LUMA);
     const int min_cb_log2 = fc->ps.sps->min_cb_log2_size_y;
     const int off_p = (py >> min_cb_log2) * fc->ps.pps->min_cb_width + (px >> min_cb_log2);
 
-    if (size_p <= 4 || size_q <= 4) {
+    if (!(flags & (vertical ? VVC_TU_WIDTH_8 : VVC_TU_HEIGHT_8)) || size_q <= 4) {
         *max_len_p = *max_len_q = 1;
     } else {
         *max_len_p = *max_len_q = 3;
-        if (size_p >= 32)
+        if (flags & (vertical ? VVC_TU_WIDTH_32 : VVC_TU_HEIGHT_32))
             *max_len_p = 7;
         if (size_q >= 32)
             *max_len_q = 7;
@@ -587,7 +592,6 @@ static av_always_inline int deblock_bs_luma(const VVCLocalContext *lc,
     const VVCFrameContext *fc  = lc->fc;
     const VVCPPS *pps          = fc->ps.pps;
     const int log2_cb          = fc->ps.sps->min_cb_log2_size_y;
-    const int tu_p             = (y_p >> MIN_TU_LOG2) * pps->min_tu_width + (x_p >> MIN_TU_LOG2);
     const int cb_p             = (y_p >> log2_cb) * pps->min_cb_width + (x_p >> log2_cb);
     const int pred_mode_p      = fc->tab.cpm[LUMA][cb_p];
     const int bs               = deblock_bs_common(fc, cu, LUMA, cb_p, pred_mode_p, cu->ciip_flag);
@@ -595,7 +599,7 @@ static av_always_inline int deblock_bs_luma(const VVCLocalContext *lc,
     if (bs >= 0)
         return bs;
 
-    if (fc->tab.tu_coded_flag[LUMA][tu_p] || tu->coded_flag[LUMA])
+    if ((get_tu_filter_flags(fc, x_p, y_p, LUMA) & VVC_TU_Y_CODED) || tu->coded_flag[LUMA])
         return 1;
 
     if ((off_to_cb && ((off_to_cb % 8) || !has_sub_block)))
@@ -709,13 +713,11 @@ static av_always_inline void deblock_bs_chroma(const VVCFrameContext *fc,
         *bs_cb = bs;
         *bs_cr = bs;
     } else {
-        const int tu_p  = (py >> MIN_TU_LOG2) * pps->min_tu_width +
-                          (px >> MIN_TU_LOG2);
-        const int joint = fc->tab.tu_joint_cbcr_residual_flag[tu_p] |
-                          tu->joint_cbcr_residual_flag;
+        const int flags = get_tu_filter_flags(fc, px, py, CHROMA);
+        const int joint = (flags & VVC_TU_JOINT) | tu->joint_cbcr_residual_flag;
 
-        *bs_cb = !!(fc->tab.tu_coded_flag[CB][tu_p] | tu->coded_flag[CB] | joint);
-        *bs_cr = !!(fc->tab.tu_coded_flag[CR][tu_p] | tu->coded_flag[CR] | joint);
+        *bs_cb = !!((flags & VVC_TU_CB_CODED) | tu->coded_flag[CB] | joint);
+        *bs_cr = !!((flags & VVC_TU_CR_CODED) | tu->coded_flag[CR] | joint);
     }
 }
 
@@ -789,11 +791,10 @@ static void max_filter_length_chroma(const VVCFrameContext *fc, const int qx, co
 {
     const int px =  vertical ? qx - 1 : qx;
     const int py = !vertical ? qy - 1 : qy;
-    const uint8_t *tb_size = vertical ? fc->tab.tb_width[CHROMA] : fc->tab.tb_height[CHROMA];
+    const int p  = get_tu_filter_flags(fc, px, py, CHROMA);
+    const int q  = get_tu_filter_flags(fc, qx, qy, CHROMA);
 
-    const int size_p = tb_size[(py >> MIN_TU_LOG2) * fc->ps.pps->min_tu_width + (px >> MIN_TU_LOG2)];
-    const int size_q = tb_size[(qy >> MIN_TU_LOG2) * fc->ps.pps->min_tu_width + (qx >> MIN_TU_LOG2)];
-    if (size_p >= 8 && size_q >= 8) {
+    if (p & q & (vertical ? VVC_TU_WIDTH_8 : VVC_TU_HEIGHT_8)) {
         *max_len_p = *max_len_q = 3;
         if (horizontal_ctu_edge)
             *max_len_p = 1;

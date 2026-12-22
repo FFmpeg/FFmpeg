@@ -95,35 +95,55 @@ static void fill_tab(uint8_t *dst, ptrdiff_t stride, int width, int height,
     fill_tabs(&dst, &value, 1, stride, width, height);
 }
 
-static void set_tb_size(const VVCFrameContext *fc, const TransformBlock *tb)
-{
-    const int x_tb      = tb->x0 >> MIN_TU_LOG2;
-    const int y_tb      = tb->y0 >> MIN_TU_LOG2;
-    const int hs        = fc->ps.sps->hshift[tb->c_idx];
-    const int vs        = fc->ps.sps->vshift[tb->c_idx];
-    const int is_chroma = tb->c_idx != 0;
-    const int width     = FFMAX(1, tb->tb_width >> (MIN_TU_LOG2 - hs));
-    const int height    = FFMAX(1, tb->tb_height >> (MIN_TU_LOG2 - vs));
-    const int stride    = fc->ps.pps->min_tu_width;
-    const int off       = y_tb * stride + x_tb;
-
-    uint8_t *const dst[]   = { fc->tab.tb_width[is_chroma] + off,
-                               fc->tab.tb_height[is_chroma] + off };
-    const uint8_t values[] = { tb->tb_width, tb->tb_height };
-
-    fill_tabs(dst, values, FF_ARRAY_ELEMS(dst), stride, width, height);
-}
-
-static void set_tb_tab(uint8_t *tab, uint8_t v, const VVCFrameContext *fc,
-    const TransformBlock *tb)
+static av_always_inline void set_tb_tab(uint8_t *tab, uint8_t value, uint8_t keep,
+                                        const VVCFrameContext *fc, const TransformBlock *tb)
 {
     const int width  = tb->tb_width  << fc->ps.sps->hshift[tb->c_idx];
     const int height = tb->tb_height << fc->ps.sps->vshift[tb->c_idx];
-
     const int stride = fc->ps.pps->min_tu_width;
-    const int off = (tb->y0 >> MIN_TU_LOG2) * stride + (tb->x0 >> MIN_TU_LOG2);
+    const int off    = (tb->y0 >> MIN_TU_LOG2) * stride + (tb->x0 >> MIN_TU_LOG2);
+    const int w      = FFMAX(1, width >> MIN_TU_LOG2);
+    const int h      = AV_CEIL_RSHIFT(height, MIN_TU_LOG2);
 
-    fill_tab(tab + off, stride, FFMAX(1, width >> MIN_TU_LOG2), (height + MIN_TU_SIZE - 1) >> MIN_TU_LOG2, v);
+    if (keep && ((tb->x0 | tb->y0 | width | height) & (MIN_TU_SIZE - 1))) {
+        for (int y = 0; y < h; y++) {
+            uint8_t *row = tab + off + y * stride;
+            for (int x = 0; x < w; x++)
+                row[x] = (row[x] & keep) | value;
+        }
+    } else {
+        fill_tab(tab + off, stride, w, h, value);
+    }
+}
+
+static void set_tu_filter_flags(const VVCFrameContext *fc, const TransformBlock *tb,
+                                const TransformUnit *tu)
+{
+    uint8_t *tab = fc->tab.tu_filter_flags;
+    int flags    = (tb->tb_width  >=  8) * VVC_TU_WIDTH_8  |
+                   (tb->tb_height >=  8) * VVC_TU_HEIGHT_8 |
+                   (tb->tb_width  >= 32) * VVC_TU_WIDTH_32 |
+                   (tb->tb_height >= 32) * VVC_TU_HEIGHT_32;
+    int keep;
+
+    if (tb->c_idx == LUMA) {
+        flags |= tb->has_coeffs * VVC_TU_Y_CODED;
+        keep   = VVC_TU_Y_CODED;
+    } else {
+        tab += fc->tab.sz.pic_size_in_min_tu;
+        keep = VVC_TU_CB_CODED | VVC_TU_CR_CODED;
+        if (tu) {
+            const int joint = tu->joint_cbcr_residual_flag;
+            const int cb    = tu->coded_flag[CB];
+            const int cr    = tu->coded_flag[CR] && !(cb && joint);
+
+            flags |= cb * VVC_TU_CB_CODED | cr * VVC_TU_CR_CODED | joint * VVC_TU_JOINT;
+        } else {
+            keep |= VVC_TU_JOINT;
+        }
+    }
+
+    set_tb_tab(tab, flags, keep, fc, tb);
 }
 
 // 8.7.1 Derivation process for quantization parameters
@@ -228,7 +248,7 @@ static void set_qp_c_tab(const VVCLocalContext *lc, const TransformUnit *tu, con
     const int is_jcbcr = tu->joint_cbcr_residual_flag && tu->coded_flag[CB] && tu->coded_flag[CR];
     const int idx = is_jcbcr ? JCBCR : tb->c_idx;
 
-    set_tb_tab(lc->fc->tab.qp[tb->c_idx], lc->cu->qp[idx], lc->fc, tb);
+    set_tb_tab((uint8_t *)lc->fc->tab.qp[tb->c_idx], lc->cu->qp[idx], 0, lc->fc, tb);
 }
 
 static void set_qp_c(VVCLocalContext *lc)
@@ -568,14 +588,11 @@ static int hls_transform_unit(VVCLocalContext *lc, int x0, int y0,int tu_width, 
                 const int packed_count = tb->tb_width * tb->packed_coeffs;
                 lc->coeffs -= count - ((packed_count + 1) / 2);
             }
-            set_tb_tab(fc->tab.tu_coded_flag[tb->c_idx], tu->coded_flag[tb->c_idx], fc, tb);
         } else if (cu->act_enabled_flag) {
             memset(tb->coeffs, 0, tb->tb_width * tb->tb_height * sizeof(*tb->coeffs));
         }
         if (tb->c_idx != CR)
-            set_tb_size(fc, tb);
-        if (tb->c_idx == CB)
-            set_tb_tab(fc->tab.tu_joint_cbcr_residual_flag, tu->joint_cbcr_residual_flag, fc, tb);
+            set_tu_filter_flags(fc, tb, tu);
     }
 
     return 0;
@@ -689,7 +706,7 @@ static int skipped_transform_tree(VVCLocalContext *lc, int x0, int y0,int tu_wid
         for (int i = start; i < end; i++) {
             TransformBlock *tb = add_tb(tu, lc, x0, y0, tu_width >> sps->hshift[i], tu_height >> sps->vshift[i], i);
             if (i != CR)
-                set_tb_size(fc, tb);
+                set_tu_filter_flags(fc, tb, NULL);
         }
     }
 
@@ -2034,7 +2051,7 @@ static TransformUnit* palette_add_tu(VVCLocalContext *lc, const int start, const
         TransformBlock *tb = add_tb(tu, lc, tu->x0, tu->y0, w, h, c);
         alloc_tb_coeffs(lc, tb);
         if (c != CR)
-            set_tb_size(lc->fc, tb);
+            set_tu_filter_flags(lc->fc, tb, NULL);
     }
 
     if (!cu->plt) {

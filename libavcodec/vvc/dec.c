@@ -186,11 +186,7 @@ static void min_tu_tl_init(TabList *l, VVCFrameContext *fc)
 
     tl_init(l, 1, changed);
 
-    TL_ADD(tu_joint_cbcr_residual_flag, pic_size_in_min_tu);
-
-    for (int i = 0; i < VVC_MAX_SAMPLE_ARRAYS; i++) {
-        TL_ADD(tu_coded_flag[i], pic_size_in_min_tu);
-    }
+    TL_ADD(tu_filter_flags, 2U * pic_size_in_min_tu);
 }
 
 static void deblock_bs_tl_init(TabList *l, VVCFrameContext *fc)
@@ -223,11 +219,6 @@ static void min_tu_nz_tl_init(TabList *l, VVCFrameContext *fc)
     const int changed            = fc->tab.sz.pic_size_in_min_tu != pic_size_in_min_tu;
 
     tl_init(l, 0, changed);
-
-    for (int i = LUMA; i <= CHROMA; i++) {
-        TL_ADD(tb_width[i],  pic_size_in_min_tu);
-        TL_ADD(tb_height[i], pic_size_in_min_tu);
-    }
 
     // For chroma, considering the joint CbCr, the QP tab size is related to the TU.
     for (int i = CB; i < VVC_MAX_SAMPLE_ARRAYS; i++)

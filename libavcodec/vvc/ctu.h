@@ -182,6 +182,17 @@ typedef enum VVCTreeType {
     DUAL_TREE_CHROMA,
 } VVCTreeType;
 
+enum {
+    VVC_TU_Y_CODED   = 1 << 0,
+    VVC_TU_CB_CODED  = 1 << 0,
+    VVC_TU_CR_CODED  = 1 << 1,
+    VVC_TU_JOINT     = 1 << 2,
+    VVC_TU_WIDTH_8   = 1 << 3,
+    VVC_TU_HEIGHT_8  = 1 << 4,
+    VVC_TU_WIDTH_32  = 1 << 5,
+    VVC_TU_HEIGHT_32 = 1 << 6,
+};
+
 typedef struct TransformUnit {
     int x0;
     int y0;
