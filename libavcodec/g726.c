@@ -47,21 +47,19 @@ typedef struct Float11 {
     uint8_t mant;   /**< 6 bits mantissa */
 } Float11;
 
-static inline Float11* i2f(int i, Float11* f)
+static inline Float11* i2f(int i, Float11* f, int bits)
 {
     f->sign = (i < 0);
-    if (f->sign)
-        i = -i;
-    f->exp = av_log2_16bit(i) + !!i;
-    f->mant = i? (i<<6) >> f->exp : 1<<5;
+    i = av_zero_extend(abs(i), bits);
+    f->exp = av_log2_16bit(i << 1);
+    f->mant = (i << 6) >> f->exp | 1 << 5;
     return f;
 }
 
 static inline int16_t mult(Float11* f1, Float11* f2)
 {
-    int exp = f1->exp + f2->exp;
-    int res = (((f1->mant * f2->mant) + 0x30) >> 4);
-    res = exp > 19 ? res << (exp - 19) : res >> (19 - exp);
+    uint64_t mant = (f1->mant * f2->mant + 0x30) >> 4;
+    int res = (mant << (f1->exp + f2->exp) >> 19) & 0x7fff;
     return (f1->sign ^ f2->sign) ? -res : res;
 }
 
@@ -94,8 +92,8 @@ typedef struct G726Context {
     int dml;            /**< long average magnitude of F[i] */
     int td;             /**< tone detect */
 
-    int se;             /**< estimated signal for the next iteration */
-    int sez;            /**< estimated second order prediction */
+    int16_t se;         /**< estimated signal for the next iteration */
+    int16_t sez;        /**< part of se from the sixth order predictor */
     int y;              /**< quantizer scaling factor for the next iteration */
     int code_size;
     int little_endian;  /**< little-endian bitstream as used in aiff and Sun AU */
@@ -212,8 +210,8 @@ static int16_t g726_decode(G726Context* c, int I)
     re_signal = (int16_t)(c->se + dq);
 
     /* Update second order predictor coefficient A2 and A1 */
-    pk0 = (c->sez + dq) ? sgn(c->sez + dq) : 0;
-    dq0 = dq ? sgn(dq) : 0;
+    pk0 = FFDIFFSIGN((int16_t)(c->sez + dq), 0);
+    dq0 = FFDIFFSIGN(dq, 0);
     if (tr) {
         c->a[0] = 0;
         c->a[1] = 0;
@@ -236,11 +234,11 @@ static int16_t g726_decode(G726Context* c, int I)
     c->pk[1] = c->pk[0];
     c->pk[0] = pk0 ? pk0 : 1;
     c->sr[1] = c->sr[0];
-    i2f(re_signal, &c->sr[0]);
+    i2f(re_signal, &c->sr[0], 15);
     for (i=5; i>0; i--)
         c->dq[i] = c->dq[i-1];
-    i2f(dq, &c->dq[0]);
-    c->dq[0].sign = I_sig; /* Isn't it crazy ?!?! */
+    i2f(dq, &c->dq[0], 15);
+    c->dq[0].sign = I_sig; /* dq can be 0 with either sign */
 
     c->td = c->a[1] < -11776;
 
@@ -266,10 +264,10 @@ static int16_t g726_decode(G726Context* c, int I)
     /* Next iteration for SE and SEZ */
     c->se = 0;
     for (i=0; i<6; i++)
-        c->se += mult(i2f(c->b[i] >> 2, &f), &c->dq[i]);
+        c->se += mult(i2f(c->b[i] >> 2, &f, 13), &c->dq[i]);
     c->sez = c->se >> 1;
     for (i=0; i<2; i++)
-        c->se += mult(i2f(c->a[i] >> 2, &f), &c->sr[i]);
+        c->se += mult(i2f(c->a[i] >> 2, &f, 13), &c->sr[i]);
     c->se >>= 1;
 
     return av_clip(re_signal * 4, -0xffff, 0xffff);
