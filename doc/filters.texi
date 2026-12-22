@@ -26028,6 +26028,9 @@ undoing the transpose.
 @item out_trans
 Set if output video needs to be transposed. Boolean value, by default disabled.
 
+@option{w} and @option{h} set the transposed size, the field of view options
+apply before the transpose.
+
 When exactly one of @option{in_trans} and @option{out_trans} is enabled,
 the output sample aspect ratio is the inverse of the input sample aspect ratio.
 

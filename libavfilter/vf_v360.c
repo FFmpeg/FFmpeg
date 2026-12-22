@@ -4368,6 +4368,7 @@ static int config_output(AVFilterLink *outlink)
     int in_offset_h, in_offset_w;
     int out_offset_h, out_offset_w;
     float hf, wf;
+    float fov_x, fov_y;
     int (*prepare_out)(AVFilterContext *ctx);
     int have_alpha;
 
@@ -4859,18 +4860,20 @@ static int config_output(AVFilterLink *outlink)
     }
 
     // Override resolution with user values if specified
+    fov_x = s->out_transpose ? s->v_fov : s->h_fov;
+    fov_y = s->out_transpose ? s->h_fov : s->v_fov;
     if (s->width > 0 && s->height <= 0 && s->h_fov > 0.f && s->v_fov > 0.f &&
         s->out == FLAT && s->d_fov == 0.f) {
         w = s->width;
         err = get_output_dimension(ctx, "height",
-                                   w / tanf(s->h_fov * M_PI / 360.f) * tanf(s->v_fov * M_PI / 360.f), &h);
+                                   w / tanf(fov_x * M_PI / 360.f) * tanf(fov_y * M_PI / 360.f), &h);
         if (err < 0)
             return err;
     } else if (s->width <= 0 && s->height > 0 && s->h_fov > 0.f && s->v_fov > 0.f &&
         s->out == FLAT && s->d_fov == 0.f) {
         h = s->height;
         err = get_output_dimension(ctx, "width",
-                                   h / tanf(s->v_fov * M_PI / 360.f) * tanf(s->h_fov * M_PI / 360.f), &w);
+                                   h / tanf(fov_y * M_PI / 360.f) * tanf(fov_x * M_PI / 360.f), &w);
         if (err < 0)
             return err;
     } else if (s->width > 0 && s->height > 0) {
@@ -4892,15 +4895,15 @@ static int config_output(AVFilterLink *outlink)
     }
 
     /* Keep derived stereo view boundaries on the chroma grid. */
-    if (!s->width && !s->height && s->in_transpose) {
-        if (s->out_stereo == STEREO_SBS) {
-            const int mask = (1 << desc->log2_chroma_w) - 1;
-            w = FFMIN(w + mask, INT16_MAX) & ~mask;
-        }
-        if (s->out_stereo == STEREO_TB) {
-            const int mask = (1 << desc->log2_chroma_h) - 1;
-            h = FFMIN(h + mask, INT16_MAX) & ~mask;
-        }
+    if (!s->width && s->out_stereo == STEREO_SBS &&
+        (s->height ? s->out_transpose : s->in_transpose)) {
+        const int mask = (1 << desc->log2_chroma_w) - 1;
+        w = FFMIN(w + mask, INT16_MAX) & ~mask;
+    }
+    if (!s->height && s->out_stereo == STEREO_TB &&
+        (s->width ? s->out_transpose : s->in_transpose)) {
+        const int mask = (1 << desc->log2_chroma_h) - 1;
+        h = FFMIN(h + mask, INT16_MAX) & ~mask;
     }
 
     s->width  = w;
@@ -4931,7 +4934,8 @@ static int config_output(AVFilterLink *outlink)
         s->v_fov = default_v_fov;
 
     if (s->d_fov > 0.f)
-        fov_from_dfov(s->out, s->d_fov, w, h, &s->h_fov, &s->v_fov);
+        fov_from_dfov(s->out, s->d_fov, s->out_transpose ? h : w,
+                      s->out_transpose ? w : h, &s->h_fov, &s->v_fov);
 
     if (prepare_out) {
         err = prepare_out(ctx);
