@@ -258,7 +258,7 @@ static int vibrance_slice8p(AVFilterContext *avctx, void *arg, int jobnr, int nb
             ptr[x * step + boffset] = av_clip_uint8(b);
             ptr[x * step + roffset] = av_clip_uint8(r);
 
-            if (frame != in)
+            if (step == 4 && frame != in)
                 ptr[x * step + aoffset] = src[x * step + aoffset];
         }
 
@@ -324,7 +324,7 @@ static int vibrance_slice16p(AVFilterContext *avctx, void *arg, int jobnr, int n
             ptr[x * step + goffset] = av_clip_uintp2_c(g, depth);
             ptr[x * step + boffset] = av_clip_uintp2_c(b, depth);
             ptr[x * step + roffset] = av_clip_uintp2_c(r, depth);
-            if (frame != in)
+            if (step == 4 && frame != in)
                 ptr[x * step + aoffset] = src[x * step + aoffset];
         }
 
