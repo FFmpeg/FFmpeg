@@ -255,7 +255,7 @@ static int16_t g726_decode(G726Context* c, int I)
 
     /* Next iteration for Y */
     al = (c->ap >= 256) ? 1<<6 : c->ap >> 2;
-    c->y = (c->yl + (c->yu - (c->yl>>6))*al) >> 6;
+    c->y = (c->yl >> 6) + (c->yu - (c->yl >> 6)) * al / 64; /* rounds toward zero */
 
     /* Next iteration for SE and SEZ */
     c->se = 0;
