@@ -98,6 +98,15 @@ slice is still decoded tile-parallel, whatever this option is set to.
 
 @end table
 
+@section vvc
+Versatile Video Coding (VVC, ITU-T H.266 or ISO/IEC 23090-3) decoder.
+
+The software decoder supports monochrome, 4:2:0, 4:2:2 and 4:4:4 video
+with 8, 10, 12, 14 or 16 bits per sample.
+
+On supported devices, VAAPI can decode 8-bit and 10-bit 4:2:0 video
+conforming to the Main 10 profile.
+
 @section rawvideo
 
 Raw video decoder.
