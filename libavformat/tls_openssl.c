@@ -935,7 +935,8 @@ static int tls_open(URLContext *h, const char *uri, int flags, AVDictionary **op
             ok = X509_VERIFY_PARAM_set1_ip(SSL_get0_param(c->ssl), addr,
                                            ai->ai_family == AF_INET6 ? 16 : 4);
         } else {
-            ok = SSL_set1_host(c->ssl, s->host);
+            ok = X509_VERIFY_PARAM_set1_host(SSL_get0_param(c->ssl), s->host,
+                                             strlen(s->host));
         }
         if (ai)
             freeaddrinfo(ai);
