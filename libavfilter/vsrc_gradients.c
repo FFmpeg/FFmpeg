@@ -113,10 +113,10 @@ static uint64_t lerp_color16(uint8_t c0[4], uint8_t c1[4], float x)
 {
     const float y = 1.f - x;
 
-    return ((uint64_t)llrintf((c0[0] * y + c1[0] * x) * 256)) << 0  |
-           ((uint64_t)llrintf((c0[1] * y + c1[1] * x) * 256)) << 16 |
-           ((uint64_t)llrintf((c0[2] * y + c1[2] * x) * 256)) << 32 |
-           ((uint64_t)llrintf((c0[3] * y + c1[3] * x) * 256)) << 48;
+    return ((uint64_t)llrintf((c0[0] * y + c1[0] * x) * 257)) << 0  |
+           ((uint64_t)llrintf((c0[1] * y + c1[1] * x) * 257)) << 16 |
+           ((uint64_t)llrintf((c0[2] * y + c1[2] * x) * 257)) << 32 |
+           ((uint64_t)llrintf((c0[3] * y + c1[3] * x) * 257)) << 48;
 }
 
 static uint32_t lerp_colors(uint8_t arr[8][4], int nb_colors, int nb_wrap_colors, float step)
@@ -141,16 +141,20 @@ static uint32_t lerp_colors(uint8_t arr[8][4], int nb_colors, int nb_wrap_colors
     return lerp_color(arr[i], arr[j], scl - i);
 }
 
+static uint64_t color8to16(const uint8_t c[4])
+{
+    return (c[0] | (uint64_t)c[1] << 16 | (uint64_t)c[2] << 32 | (uint64_t)c[3] << 48) * 257;
+}
+
 static uint64_t lerp_colors16(uint8_t arr[8][4], int nb_colors, int nb_wrap_colors, float step)
 {
     float scl;
     int i, j;
 
     if (nb_colors == 1 || step <= 0.0) {
-        return ((uint64_t)arr[0][0] << 8) | ((uint64_t)arr[0][1] << 24) | ((uint64_t)arr[0][2] << 40) | ((uint64_t)arr[0][3] << 56);
+        return color8to16(arr[0]);
     } else if (step >= 1.0) {
-        i = nb_colors - 1;
-        return ((uint64_t)arr[i][0] << 8) | ((uint64_t)arr[i][1] << 24) | ((uint64_t)arr[i][2] << 40) | ((uint64_t)arr[i][3] << 56);
+        return color8to16(arr[nb_colors - 1]);
     }
 
     scl = step * (nb_wrap_colors - 1);
