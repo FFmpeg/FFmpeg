@@ -46,11 +46,6 @@ typedef struct VibranceContext {
                     int jobnr, int nb_jobs);
 } VibranceContext;
 
-static inline float lerpf(float v0, float v1, float f)
-{
-    return v0 + (v1 - v0) * f;
-}
-
 typedef struct ThreadData {
     AVFrame *out, *in;
 } ThreadData;
@@ -96,24 +91,25 @@ static int vibrance_slice8(AVFilterContext *avctx, void *arg, int jobnr, int nb_
 
     for (int y = slice_start; y < slice_end; y++) {
         for (int x = 0; x < width; x++) {
-            float g = gsrc[x] * scale;
-            float b = bsrc[x] * scale;
-            float r = rsrc[x] * scale;
-            float max_color = FFMAX3(r, g, b);
-            float min_color = FFMIN3(r, g, b);
-            float color_saturation = max_color - min_color;
+            float g = gsrc[x];
+            float b = bsrc[x];
+            float r = rsrc[x];
+            int max_color = FFMAX3(rsrc[x], gsrc[x], bsrc[x]);
+            int min_color = FFMIN3(rsrc[x], gsrc[x], bsrc[x]);
+            float color_saturation = (max_color - min_color) * scale;
             float luma = g * gc + r * rc + b * bc;
+            const float base = luma + 0.5f; // rounds the result
             const float cg = 1.f + gintensity * (1.f - sgintensity * color_saturation);
             const float cb = 1.f + bintensity * (1.f - sbintensity * color_saturation);
             const float cr = 1.f + rintensity * (1.f - srintensity * color_saturation);
 
-            g = lerpf(luma, g, cg);
-            b = lerpf(luma, b, cb);
-            r = lerpf(luma, r, cr);
+            g = base + (g - luma) * cg;
+            b = base + (b - luma) * cb;
+            r = base + (r - luma) * cr;
 
-            gptr[x] = av_clip_uint8(g * 255.f);
-            bptr[x] = av_clip_uint8(b * 255.f);
-            rptr[x] = av_clip_uint8(r * 255.f);
+            gptr[x] = av_clip_uint8(g);
+            bptr[x] = av_clip_uint8(b);
+            rptr[x] = av_clip_uint8(r);
         }
 
         if (aptr && alinesize && frame != in)
@@ -173,24 +169,25 @@ static int vibrance_slice16(AVFilterContext *avctx, void *arg, int jobnr, int nb
 
     for (int y = slice_start; y < slice_end; y++) {
         for (int x = 0; x < width; x++) {
-            float g = gsrc[x] * scale;
-            float b = bsrc[x] * scale;
-            float r = rsrc[x] * scale;
-            float max_color = FFMAX3(r, g, b);
-            float min_color = FFMIN3(r, g, b);
-            float color_saturation = max_color - min_color;
+            float g = gsrc[x];
+            float b = bsrc[x];
+            float r = rsrc[x];
+            int max_color = FFMAX3(rsrc[x], gsrc[x], bsrc[x]);
+            int min_color = FFMIN3(rsrc[x], gsrc[x], bsrc[x]);
+            float color_saturation = (max_color - min_color) * scale;
             float luma = g * gc + r * rc + b * bc;
+            const float base = luma + 0.5f; // rounds the result
             const float cg = 1.f + gintensity * (1.f - sgintensity * color_saturation);
             const float cb = 1.f + bintensity * (1.f - sbintensity * color_saturation);
             const float cr = 1.f + rintensity * (1.f - srintensity * color_saturation);
 
-            g = lerpf(luma, g, cg);
-            b = lerpf(luma, b, cb);
-            r = lerpf(luma, r, cr);
+            g = base + (g - luma) * cg;
+            b = base + (b - luma) * cb;
+            r = base + (r - luma) * cr;
 
-            gptr[x] = av_clip_uintp2_c(g * max, depth);
-            bptr[x] = av_clip_uintp2_c(b * max, depth);
-            rptr[x] = av_clip_uintp2_c(r * max, depth);
+            gptr[x] = av_clip_uintp2_c(g, depth);
+            bptr[x] = av_clip_uintp2_c(b, depth);
+            rptr[x] = av_clip_uintp2_c(r, depth);
         }
 
         if (aptr && alinesize && frame != in)
@@ -241,24 +238,25 @@ static int vibrance_slice8p(AVFilterContext *avctx, void *arg, int jobnr, int nb
 
     for (int y = slice_start; y < slice_end; y++) {
         for (int x = 0; x < width; x++) {
-            float g = src[x * step + goffset] * scale;
-            float b = src[x * step + boffset] * scale;
-            float r = src[x * step + roffset] * scale;
-            float max_color = FFMAX3(r, g, b);
-            float min_color = FFMIN3(r, g, b);
-            float color_saturation = max_color - min_color;
+            float g = src[x * step + goffset];
+            float b = src[x * step + boffset];
+            float r = src[x * step + roffset];
+            int max_color = FFMAX3(src[x * step + roffset], src[x * step + goffset], src[x * step + boffset]);
+            int min_color = FFMIN3(src[x * step + roffset], src[x * step + goffset], src[x * step + boffset]);
+            float color_saturation = (max_color - min_color) * scale;
             float luma = g * gc + r * rc + b * bc;
+            const float base = luma + 0.5f; // rounds the result
             const float cg = 1.f + gintensity * (1.f - sgintensity * color_saturation);
             const float cb = 1.f + bintensity * (1.f - sbintensity * color_saturation);
             const float cr = 1.f + rintensity * (1.f - srintensity * color_saturation);
 
-            g = lerpf(luma, g, cg);
-            b = lerpf(luma, b, cb);
-            r = lerpf(luma, r, cr);
+            g = base + (g - luma) * cg;
+            b = base + (b - luma) * cb;
+            r = base + (r - luma) * cr;
 
-            ptr[x * step + goffset] = av_clip_uint8(g * 255.f);
-            ptr[x * step + boffset] = av_clip_uint8(b * 255.f);
-            ptr[x * step + roffset] = av_clip_uint8(r * 255.f);
+            ptr[x * step + goffset] = av_clip_uint8(g);
+            ptr[x * step + boffset] = av_clip_uint8(b);
+            ptr[x * step + roffset] = av_clip_uint8(r);
 
             if (frame != in)
                 ptr[x * step + aoffset] = src[x * step + aoffset];
@@ -307,24 +305,25 @@ static int vibrance_slice16p(AVFilterContext *avctx, void *arg, int jobnr, int n
 
     for (int y = slice_start; y < slice_end; y++) {
         for (int x = 0; x < width; x++) {
-            float g = src[x * step + goffset] * scale;
-            float b = src[x * step + boffset] * scale;
-            float r = src[x * step + roffset] * scale;
-            float max_color = FFMAX3(r, g, b);
-            float min_color = FFMIN3(r, g, b);
-            float color_saturation = max_color - min_color;
+            float g = src[x * step + goffset];
+            float b = src[x * step + boffset];
+            float r = src[x * step + roffset];
+            int max_color = FFMAX3(src[x * step + roffset], src[x * step + goffset], src[x * step + boffset]);
+            int min_color = FFMIN3(src[x * step + roffset], src[x * step + goffset], src[x * step + boffset]);
+            float color_saturation = (max_color - min_color) * scale;
             float luma = g * gc + r * rc + b * bc;
+            const float base = luma + 0.5f; // rounds the result
             const float cg = 1.f + gintensity * (1.f - sgintensity * color_saturation);
             const float cb = 1.f + bintensity * (1.f - sbintensity * color_saturation);
             const float cr = 1.f + rintensity * (1.f - srintensity * color_saturation);
 
-            g = lerpf(luma, g, cg);
-            b = lerpf(luma, b, cb);
-            r = lerpf(luma, r, cr);
+            g = base + (g - luma) * cg;
+            b = base + (b - luma) * cb;
+            r = base + (r - luma) * cr;
 
-            ptr[x * step + goffset] = av_clip_uintp2_c(g * max, depth);
-            ptr[x * step + boffset] = av_clip_uintp2_c(b * max, depth);
-            ptr[x * step + roffset] = av_clip_uintp2_c(r * max, depth);
+            ptr[x * step + goffset] = av_clip_uintp2_c(g, depth);
+            ptr[x * step + boffset] = av_clip_uintp2_c(b, depth);
+            ptr[x * step + roffset] = av_clip_uintp2_c(r, depth);
             if (frame != in)
                 ptr[x * step + aoffset] = src[x * step + aoffset];
         }
