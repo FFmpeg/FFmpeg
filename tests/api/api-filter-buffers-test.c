@@ -173,6 +173,25 @@ static int get_frame(int flags)
     return print_out(av_buffersink_get_frame_flags(sink, out, flags));
 }
 
+static void test_status(void)
+{
+    open_graph(VIDEO ",trim=end_frame=1,buffersink@out");
+    printf("status: %d\n", av_buffersrc_get_status(src));
+    for (int i = 0; i < 2; i++) {
+        gray_frame(i);
+        add_frame(0);
+        get_frame(0);
+    }
+    printf("closed by trim: %d\n", av_buffersrc_get_status(src) == AVERROR(EOF));
+
+    open_graph(VIDEO ",buffersink@out");
+    check(av_buffersrc_add_frame(src, NULL));
+    printf("closed by the caller: %d\n", av_buffersrc_get_status(src) == AVERROR(EOF));
+    gray_frame(0);
+    printf("add: %s\n", result(av_buffersrc_add_frame(src, in)));
+    get_frame(0);
+}
+
 static void test_refs(void)
 {
     uint8_t pixels[16 * 16];
@@ -410,6 +429,7 @@ static const struct {
     const char *name;
     void (*run)(void);
 } tests[] = {
+    { "status",         test_status         },
     { "refs",           test_refs           },
     { "eof-pts",        test_eof_pts        },
     { "params-video",   test_params_video   },

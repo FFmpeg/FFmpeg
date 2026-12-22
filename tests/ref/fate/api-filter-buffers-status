@@ -1,0 +1,7 @@
+status: 0
+get: pts 0 16x16 value 0
+get: EOF
+closed by trim: 1
+closed by the caller: 1
+add: EOF
+get: EOF

@@ -222,10 +222,12 @@ int av_buffersrc_add_frame_flags(AVFilterContext *buffer_src,
 int av_buffersrc_close(AVFilterContext *ctx, int64_t pts, unsigned flags);
 
 /**
- * Returns 0 or a negative AVERROR code. Currently, this will only ever
- * return AVERROR(EOF), to indicate that the buffer source has been closed,
+ * Returns 0 or a nonzero error code. Currently, the only error code is
+ * AVERROR(EOF), which indicates that the buffer source has been closed,
  * either as a result of av_buffersrc_close(), or because the downstream
  * filter is no longer accepting new data.
+ *
+ * @note AVERROR(EOF) differs from AVERROR_EOF and may be positive.
  */
 int av_buffersrc_get_status(AVFilterContext *ctx);
 
