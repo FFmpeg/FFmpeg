@@ -671,7 +671,8 @@ av_cold void ff_sws_init_range_convert(SwsInternal *c)
 }
 
 av_cold void ff_sws_hscale_dsp_init(SwsHScaleDSP *dsp, int src_bits, int dst_bits,
-                                    int filter_size, int cpu_flags)
+                                    const int32_t *filter_pos, int filter_size,
+                                    int dst_w, int cpu_flags)
 {
     if (src_bits == 8)
         SWS_HSCALE_ASSIGN(dsp, dst_bits == 15 ? hScale8To15_c : hScale8To19_c);
@@ -679,15 +680,20 @@ av_cold void ff_sws_hscale_dsp_init(SwsHScaleDSP *dsp, int src_bits, int dst_bit
         SWS_HSCALE_ASSIGN(dsp, dst_bits == 15 ? hScale16To15_c : hScale16To19_c);
 
 #if ARCH_X86
-    ff_sws_hscale_dsp_init_x86(dsp, src_bits, dst_bits, filter_size, cpu_flags);
+    ff_sws_hscale_dsp_init_x86(dsp, src_bits, dst_bits, filter_pos, filter_size,
+                               dst_w, cpu_flags);
 #elif ARCH_AARCH64
-    ff_sws_hscale_dsp_init_aarch64(dsp, src_bits, dst_bits, filter_size, cpu_flags);
+    ff_sws_hscale_dsp_init_aarch64(dsp, src_bits, dst_bits, filter_pos, filter_size,
+                                   dst_w, cpu_flags);
 #elif ARCH_ARM
-    ff_sws_hscale_dsp_init_arm(dsp, src_bits, dst_bits, filter_size, cpu_flags);
+    ff_sws_hscale_dsp_init_arm(dsp, src_bits, dst_bits, filter_pos, filter_size,
+                               dst_w, cpu_flags);
 #elif ARCH_PPC
-    ff_sws_hscale_dsp_init_ppc(dsp, src_bits, dst_bits, filter_size, cpu_flags);
+    ff_sws_hscale_dsp_init_ppc(dsp, src_bits, dst_bits, filter_pos, filter_size,
+                               dst_w, cpu_flags);
 #elif ARCH_LOONGARCH64
-    ff_sws_hscale_dsp_init_loongarch(dsp, src_bits, dst_bits, filter_size, cpu_flags);
+    ff_sws_hscale_dsp_init_loongarch(dsp, src_bits, dst_bits, filter_pos, filter_size,
+                                     dst_w, cpu_flags);
 #endif
 }
 

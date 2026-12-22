@@ -1814,7 +1814,8 @@ av_cold int ff_sws_init_single_context(SwsContext *sws, SwsFilter *srcFilter,
                            get_local_pos(c, 0, 0, 0),
                            get_local_pos(c, 0, 0, 0))) < 0)
                 goto fail;
-            ff_sws_hscale_dsp_init(&hscale, src_bits, dst_bits, c->hLumFilterSize, cpu_flags);
+            ff_sws_hscale_dsp_init(&hscale, src_bits, dst_bits, c->hLumFilterPos,
+                                   c->hLumFilterSize, dstW, cpu_flags);
             c->hyScale = hscale.fn;
             if (hscale.shuffle) {
                 ret = hscale.shuffle(c->hLumFilterPos, c->hLumFilterSize, c->hLumFilter, dstW);
@@ -1830,7 +1831,8 @@ av_cold int ff_sws_init_single_context(SwsContext *sws, SwsFilter *srcFilter,
                            get_local_pos(c, c->chrSrcHSubSample, sws->src_h_chr_pos, 0),
                            get_local_pos(c, c->chrDstHSubSample, sws->dst_h_chr_pos, 0))) < 0)
                 goto fail;
-            ff_sws_hscale_dsp_init(&hscale, src_bits, dst_bits, c->hChrFilterSize, cpu_flags);
+            ff_sws_hscale_dsp_init(&hscale, src_bits, dst_bits, c->hChrFilterPos,
+                                   c->hChrFilterSize, c->chrDstW, cpu_flags);
             c->hcScale = hscale.fn;
             if (hscale.shuffle) {
                 ret = hscale.shuffle(c->hChrFilterPos, c->hChrFilterSize, c->hChrFilter, c->chrDstW);

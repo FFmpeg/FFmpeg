@@ -304,7 +304,8 @@ av_cold void ff_sws_init_xyzdsp_aarch64(SwsInternal *c)
 }
 
 av_cold void ff_sws_hscale_dsp_init_aarch64(SwsHScaleDSP *dsp, int src_bits, int dst_bits,
-                                            int filter_size, int cpu_flags)
+                                            const int32_t *filter_pos, int filter_size,
+                                            int dst_w, int cpu_flags)
 {
     if (have_neon(cpu_flags))
         ASSIGN_SCALE_FUNC(dsp, filter_size, neon);

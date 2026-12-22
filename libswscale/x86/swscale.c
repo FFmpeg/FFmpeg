@@ -581,7 +581,8 @@ static int shuffle_filter_avx2(int32_t *filterPos, int filterSize,
     }
 
 av_cold void ff_sws_hscale_dsp_init_x86(SwsHScaleDSP *dsp, int src_bits, int dst_bits,
-                                        int filter_size, int cpu_flags)
+                                        const int32_t *filter_pos, int filter_size,
+                                        int dst_w, int cpu_flags)
 {
     if (EXTERNAL_SSE2(cpu_flags))
         ASSIGN_SSE_SCALE_FUNC(dsp, filter_size, sse2, sse2);

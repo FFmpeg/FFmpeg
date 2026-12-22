@@ -2003,7 +2003,8 @@ static void hScale16To15_vsx(enum AVPixelFormat src_format, int16_t *dst, int ds
 #endif /* !HAVE_BIGENDIAN */
 
 av_cold void ff_sws_hscale_dsp_init_vsx(SwsHScaleDSP *dsp, int src_bits, int dst_bits,
-                                        int filter_size, int cpu_flags)
+                                        const int32_t *filter_pos, int filter_size,
+                                        int dst_w, int cpu_flags)
 {
 #if !HAVE_BIGENDIAN
     const unsigned char power8 = HAVE_POWER8 && cpu_flags & AV_CPU_FLAG_POWER8;
