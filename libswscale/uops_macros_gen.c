@@ -332,7 +332,6 @@ static int merge_uop(void *opaque, void *key)
  */
 static int collect_uops(struct AVTreeNode **root, const Backend *backend)
 {
-    SwsLut3D *lut3d = NULL;
     int ret;
 
     /* Use slice threading to speed up tree building */
@@ -368,29 +367,13 @@ static int collect_uops(struct AVTreeNode **root, const Backend *backend)
     ctx->scaler  = SWS_SCALE_BILINEAR; /* cheaper to generate filter kernels */
     ctx->threads = nb_threads;
 
-    /* Allocate dummy 3DLUT to force generation of SWS_UOP_LUT_3D */
-    lut3d = ff_sws_lut3d_alloc();
-    if (!lut3d) {
-        ret = AVERROR(ENOMEM);
-        goto fail;
-    }
-    ret = ff_sws_enum_op_lists(ctx, threads, lut3d, NULL, NULL,
-                               ENUM_SCALE_ALL, register_all_uops);
-    if (ret < 0)
-        goto fail;
-
-    lut3d->dynamic = true;
-    ret = ff_sws_enum_op_lists(ctx, threads, lut3d, NULL, NULL,
-                               ENUM_SCALE_ALL, register_all_uops);
-    if (ret < 0)
-        goto fail;
-
     /* Register all unique uops over every relevant combination of flags */
     for (int i = 0; i < FF_ARRAY_ELEMS(flags_list); i++) {
         for (int n = 0; n < nb_threads; n++)
             threads[n].ctx->flags = flags_list[i];
-        ret = ff_sws_enum_op_lists(ctx, threads, NULL, NULL, NULL,
-                                   ENUM_SCALE_ALL, register_all_uops);
+        const SwsEnumFlags lut3d = i == 0 ? ENUM_LUT3D : 0;
+        ret = ff_sws_enum_op_lists(ctx, threads, NULL, NULL,
+                                   ENUM_SCALE_ALL | lut3d, register_all_uops);
         if (ret < 0)
             goto fail;
     }
@@ -405,7 +388,6 @@ static int collect_uops(struct AVTreeNode **root, const Backend *backend)
     s->root = NULL;
 
 fail:
-    av_refstruct_unref(&lut3d);
     for (int i = 0; threads && i < nb_threads; i++) {
         free_uops(&threads[i].root);
         ff_sws_graph_free(&threads[i].graph);

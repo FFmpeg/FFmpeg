@@ -19,6 +19,7 @@
 #include <stdbool.h>
 
 #include "libswscale/format.h"
+#include "libswscale/lut3d.h"
 #include "libswscale/ops.h"
 #include "libswscale/swscale.h"
 #include "libswscale/swscale_internal.h"
@@ -27,6 +28,7 @@
 #include "libavutil/macros.h"
 #include "libavutil/pixdesc.h"
 #include "libavutil/pixfmt.h"
+#include "libavutil/refstruct.h"
 
 #define DUMMY_SIZE 16
 
@@ -42,6 +44,9 @@ typedef enum SwsEnumFlags {
     ENUM_COLOR_RANGE    = 1 << 3, /* enum AVColorRange */
     ENUM_COLOR_SPACE    = 1 << 4, /* enum AVColorSpace */
     ENUM_COLOR_ALL      = ENUM_COLOR_RANGE | ENUM_COLOR_SPACE,
+
+    /* Extra options to vary */
+    ENUM_LUT3D          = 1 << 5, /* also with static and dynamic 3DLUTs */
 } SwsEnumFlags;
 
 struct EnumFmtPriv {
@@ -195,6 +200,35 @@ static int enum_fmt_slice(void *priv, int jobnr, int threadnr, int nb_jobs,
     return enum_ops_fmt(s, threadnr, s->srcs[src_idx], s->dsts[dst_idx]);
 }
 
+static int enum_fmt_pairs(struct EnumFmtPriv *s)
+{
+    const int nb_jobs = s->nb_src * s->nb_dst;
+    assert(nb_jobs > 0);
+    return ff_sws_thread_exec(s, enum_fmt_slice, s->ctx->threads, nb_jobs);
+}
+
+static int enum_lut3d(struct EnumFmtPriv *s)
+{
+    int ret = enum_fmt_pairs(s);
+    if (ret < 0 || !(s->flags & ENUM_LUT3D))
+        return ret;
+
+    /* Dummy 3DLUT, to force generation of 3DLUT ops */
+    SwsLut3D *lut3d = ff_sws_lut3d_alloc();
+    if (!lut3d)
+        return AVERROR(ENOMEM);
+
+    s->lut3d = lut3d;
+    for (int dynamic = 0; dynamic < 2 && ret >= 0; dynamic++) {
+        lut3d->dynamic = dynamic;
+        ret = enum_fmt_pairs(s);
+    }
+
+    s->lut3d = NULL;
+    av_refstruct_unref(&lut3d);
+    return ret;
+}
+
 static int count_pix_fmts(const enum AVPixelFormat *fmts)
 {
     int count = 0;
@@ -218,7 +252,7 @@ static int count_pix_fmts(const enum AVPixelFormat *fmts)
  * @note `ops` belongs to sws_enum_op_lists(), but may be mutated by `cb`.
  */
 static inline
-int ff_sws_enum_op_lists(SwsContext *ctx, void *opaque, const SwsLut3D *lut3d,
+int ff_sws_enum_op_lists(SwsContext *ctx, void *opaque,
                          const enum AVPixelFormat *src_fmts,
                          const enum AVPixelFormat *dst_fmts, SwsEnumFlags flags,
                          int (*cb)(SwsContext *ctx, void *opaque, int threadnr,
@@ -238,7 +272,6 @@ int ff_sws_enum_op_lists(SwsContext *ctx, void *opaque, const SwsLut3D *lut3d,
         .ctx    = ctx,
         .cb     = cb,
         .opaque = opaque,
-        .lut3d  = lut3d,
         .flags  = flags,
         .srcs   = src_fmts ? src_fmts : all_fmts,
         .dsts   = dst_fmts ? dst_fmts : all_fmts,
@@ -246,9 +279,8 @@ int ff_sws_enum_op_lists(SwsContext *ctx, void *opaque, const SwsLut3D *lut3d,
         .nb_dst = dst_fmts ? count_pix_fmts(dst_fmts) : nb_fmts,
     };
 
-    const int nb_jobs = s.nb_src * s.nb_dst;
-    if (!nb_jobs)
+    if (!s.nb_src || !s.nb_dst)
         return 0;
 
-    return ff_sws_thread_exec(&s, enum_fmt_slice, ctx->threads, nb_jobs);
+    return enum_lut3d(&s);
 }

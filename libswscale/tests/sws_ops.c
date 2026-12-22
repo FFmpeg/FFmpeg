@@ -180,7 +180,7 @@ bad_option:
 
     const enum AVPixelFormat src_fmts[] = { src_fmt, AV_PIX_FMT_NONE };
     const enum AVPixelFormat dst_fmts[] = { dst_fmt, AV_PIX_FMT_NONE };
-    ret = ff_sws_enum_op_lists(ctx, graph, NULL,
+    ret = ff_sws_enum_op_lists(ctx, graph,
                                src_fmt != AV_PIX_FMT_NONE ? src_fmts : NULL,
                                dst_fmt != AV_PIX_FMT_NONE ? dst_fmts : NULL,
                                ENUM_SCALE_ALL, print_passes);
