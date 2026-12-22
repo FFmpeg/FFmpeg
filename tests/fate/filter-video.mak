@@ -316,6 +316,19 @@ fate-filter-waveform_envelope: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf waveform
 FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_WAVEFORM_FILTER) += fate-filter-waveform_uv
 fate-filter-waveform_uv: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf waveform=c=6 -flags +bitexact -sws_flags +accurate_rnd+bitexact
 
+# column and row mode, mirrored and not, all four outputs are equal
+WAVEFORM_IN   = testsrc2=s=46x34:r=5:d=0.6,scale=flags=accurate_rnd+bitexact,$(1),format=$(call FATE_NE,$(FMT)),waveform=c=7:i=0.1:d=parade:$(OPTS)
+WAVEFORM_OUT  = format=$(call FATE_NE,$(subst 420,444,$(FMT))),$(1),scale,format=$(subst 420,444,$(FMT))
+WAVEFORM_4WAY = $(call WAVEFORM_IN,null):m=column:r=1,$(call WAVEFORM_OUT,null);$\
+                $(call WAVEFORM_IN,null):m=column:r=0,$(call WAVEFORM_OUT,vflip);$\
+                $(call WAVEFORM_IN,transpose):m=row:r=1,$(call WAVEFORM_OUT,transpose);$\
+                $(call WAVEFORM_IN,transpose):m=row:r=0,$(call WAVEFORM_OUT,transpose=cclock)
+FATE_WAVEFORM = $(addprefix fate-filter-waveform-envelope-, yuv444p yuv444p10le)
+fate-filter-waveform-envelope-%: OPTS = e=peak+instant
+$(FATE_WAVEFORM): FMT = $(call FATE_TARGET_WORD,5)
+$(FATE_WAVEFORM): CMD = framecrc -lavfi "$(WAVEFORM_4WAY)"
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE NULL FORMAT TRANSPOSE VFLIP WAVEFORM) += $(FATE_WAVEFORM)
+
 FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_VECTORSCOPE_FILTER) += fate-filter-vectorscope_gray
 fate-filter-vectorscope_gray: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf vectorscope=gray -sws_flags +accurate_rnd+bitexact -frames:v 3
 

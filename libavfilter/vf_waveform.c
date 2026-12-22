@@ -3369,11 +3369,11 @@ static int config_output(AVFilterLink *outlink)
 
         offset = j++ * s->size * (s->display == STACK);
         s->estart[plane] = offset;
-        s->eend[plane]   = (offset + s->size - 1);
+        s->eend[plane]   = offset + s->size;
         for (i = 0; i < size; i++) {
             for (k = 0; k < 4; k++) {
                 s->emax[plane][k][i] = s->estart[plane];
-                s->emin[plane][k][i] = s->eend[plane];
+                s->emin[plane][k][i] = s->eend[plane] - 1;
             }
         }
     }
