@@ -6491,24 +6491,34 @@ static int mov_read_custom(MOVContext *c, AVIOContext *pb, MOVAtom atom)
     }
 
     if (mean && key && val) {
-        if (strcmp(key, "iTunSMPB") == 0) {
+        MOVStreamContext *sc = st->priv_data;
+        AVCodecParameters *par = st->codecpar;
+
+        if (par->sample_rate > 0 && strcmp(key, "iTunSMPB") == 0) {
             int64_t priming, remainder, samples;
+            const AVRational sample_tb = { 1, par->sample_rate };
             // The counts are in the clock the sample table is stored with.
-            const MOVStreamContext *sc = st->priv_data;
-            AVRational stored_tb = sc->stored_time_scale ?
+            const AVRational tag_tb = sc->stored_time_scale ?
                 (AVRational){ 1, sc->stored_time_scale } : st->time_base;
             if (ff_itunes_parse_smpb(val, &priming, &remainder, &samples) >= 0) {
-                if(priming>0 && priming<16384)
-                    st->codecpar->initial_padding = priming = av_rescale_q(priming, stored_tb,
-                                                                           (AVRational){ 1, st->codecpar->sample_rate });
+                /* Fragments can add samples after the sample table. */
+                int64_t coded = !c->trex_count && sc->stbl_index_entries == sc->sample_count ?
+                                (int64_t)sc->sample_count * par->frame_size : 0;
+                int64_t duration = av_rescale_q(st->duration, st->time_base, sample_tb);
+
+                sc->smpb_end = 0;
+                ffstream(st)->first_discard_sample = ffstream(st)->last_discard_sample = 0;
+                if (priming > 0 && priming < 16384)
+                    par->initial_padding = av_rescale_q(priming, tag_tb, sample_tb);
+                remainder = av_rescale_q(remainder, tag_tb, sample_tb);
+                samples   = av_rescale_q(samples, tag_tb, sample_tb);
                 if (remainder > 0) {
-                    int64_t duration = av_rescale_q(st->duration, st->time_base,
-                                                    (AVRational){ 1, st->codecpar->sample_rate });
-                    remainder = av_rescale_q(remainder, stored_tb,
-                                             (AVRational){ 1, st->codecpar->sample_rate });
-                    samples = av_rescale_q(samples, stored_tb,
-                                           (AVRational){ 1, st->codecpar->sample_rate });
-                    if (duration > remainder && duration > samples) {
+                    /* Without an edit list, stts can already leave out padding. */
+                    if (!sc->elst_count && coded) {
+                        if (coded > remainder && coded > samples)
+                            sc->smpb_end = coded - remainder;
+                        sc->smpb_frame_size = par->frame_size;
+                    } else if (duration > remainder && duration > samples) {
                         ffstream(st)->first_discard_sample = duration - remainder;
                         ffstream(st)->last_discard_sample = duration;
                     }
@@ -14095,7 +14105,11 @@ static int mov_audio_trim(MOVContext *mov, AVStream *st, AVPacket *pkt,
     /* A new trun ends the preceding run or the initial sample table. */
     const int last = sc->current.index >= sti->nb_index_entries ||
                      (sample_index + 1 < sc->tts_count && sc->tts_data[sample_index + 1].run_start);
-    const int ends = (last || edit) && !(pkt->flags & AV_PKT_FLAG_DISCARD);
+    /* Probing can double the frame size of HE-AAC. */
+    const int64_t smpb_keep = sc->smpb_end && sample_index < sc->stbl_index_entries ?
+                              av_rescale(sc->smpb_end - (int64_t)sample_index * sc->smpb_frame_size,
+                                         par->frame_size, sc->smpb_frame_size) : INT64_MAX;
+    const int ends = (last || edit || smpb_keep < par->frame_size) && !(pkt->flags & AV_PKT_FLAG_DISCARD);
     int64_t keep = INT64_MAX, full = 0, full_ticks;
     int64_t duration = tts ? tts->duration : 0;
     const int use_desc = desc && desc->sample_rate > 0 && (sc->stsd_count > 1 || par->sample_rate <= 0);
@@ -14126,6 +14140,8 @@ static int mov_audio_trim(MOVContext *mov, AVStream *st, AVPacket *pkt,
     }
     if (!ends || rate <= 0)
         return 0;
+    if (full <= 0 && smpb_keep != INT64_MAX)
+        full = par->frame_size;
     /* The table duration is a fallback when no coded sample count is available. */
     if (full <= 0)
         full = av_rescale_rnd(duration, rate, sc->time_scale, AV_ROUND_DOWN);
@@ -14161,10 +14177,9 @@ static int mov_audio_trim(MOVContext *mov, AVStream *st, AVPacket *pkt,
         keep = FFMAX(keep, start < 0 ? av_sat_sub64(0, av_rescale(start, rate, sc->time_scale)) : 0);
     }
     /* The packet keeps its coded length, the side data trims it. */
-    if (full <= keep)
-        return 0;
-    pkt->duration = av_rescale(full, sc->time_scale, rate);
-    return full - keep;
+    if (full > keep)
+        pkt->duration = av_rescale(full, sc->time_scale, rate);
+    return av_clip64(full - FFMIN(keep, smpb_keep), 0, full);
 }
 
 static void mov_finalize_packet(AVStream *st, const AVIndexEntry *sample,
