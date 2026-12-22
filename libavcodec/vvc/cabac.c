@@ -1022,12 +1022,11 @@ void get_left_top(const VVCLocalContext *lc, uint8_t *left, uint8_t *top,
         *top = SAMPLE_CTB(top_ctx, x_cb, y_cb - 1);
 }
 
-static av_always_inline
-uint8_t get_inc(VVCLocalContext *lc, const uint8_t *ctx)
+static inline void get_cu_flags(const VVCLocalContext *lc, VVCCUFlags *left, VVCCUFlags *top)
 {
-    uint8_t left = 0, top = 0;
-    get_left_top(lc, &left, &top, lc->cu->x0, lc->cu->y0, ctx, ctx);
-    return left + top;
+    const uint8_t *flags = (const uint8_t *)lc->fc->tab.cu_flags;
+
+    get_left_top(lc, &left->value, &top->value, lc->cu->x0, lc->cu->y0, flags, flags);
 }
 
 int ff_vvc_sao_merge_flag_decode(VVCLocalContext *lc)
@@ -1290,10 +1289,12 @@ int ff_vvc_intra_bdpcm_chroma_dir_flag(VVCLocalContext *lc)
     return GET_CABAC(INTRA_BDPCM_CHROMA_DIR_FLAG);
 }
 
-int ff_vvc_cu_skip_flag(VVCLocalContext *lc, const uint8_t *cu_skip_flag)
+int ff_vvc_cu_skip_flag(VVCLocalContext *lc)
 {
-    const int inc = get_inc(lc, cu_skip_flag);
-    return GET_CABAC(CU_SKIP_FLAG + inc);
+    VVCCUFlags left = { 0 }, top = { 0 };
+
+    get_cu_flags(lc, &left, &top);
+    return GET_CABAC(CU_SKIP_FLAG + left.skip + top.skip);
 }
 
 int ff_vvc_pred_mode_ibc_flag(VVCLocalContext *lc, const int is_chroma)
@@ -1459,21 +1460,17 @@ int ff_vvc_general_merge_flag(VVCLocalContext *lc)
     return GET_CABAC(GENERAL_MERGE_FLAG);
 }
 
-static int get_inter_flag_inc(VVCLocalContext *lc, const int x0, const int y0)
+static int get_inter_flag_inc(const VVCLocalContext *lc)
 {
-    uint8_t left_merge = 0,  top_merge = 0;
-    uint8_t left_affine = 0, top_affine = 0;
-    const VVCFrameContext *fc = lc->fc;
+    VVCCUFlags left = { 0 }, top = { 0 };
 
-    get_left_top(lc, &left_merge, &top_merge, x0, y0, fc->tab.msf, fc->tab.msf);
-    get_left_top(lc, &left_affine, &top_affine, x0, y0, fc->tab.iaf, fc->tab.iaf);
-    return (left_merge || left_affine) + (top_merge + top_affine);
+    get_cu_flags(lc, &left, &top);
+    return left.subblock + top.subblock;
 }
 
 int ff_vvc_merge_subblock_flag(VVCLocalContext *lc)
 {
-    const int inc = get_inter_flag_inc(lc, lc->cu->x0, lc->cu->y0);
-    return GET_CABAC(MERGE_SUBBLOCK_FLAG + inc);
+    return GET_CABAC(MERGE_SUBBLOCK_FLAG + get_inter_flag_inc(lc));
 }
 
 int ff_vvc_merge_subblock_idx(VVCLocalContext *lc, const int max_num_subblock_merge_cand)
@@ -1600,8 +1597,7 @@ PredFlag ff_vvc_pred_flag(VVCLocalContext *lc, const int is_b)
 
 int ff_vvc_inter_affine_flag(VVCLocalContext *lc)
 {
-    const int inc = get_inter_flag_inc(lc, lc->cu->x0, lc->cu->y0);
-    return GET_CABAC(INTER_AFFINE_FLAG + inc);
+    return GET_CABAC(INTER_AFFINE_FLAG + get_inter_flag_inc(lc));
 }
 
 int ff_vvc_cu_affine_type_flag(VVCLocalContext *lc)

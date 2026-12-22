@@ -218,7 +218,6 @@ static int set_qp_y(VVCLocalContext *lc, const int x0, const int y0, const int h
         }
     }
 
-    set_cb_tab(lc, lc->fc->tab.qp[LUMA], ep->qp_y);
     cu->qp[LUMA] = ep->qp_y;
 
     return 0;
@@ -241,8 +240,8 @@ static void set_qp_c(VVCLocalContext *lc)
     CodingUnit *cu                  = lc->cu;
     const int x_center              = cu->x0 + cu->cb_width  / 2;
     const int y_center              = cu->y0 + cu->cb_height / 2;
-    const int single_tree           = cu->tree_type == SINGLE_TREE;
-    const int qp_luma               = (single_tree ? lc->ep->qp_y : ff_vvc_get_qPy(fc, x_center, y_center)) + sps->qp_bd_offset;
+    const int has_luma              = cu->tree_type != DUAL_TREE_CHROMA;
+    const int qp_luma               = (has_luma ? lc->ep->qp_y : ff_vvc_get_qPy(fc, x_center, y_center)) + sps->qp_bd_offset;
     const int qp_chroma             = av_clip(qp_luma, 0, MAX_QP + sps->qp_bd_offset);
     const int sh_chroma_qp_offset[] = {
         rsh->sh_cb_qp_offset,
@@ -1243,7 +1242,7 @@ static PredMode pred_mode_decode(VVCLocalContext *lc,
         if (tree_type != DUAL_TREE_CHROMA &&
             ((!is_4x4 && mode_type != MODE_TYPE_INTRA) ||
             (sps->r->sps_ibc_enabled_flag && !is_128))) {
-            cu->skip_flag = ff_vvc_cu_skip_flag(lc, fc->tab.skip);
+            cu->skip_flag = ff_vvc_cu_skip_flag(lc);
         }
 
         if (is_4x4 || mode_type == MODE_TYPE_INTRA || IS_I(rsh)) {
@@ -1428,15 +1427,31 @@ static void set_cu_tabs(const VVCLocalContext *lc, const CodingUnit *cu)
     const VVCFrameContext *fc = lc->fc;
     const PredictionUnit *pu  = &cu->pu;
     const TransformUnit *tu   = cu->tus.head;
+    const int shift           = fc->ps.sps->min_cb_log2_size_y;
+    const int stride          = fc->ps.pps->min_cb_width;
+    const int off             = (cu->y0 >> shift) * stride + (cu->x0 >> shift);
 
-    set_cb_tab(lc, fc->tab.mmi, pu->mi.motion_model_idc);
-    set_cb_tab(lc, fc->tab.msf, pu->merge_subblock_flag);
     if (cu->tree_type != DUAL_TREE_CHROMA) {
-        set_cb_tab(lc, fc->tab.skip, cu->skip_flag);
-        set_cb_tab(lc, fc->tab.pcmf[LUMA], cu->bdpcm_flag[LUMA]);
+        const VVCCUFlags flags = {
+            .subblock         = pu->merge_subblock_flag || (!pu->general_merge_flag && pu->inter_affine_flag),
+            .skip             = cu->skip_flag,
+            .ciip             = cu->ciip_flag,
+            .bdpcm_luma       = cu->bdpcm_flag[LUMA],
+            .bdpcm_chroma     = cu->bdpcm_flag[CHROMA],
+            .motion_model_idc = pu->mi.motion_model_idc,
+        };
+
+        uint8_t *const tabs[]  = { (uint8_t *)fc->tab.cu_flags + off, (uint8_t *)fc->tab.qp[LUMA] + off };
+        const uint8_t values[] = { flags.value, cu->qp[LUMA] };
+
+        fill_tabs(tabs, values, 2, stride, cu->cb_width >> shift, cu->cb_height >> shift);
+    } else if (cu->bdpcm_flag[CHROMA]) {
+        VVCCUFlags *flags = fc->tab.cu_flags + off;
+
+        for (int y = 0; y < cu->cb_height >> shift; y++)
+            for (int x = 0; x < cu->cb_width >> shift; x++)
+                flags[y * stride + x].bdpcm_chroma = 1;
     }
-    if (cu->tree_type != DUAL_TREE_LUMA)
-        set_cb_tab(lc, fc->tab.pcmf[CHROMA], cu->bdpcm_flag[CHROMA]);
 
     while (tu) {
           for (int j = 0; j < tu->nb_tbs; j++) {
@@ -1844,7 +1859,6 @@ static int mvp_data(VVCLocalContext *lc)
     mi->pred_flag = ff_vvc_pred_flag(lc, IS_B(rsh));
     if (sps->r->sps_affine_enabled_flag && cb_width >= 16 && cb_height >= 16) {
         pu->inter_affine_flag = ff_vvc_inter_affine_flag(lc);
-        set_cb_tab(lc, fc->tab.iaf, pu->inter_affine_flag);
         if (sps->r->sps_6param_affine_enabled_flag && pu->inter_affine_flag)
             cu_affine_type_flag = ff_vvc_cu_affine_type_flag(lc);
     }

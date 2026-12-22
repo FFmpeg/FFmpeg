@@ -24,6 +24,8 @@
 #ifndef AVCODEC_VVC_DEC_H
 #define AVCODEC_VVC_DEC_H
 
+#include <assert.h>
+
 #include "libavcodec/videodsp.h"
 #include "libavcodec/vvc.h"
 #include "libavcodec/h274.h"
@@ -122,6 +124,21 @@ typedef struct SliceContext {
     void *ref;                      ///< RefStruct reference, backing slice data
 } SliceContext;
 
+typedef union VVCCUFlags {
+    uint8_t value;
+    struct {
+        uint8_t subblock         : 1;
+        uint8_t skip             : 1;
+        uint8_t ciip             : 1;
+        uint8_t bdpcm_luma       : 1;
+        uint8_t bdpcm_chroma     : 1;
+        uint8_t reserved         : 1;
+        uint8_t motion_model_idc : 2;
+    };
+} VVCCUFlags;
+
+static_assert(sizeof(VVCCUFlags) == 1, "CU flags must fit in one byte");
+
 typedef struct VVCFrameContext {
     void *log_ctx;
 
@@ -169,15 +186,12 @@ typedef struct VVCFrameContext {
         uint8_t *cqt_depth[2];                          ///< CqtDepth[][][]
         int8_t  *qp[VVC_MAX_SAMPLE_ARRAYS];
 
-        uint8_t *skip;                                  ///< CuSkipFlag[][]
         uint8_t *ispmf;                                 ///< intra_sub_partitions_mode_flag
         uint8_t *msm[2];                                ///< MttSplitMode[][][] in 32 pixels
         uint8_t *imf;                                   ///< IntraMipFlag[][], intra_mip_transposed_flag[][], intra_mip_mode[][]
         uint8_t *ipm;                                   ///< IntraPredModeY[][]
         uint8_t *cpm[2];                                ///< CuPredMode[][][]
-        uint8_t *msf;                                   ///< MergeSubblockFlag[][]
-        uint8_t *iaf;                                   ///< InterAffineFlag[][]
-        uint8_t *mmi;                                   ///< MotionModelIdc[][]
+        VVCCUFlags *cu_flags;
         struct VVCAffineCP *cp_mv;                      ///< right edge of each CTU
         uint16_t *mvf_idx;
 
@@ -185,7 +199,6 @@ typedef struct VVCFrameContext {
         uint8_t *tu_joint_cbcr_residual_flag;           ///< tu_joint_cbcr_residual_flag[][]
         uint8_t *tb_width[2];
         uint8_t *tb_height[2];
-        uint8_t *pcmf[2];
 
         uint8_t *bs[2][VVC_MAX_SAMPLE_ARRAYS];          ///< horizontal, vertical boundary filtering strength
         uint8_t *max_len_p[2];                          ///< horizontal, vertical maxFilterLengthPs for luma

@@ -910,7 +910,7 @@ static void affine_cps_from_nb(const VVCLocalContext *lc,
         const int x           = x_nb >> min_cb_log2_size;
         const int y           = y_nb >> min_cb_log2_size;
 
-        motion_model_idc_nb = SAMPLE_CTB(fc->tab.mmi, x, y);
+        motion_model_idc_nb = SAMPLE_CTB(fc->tab.cu_flags, x, y).motion_model_idc;
 
         if (!cp)
             cp = &lc->affine_cp[affine_cu_idx(x_nb, y_nb)];
@@ -954,7 +954,7 @@ static int affine_neighbour_cb(const VVCFrameContext *fc, const int x_nb, const 
     const int min_cb_width      = fc->ps.pps->min_cb_width;
     const int x                 = x_nb >> log2_min_cb_size;
     const int y                 = y_nb >> log2_min_cb_size;
-    const int motion_model_idc  = SAMPLE_CTB(fc->tab.mmi, x, y);
+    const int motion_model_idc  = SAMPLE_CTB(fc->tab.cu_flags, x, y).motion_model_idc;
     if (motion_model_idc) {
         const MvField *mvf = &TAB_MVF(x_nb, y_nb);
         const int mask     = fc->ps.sps->ctb_size_y - 1;

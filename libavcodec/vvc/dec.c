@@ -139,7 +139,8 @@ static void min_cb_tl_init(TabList *l, VVCFrameContext *fc)
 
     tl_init(l, 1, changed);
 
-    TL_ADD(imf,  pic_size_in_min_cb);
+    TL_ADD(imf,      pic_size_in_min_cb);
+    TL_ADD(cu_flags, pic_size_in_min_cb);
 
     for (int i = LUMA; i <= CHROMA; i++)
         TL_ADD(cb_width[i],  pic_size_in_min_cb);   //is_a0_available requires this
@@ -153,14 +154,12 @@ static void min_cb_nz_tl_init(TabList *l, VVCFrameContext *fc)
 
     tl_init(l, 0, changed);
 
-    TL_ADD(skip, pic_size_in_min_cb);
     TL_ADD(ipm,  pic_size_in_min_cb);
 
     for (int i = LUMA; i <= CHROMA; i++) {
         TL_ADD(cqt_depth[i], pic_size_in_min_cb);
         TL_ADD(cb_height[i], pic_size_in_min_cb);
         TL_ADD(cpm[i],       pic_size_in_min_cb);
-        TL_ADD(pcmf[i],      pic_size_in_min_cb);
     }
     // For luma, qp can only change at the CU level, so the qp tab size is related to the CU.
     TL_ADD(qp[LUMA], pic_size_in_min_cb);
@@ -174,20 +173,7 @@ static void min_pu_tl_init(TabList *l, VVCFrameContext *fc)
 
     tl_init(l, 1, changed);
 
-    TL_ADD(iaf, pic_size_in_min_pu);
     TL_ADD(mvf_idx, pic_size_in_min_pu);
-}
-
-static void min_pu_nz_tl_init(TabList *l, VVCFrameContext *fc)
-{
-    const VVCPPS *pps            = fc->ps.pps;
-    const int pic_size_in_min_pu = pps ? pps->min_pu_width * pps->min_pu_height : 0;
-    const int changed            = fc->tab.sz.pic_size_in_min_pu != pic_size_in_min_pu;
-
-    tl_init(l, 0, changed);
-
-    TL_ADD(msf, pic_size_in_min_pu);
-    TL_ADD(mmi, pic_size_in_min_pu);
 }
 
 static void min_tu_tl_init(TabList *l, VVCFrameContext *fc)
@@ -326,7 +312,6 @@ static int frame_context_for_each_tl(VVCFrameContext *fc, int (*unary_fn)(TabLis
         min_cb_tl_init,
         min_cb_nz_tl_init,
         min_pu_tl_init,
-        min_pu_nz_tl_init,
         min_tu_tl_init,
         min_tu_nz_tl_init,
         pixel_buffer_nz_tl_init,

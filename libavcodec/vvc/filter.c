@@ -521,7 +521,7 @@ static void derive_max_filter_length_luma(const VVCFrameContext *fc, const int q
     }
     if (has_subblock)
         *max_len_q = FFMIN(5, *max_len_q);
-    if (fc->tab.msf[off_p] || fc->tab.iaf[off_p])
+    if (fc->tab.cu_flags[off_p].subblock)
         *max_len_p = FFMIN(5, *max_len_p);
 }
 
@@ -575,14 +575,15 @@ static void vvc_deblock_subblock_bs(const VVCLocalContext *lc,
 }
 
 static av_always_inline int deblock_bs_common(const VVCFrameContext *fc,
-    const CodingUnit *cu, const MvField *mvf_p, const MvField *mvf_q,
-    int ch_type, int cb_p, int pred_mode_p)
+    const CodingUnit *cu, int ch_type, int cb_p, int pred_mode_p, int ciip_q)
 {
-    if (fc->tab.pcmf[ch_type][cb_p] && cu->bdpcm_flag[ch_type])
+    const VVCCUFlags flags_p = fc->tab.cu_flags[cb_p];
+
+    if (cu->bdpcm_flag[ch_type] && (ch_type ? flags_p.bdpcm_chroma : flags_p.bdpcm_luma))
         return 0;
 
     if (pred_mode_p == MODE_INTRA || cu->pred_mode == MODE_INTRA ||
-        mvf_p->ciip_flag || mvf_q->ciip_flag)
+        ciip_q || flags_p.ciip)
         return 2;
 
     return -1;
@@ -595,13 +596,10 @@ static av_always_inline int deblock_bs_luma(const VVCLocalContext *lc,
     const VVCFrameContext *fc  = lc->fc;
     const VVCPPS *pps          = fc->ps.pps;
     const int log2_cb          = fc->ps.sps->min_cb_log2_size_y;
-    const MvField *mvf_p       = ff_vvc_get_mvf(fc, x_p, y_p);
-    const MvField *mvf_q       = ff_vvc_get_mvf(fc, x_q, y_q);
     const int tu_p             = (y_p >> MIN_TU_LOG2) * pps->min_tu_width + (x_p >> MIN_TU_LOG2);
     const int cb_p             = (y_p >> log2_cb) * pps->min_cb_width + (x_p >> log2_cb);
     const int pred_mode_p      = fc->tab.cpm[LUMA][cb_p];
-    const int bs               = deblock_bs_common(fc, cu, mvf_p, mvf_q,
-                                                   LUMA, cb_p, pred_mode_p);
+    const int bs               = deblock_bs_common(fc, cu, LUMA, cb_p, pred_mode_p, cu->ciip_flag);
 
     if (bs >= 0)
         return bs;
@@ -615,7 +613,8 @@ static av_always_inline int deblock_bs_luma(const VVCLocalContext *lc,
     if (pred_mode_p != cu->pred_mode)
         return 1;
 
-    return boundary_strength(lc, mvf_q, mvf_p, rpl_p);
+    return boundary_strength(lc, ff_vvc_get_mvf(fc, x_q, y_q),
+                             ff_vvc_get_mvf(fc, x_p, y_p), rpl_p);
 }
 
 static int deblock_is_boundary(const VVCLocalContext *lc, const int boundary,
@@ -702,10 +701,11 @@ static av_always_inline void deblock_bs_chroma(const VVCFrameContext *fc,
 
     const int cb_p = (py >> sps->min_cb_log2_size_y) * pps->min_cb_width +
                      (px >> sps->min_cb_log2_size_y);
+    const int cb_q = (y  >> sps->min_cb_log2_size_y) * pps->min_cb_width +
+                     (x  >> sps->min_cb_log2_size_y);
 
     const int bs = is_vb ? 0 :
-        deblock_bs_common(fc, cu, ff_vvc_get_mvf(fc, px, py), ff_vvc_get_mvf(fc, x, y),
-                          CHROMA, cb_p, fc->tab.cpm[CHROMA][cb_p]);
+        deblock_bs_common(fc, cu, CHROMA, cb_p, fc->tab.cpm[CHROMA][cb_p], fc->tab.cu_flags[cb_q].ciip);
 
     if (bs >= 0) {
         *bs_cb = bs;
