@@ -783,94 +783,102 @@ static void test_failed_staged_moof(void)
     close_out();
 }
 
-// A CTR sample with 40 NAL units has a 250-byte auxiliary record.
-// The next sample needs 256 bytes. Reject it without committing its data.
-static void test_saiz_limit(void)
+static void check_saiz(const uint8_t *expected, size_t expected_size)
 {
-    static const char key[] = "00112233445566778899aabbccddeeff";
-    static const uint8_t filler[] = { 0, 0, 0, 2, 0x0c, 0x80 };
-    uint8_t data[41 * sizeof(filler) + AV_INPUT_BUFFER_PADDING_SIZE] = { 0 };
-    const int accepted_size = 40 * sizeof(filler);
-    AVFormatContext *ic = NULL;
-    int ret;
+    uint8_t *data;
+    size_t size;
+    int found = 0;
 
-    for (int i = 0; i < 41; i++)
-        memcpy(data + i * sizeof(filler), filler, sizeof(filler));
-    av_dict_set(&opts, "encryption_scheme", "cenc-aes-ctr", 0);
-    av_dict_set(&opts, "encryption_key", key, 0);
-    av_dict_set(&opts, "encryption_kid", key, 0);
-    init(0, 0);
-    pkt->data = data;
-    pkt->size = accepted_size;
-    pkt->flags = AV_PKT_FLAG_KEY;
-    pkt->duration = duration;
-    pkt->pts = pkt->dts = 0;
-    check(av_write_frame(ctx, pkt) >= 0, "Failed to write the 40-NAL sample");
-    pkt->pts = pkt->dts = duration;
-    pkt->size += sizeof(filler);
-    check(av_write_frame(ctx, pkt) == AVERROR_INVALIDDATA, "Expected the 41-NAL sample to be rejected");
-    av_packet_unref(pkt);
-    finish();
-
-    av_dict_set(&opts, "decryption_key", key, 0);
-    ret = avformat_open_input(&ic, out_path, NULL, &opts);
-    av_dict_free(&opts);
-    check(ret >= 0, "Could not reopen the finalized MP4");
-    if (ret >= 0) {
-        ret = av_read_frame(ic, pkt);
-        check(ret >= 0 && pkt->size == accepted_size && !memcmp(pkt->data, data, accepted_size),
-              "The previously accepted sample did not decrypt correctly");
-        av_packet_unref(pkt);
-        check(av_read_frame(ic, pkt) == AVERROR_EOF, "Unexpected packet after the accepted sample");
-        avformat_close_input(&ic);
+    if (av_file_map(out_path, &data, &size, 0, NULL) < 0) {
+        check(0, "Could not map finalized MP4");
+        return;
     }
+    // In this fixture, the only saiz box is in the video sample table.
+    for (size_t i = 0; i + expected_size <= size; i++) {
+        if (AV_RB32(data + i + 4) == MKBETAG('s', 'a', 'i', 'z')) {
+            found = !memcmp(data + i, expected, expected_size);
+            break;
+        }
+    }
+    check(found, "Unexpected saiz box");
+    av_file_unmap(data, size);
 }
 
-// A CTR sample with 40 NAL units has a 250-byte auxiliary record.
-// The next sample needs 256 bytes. Accept if use_saiz_versions is set.
-static void test_use_saiz_versions(void)
+static void test_saiz(int version, int extended)
 {
     static const char key[] = "00112233445566778899aabbccddeeff";
     static const uint8_t filler[] = { 0, 0, 0, 2, 0x0c, 0x80 };
-    uint8_t data[41 * sizeof(filler) + AV_INPUT_BUFFER_PADDING_SIZE] = { 0 };
-    const int accepted_size = 40 * sizeof(filler);
+    static const uint8_t saiz[][28] = {
+        { 0, 0, 0, 18, 's', 'a', 'i', 'z', 0, 0, 0, 0,
+          0, 0, 0, 0, 1, 250 },
+        { 0, 0, 0, 22, 's', 'a', 'i', 'z', 1, 0, 0, 0,
+          0, 0, 0, 0, 0, 2, 0, 250, 1, 0 },
+        { 0, 0, 0, 28, 's', 'a', 'i', 'z', 2, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 250, 0, 1, 0, 0 },
+    };
+    static const uint8_t saiz_v0_extended[] = {
+        0, 0, 0, 19, 's', 'a', 'i', 'z', 0, 0, 0, 0,
+        0, 0, 0, 0, 2, 250, 244,
+    };
+    // Test v0 with the option both off and on (sizes 250 and 244).
+    // The second sample grows to 256 bytes in v1 and 65536 bytes in v2.
+    const int first = 40 * sizeof(filler);
+    const int next = (version == 2 ? 10921 : version == 1 ? 41 : 39) * sizeof(filler);
+    const int too_many = (version == 2 ? 65536 : 41) * sizeof(filler);
+    uint8_t *data = av_mallocz(too_many + AV_INPUT_BUFFER_PADDING_SIZE);
     AVFormatContext *ic = NULL;
     int ret;
 
-    for (int i = 0; i < 41; i++)
-        memcpy(data + i * sizeof(filler), filler, sizeof(filler));
-    av_dict_set(&opts, "allow_saiz_version", "1", 0);
+    if (!data)
+        exit(1);
+    for (int i = 0; i < too_many; i += sizeof(filler))
+        memcpy(data + i, filler, sizeof(filler));
+    if (extended)
+        av_dict_set(&opts, "allow_saiz_version", "1", 0);
     av_dict_set(&opts, "encryption_scheme", "cenc-aes-ctr", 0);
     av_dict_set(&opts, "encryption_key", key, 0);
     av_dict_set(&opts, "encryption_kid", key, 0);
     init(0, 0);
     pkt->data = data;
-    pkt->size = accepted_size;
+    pkt->size = first;
     pkt->flags = AV_PKT_FLAG_KEY;
     pkt->duration = duration;
     pkt->pts = pkt->dts = 0;
-    check(av_write_frame(ctx, pkt) >= 0, "Failed to write the 40-NAL sample");
-    pkt->pts = pkt->dts = duration;
-    pkt->size += sizeof(filler);
-    check(av_write_frame(ctx, pkt) >= 0, "Expected the 41-NAL sample to be written correctly");
+    check(av_write_frame(ctx, pkt) >= 0, "Could not write the first sample");
+    if (extended) {
+        pkt->pts = pkt->dts = duration;
+        pkt->size = next;
+        check(av_write_frame(ctx, pkt) >= 0, "Could not write the extended sample");
+    }
+    if (!extended || version == 2) {
+        pkt->pts = pkt->dts = extended ? 2 * duration : duration;
+        pkt->size = too_many;
+        check(av_write_frame(ctx, pkt) == AVERROR_INVALIDDATA, "Expected oversized sample to be rejected");
+    }
     av_packet_unref(pkt);
     finish();
 
+    if (extended && !version)
+        check_saiz(saiz_v0_extended, sizeof(saiz_v0_extended));
+    else
+        check_saiz(saiz[version], saiz[version][3]);
     av_dict_set(&opts, "decryption_key", key, 0);
     ret = avformat_open_input(&ic, out_path, NULL, &opts);
     av_dict_free(&opts);
     check(ret >= 0, "Could not reopen the finalized MP4");
     if (ret >= 0) {
-        ret = av_read_frame(ic, pkt);
-        check(ret >= 0 && pkt->size == accepted_size && !memcmp(pkt->data, data, accepted_size),
-              "The previously accepted sample did not decrypt correctly");
-        av_packet_unref(pkt);
-        ret = av_read_frame(ic, pkt);
-        av_log(NULL, AV_LOG_ERROR, "%d\n", pkt->size);
-        check(ret >= 0 && pkt->size == (accepted_size + sizeof(filler)) && !memcmp(pkt->data, data, accepted_size + sizeof(filler)),
-              "The previously accepted sample did not decrypt correctly %d %d", pkt->size, accepted_size);
+        for (int i = 0; i < (extended ? 2 : 1); i++) {
+            int size = i ? next : first;
+
+            ret = av_read_frame(ic, pkt);
+            check(ret >= 0 && pkt->size == size && !memcmp(pkt->data, data, size),
+                  "Sample %d did not decrypt correctly", i);
+            av_packet_unref(pkt);
+        }
+        check(av_read_frame(ic, pkt) == AVERROR_EOF, "Unexpected packet after the accepted samples");
         avformat_close_input(&ic);
     }
+    av_free(data);
 }
 
 // A black 16x16 IDR picture followed by a one-byte EOS or EOSTREAM NAL.
@@ -1042,12 +1050,14 @@ int main(int argc, char **argv)
     }
 
     if (saiz_limit) {
-        test_saiz_limit();
+        test_saiz(0, 0);
         goto end;
     }
 
     if (use_saiz_versions) {
-        test_use_saiz_versions();
+        test_saiz(0, 1);
+        test_saiz(1, 1);
+        test_saiz(2, 1);
         goto end;
     }
 
