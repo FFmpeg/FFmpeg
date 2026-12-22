@@ -386,10 +386,12 @@ static void check_hscale(void)
 #define FILTER_SIZES 6
     static const int filter_sizes[FILTER_SIZES] = { 4, 8, 12, 16, 32, 40 };
 
-#define HSCALE_PAIRS 2
+#define HSCALE_PAIRS 4
     static const int hscale_pairs[HSCALE_PAIRS][2] = {
         { 8, 15 },
         { 8, 19 },
+        { 10, 15 },
+        { 10, 19 },
     };
 
 #define LARGEST_INPUT_SIZE 512
@@ -398,7 +400,8 @@ static void check_hscale(void)
     int i, j, fsi, hpi, width, dstWi;
 
     // padded
-    LOCAL_ALIGNED_32(uint8_t, src, [FFALIGN(SRC_PIXELS + MAX_FILTER_WIDTH - 1, 4)]);
+    LOCAL_ALIGNED_32(uint16_t, src_buf, [FFALIGN(SRC_PIXELS + MAX_FILTER_WIDTH - 1, 4)]);
+    const uint8_t *src = (const uint8_t *) src_buf;
     LOCAL_ALIGNED_32(uint32_t, dst0, [SRC_PIXELS]);
     LOCAL_ALIGNED_32(uint32_t, dst1, [SRC_PIXELS]);
 
@@ -414,12 +417,18 @@ static void check_hscale(void)
                  const uint8_t *src, const int16_t *filter,
                  const int32_t *filterPos, int filterSize);
 
-    checkasm_randomize(src, SRC_PIXELS + MAX_FILTER_WIDTH - 1);
-
     for (hpi = 0; hpi < HSCALE_PAIRS; hpi++) {
         const int src_bits = hscale_pairs[hpi][0];
         const int dst_bits = hscale_pairs[hpi][1];
-        const enum AVPixelFormat src_format = AV_PIX_FMT_YUV420P;
+        const enum AVPixelFormat src_format = src_bits > 8 ? AV_PIX_FMT_YUV420P10
+                                                           : AV_PIX_FMT_YUV420P;
+
+        if (src_bits > 8) {
+            checkasm_randomize_mask16(src_buf, SRC_PIXELS + MAX_FILTER_WIDTH - 1,
+                                      (1 << src_bits) - 1);
+        } else {
+            checkasm_randomize(src_buf, SRC_PIXELS + MAX_FILTER_WIDTH - 1);
+        }
 
         for (fsi = 0; fsi < FILTER_SIZES; fsi++) {
             for (dstWi = 0; dstWi < FF_ARRAY_ELEMS(input_sizes); dstWi++) {
