@@ -2075,6 +2075,29 @@ $(FATE_XFADE_SINGLE): CMD = framecrc -lavfi "$(call XFADE_IN,null)=$(call FATE_T
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT SPLIT NULL HFLIP VFLIP NEGATE XFADE) += $(FATE_XFADE_CUSTOM) $(FATE_XFADE_SINGLE)
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT HFLIP VFLIP NEGATE TRIM XFADE, SWSCALE_ALPHA) += $(FATE_XFADE_PIXELS)
 
+# percentile 0 and 1 are equal to blend with darken and lighten
+XMEDIAN_IN  = $(call FATE_TSRC2,$(call FATE_NE,$(FMT)),46x34,0.6),split=3[a][b0][c0];[b0]hflip,vflip[b];[c0]vflip,negate[c]
+XMEDIAN_OUT = scale,format=$(FMT)
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT SPLIT HFLIP VFLIP NEGATE BLEND XMEDIAN) += $(addprefix fate-filter-xmedian-, min-yuv420p max-yuv420p min-gbrp10le max-gbrp10le)
+fate-filter-xmedian-min-%: OPTS = 0
+fate-filter-xmedian-min-%: MODE = darken
+fate-filter-xmedian-max-%: OPTS = 1
+fate-filter-xmedian-max-%: MODE = lighten
+fate-filter-xmedian-min-% fate-filter-xmedian-max-%: FMT = $(call FATE_TARGET_WORD,5)
+fate-filter-xmedian-min-% fate-filter-xmedian-max-%: CMD = framecrc -lavfi "$(XMEDIAN_IN);[a][b][c]xmedian=percentile=$(OPTS),$(XMEDIAN_OUT);$(XMEDIAN_IN);[a][b]blend=all_mode=$(MODE)[t];[t][c]blend=all_mode=$(MODE),$(XMEDIAN_OUT)"
+
+# the order of the inputs has no effect, both outputs are equal
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT SPLIT HFLIP VFLIP NEGATE XMEDIAN) += $(addprefix fate-filter-xmedian-even-, yuv420p gbrp10le)
+fate-filter-xmedian-even-%: FMT = $(call FATE_TARGET_WORD,5)
+fate-filter-xmedian-even-%: IN = $(call FATE_TSRC2,$(call FATE_NE,$(FMT)),46x34,0.6),split=4[a][b0][c0][d0];[b0]hflip[b];[c0]vflip,negate[c];[d0]vflip[d]
+fate-filter-xmedian-even-%: CMD = framecrc -lavfi "$(IN);[a][b][c][d]xmedian=inputs=4,$(XMEDIAN_OUT);$(IN);[c][a][d][b]xmedian=inputs=4,$(XMEDIAN_OUT)"
+
+# equal to xmedian on three copies that start one frame apart
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT SPLIT TRIM SETPTS XMEDIAN TMEDIAN) += $(addprefix fate-filter-tmedian-, yuv420p gbrp10le)
+fate-filter-tmedian-%: FMT = $(call FATE_TARGET_WORD,4)
+fate-filter-tmedian-%: IN = $(call FATE_TSRC2,$(call FATE_NE,$(FMT)),46x34,1.4)
+fate-filter-tmedian-%: CMD = framecrc -lavfi "$(IN),tmedian=radius=1:planes=5,$(XMEDIAN_OUT);$(IN),split=3[a0][b0][c0];[a0]trim=end_frame=5[a];[b0]trim=start_frame=1:end_frame=6,setpts=PTS-STARTPTS[b];[c0]trim=start_frame=2,setpts=PTS-STARTPTS[c];[a][b][c]xmedian=planes=5,$(XMEDIAN_OUT)"
+
 # Top-bottom stereo with an odd view height: the second view has to stay inside
 # the chroma planes of the input and of the output frame. With vflip, a row
 # written past the end of a plane is in front of the buffer.
