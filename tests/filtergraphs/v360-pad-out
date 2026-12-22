@@ -1,0 +1,8 @@
+nullsrc=s=360x240:r=1:d=1, format=gray, geq=lum='mod(37*floor(X/5)+101*floor(Y/5),256)', split=6 [in1][in2][in3][in4][in5][in6];
+[in1] v360=c3x2:c3x2:interp=near:w=60:h=40:yaw=20:pitch=30:roll=10:out_pad=0.1 [out1];
+[in2] v360=c3x2:c3x2:interp=near:w=60:h=40:yaw=20:pitch=30:roll=10:fout_pad=2 [out2];
+[in3] v360=c3x2:c6x1:interp=near:w=120:h=20:yaw=20:pitch=30:roll=10:out_pad=0.1, v360=c6x1:c3x2:interp=near:w=60:h=40 [out3];
+[in4] v360=c3x2:c6x1:interp=near:w=120:h=20:yaw=20:pitch=30:roll=10:fout_pad=2, v360=c6x1:c3x2:interp=near:w=60:h=40 [out4];
+[in5] v360=c3x2:c1x6:interp=near:w=20:h=120:yaw=20:pitch=30:roll=10:out_pad=0.1, v360=c1x6:c3x2:interp=near:w=60:h=40 [out5];
+[in6] v360=c3x2:c1x6:interp=near:w=20:h=120:yaw=20:pitch=30:roll=10:fout_pad=2, v360=c1x6:c3x2:interp=near:w=60:h=40 [out6];
+[out1][out2][out3][out4][out5][out6] concat=n=6, setpts=N/TB

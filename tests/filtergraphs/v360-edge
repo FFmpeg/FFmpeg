@@ -1,0 +1,6 @@
+nullsrc=s=96x64:r=1:d=1, format=gray, geq=lum='mod(37*floor(X/16)+101*floor(Y/16),256)', split=4 [in1][in2][in3][in4];
+[in1] v360=c3x2:c3x2:w=30:h=20:out_pad=0.094 [out1];
+[in2] v360=c3x2:c6x1:interp=near:w=192:h=32, v360=c6x1:c3x2:w=30:h=20:out_pad=0.094 [out2];
+[in3] v360=c3x2:c1x6:interp=near:w=32:h=192, v360=c1x6:c3x2:w=30:h=20:out_pad=0.094 [out3];
+[in4] geq=lum='64*not(mod(X,17))', v360=e:e:interp=cubic:yaw=180:w=120:h=60, crop=30:20:45:0 [out4];
+[out1][out2][out3][out4] concat=n=4, setpts=N/TB
