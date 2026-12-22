@@ -434,16 +434,10 @@ static void FUNC(lmcs_scale_chroma)(VVCLocalContext *lc, int *coeff,
 {
     const int chroma_scale = FUNC(lmcs_derive_chroma_scale)(lc, x0_cu, y0_cu);
 
-    for (int y = 0; y < height; y++) {
-        for (int x = 0; x < width; x++) {
-            const int c = av_clip_intp2(*coeff, BIT_DEPTH);
+    for (int i = 0; i < width * height; i++) {
+        const int c = av_clip_intp2(coeff[i], BIT_DEPTH);
 
-            if (c > 0)
-                *coeff = (c * chroma_scale + (1 << 10)) >> 11;
-            else
-                *coeff = -((-c * chroma_scale + (1 << 10)) >> 11);
-            coeff++;
-        }
+        coeff[i] = (c * chroma_scale + (1 << 10) - (c < 0)) >> 11;
     }
 }
 
