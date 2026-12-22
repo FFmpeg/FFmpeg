@@ -183,8 +183,7 @@ static int derive_temporal_colocated_mvs(const VVCLocalContext *lc, MvField temp
     return 0;
 }
 
-#define TAB_MVF(x, y)                                                   \
-    tab_mvf[((y) >> MIN_PU_LOG2) * min_pu_width + ((x) >> MIN_PU_LOG2)]
+#define TAB_MVF(x, y) (*ff_vvc_get_mvf(fc, x, y))
 
 #define TAB_COL_MVF(x, y) \
     tab_mvf[((y) >> COL_MVF_LOG2) * col_stride + ((x) >> COL_MVF_LOG2)]
@@ -258,24 +257,27 @@ static int temporal_luma_motion_vector(const VVCLocalContext *lc,
 
 void ff_vvc_set_mvf(const VVCLocalContext *lc, const int x0, const int y0, const int w, const int h, const MvField *mvf)
 {
-    const VVCFrameContext *fc   = lc->fc;
-    MvField *tab_mvf            = fc->tab.mvf;
-    const int min_pu_width      = fc->ps.pps->min_pu_width;
-    const int min_pu_size       = 1 << MIN_PU_LOG2;
-    for (int dy = 0; dy < h; dy += min_pu_size) {
-        for (int dx = 0; dx < w; dx += min_pu_size) {
-            const int x = x0 + dx;
-            const int y = y0 + dy;
-            TAB_MVF(x, y) = *mvf;
-        }
-    }
+    const VVCFrameContext *fc = lc->fc;
+    const int stride          = fc->ps.pps->min_pu_width;
+    const int x               = x0 >> MIN_PU_LOG2;
+    const int y               = y0 >> MIN_PU_LOG2;
+    const int width           = AV_CEIL_RSHIFT(w, MIN_PU_LOG2);
+    const int height          = AV_CEIL_RSHIFT(h, MIN_PU_LOG2);
+    CTU *ctu                  = lc->parse.ctu;
+    const int slot            = ctu->nb_mvf++;
+    uint16_t *row             = fc->tab.mvf_idx + y * stride + x;
+
+    av_assert2(slot < MAX_PARTS_IN_CTU);
+    ctu->mvf[slot] = *mvf;
+    for (int j = 0; j < height; j++)
+        for (int i = 0; i < width; i++)
+            row[j * stride + i] = slot;
 }
 
 void ff_vvc_set_intra_mvf(const VVCLocalContext *lc, const bool dmvr, const PredFlag pf, const bool ciip_flag)
 {
     const VVCFrameContext *fc   = lc->fc;
     const CodingUnit *cu        = lc->cu;
-    MvField *tab_mvf            = fc->tab.mvf;
 
     if (dmvr) {
         const int stride = AV_CEIL_RSHIFT(fc->ps.pps->width, COL_MVF_LOG2);
@@ -292,18 +294,8 @@ void ff_vvc_set_intra_mvf(const VVCLocalContext *lc, const bool dmvr, const Pred
         return;
     }
 
-    const int min_pu_width      = fc->ps.pps->min_pu_width;
-    const int min_pu_size       = 1 << MIN_PU_LOG2;
-    for (int dy = 0; dy < cu->cb_height; dy += min_pu_size) {
-        for (int dx = 0; dx < cu->cb_width; dx += min_pu_size) {
-            const int x = cu->x0 + dx;
-            const int y = cu->y0 + dy;
-            MvField *mv = &TAB_MVF(x, y);
-
-            mv->pred_flag = pf;
-            mv->ciip_flag = ciip_flag;
-        }
-    }
+    const MvField mv = { .pred_flag = pf, .ciip_flag = ciip_flag };
+    ff_vvc_set_mvf(lc, cu->x0, cu->y0, cu->cb_width, cu->cb_height, &mv);
 }
 
 //cbProfFlagLX from 8.5.5.9 Derivation process for motion vector arrays from affine control point motion vectors
@@ -643,8 +635,6 @@ static int check_available(Neighbour *n, const VVCLocalContext *lc, const int ch
     const VVCFrameContext *fc   = lc->fc;
     const VVCSPS *sps           = fc->ps.sps;
     const CodingUnit *cu        = lc->cu;
-    const MvField *tab_mvf      = fc->tab.mvf;
-    const int min_pu_width      = fc->ps.pps->min_pu_width;
 
     if (!n->checked) {
         n->checked = 1;
@@ -659,8 +649,6 @@ static int check_available(Neighbour *n, const VVCLocalContext *lc, const int ch
 static const MvField *mv_merge_candidate(const VVCLocalContext *lc, const int x_cand, const int y_cand)
 {
     const VVCFrameContext *fc   = lc->fc;
-    const int min_pu_width      = fc->ps.pps->min_pu_width;
-    const MvField* tab_mvf      = fc->tab.mvf;
     const MvField *mvf          = &TAB_MVF(x_cand, y_cand);
 
     return mvf;
@@ -894,7 +882,6 @@ static void affine_cps_from_nb(const VVCLocalContext *lc,
     const int y0                = cu->y0;
     const int cb_width          = cu->cb_width;
     const int cb_height         = cu->cb_height;
-    const MvField* tab_mvf      = fc->tab.mvf;
     const int min_cb_log2_size  = fc->ps.sps->min_cb_log2_size_y;
     const int min_cb_width      = fc->ps.pps->min_cb_width;
 
@@ -904,7 +891,6 @@ static void affine_cps_from_nb(const VVCLocalContext *lc,
     const Mv *l, *r;
     int mv_scale_hor, mv_scale_ver, d_hor_x, d_ver_x, d_hor_y, d_ver_y, motion_model_idc_nb;
     if (is_ctb_boundary) {
-        const int min_pu_width = fc->ps.pps->min_pu_width;
         l = &TAB_MVF(x_nb, y_nb + nbh - 1).mv[lx];
         r = &TAB_MVF(x_nb + nbw - 1, y_nb + nbh - 1).mv[lx];
     } else {
@@ -970,8 +956,6 @@ static int affine_merge_candidate(const VVCLocalContext *lc, const int x_cand, c
 
     motion_model_idc = affine_neighbour_cb(fc, x_cand, y_cand, &x, &y, &w, &h);
     if (motion_model_idc) {
-        const int min_pu_width = fc->ps.pps->min_pu_width;
-        const MvField* tab_mvf = fc->tab.mvf;
         const MvField *mvf = &TAB_MVF(x, y);
 
         mi->bcw_idx   = mvf->bcw_idx;
@@ -1004,8 +988,6 @@ static int affine_merge_from_nbs(NeighbourContext *ctx, const NeighbourIdx *nbs,
 static const MvField* derive_corner_mvf(NeighbourContext *ctx, const NeighbourIdx *neighbour, const int num_neighbour)
 {
     const VVCFrameContext *fc   = ctx->lc->fc;
-    const MvField *tab_mvf      = fc->tab.mvf;
-    const int min_pu_width      = fc->ps.pps->min_pu_width;
     for (int i = 0; i < num_neighbour; i++) {
         Neighbour *n = &ctx->neighbours[neighbour[i]];
         if (check_available(n, ctx->lc, 1)) {
@@ -1459,8 +1441,6 @@ static int mvp_candidate(const VVCLocalContext *lc, const int x_cand, const int 
 {
     const VVCFrameContext *fc       = lc->fc;
     const RefPicList *rpl           = lc->sc->rpl;
-    const int min_pu_width          = fc->ps.pps->min_pu_width;
-    const MvField* tab_mvf          = fc->tab.mvf;
     const MvField *mvf              = &TAB_MVF(x_cand, y_cand);
     const PredFlag maskx = lx + 1;
     const int poc = rpl[lx].refs[ref_idx[lx]].poc;
@@ -1490,8 +1470,6 @@ static int affine_mvp_candidate(const VVCLocalContext *lc,
 
     motion_model_idc = affine_neighbour_cb(fc, x_cand, y_cand, &x_nb, &y_nb, &nbw, &nbh);
     if (motion_model_idc) {
-        const int min_pu_width = fc->ps.pps->min_pu_width;
-        const MvField* tab_mvf = fc->tab.mvf;
         const MvField *mvf = &TAB_MVF(x_nb, y_nb);
         RefPicList* rpl = lc->sc->rpl;
         const PredFlag maskx = lx + 1;
@@ -1653,8 +1631,6 @@ static int ibc_spatial_candidates(const VVCLocalContext *lc, const int merge_idx
 {
     const CodingUnit *cu      = lc->cu;
     const VVCFrameContext *fc = lc->fc;
-    const int min_pu_width    = fc->ps.pps->min_pu_width;
-    const MvField *tab_mvf    = fc->tab.mvf;
     const int is_gt4by4       = (cu->cb_width * cu->cb_height) > 16;
     int num_cands             = 0;
 
@@ -1776,8 +1752,6 @@ static int affine_mvp_constructed_cp(NeighbourContext *ctx,
 {
     const VVCLocalContext *lc       = ctx->lc;
     const VVCFrameContext *fc       = lc->fc;
-    const MvField *tab_mvf          = fc->tab.mvf;
-    const int min_pu_width          = fc->ps.pps->min_pu_width;
     const RefPicList* rpl           = lc->sc->rpl;
     int available                   = 0;
 
@@ -1977,8 +1951,6 @@ void ff_vvc_update_hmvp(VVCLocalContext *lc, const MotionInfo *mi)
 {
     const VVCFrameContext *fc   = lc->fc;
     const CodingUnit *cu        = lc->cu;
-    const int min_pu_width      = fc->ps.pps->min_pu_width;
-    const MvField *tab_mvf      = fc->tab.mvf;
     EntryPoint *ep              = lc->ep;
 
     if (cu->pred_mode == MODE_IBC) {
@@ -1990,12 +1962,4 @@ void ff_vvc_update_hmvp(VVCLocalContext *lc, const MotionInfo *mi)
             return;
         update_hmvp(ep->hmvp, &ep->num_hmvp, &TAB_MVF(cu->x0, cu->y0), compare_mv_ref_idx);
     }
-}
-
-MvField* ff_vvc_get_mvf(const VVCFrameContext *fc, const int x0, const int y0)
-{
-    const int min_pu_width  = fc->ps.pps->min_pu_width;
-    MvField* tab_mvf        = fc->tab.mvf;
-
-    return &TAB_MVF(x0, y0);
 }

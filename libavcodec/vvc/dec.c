@@ -177,6 +177,7 @@ static void min_pu_tl_init(TabList *l, VVCFrameContext *fc)
     tl_init(l, 1, changed);
 
     TL_ADD(iaf, pic_size_in_min_pu);
+    TL_ADD(mvf_idx, pic_size_in_min_pu);
 }
 
 static void min_pu_nz_tl_init(TabList *l, VVCFrameContext *fc)
@@ -189,7 +190,6 @@ static void min_pu_nz_tl_init(TabList *l, VVCFrameContext *fc)
 
     TL_ADD(msf, pic_size_in_min_pu);
     TL_ADD(mmi, pic_size_in_min_pu);
-    TL_ADD(mvf, pic_size_in_min_pu);
 }
 
 static void min_tu_tl_init(TabList *l, VVCFrameContext *fc)
@@ -1333,6 +1333,7 @@ static int wait_delayed_frame(VVCContext *s, AVFrame *output)
         if (ret >= 0 && output && delayed->output_frame->buf[0])
             av_frame_move_ref(output, delayed->output_frame);
     }
+    ff_vvc_mv_pages_free(delayed);
     l->nb_delayed--;
 
     return ret;

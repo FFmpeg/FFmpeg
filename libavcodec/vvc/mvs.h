@@ -42,8 +42,21 @@ void ff_vvc_store_mvf(const VVCLocalContext *lc, const MvField *mvf);
 void ff_vvc_store_gpm_mvf(const VVCLocalContext *lc, const PredictionUnit* pu);
 void ff_vvc_update_hmvp(VVCLocalContext *lc, const MotionInfo *mi);
 int ff_vvc_no_backward_pred_flag(const VVCLocalContext *lc);
-MvField* ff_vvc_get_mvf(const VVCFrameContext *fc, const int x0, const int y0);
 void ff_vvc_set_mvf(const VVCLocalContext *lc, const int x0, const int y0, const int w, const int h, const MvField *mvf);
 void ff_vvc_set_intra_mvf(const VVCLocalContext *lc, bool dmvr, PredFlag pf, bool ciip_flag);
+
+static inline const MvField *ff_vvc_ctu_mvf(const VVCFrameContext *fc, int x, int y)
+{
+    const int shift = fc->ps.sps->ctb_log2_size_y;
+    const int rs    = (y >> shift) * fc->ps.pps->ctb_width + (x >> shift);
+
+    return fc->tab.ctus[rs].mvf;
+}
+
+static inline const MvField *ff_vvc_get_mvf(const VVCFrameContext *fc, int x, int y)
+{
+    const int idx = (y >> MIN_PU_LOG2) * fc->ps.pps->min_pu_width + (x >> MIN_PU_LOG2);
+    return ff_vvc_ctu_mvf(fc, x, y) + fc->tab.mvf_idx[idx];
+}
 
 #endif //AVCODEC_VVC_MVS_H

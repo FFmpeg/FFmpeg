@@ -26,6 +26,7 @@
 #include "ctu.h"
 #include "data.h"
 #include "filter.h"
+#include "mvs.h"
 #include "refs.h"
 
 #define LEFT        0
@@ -528,8 +529,8 @@ static void vvc_deblock_subblock_bs(const VVCLocalContext *lc,
     const int cb, int x0, int y0, int width, int height, const int vertical)
 {
     const VVCFrameContext  *fc = lc->fc;
-    const MvField *tab_mvf     = fc->tab.mvf;
     const RefPicList *rpl      = lc->sc->rpl;
+    const MvField *fields      = ff_vvc_ctu_mvf(fc, x0, y0);
     int stridea                = fc->ps.pps->min_pu_width;
     int strideb                = 1;
     const int log2_min_pu_size = MIN_PU_LOG2;
@@ -548,8 +549,8 @@ static void vvc_deblock_subblock_bs(const VVCLocalContext *lc,
 
         for (int j = 0; j < height; j += 4) {
             const int y_pu       = (y0 + j) >> log2_min_pu_size;
-            const MvField *mvf_p = &tab_mvf[y_pu * stridea + xp_pu * strideb];
-            const MvField *mvf_q = &tab_mvf[y_pu * stridea + xq_pu * strideb];
+            const MvField *mvf_p = fields + fc->tab.mvf_idx[y_pu * stridea + xp_pu * strideb];
+            const MvField *mvf_q = fields + fc->tab.mvf_idx[y_pu * stridea + xq_pu * strideb];
             const int bs         = is_vb ? 0 : boundary_strength(lc, mvf_q, mvf_p, rpl);
             int x                = x0 + i;
             int y                = y0 + j;
@@ -594,10 +595,8 @@ static av_always_inline int deblock_bs_luma(const VVCLocalContext *lc,
     const VVCFrameContext *fc  = lc->fc;
     const VVCPPS *pps          = fc->ps.pps;
     const int log2_cb          = fc->ps.sps->min_cb_log2_size_y;
-    const int pu_p             = (y_p >> MIN_PU_LOG2) * pps->min_pu_width + (x_p >> MIN_PU_LOG2);
-    const int pu_q             = (y_q >> MIN_PU_LOG2) * pps->min_pu_width + (x_q >> MIN_PU_LOG2);
-    const MvField *mvf_p       = &fc->tab.mvf[pu_p];
-    const MvField *mvf_q       = &fc->tab.mvf[pu_q];
+    const MvField *mvf_p       = ff_vvc_get_mvf(fc, x_p, y_p);
+    const MvField *mvf_q       = ff_vvc_get_mvf(fc, x_q, y_q);
     const int tu_p             = (y_p >> MIN_TU_LOG2) * pps->min_tu_width + (x_p >> MIN_TU_LOG2);
     const int cb_p             = (y_p >> log2_cb) * pps->min_cb_width + (x_p >> log2_cb);
     const int pred_mode_p      = fc->tab.cpm[LUMA][cb_p];
@@ -703,13 +702,9 @@ static av_always_inline void deblock_bs_chroma(const VVCFrameContext *fc,
 
     const int cb_p = (py >> sps->min_cb_log2_size_y) * pps->min_cb_width +
                      (px >> sps->min_cb_log2_size_y);
-    const int pu_p = (py >> MIN_PU_LOG2) * pps->min_pu_width +
-                     (px >> MIN_PU_LOG2);
-    const int pu_q = (y  >> MIN_PU_LOG2) * pps->min_pu_width +
-                     (x  >> MIN_PU_LOG2);
 
     const int bs = is_vb ? 0 :
-        deblock_bs_common(fc, cu, &fc->tab.mvf[pu_p], &fc->tab.mvf[pu_q],
+        deblock_bs_common(fc, cu, ff_vvc_get_mvf(fc, px, py), ff_vvc_get_mvf(fc, x, y),
                           CHROMA, cb_p, fc->tab.cpm[CHROMA][cb_p]);
 
     if (bs >= 0) {

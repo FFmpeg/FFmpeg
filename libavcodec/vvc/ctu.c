@@ -301,6 +301,71 @@ void ff_vvc_ctu_free_units(VVCCTUUnits *units)
     units->head = NULL;
 }
 
+static inline int mvf_capacity(const VVCPPS *pps, int side, int rx, int ry)
+{
+    const int w = FFMIN(side, pps->min_pu_width  - rx * side);
+    const int h = FFMIN(side, pps->min_pu_height - ry * side);
+
+    return w * h;
+}
+
+static int mv_pages_alloc(VVCLocalContext *lc, int ctu_idx, int rx, int ry)
+{
+    const VVCPPS *pps = lc->fc->ps.pps;
+    const int side    = lc->fc->ps.sps->ctb_size_y >> MIN_PU_LOG2;
+    const int needed  = mvf_capacity(pps, side, rx, ry);
+    EntryPoint *ep    = lc->ep;
+    CTU *ctu          = lc->parse.ctu;
+    VVCMvPage *p      = ep->mv_pages;
+
+    if (!p || p->capacity - p->used < needed) {
+        const int end = FFMIN(ctu_idx + VVC_MVF_PAGE_CTUS, ep->ctu_end);
+        int capacity  = needed;
+
+        for (int i = ctu_idx + 1; i < end; i++) {
+            const int rs = lc->sc->sh.ctb_addr_in_curr_slice[i];
+            capacity += mvf_capacity(pps, side, rs % pps->ctb_width, rs / pps->ctb_width);
+        }
+
+        p = av_malloc(sizeof(*p) + capacity * sizeof(MvField));
+        if (!p)
+            return AVERROR(ENOMEM);
+
+        p->next      = ep->mv_pages;
+        p->capacity  = capacity;
+        p->used      = 0;
+        ep->mv_pages = p;
+    }
+
+    ctu->mvf    = p->entries + p->used;
+    ctu->nb_mvf = 0;
+
+    return 0;
+}
+
+static void ep_mv_pages_free(EntryPoint *ep)
+{
+    VVCMvPage *page = ep->mv_pages;
+
+    ep->mv_pages = NULL;
+    while (page) {
+        VVCMvPage *next = page->next;
+
+        av_free(page);
+        page = next;
+    }
+}
+
+void ff_vvc_mv_pages_free(VVCFrameContext *fc)
+{
+    for (int i = 0; i < fc->nb_slices; i++) {
+        const SliceContext *sc = fc->slices[i];
+
+        for (int j = 0; j < sc->nb_eps; j++)
+            ep_mv_pages_free(sc->eps + j);
+    }
+}
+
 static TransformUnit *alloc_tu(VVCLocalContext *lc, CodingUnit *cu)
 {
     VVCUnitPage *page = alloc_unit_page(&lc->parse.units->tu_pages, lc->fc->tu_pool);
@@ -1923,11 +1988,11 @@ static void fill_dmvr_info(const VVCLocalContext *lc)
             return;
 
         for (int y = y0; y < y1; y++) {
-            const MvField *src = fc->tab.mvf + (y << shift) * pps->min_pu_width + (x0 << shift);
+            const int src      = (y << shift) * pps->min_pu_width + (x0 << shift);
             MvField *dst       = fc->ref->tab_dmvr_mvf + y * stride + x0;
 
             for (int x = 0; x < x1 - x0; x++)
-                dst[x] = src[x << shift];
+                dst[x] = lc->parse.ctu->mvf[fc->tab.mvf_idx[src + (x << shift)]];
         }
     }
 }
@@ -2331,9 +2396,17 @@ static int hls_coding_unit(VVCLocalContext *lc, int x0, int y0, int cb_width, in
     const H266RawSliceHeader *rsh = lc->sc->sh.r;
     const int is_128              = cb_width > 64 || cb_height > 64;
     int ret                       = 0;
+    CodingUnit *cu;
 
-    CodingUnit *cu = add_cu(lc, x0, y0, cb_width, cb_height, cqt_depth, tree_type);
+    if (tree_type != DUAL_TREE_CHROMA) {
+        const VVCMvPage *page = lc->ep->mv_pages;
+        const int cells       = (cb_width * cb_height) >> (2 * MIN_PU_LOG2);
 
+        if (lc->parse.ctu->nb_mvf + cells > page->capacity - page->used)
+            return AVERROR_INVALIDDATA;
+    }
+
+    cu = add_cu(lc, x0, y0, cb_width, cb_height, cqt_depth, tree_type);
     if (!cu)
         return AVERROR(ENOMEM);
 
@@ -3022,6 +3095,10 @@ int ff_vvc_coding_tree_unit(VVCLocalContext *lc,
     lc->coeffs = fc->tab.coeffs + rs * ctb_size * VVC_MAX_SAMPLE_ARRAYS;
     lc->cu     = NULL;
     lc->parse.units = fc->tab.units + rs;
+    lc->parse.ctu   = fc->tab.ctus + rs;
+    ret = mv_pages_alloc(lc, ctu_idx, rx, ry);
+    if (ret < 0)
+        return ret;
 
     ret = ff_vvc_cabac_init(lc, ctu_idx, rx, ry);
     if (ret < 0)
@@ -3030,6 +3107,7 @@ int ff_vvc_coding_tree_unit(VVCLocalContext *lc,
     ret = hls_coding_tree_unit(lc, x_ctb, y_ctb, ctu_idx, rx, ry);
     if (ret < 0)
         return ret;
+    ep->mv_pages->used += lc->parse.ctu->nb_mvf;
     ctu_get_pred(lc, rs);
 
     return 0;

@@ -742,13 +742,12 @@ static int ciip_derive_intra_weight(const VVCLocalContext *lc, const int x0, con
     const int y0b             = av_zero_extend(y0, sps->ctb_log2_size_y);
     const int available_l     = lc->ctb_left_flag || x0b;
     const int available_u     = lc->ctb_up_flag || y0b;
-    const int min_pu_width    = fc->ps.pps->min_pu_width;
     int w                     = 1;
 
-    if (available_u &&fc->tab.mvf[((y0 - 1) >> MIN_PU_LOG2) * min_pu_width + ((x0 - 1 + width)>> MIN_PU_LOG2)].pred_flag == PF_INTRA)
+    if (available_u && ff_vvc_get_mvf(fc, x0 + width - 1, y0 - 1)->pred_flag == PF_INTRA)
         w++;
 
-    if (available_l && fc->tab.mvf[((y0 - 1 + height)>> MIN_PU_LOG2) * min_pu_width + ((x0 - 1) >> MIN_PU_LOG2)].pred_flag == PF_INTRA)
+    if (available_l && ff_vvc_get_mvf(fc, x0 - 1, y0 + height - 1)->pred_flag == PF_INTRA)
         w++;
 
     return w;
@@ -1002,19 +1001,20 @@ static void pred_merged_subblocks(VVCLocalContext *lc, int sbw, int sbh)
     const int inner            = vertical ? mi->num_sb_y : mi->num_sb_x;
     const int stride           = fc->ps.pps->min_pu_width;
     const ptrdiff_t base       = (ptrdiff_t)(cu->y0 >> MIN_PU_LOG2) * stride + (cu->x0 >> MIN_PU_LOG2);
+    const MvField *fields      = ff_vvc_ctu_mvf(fc, cu->x0, cu->y0);
     const ptrdiff_t outer_step = vertical ? sbw >> MIN_PU_LOG2 : (sbh >> MIN_PU_LOG2) * stride;
     const ptrdiff_t inner_step = vertical ? (sbh >> MIN_PU_LOG2) * stride : sbw >> MIN_PU_LOG2;
 
     for (int i = 0; i < outer; i++) {
         for (int j = 0; j < inner;) {
             const ptrdiff_t row = base + i * outer_step;
-            const MvField *cur  = fc->tab.mvf + row + j * inner_step;
+            const MvField *cur  = fields + fc->tab.mvf_idx[row + j * inner_step];
             int x               = cu->x0 + (vertical ? i : j) * sbw;
             int y               = cu->y0 + (vertical ? j : i) * sbh;
             int end             = j + 1;
 
             while (end < inner &&
-                   same_subblock_motion(cur, fc->tab.mvf + row + end * inner_step))
+                   same_subblock_motion(cur, fields + fc->tab.mvf_idx[row + end * inner_step]))
                 end++;
 
             if (vertical) {
@@ -1133,7 +1133,6 @@ static void pred_affine_plane(VVCLocalContext *lc, VVCRefPic *const refp[2],
     const int last_lx               = is_bi ? L1 : first_lx;
     const ptrdiff_t dst_stride      = fc->frame->linesize[c_idx];
     uint8_t *const dst_base         = fc->frame->data[c_idx];
-    const int mv_stride             = fc->ps.pps->min_pu_width;
     int16_t *const tmp[]            = { lc->pred.tmp, lc->pred.tmp1 };
     int16_t *const prof_tmp         = (is_bi ? lc->pred.prof_tmp : tmp[0]) +
         PROF_TEMP_OFFSET * HIGHBD_MULTIPLIER(sps->bit_depth);
@@ -1162,12 +1161,11 @@ static void pred_affine_plane(VVCLocalContext *lc, VVCRefPic *const refp[2],
     for (int sby = 0; sby < mi->num_sb_y; sby += 1 << vs) {
         const int y0       = cu->y0 + sby * sbh;
         const int y        = y0 >> vs;
-        const MvField *row = fc->tab.mvf + (ptrdiff_t)(y0 >> MIN_PU_LOG2) * mv_stride;
 
         for (int sbx = 0; sbx < mi->num_sb_x; sbx += 1 << hs) {
             const int x0       = cu->x0 + sbx * sbw;
             const int x        = x0 >> hs;
-            const MvField *mvf = row + (x0 >> MIN_PU_LOG2);
+            const MvField *mvf = ff_vvc_get_mvf(fc, x0, y0);
             uint8_t *dst       = dst_base + y * dst_stride + x * pixel_size;
             MvField mvc;
 

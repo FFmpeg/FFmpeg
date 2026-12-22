@@ -367,6 +367,14 @@ typedef struct VVCTransformUnitPage {
     TransformUnit entries[VVC_CTU_PAGE_ENTRIES];
 } VVCTransformUnitPage;
 
+#define VVC_MVF_PAGE_CTUS 4
+
+typedef struct VVCMvPage {
+    struct VVCMvPage *next;
+    int capacity, used;
+    MvField entries[];
+} VVCMvPage;
+
 typedef struct VVCCTUUnits {
     CodingUnit *head;
     VVCUnitPage *cu_pages;
@@ -377,6 +385,8 @@ typedef struct CTU {
     int max_y[2][VVC_MAX_REF_ENTRIES];
     int max_y_idx[2];
     int has_dmvr;
+    int nb_mvf;
+    MvField *mvf;
 } CTU;
 
 typedef struct ReconstructedArea {
@@ -401,6 +411,7 @@ typedef struct EntryPoint {
 
     int ctu_start;
     int ctu_end;
+    VVCMvPage *mv_pages;
 
     int stat_coeff[VVC_MAX_SAMPLE_ARRAYS];          ///< StatCoeff
 
@@ -441,6 +452,7 @@ typedef struct VVCLocalContext {
         int mts_dc_only;                        ///< MtsDcOnly
         int mts_zero_out_sig_coeff_flag;        ///< MtsZeroOutSigCoeffFlag;
         VVCCTUUnits *units;
+        CTU *ctu;
     } parse;
 
     struct {
@@ -551,6 +563,7 @@ int ff_vvc_coding_tree_unit(VVCLocalContext *lc, int ctu_idx, int rs, int rx, in
 void ff_vvc_set_neighbour_available(VVCLocalContext *lc, int x0, int y0, int w, int h);
 void ff_vvc_decode_neighbour(VVCLocalContext *lc, int x_ctb, int y_ctb, int rx, int ry, int rs);
 void ff_vvc_ctu_free_units(VVCCTUUnits *units);
+void ff_vvc_mv_pages_free(VVCFrameContext *fc);
 int ff_vvc_get_qPy(const VVCFrameContext *fc, int xc, int yc);
 void ff_vvc_ep_init_stat_coeff(EntryPoint *ep, int bit_depth, int persistent_rice_adaptation_enabled_flag);
 void ff_vvc_channel_range(int *start, int *end, VVCTreeType tree_type, uint8_t chroma_format_idc);
