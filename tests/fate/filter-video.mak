@@ -1862,10 +1862,19 @@ fate-filter-refcmp-blurdetect-blocks: CMD = cmp_metadata blurdetect=block_width=
 FATE_FILTER_CMP_METADATA-$(call ALLYES, BLURDETECT_FILTER CROP_FILTER) += fate-filter-refcmp-blurdetect-chroma-blocks
 fate-filter-refcmp-blurdetect-chroma-blocks: CMD = cmp_metadata crop=287:31:0:0:exact=1,blurdetect=block_width=32:block_height=32:planes=6 yuv420p 0.015
 
+# 10 brighter with every frame (40 at 10 bits) scores 10
+FATE_FILTER_CMP_METADATA-$(call ALLYES, GEQ_FILTER VMAFMOTION_FILTER) += fate-filter-refcmp-vmafmotion-step-yuv420p
+fate-filter-refcmp-vmafmotion-step-yuv420p: CMD = cmp_metadata "geq=100+10*N:128:128,vmafmotion" yuv420p
+FATE_FILTER_CMP_METADATA-$(call ALLYES, GEQ_FILTER SCALE_FILTER VMAFMOTION_FILTER) += fate-filter-refcmp-vmafmotion-step-yuv420p10
+fate-filter-refcmp-vmafmotion-step-yuv420p10: CMD = cmp_metadata "geq=400+40*N:512:512,vmafmotion" yuv420p10le,scale,format=yuv420p10
+
+FATE_FILTER_CMP_METADATA-$(CONFIG_VMAFMOTION_FILTER) += fate-filter-refcmp-vmafmotion-yuv
+fate-filter-refcmp-vmafmotion-yuv: CMD = cmp_metadata vmafmotion yuv420p 0.015
+
 FATE_FILTER_CMP_METADATA-$(CONFIG_SITI_FILTER) += fate-filter-refcmp-siti-yuv
 fate-filter-refcmp-siti-yuv: CMD = cmp_metadata siti yuv420p 0.015
 
-FATE_FILTER-$(call ALLYES, TESTSRC2_FILTER METADATA_FILTER WRAPPED_AVFRAME_ENCODER \
+FATE_FILTER-$(call ALLYES, TESTSRC2_FILTER FORMAT_FILTER METADATA_FILTER WRAPPED_AVFRAME_ENCODER \
                            NULL_MUXER PIPE_PROTOCOL) += $(FATE_FILTER_CMP_METADATA-yes)
 
 FATE_FILTER_REFCMP_METADATA-$(call ALLYES, PSNR_FILTER SCALE_FILTER) += fate-filter-refcmp-psnr-rgb

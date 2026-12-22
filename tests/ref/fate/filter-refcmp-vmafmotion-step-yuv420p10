@@ -1,0 +1,10 @@
+frame:0    pts:0       pts_time:0
+lavfi.vmafmotion.score=0.00
+frame:1    pts:1       pts_time:1
+lavfi.vmafmotion.score=10.00
+frame:2    pts:2       pts_time:2
+lavfi.vmafmotion.score=10.00
+frame:3    pts:3       pts_time:3
+lavfi.vmafmotion.score=10.00
+frame:4    pts:4       pts_time:4
+lavfi.vmafmotion.score=10.00
