@@ -2098,6 +2098,17 @@ fate-filter-tmedian-%: FMT = $(call FATE_TARGET_WORD,4)
 fate-filter-tmedian-%: IN = $(call FATE_TSRC2,$(call FATE_NE,$(FMT)),46x34,1.4)
 fate-filter-tmedian-%: CMD = framecrc -lavfi "$(IN),tmedian=radius=1:planes=5,$(XMEDIAN_OUT);$(IN),split=3[a0][b0][c0];[a0]trim=end_frame=5[a];[b0]trim=start_frame=1:end_frame=6,setpts=PTS-STARTPTS[b];[c0]trim=start_frame=2,setpts=PTS-STARTPTS[c];[a][b][c]xmedian=planes=5,$(XMEDIAN_OUT)"
 
+# equal to crop when nothing is scaled
+ZOOMPAN_IN = $(call FATE_TSRC2,$(FMT),64x48,1)
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT CROP SETPTS FPS TRIM ZOOMPAN) += $(addprefix fate-filter-zoompan-crop-, yuv420p gbrap) fate-filter-zoompan-time
+fate-filter-zoompan-crop-%: FMT = $(call FATE_TARGET_WORD,5)
+fate-filter-zoompan-crop-%: CMD = framecrc -lavfi "$(ZOOMPAN_IN),zoompan=z=2:x=in*4+frame*2:y=in*2:d=2:s=32x24:fps=5;$(ZOOMPAN_IN),setpts=2*PTS,fps=5,trim=end_frame=10,crop=32:24:trunc(n/2)*4+mod(n\,2)*2:trunc(n/2)*2"
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT CROP ZOOMPAN) += fate-filter-zoompan-previous fate-filter-zoompan-limits
+fate-filter-zoompan-previous fate-filter-zoompan-limits fate-filter-zoompan-time: FMT = yuv444p
+fate-filter-zoompan-previous: CMD = framecrc -lavfi "$(ZOOMPAN_IN),zoompan=z=if(on\,pzoom\,2):x=px+3:y=py+pduration:d=1:s=32x24:fps=5;$(ZOOMPAN_IN),crop=32:24:3*n+3:n"
+fate-filter-zoompan-limits: CMD = framecrc -lavfi "$(ZOOMPAN_IN),zoompan=z=2:x=1000:y=1000:d=1:s=32x24:fps=5;$(ZOOMPAN_IN),crop=32:24:32:24"
+fate-filter-zoompan-time: CMD = framecrc -lavfi "$(ZOOMPAN_IN),zoompan=z=2:x=round(ot*10):y=round(it*10):d=2:s=32x24:fps=5;$(ZOOMPAN_IN),setpts=2*PTS,fps=5,trim=end_frame=10,crop=32:24:n*2:trunc(n/2)*2"
+
 # Top-bottom stereo with an odd view height: the second view has to stay inside
 # the chroma planes of the input and of the output frame. With vflip, a row
 # written past the end of a plane is in front of the buffer.
