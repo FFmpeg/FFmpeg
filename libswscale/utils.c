@@ -211,8 +211,7 @@ static av_cold int initFilter(int16_t **outFilter, int32_t **filterPos,
     if (ret < 0)
         goto fail;
 
-    // NOTE: the +3 is for the MMX(+1) / SSE(+3) scaler which reads over the end
-    if (!FF_ALLOC_TYPED_ARRAY(*filterPos, dstW + 3))
+    if (!FF_ALLOC_TYPED_ARRAY(*filterPos, dstW + FILTER_PADDING))
         goto nomem;
 
     if (FFABS(xInc - 0x10000) < 10 && srcPos == dstPos) { // unscaled
@@ -611,9 +610,8 @@ static av_cold int initFilter(int16_t **outFilter, int32_t **filterPos,
 
     *outFilterSize = FFMIN(filterSize, FFALIGN(srcW, filterAlign));
 
-    // Note the +1 is for the MMX scaler which reads over the end
     /* align at 16 for AltiVec (needed by hScale_altivec_real) */
-    *outFilter = av_calloc(dstW + 3, *outFilterSize * sizeof(**outFilter));
+    *outFilter = av_calloc(dstW + FILTER_PADDING, *outFilterSize * sizeof(**outFilter));
     if (!*outFilter)
         goto nomem;
 
@@ -643,15 +641,12 @@ static av_cold int initFilter(int16_t **outFilter, int32_t **filterPos,
         }
     }
 
-    (*filterPos)[dstW + 0] =
-    (*filterPos)[dstW + 1] =
-    (*filterPos)[dstW + 2] = (*filterPos)[dstW - 1]; /* the MMX/SSE scaler will
-                                                      * read over the end */
-    for (i = 0; i < *outFilterSize; i++) {
-        int k = (dstW - 1) * (*outFilterSize) + i;
-        (*outFilter)[k + 1 * (*outFilterSize)] =
-        (*outFilter)[k + 2 * (*outFilterSize)] =
-        (*outFilter)[k + 3 * (*outFilterSize)] = (*outFilter)[k];
+    for (i = dstW; i < dstW + FILTER_PADDING; i++) {
+        /* the SIMD scalers may read over the end */
+        (*filterPos)[i] = (*filterPos)[dstW - 1];
+        memcpy(&(*outFilter)[i * (*outFilterSize)],
+               &(*outFilter)[(dstW - 1) * (*outFilterSize)],
+               *outFilterSize * sizeof(**outFilter));
     }
 
     ret = 0;

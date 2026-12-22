@@ -55,6 +55,10 @@
 
 #define MAX_FILTER_SIZE SWS_MAX_FILTER_SIZE
 
+/* Number of padding entries of the scaler filters and filter positions, for
+ * SIMD scalers which read over the end */
+#define FILTER_PADDING 15
+
 #define SWS_MAX_THREADS 8192 /* sanity clamp */
 
 #if HAVE_BIGENDIAN
