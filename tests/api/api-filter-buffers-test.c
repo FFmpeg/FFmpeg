@@ -36,6 +36,7 @@
 #include "libavutil/frame.h"
 #include "libavutil/macros.h"
 #include "libavutil/mem.h"
+#include "libavutil/opt.h"
 #include "libavutil/pixdesc.h"
 #include "libavutil/samplefmt.h"
 #include "libavutil/timestamp.h"
@@ -359,6 +360,70 @@ static void test_params_video(void)
     av_free(par);
 }
 
+static void test_params_audio(void)
+{
+    AVBufferSrcParameters *par = av_buffersrc_parameters_alloc();
+    int64_t channels;
+    int ret;
+
+    av_assert0(par);
+    create_filters("abuffer", S16, "abuffersink", NULL);
+    check(av_buffersrc_parameters_set(src, par));
+    connect_filters();
+    print_audio_sink();
+
+    par->format      = AV_SAMPLE_FMT_FLT;
+    par->sample_rate = 48000;
+    par->ch_layout   = (AVChannelLayout)AV_CHANNEL_LAYOUT_STEREO;
+    create_filters("abuffer", S16, "abuffersink", NULL);
+    check(av_buffersrc_parameters_set(src, par));
+    connect_filters();
+    print_audio_sink();
+
+    check(av_opt_get_int(src, "channels", AV_OPT_SEARCH_CHILDREN, &channels));
+    printf("channels option: %"PRId64"\n", channels);
+
+    in->format      = par->format;
+    in->sample_rate = par->sample_rate;
+    in->nb_samples  = 16;
+    check(av_channel_layout_copy(&in->ch_layout, &par->ch_layout));
+    check(av_frame_get_buffer(in, 0));
+    printf("add: %s\n", result(av_buffersrc_add_frame(src, in)));
+
+    /* too late, the graph is configured for mono */
+    open_graph("abuffer@in=sample_fmt=flt:sample_rate=48000:channel_layout=mono,abuffersink@out");
+    check(av_buffersrc_parameters_set(src, par));
+    av_frame_unref(in);
+    in->format      = par->format;
+    in->sample_rate = par->sample_rate;
+    in->nb_samples  = 16;
+    check(av_channel_layout_copy(&in->ch_layout, &par->ch_layout));
+    check(av_frame_get_buffer(in, 0));
+    ret = av_buffersrc_add_frame(src, in);
+    printf("add after config: %s, frame %s\n", result(ret), in->buf[0] ? "kept" : "lost");
+
+    alloc_graph();
+    src = avfilter_graph_alloc_filter(graph, avfilter_get_by_name("abuffer"), "in");
+    av_assert0(src);
+    check(av_opt_set(src, "channels", "1", AV_OPT_SEARCH_CHILDREN));
+    check(av_buffersrc_parameters_set(src, par));
+    check(avfilter_init_str(src, NULL));
+    check(av_opt_get_int(src, "channels", AV_OPT_SEARCH_CHILDREN, &channels));
+    printf("init, parameters last: %"PRId64" channels\n", channels);
+
+    alloc_graph();
+    src = avfilter_graph_alloc_filter(graph, avfilter_get_by_name("abuffer"), "in");
+    av_assert0(src);
+    check(av_buffersrc_parameters_set(src, par));
+    check(avfilter_init_str(src, "channel_layout=mono"));
+    check(avfilter_graph_create_filter(&sink, avfilter_get_by_name("abuffersink"),
+                                       "out", NULL, NULL, graph));
+    connect_filters();
+    printf("init, options last: ");
+    print_audio_sink();
+    av_free(par);
+}
+
 static void test_params_invalid(void)
 {
     static const char *const args[][2] = {
@@ -558,6 +623,7 @@ static const struct {
     { "refs",           test_refs           },
     { "eof-pts",        test_eof_pts        },
     { "params-video",   test_params_video   },
+    { "params-audio",   test_params_audio   },
     { "params-invalid", test_params_invalid },
     { "unknown-layout", test_unknown_layout },
     { "frame-props",    test_frame_props    },

@@ -1,0 +1,7 @@
+s16 8000 Hz mono
+flt 48000 Hz stereo
+channels option: 2
+add: ok
+add after config: PATCHWELCOME, frame kept
+init, parameters last: 2 channels
+init, options last: flt 48000 Hz mono
