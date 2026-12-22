@@ -178,6 +178,7 @@ typedef struct VVCFrameContext {
         int16_t *slice_idx;
 
         DBParams  *deblock;
+        struct VVCDeblockGroup *db_groups;
         struct SAOParams *sao;
         struct ALFParams *alf;
 
@@ -200,7 +201,9 @@ typedef struct VVCFrameContext {
         uint8_t *tb_width[2];
         uint8_t *tb_height[2];
 
-        uint8_t *bs[2][VVC_MAX_SAMPLE_ARRAYS];          ///< horizontal, vertical boundary filtering strength
+        uint8_t *bs;                                    ///< boundary strengths by CTU
+        int bs_size;
+        int bs_offset[2][VVC_MAX_SAMPLE_ARRAYS];
 
         uint8_t *sao_pixel_buffer_h[VVC_MAX_SAMPLE_ARRAYS];
         uint8_t *sao_pixel_buffer_v[VVC_MAX_SAMPLE_ARRAYS];

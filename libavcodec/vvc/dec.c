@@ -42,6 +42,7 @@
 #include "dec.h"
 #include "ctu.h"
 #include "data.h"
+#include "filter.h"
 #include "refs.h"
 #include "thread.h"
 #include "config_components.h"
@@ -125,6 +126,7 @@ static void ctu_nz_tl_init(TabList *l, VVCFrameContext *fc)
     TL_ADD(ctus,    ctu_count);
     TL_ADD(cp_mv,   sps ? ctu_count * (sps->ctb_size_y / AFFINE_MIN_CU_SIZE) : 0);
     TL_ADD(deblock, ctu_count);
+    TL_ADD(db_groups, sps ? ctu_count * (sps->ctb_size_y / VVC_DEBLOCK_STEP) : 0);
     TL_ADD(sao,     ctu_count);
     TL_ADD(alf,     ctu_count);
     TL_ADD(slice_idx, ctu_count);
@@ -188,10 +190,30 @@ static void min_tu_tl_init(TabList *l, VVCFrameContext *fc)
 
     for (int i = 0; i < VVC_MAX_SAMPLE_ARRAYS; i++) {
         TL_ADD(tu_coded_flag[i], pic_size_in_min_tu);
-
-        for (int vertical = 0; vertical < 2; vertical++)
-            TL_ADD(bs[vertical][i], pic_size_in_min_tu);
     }
+}
+
+static void deblock_bs_tl_init(TabList *l, VVCFrameContext *fc)
+{
+    const VVCSPS *sps   = fc->ps.sps;
+    const int ctu_count = fc->ps.pps ? fc->ps.pps->ctb_count : 0;
+    int size            = 0;
+
+    if (sps) {
+        const int c_end = sps->r->sps_chroma_format_idc ? VVC_MAX_SAMPLE_ARRAYS : 1;
+
+        for (int vertical = 0; vertical < 2; vertical++) {
+            for (int c_idx = 0; c_idx < c_end; c_idx++) {
+                const int log2_grid = ff_vvc_deblock_grid_log2(sps, c_idx, vertical);
+                fc->tab.bs_offset[vertical][c_idx] = size;
+                size += (sps->ctb_size_y >> log2_grid) * (sps->ctb_size_y >> MIN_TU_LOG2);
+            }
+        }
+    }
+
+    tl_init(l, 0, fc->tab.sz.ctu_count != ctu_count || fc->tab.bs_size != size);
+    fc->tab.bs_size = size;
+    TL_ADD(bs, (size_t)ctu_count * size);
 }
 
 static void min_tu_nz_tl_init(TabList *l, VVCFrameContext *fc)
@@ -309,6 +331,7 @@ static int frame_context_for_each_tl(VVCFrameContext *fc, int (*unary_fn)(TabLis
         min_pu_tl_init,
         min_tu_tl_init,
         min_tu_nz_tl_init,
+        deblock_bs_tl_init,
         pixel_buffer_nz_tl_init,
         msm_tl_init,
         ispmf_tl_init,

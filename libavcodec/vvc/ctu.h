@@ -390,6 +390,13 @@ typedef struct VVCCTUUnits {
     VVCUnitPage *tu_pages;
 } VVCCTUUnits;
 
+#define VVC_DEBLOCK_STEP_LOG2 3
+#define VVC_DEBLOCK_STEP      (1 << VVC_DEBLOCK_STEP_LOG2)
+
+typedef struct VVCDeblockGroup {
+    uint32_t mask[2][2];
+} VVCDeblockGroup;
+
 typedef struct CTU {
     int max_y[2][VVC_MAX_REF_ENTRIES];
     int max_y_idx[2];

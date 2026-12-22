@@ -79,4 +79,9 @@ void ff_vvc_alf_copy_ctu_to_hv(VVCLocalContext* lc, int x0, int y0);
  */
 void ff_vvc_alf_filter(VVCLocalContext *lc, const int x0, const int y0);
 
+static inline int ff_vvc_deblock_grid_log2(const VVCSPS *sps, int c_idx, int vertical)
+{
+    return c_idx ? 3 + (vertical ? sps->hshift[c_idx] : sps->vshift[c_idx]) : MIN_TU_LOG2;
+}
+
 #endif // AVCODEC_VVC_CTU_H
