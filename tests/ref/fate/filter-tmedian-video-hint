@@ -1,0 +1,6 @@
+pts:2 duration:1 n:2 primaries:bt709 luma:10 hint:none
+pts:3 duration:1 n:3 primaries:bt709 luma:10 hint:unchanged
+pts:4 duration:1 n:4 primaries:bt709 luma:10 hint:unchanged
+pts:5 duration:1 n:5 primaries:bt709 luma:10 hint:none
+pts:6 duration:1 n:6 primaries:bt709 luma:100 hint:none
+pts:7 duration:1 n:7 primaries:bt709 luma:10 hint:changed

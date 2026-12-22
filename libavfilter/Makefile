@@ -696,6 +696,7 @@ TESTPROGS = drawutils filtfmts formats integral
 
 TESTPROGS-$(CONFIG_AMIX_FILTER)   += amix
 TESTPROGS-$(CONFIG_DRAWVG_FILTER) += drawvg
+TESTPROGS-$(CONFIG_TMEDIAN_FILTER) += tmedian
 
 TOOLS-$(CONFIG_LIBZMQ) += zmqsend
 

@@ -716,6 +716,10 @@ FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 TMEDIAN) += fate-filter-tmedian fate
 fate-filter-tmedian:        CMD = framecrc -lavfi testsrc2=d=1:r=10,tmedian=radius=2
 fate-filter-tmedian-enable: CMD = framecrc -lavfi "testsrc2=d=1:r=10,tmedian=radius=2:enable=gte(t\,0.65)"
 
+FATE_LIBAVFILTER-$(CONFIG_TMEDIAN_FILTER) += fate-filter-tmedian-video-hint
+fate-filter-tmedian-video-hint: libavfilter/tests/tmedian$(EXESUF)
+fate-filter-tmedian-video-hint: CMD = run libavfilter/tests/tmedian$(EXESUF)
+
 # tpad needs a valid EOF timestamp from a movie without frames
 FATE_FILTER-$(call FILTERFRAMECRC, MOVIE COLOR TPAD, LAVFI_INDEV WRAPPED_AVFRAME_DECODER) += fate-filter-movie-empty
 fate-filter-movie-empty: CMD = framecrc -lavfi movie=filename=color=d=0:f=lavfi,tpad=stop_duration=0.08:color=gray
