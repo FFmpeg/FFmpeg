@@ -2298,6 +2298,21 @@ static av_always_inline void store_coeff(TransformBlock *tb, int pos, int level)
     tb->coeffs[pos] = level;
 }
 
+static av_always_inline int decode_pass1_level(VVCLocalContext *lc, int inc, int *remaining)
+{
+    const int gt1 = abs_level_gtx_flag_decode(lc, inc);
+
+    *remaining -= 1 + 2 * gt1;
+    if (gt1) {
+        const int parity = par_level_flag_decode(lc, inc);
+        const int gt2    = abs_level_gtx_flag_decode(lc, inc + 32);
+
+        return 2 + parity + 2 * gt2;
+    }
+
+    return 1;
+}
+
 static inline int residual_coding_subblock(VVCLocalContext *lc, ResidualCoding *rc, const int i)
 {
     const H266RawSliceHeader *rsh = lc->sc->sh.r;
@@ -2310,7 +2325,7 @@ static inline int residual_coding_subblock(VVCLocalContext *lc, ResidualCoding *
     int first_pos_mode0, first_pos_mode1;
     int infer_sb_dc_sig_coeff_flag = 0;
     int n, parity = 0;
-    int abs_level_gt2_flag[MAX_SUB_BLOCK_SIZE * MAX_SUB_BLOCK_SIZE];
+    unsigned remainder_mask = 0;
     const int stride = rc->pass1_stride;
     uint16_t *const context = rc->pass1_context + 2 * stride + 2;
     int levels[MAX_SUB_BLOCK_SIZE * MAX_SUB_BLOCK_SIZE];
@@ -2343,7 +2358,6 @@ static inline int residual_coding_subblock(VVCLocalContext *lc, ResidualCoding *
         int abs_level = 0;
         int sig_coeff_flag;
 
-        abs_level_gt2_flag[n] = 0;
         if ((n > 0 || !infer_sb_dc_sig_coeff_flag ) && !last) {
             sig_coeff_flag = sig_coeff_flag_decode(lc, tb->c_idx, xc + yc, rc->qstate, context_value & 255);
             rc->rem_bins_pass1--;
@@ -2354,41 +2368,34 @@ static inline int residual_coding_subblock(VVCLocalContext *lc, ResidualCoding *
                 infer_sb_dc_sig_coeff_flag);
         }
         if (sig_coeff_flag) {
-            int abs_level_gt1_flag, par_level_flag = 0;
             const int inc = get_gtx_flag_inc(tb->c_idx, xc + yc, context_value >> 8, last);
-            abs_level_gt1_flag = abs_level_gtx_flag_decode(lc, inc);
-            rc->rem_bins_pass1--;
-            if (abs_level_gt1_flag) {
-                par_level_flag = par_level_flag_decode(lc, inc);
-                abs_level_gt2_flag[n] = abs_level_gtx_flag_decode(lc, inc + 32);
-                rc->rem_bins_pass1 -= 2;
-            }
+
+            abs_level = decode_pass1_level(lc, inc, &rc->rem_bins_pass1);
+            remainder_mask |= (unsigned)(abs_level >= 4) << n;
             significant[nb_significant].index = n;
             significant[nb_significant++].dep_quant_offset = rc->qstate > 1;
-
-            abs_level = 1 + par_level_flag + abs_level_gt1_flag + (abs_level_gt2_flag[n] << 1);
             update_pass1_context(ctx, stride, abs_level);
+            levels[n] = abs_level;
+            rc->abs_level[yc * tb->tb_width + xc] = abs_level;
         }
-        levels[n] = abs_level;
 
         if (rsh->sh_dep_quant_used_flag)
             rc->qstate = qstate_translate_table[rc->qstate][abs_level & 1];
 
         first_pos_mode1 = n - 1;
     }
-    for (n = first_pos_mode0; n > first_pos_mode1; n--) {
-        const int xc  = (xs << rc->log2_sb_w) + rc->scan_x_off[n];
-        const int yc  = (ys << rc->log2_sb_h) + rc->scan_y_off[n];
-        const int pos = yc * tb->tb_width + xc;
-        int abs_level = levels[n];
+    while (remainder_mask) {
+        const int index         = ff_clz(remainder_mask) ^ 31;
+        const int xc            = (xs << rc->log2_sb_w) + rc->scan_x_off[index];
+        const int yc            = (ys << rc->log2_sb_h) + rc->scan_y_off[index];
+        const int pos           = yc * tb->tb_width + xc;
+        const int abs_remainder = abs_remainder_decode(lc, rc, xc, yc);
+        const int abs_level     = levels[index] + 2 * abs_remainder;
 
-        if (abs_level_gt2_flag[n]) {
-            const int abs_remainder = abs_remainder_decode(lc, rc, xc, yc);
-            ep_update_hist(lc->ep, rc, abs_remainder, 2);
-            abs_level += 2 * abs_remainder;
-        }
-        levels[n] = abs_level;
+        ep_update_hist(lc->ep, rc, abs_remainder, 2);
+        levels[index]      = abs_level;
         rc->abs_level[pos] = abs_level;
+        remainder_mask ^= 1U << index;
     }
     for (n = first_pos_mode1; n >= 0; n--) {
         const int xc  = (xs << rc->log2_sb_w) + rc->scan_x_off[n];
