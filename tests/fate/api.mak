@@ -156,7 +156,8 @@ fate-api-mov-unused-aac-stsd: $(APITESTSDIR)/api-movenc-test$(EXESUF)
 fate-api-mov-unused-aac-stsd: CMD = run $(APITESTSDIR)/api-movenc-test$(EXESUF) -a $(TARGET_PATH)/tests/data/fate/api-mov-unused-aac-stsd.mp4
 
 FATE_API_BUFFERS-yes                        += frame-props frame-size full-queue params-invalid \
-                                               params-video refs requests samples
+                                               params-video refs requests samples \
+                                               unknown-layout
 FATE_API_BUFFERS-$(CONFIG_ARESAMPLE_FILTER) += sink-audio
 FATE_API_BUFFERS-$(CONFIG_FPS_FILTER)       += eof-pts
 FATE_API_BUFFERS-$(CONFIG_NULL_FILTER)      += push

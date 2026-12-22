@@ -379,6 +379,60 @@ static void test_params_invalid(void)
     }
 }
 
+static void send_layout(AVChannelLayout layout)
+{
+    char before[64], after[64];
+    int ret;
+
+    av_frame_unref(in);
+    in->format      = AV_SAMPLE_FMT_S16;
+    in->sample_rate = 8000;
+    in->ch_layout   = layout;
+    in->nb_samples  = 16;
+    check(av_frame_get_buffer(in, 0));
+    av_channel_layout_describe(&in->ch_layout, before, sizeof(before));
+    ret = av_buffersrc_write_frame(src, in);
+    av_channel_layout_describe(&in->ch_layout, after, sizeof(after));
+    printf("%s: %s%s", before, result(ret), strcmp(before, after) ? ", modified" : "");
+    if (ret >= 0 && (ret = av_buffersink_get_frame(sink, out)) >= 0) {
+        av_channel_layout_describe(&out->ch_layout, after, sizeof(after));
+        printf(", out %s", after);
+        av_frame_unref(out);
+    }
+    printf("\n");
+}
+
+static void test_unknown_layout(void)
+{
+    static const char *const layouts[] = { "channel_layout=stereo", "channels=2" };
+
+    for (int i = 0; i < FF_ARRAY_ELEMS(layouts); i++) {
+        char desc[256];
+
+        snprintf(desc, sizeof(desc), "abuffer@in=sample_fmt=s16:sample_rate=8000:%s,"
+                 "abuffersink@out=channel_layouts=stereo", layouts[i]);
+        printf("%s\n", layouts[i]);
+        open_graph(desc);
+        send_layout((AVChannelLayout){ .order = AV_CHANNEL_ORDER_UNSPEC, .nb_channels = 2 });
+        send_layout((AVChannelLayout)AV_CHANNEL_LAYOUT_STEREO);
+        send_layout((AVChannelLayout)AV_CHANNEL_LAYOUT_STEREO_DOWNMIX);
+        send_layout((AVChannelLayout){ .order = AV_CHANNEL_ORDER_UNSPEC, .nb_channels = 3 });
+    }
+
+    check(avfilter_graph_set_max_buffered_frames(graph, AVMEDIA_TYPE_AUDIO, 1));
+    for (int i = 0; i < 2; i++) {
+        int ret;
+
+        audio_frame(16);
+        in->ch_layout = (AVChannelLayout){ .order = AV_CHANNEL_ORDER_UNSPEC, .nb_channels = 2 };
+        in->nb_samples = 8;
+        ret = av_buffersrc_add_frame(src, in);
+        printf("full queue: %s, %s\n", result(ret),
+               !in->buf[0] ? "frame taken" :
+               in->ch_layout.order == AV_CHANNEL_ORDER_UNSPEC ? "layout kept" : "layout changed");
+    }
+}
+
 static void print_props(void)
 {
     check(av_buffersink_get_frame(sink, out));
@@ -505,6 +559,7 @@ static const struct {
     { "eof-pts",        test_eof_pts        },
     { "params-video",   test_params_video   },
     { "params-invalid", test_params_invalid },
+    { "unknown-layout", test_unknown_layout },
     { "frame-props",    test_frame_props    },
     { "samples",        test_samples        },
     { "frame-size",     test_frame_size     },

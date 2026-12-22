@@ -1,0 +1,12 @@
+channel_layout=stereo
+2 channels: ok, out stereo
+stereo: ok, out stereo
+downmix: EINVAL
+3 channels: EINVAL
+channels=2
+2 channels: ok, out stereo
+stereo: ok, out stereo
+downmix: EINVAL
+3 channels: EINVAL
+full queue: ok, frame taken
+full queue: ENOMEM, layout kept
