@@ -154,9 +154,9 @@ DEFINE_ARGS dst, width, src, x, u, v, ker
         phaddd          m1, m2, m2
         psrld           m1, m1, 0xe
         vextracti128   xm2, m1, 1
-
-        pextrw   [dstq+xq*2], xm1, 0
-        pextrw [dstq+xq*2+2], xm2, 0
+        punpckldq      xm1, xm2
+        packusdw       xm1, xm1
+        movd   [dstq+xq*2], xm1
 
         add   xq, mmsize / 16
         cmp   xq, widthq

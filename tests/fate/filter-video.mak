@@ -1926,6 +1926,10 @@ fate-filter-v360-in-tb-odd: CMD = framecrc -filter_complex "color=c=red:s=256x38
 FATE_FILTER-$(call FILTERFRAMECRC, COLOR FORMAT V360 VFLIP) += fate-filter-v360-out-tb-odd
 fate-filter-v360-out-tb-odd: CMD = framecrc -filter_complex "color=c=red:s=256x35:r=1:d=1,format=yuv420p,v360=e:e:out_stereo=tb,vflip"
 
+# White has to stay white, the bilinear weights add up to slightly more than 1
+FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC FORMAT GEQ V360) += fate-filter-v360-linear-white16
+fate-filter-v360-linear-white16: CMD = framecrc -filter_complex "nullsrc=s=8x3:r=1:d=1,format=gray16,geq=lum=65535*gte(X\,2),v360=e:e:w=4:h=1:interp=linear"
+
 FATE_SAMPLES_FFPROBE += $(FATE_METADATA_FILTER-yes)
 FATE_SAMPLES_FFMPEG += $(FATE_FILTER_SAMPLES-yes)
 FATE_FFPROBE += $(FATE_FILTER_FFPROBE-yes)
