@@ -161,7 +161,7 @@ typedef struct H264Picture {
     /// RefStruct reference; its pointee is shared between decoding threads.
     atomic_int *decode_error_flags;
 
-    int gray;
+    int gray;               ///< whether the picture is gray, or depends on gray references
 } H264Picture;
 
 typedef struct H264Ref {
