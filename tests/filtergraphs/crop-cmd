@@ -1,0 +1,3 @@
+testsrc2=s=160x120,
+sendcmd=c='0.03 crop w iw*2; 0.05 crop w x+20; 0.07 crop x ((; 0.11 crop y 0',
+crop=80:60

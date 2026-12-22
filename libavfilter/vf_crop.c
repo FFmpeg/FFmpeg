@@ -35,6 +35,7 @@
 #include "libavutil/internal.h"
 #include "libavutil/imgutils.h"
 #include "libavutil/mathematics.h"
+#include "libavutil/mem.h"
 #include "libavutil/opt.h"
 
 static const char *const var_names[] = {
@@ -226,6 +227,7 @@ static int config_input(AVFilterLink *link)
 {
     CropContext *s = link->dst->priv;
     AVExpr *x_pexpr = NULL, *y_pexpr = NULL;
+    int ret;
 
     s->var_values[VAR_X] = NAN;
     s->var_values[VAR_Y] = NAN;
@@ -236,12 +238,17 @@ static int config_input(AVFilterLink *link)
         av_expr_free(x_pexpr);
         return AVERROR(EINVAL);
     }
+    if ((ret = config_crop_area(link)) < 0) {
+        av_expr_free(x_pexpr);
+        av_expr_free(y_pexpr);
+        return ret;
+    }
     av_expr_free(s->x_pexpr);
     av_expr_free(s->y_pexpr);
     s->x_pexpr = x_pexpr;
     s->y_pexpr = y_pexpr;
 
-    return config_crop_area(link);
+    return 0;
 }
 
 static int config_output(AVFilterLink *link)
@@ -342,37 +349,28 @@ static int filter_frame(AVFilterLink *link, AVFrame *frame)
 static int process_command(AVFilterContext *ctx, const char *cmd, const char *args,
                            char *res, int res_len, int flags)
 {
-    CropContext *s = ctx->priv;
+    CropContext *s = ctx->priv, old = *s;
+    char **expr, *old_expr;
     int ret;
 
-    if (   !strcmp(cmd, "out_w")  || !strcmp(cmd, "w")
-        || !strcmp(cmd, "out_h")  || !strcmp(cmd, "h")
-        || !strcmp(cmd, "x")      || !strcmp(cmd, "y")) {
+    if      (!strcmp(cmd, "w") || !strcmp(cmd, "out_w")) expr = &s->w_expr;
+    else if (!strcmp(cmd, "h") || !strcmp(cmd, "out_h")) expr = &s->h_expr;
+    else if (!strcmp(cmd, "x"))                          expr = &s->x_expr;
+    else if (!strcmp(cmd, "y"))                          expr = &s->y_expr;
+    else
+        return AVERROR(ENOSYS);
 
-        int old_x = s->x;
-        int old_y = s->y;
-        int old_w = s->w;
-        int old_h = s->h;
+    old_expr = *expr;
+    *expr    = av_strdup(args);
+    ret      = *expr ? config_input(ctx->inputs[0]) : AVERROR(ENOMEM);
+    if (ret < 0) {
+        av_free(*expr);
+        *s = old;
+        return ret;
+    }
+    av_free(old_expr);
 
-        AVFilterLink *outlink = ctx->outputs[0];
-        AVFilterLink *inlink  = ctx->inputs[0];
-
-        av_opt_set(s, cmd, args, 0);
-
-        if ((ret = config_input(inlink)) < 0) {
-            s->x = old_x;
-            s->y = old_y;
-            s->w = old_w;
-            s->h = old_h;
-            return ret;
-        }
-
-        ret = config_output(outlink);
-
-    } else
-        ret = AVERROR(ENOSYS);
-
-    return ret;
+    return config_output(ctx->outputs[0]);
 }
 
 #define OFFSET(x) offsetof(CropContext, x)
