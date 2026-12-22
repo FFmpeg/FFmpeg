@@ -777,6 +777,7 @@ static av_always_inline void FUNC(mip_reduced_pred)(pixel *src, const ptrdiff_t 
 static av_always_inline void FUNC(mip_upsampling_1d)(pixel *dst, const int dst_step, const int dst_stride, const int dst_height, const int factor,
     const pixel *boundary, const int boundary_step,  const int pred_size)
 {
+    const int log2_factor = av_log2(factor);
 
     for (int i = 0; i < dst_height; i++) {
         const pixel *before = boundary;
@@ -786,7 +787,7 @@ static av_always_inline void FUNC(mip_upsampling_1d)(pixel *dst, const int dst_s
             after += dst_step * factor;
             for (int k = 1; k < factor; k++) {
                 int mid = (factor - k) * (*before) + k * (*after);
-                *d = (mid + factor / 2) / factor;
+                *d = (mid + (factor >> 1)) >> log2_factor;
                 d += dst_step;
             }
             before = after;
