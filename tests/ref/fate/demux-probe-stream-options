@@ -1,2 +1,2 @@
-options of stream 0: color_primaries=unknown
-options of stream 1: color_primaries=bt709
+options of stream 0: color_primaries=bt709
+options of stream 1: color_primaries=smpte170m
