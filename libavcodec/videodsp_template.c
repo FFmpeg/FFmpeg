@@ -84,6 +84,9 @@ static void FUNC(emulated_edge_mc)(uint8_t *buf, const uint8_t *src,
         buf += buf_linesize;
     }
 
+    if (!start_x && end_x == block_w)
+        return;
+
     buf -= block_h * buf_linesize + start_x * (ptrdiff_t)sizeof(pixel);
     while (block_h--) {
         pixel *bufp = (pixel *) buf;
