@@ -266,7 +266,7 @@ static int16_t g726_decode(G726Context* c, int I)
         c->se += mult(i2f(c->a[i] >> 2, &f, 13), &c->sr[i]);
     c->se >>= 1;
 
-    return av_clip(re_signal * 4, -0xffff, 0xffff);
+    return av_clip_intp2(re_signal, 13) * 4;
 }
 
 static av_cold void g726_reset(G726Context *c)
