@@ -105,7 +105,7 @@ static void hScale16To15_c(enum AVPixelFormat src_format, int16_t *dst, int dstW
             val += src[srcPos + j] * filter[filterSize * i + j];
         }
         // filter=14 bit, input=16 bit, output=30 bit, >> 15 makes 15 bit
-        dst[i] = FFMIN(val >> sh, (1 << 15) - 1);
+        dst[i] = av_clip_int16(val >> sh);
     }
 }
 
@@ -122,7 +122,7 @@ static void hScale8To15_c(enum AVPixelFormat src_format, int16_t *dst, int dstW,
         for (j = 0; j < filterSize; j++) {
             val += ((int)src[srcPos + j]) * filter[filterSize * i + j];
         }
-        dst[i] = FFMIN(val >> 7, (1 << 15) - 1); // the cubic equation does overflow ...
+        dst[i] = av_clip_int16(val >> 7); // the cubic equation does overflow ...
     }
 }
 
