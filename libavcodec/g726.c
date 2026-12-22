@@ -63,11 +63,6 @@ static inline int16_t mult(Float11* f1, Float11* f2)
     return (f1->sign ^ f2->sign) ? -res : res;
 }
 
-static inline int sgn(int value)
-{
-    return (value < 0) ? -1 : 1;
-}
-
 typedef struct G726Tables {
     const int* quant;         /**< quantization table */
     const int16_t* iquant;    /**< inverse quantization table */
@@ -82,7 +77,7 @@ typedef struct G726Context {
     Float11 sr[2];      /**< prev. reconstructed samples */
     Float11 dq[6];      /**< prev. difference */
     int a[2];           /**< second order predictor coeffs */
-    int b[6];           /**< sixth order predictor coeffs */
+    int16_t b[6];       /**< sixth order predictor coeffs */
     int pk[2];          /**< signs of prev. 2 sez + dq */
 
     int ap;             /**< scale factor control */
@@ -129,7 +124,7 @@ static const uint8_t F_tbl32[] =
            { 0, 0, 0, 1, 1, 1, 3, 7, 7, 3, 1, 1, 1, 0, 0, 0 };
 
 static const int quant_tbl40[] =                  /**< 40kbit/s 5 bits per sample */
-           { -122, -16,  67, 138, 197, 249, 297, 338,
+           { -123, -17,  67, 138, 197, 249, 297, 338,
               377, 412, 444, 474, 501, 527, 552, INT_MAX };
 static const int16_t iquant_tbl40[] =
          { INT16_MIN, -66,  28, 104, 169, 224, 274, 318,
@@ -227,7 +222,8 @@ static int16_t g726_decode(G726Context* c, int I)
         c->a[0] = av_clip(c->a[0], -(15360 - c->a[1]), 15360 - c->a[1]);
 
         for (i=0; i<6; i++)
-            c->b[i] += 128*dq0*sgn(-c->dq[i].sign) - (c->b[i]>>8);
+            c->b[i] += (c->dq[i].sign ? -128 : 128) * dq0 -
+                       (c->b[i] >> (c->code_size == 5 ? 9 : 8));
     }
 
     /* Update Dq and Sr and Pk */
