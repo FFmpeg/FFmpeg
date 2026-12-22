@@ -956,6 +956,20 @@ int ff_qsvvpp_close(AVFilterContext *avctx)
     return 0;
 }
 
+static int output_frame(QSVVPPContext *s, AVFilterLink *outlink, QSVFrame *out_frame)
+{
+    int ret;
+
+    ret = s->filter_frame(outlink, out_frame->frame);
+    if (ret >= 0)
+        s->got_frame = 1;
+
+    out_frame->queued--;
+    out_frame->frame = NULL;
+
+    return ret;
+}
+
 int ff_qsvvpp_filter_frame(QSVVPPContext *s, AVFilterLink *inlink, AVFrame *picref, AVFrame *propref)
 {
     AVFilterContext  *ctx     = inlink->dst;
@@ -969,14 +983,9 @@ int ff_qsvvpp_filter_frame(QSVVPPContext *s, AVFilterLink *inlink, AVFrame *picr
         if (MFXVideoCORE_SyncOperation(s->session, aframe.sync, 1000) < 0)
             av_log(ctx, AV_LOG_WARNING, "Sync failed.\n");
 
-        filter_ret = s->filter_frame(outlink, aframe.frame->frame);
-        if (filter_ret < 0) {
-            av_frame_free(&aframe.frame->frame);
+        filter_ret = output_frame(s, outlink, aframe.frame);
+        if (filter_ret < 0)
             return filter_ret;
-        }
-        aframe.frame->queued--;
-        s->got_frame = 1;
-        aframe.frame->frame = NULL;
     };
 
     if (!picref)
@@ -1033,15 +1042,9 @@ int ff_qsvvpp_filter_frame(QSVVPPContext *s, AVFilterLink *inlink, AVFrame *picr
                 break;
             }
 
-            filter_ret = s->filter_frame(outlink, aframe.frame->frame);
-            if (filter_ret < 0) {
-                av_frame_free(&aframe.frame->frame);
+            filter_ret = output_frame(s, outlink, aframe.frame);
+            if (filter_ret < 0)
                 return filter_ret;
-            }
-
-            aframe.frame->queued--;
-            s->got_frame = 1;
-            aframe.frame->frame = NULL;
         }
     } while(ret == MFX_ERR_MORE_SURFACE);
 

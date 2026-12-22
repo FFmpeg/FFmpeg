@@ -108,7 +108,10 @@ typedef struct QSVVPPCrop {
 } QSVVPPCrop;
 
 typedef struct QSVVPPParam {
-    /* default is ff_filter_frame */
+    /*
+     * Defaults to ff_filter_frame and follows the same contract:
+     * the callback is responsible for unreferencing the frame on error.
+     */
     int (*filter_frame)(AVFilterLink *outlink, AVFrame *frame);
     int (*set_frame_ext_params)(AVFilterContext *ctx, const AVFrame *in, AVFrame *out, QSVVPPFrameParam *fp); /**< callback */
 
