@@ -26785,6 +26785,10 @@ Bicubic
 @item format
 Controls the output pixel format. By default, or if none is specified, the input
 pixel format is used.
+The AMF runtime converts the primaries and transfer characteristics only
+between P010 and another format. @code{vpp_amf} rejects such a conversion from
+P010 to P010 and between two other formats. For P010 input, select
+@code{format=nv12}, and for other input @code{format=p010}.
 
 
 @item force_original_aspect_ratio
@@ -26887,6 +26891,7 @@ Override input transfer characteristics.
 
 @item out_trc
 Specify output transfer characteristics.
+See @option{format} for the supported format combinations.
 
 The accepted values for in_trc and out_trc are:
 @table @samp
@@ -27023,10 +27028,11 @@ vpp_amf=4096:2160:color_profile=bt2020
 @end example
 
 @item
-Override input primaries and input transfer characteristics, change both to bt709.
+Override input primaries and input transfer characteristics, change both and the
+color profile to bt709, and output NV12.
 
 @example
-vpp_amf=color_profile=bt2020:in_trc=smpte2084:in_primaries=bt2020:out_trc=bt709:out_primaries=bt709
+vpp_amf=color_profile=bt709:in_trc=smpte2084:in_primaries=bt2020:out_trc=bt709:out_primaries=bt709:format=nv12
 @end example
 @end itemize
 

@@ -466,9 +466,29 @@ static int amf_deliver_output(AVFilterContext *avctx)
         if (ctx->out_trc != AMF_COLOR_TRANSFER_CHARACTERISTIC_UNDEFINED)
             out->color_trc = ctx->out_trc;
 
-        if (convert)
+        if (convert) {
+            const AVHWFramesContext *hwfc = out->hw_frames_ctx ?
+                (const AVHWFramesContext *)out->hw_frames_ctx->data : NULL;
+            enum AVPixelFormat fmt = hwfc ? hwfc->sw_format : out->format;
+            enum AVPixelFormat in_fmt = amf_inlink_sw_format(inlink);
+            int known = (ctx->out_primaries != AMF_COLOR_PRIMARIES_UNDEFINED &&
+                         in_primaries != AVCOL_PRI_UNSPECIFIED &&
+                         ctx->out_primaries != in_primaries) ||
+                        (ctx->out_trc != AMF_COLOR_TRANSFER_CHARACTERISTIC_UNDEFINED &&
+                         in_trc != AVCOL_TRC_UNSPECIFIED &&
+                         ctx->out_trc != in_trc);
+
+            // TODO: remove once GPUOpen-LibrariesAndSDKs/AMF#650 is fixed
+            if (known && (fmt == AV_PIX_FMT_P010) == (in_fmt == AV_PIX_FMT_P010)) {
+                av_log(avctx, AV_LOG_ERROR, "Converting the primaries or transfer characteristics "
+                       "from %s to %s is not supported by the AMF runtime\n",
+                       av_get_pix_fmt_name(in_fmt), av_get_pix_fmt_name(fmt));
+                av_frame_free(&out);
+                return AVERROR(ENOSYS);
+            }
             av_frame_side_data_remove_by_props(&out->side_data, &out->nb_side_data,
                                                AV_SIDE_DATA_PROP_COLOR_DEPENDENT);
+        }
 
         if (ctx->pre_converter)
             out->colorspace = AVCOL_SPC_RGB;
