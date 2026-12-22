@@ -336,12 +336,22 @@ static int extract_plane(AVFilterLink *outlink, AVFrame *frame)
 static int activate(AVFilterContext *ctx)
 {
     AVFilterLink *inlink = ctx->inputs[0];
-    int status, ret;
+    int status, ret, nb_eofs = 0;
     AVFrame *in;
     int64_t pts;
 
     for (int i = 0; i < ctx->nb_outputs; i++) {
-        FF_FILTER_FORWARD_STATUS_BACK_ALL(ctx->outputs[i], ctx);
+        status = ff_outlink_get_status(ctx->outputs[i]);
+        if (status == AVERROR_EOF)
+            nb_eofs++;
+        else if (status) {
+            ff_inlink_set_status(inlink, status);
+            return 0;
+        }
+    }
+    if (nb_eofs == ctx->nb_outputs) {
+        ff_inlink_set_status(inlink, AVERROR_EOF);
+        return 0;
     }
 
     ret = ff_inlink_consume_frame(inlink, &in);
