@@ -171,6 +171,8 @@ static void filter_scale(uint8_t *out_pixel, const int32_t *work_pixel, int line
         *out_pixel = av_clip(*work_pixel, 0, 255 * 256 * 128) >> 15;
 }
 
+// work_line holds floor(sum / 2), the full sum overflows int32_t with 16-bit samples.
+// The low coefs are even and filter16_scale() drops the lost bit, so this is exact.
 static void filter16_simple_low(int32_t *work_line,
                                 uint8_t *in_lines_cur8[2],
                                 const int16_t *coef, int linesize)
@@ -180,8 +182,8 @@ static void filter16_simple_low(int32_t *work_line,
 
     linesize /= 2;
     for (i = 0; i < linesize; i++) {
-        *work_line    = *in_lines_cur[0]++ * coef[0];
-        *work_line++ += *in_lines_cur[1]++ * coef[1];
+        *work_line    = *in_lines_cur[0]++ * (coef[0] >> 1);
+        *work_line++ += *in_lines_cur[1]++ * (coef[1] >> 1);
     }
 }
 
@@ -197,10 +199,10 @@ static void filter16_complex_low(int32_t *work_line,
 
     linesize /= 2;
     for (i = 0; i < linesize; i++) {
-        *work_line    = *in_lines_cur[0]++ * coef[0];
-        *work_line   += *in_lines_cur[1]++ * coef[1];
-        *work_line   += *in_lines_cur[2]++ * coef[2];
-        *work_line++ += *in_lines_cur[3]++ * coef[3];
+        *work_line    = *in_lines_cur[0]++ * (coef[0] >> 1);
+        *work_line   += *in_lines_cur[1]++ * (coef[1] >> 1);
+        *work_line   += *in_lines_cur[2]++ * (coef[2] >> 1);
+        *work_line++ += *in_lines_cur[3]++ * (coef[3] >> 1);
     }
 }
 
@@ -219,12 +221,11 @@ static void filter16_simple_high(int32_t *work_line,
 
     linesize /= 2;
     for (i = 0; i < linesize; i++) {
-        *work_line   += *in_lines_cur[0]++ * coef[0];
-        *work_line   += *in_lines_adj[0]++ * coef[0];
-        *work_line   += *in_lines_cur[1]++ * coef[1];
-        *work_line   += *in_lines_adj[1]++ * coef[1];
-        *work_line   += *in_lines_cur[2]++ * coef[2];
-        *work_line++ += *in_lines_adj[2]++ * coef[2];
+        // The simple high-pass coefficients are all even.
+        int sum = (*in_lines_cur[0]++ + *in_lines_adj[0]++) * (coef[0] >> 1);
+        sum += (*in_lines_cur[1]++ + *in_lines_adj[1]++) * (coef[1] >> 1);
+        sum += (*in_lines_cur[2]++ + *in_lines_adj[2]++) * (coef[2] >> 1);
+        *work_line++ += sum;
     }
 }
 
@@ -247,16 +248,12 @@ static void filter16_complex_high(int32_t *work_line,
 
     linesize /= 2;
     for (i = 0; i < linesize; i++) {
-        *work_line   += *in_lines_cur[0]++ * coef[0];
-        *work_line   += *in_lines_adj[0]++ * coef[0];
-        *work_line   += *in_lines_cur[1]++ * coef[1];
-        *work_line   += *in_lines_adj[1]++ * coef[1];
-        *work_line   += *in_lines_cur[2]++ * coef[2];
-        *work_line   += *in_lines_adj[2]++ * coef[2];
-        *work_line   += *in_lines_cur[3]++ * coef[3];
-        *work_line   += *in_lines_adj[3]++ * coef[3];
-        *work_line   += *in_lines_cur[4]++ * coef[4];
-        *work_line++ += *in_lines_adj[4]++ * coef[4];
+        int sum = (*in_lines_cur[0]++ + *in_lines_adj[0]++) * coef[0];
+        sum += (*in_lines_cur[1]++ + *in_lines_adj[1]++) * coef[1];
+        sum += (*in_lines_cur[2]++ + *in_lines_adj[2]++) * coef[2];
+        sum += (*in_lines_cur[3]++ + *in_lines_adj[3]++) * coef[3];
+        sum += (*in_lines_cur[4]++ + *in_lines_adj[4]++) * coef[4];
+        *work_line++ += sum >> 1;
     }
 }
 
@@ -267,7 +264,7 @@ static void filter16_scale(uint8_t *out_pixel8, const int32_t *work_pixel, int l
 
     linesize /= 2;
     for (j = 0; j < linesize; j++, out_pixel++, work_pixel++)
-        *out_pixel = av_clip(*work_pixel, 0, max) >> 15;
+        *out_pixel = av_clip(*work_pixel, 0, max >> 1) >> 14;
 }
 
 static int config_input(AVFilterLink *inlink)

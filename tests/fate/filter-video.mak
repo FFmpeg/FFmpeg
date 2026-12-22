@@ -43,6 +43,9 @@ fate-filter-w3fdif-complex: CMD = framecrc -flags bitexact -idct simple -i $(TAR
 
 FATE_FILTER_SAMPLES-$(call FILTERDEMDEC, W3FDIF, MPEGTS, MPEG2VIDEO) += $(FATE_W3FDIF)
 
+FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC FORMAT GEQ SCALE W3FDIF) += fate-filter-w3fdif-simple-16bit fate-filter-w3fdif-complex-16bit
+fate-filter-w3fdif-%-16bit: CMD = framecrc -lavfi "nullsrc=s=64x36:r=5:d=1,format=gray16,geq=if(lt(X\,32)\,64225+mod(37*X*X+101*Y*Y*Y+991*N*X\,1311)\,65535*gte(mod(37*X*X+101*Y*Y*Y+991*N*X\,97)\,48)),w3fdif=$(call FATE_TARGET_WORD,4),scale,format=gray16le" -flags +bitexact
+
 FATE_MCDEINT += fate-filter-mcdeint-fast
 fate-filter-mcdeint-fast: CMD = framecrc -flags bitexact -idct simple -i $(TARGET_SAMPLES)/mpeg2/mpeg2_field_encoding.ts -frames:v 30 -vf mcdeint=fast
 
