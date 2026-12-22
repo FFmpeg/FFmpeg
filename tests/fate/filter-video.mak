@@ -1984,6 +1984,97 @@ fate-filter-xfade-custom-variables: CMD = framecrc -filter_complex_threads 5 -la
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT SPLIT XFADE) += fate-filter-xfade-custom-serial
 fate-filter-xfade-custom-serial: CMD = framecrc -filter_complex_threads 2 -lavfi "testsrc2=s=4x4:r=4:d=1,format=yuv444p,split[a][b];[a][b]xfade=transition=custom:thread_type=0:expr=mod(st(0\,ld(0)+1)\,256)"
 
+# one transition in four directions, all four outputs are equal
+XFADE_4WAY_IN  = testsrc2=s=40x32:r=8:d=1.5,scale=flags=accurate_rnd+bitexact,format=$(call FATE_NE,$(FMT)),split[a0][b0];[a0]$(1)[a];[b0]negate,vflip,hflip,$(1)[b];[a][b]xfade=offset=0.25
+XFADE_4WAY_OUT = scale,format=$(FMT)
+XFADE_4WAY = $(call XFADE_4WAY_IN,null):transition=$(word 1,$(T)),$(XFADE_4WAY_OUT);$\
+             $(call XFADE_4WAY_IN,hflip):transition=$(word 2,$(T)),hflip,$(XFADE_4WAY_OUT);$\
+             $(call XFADE_4WAY_IN,transpose):transition=$(word 3,$(T)),transpose,$(XFADE_4WAY_OUT);$\
+             $(call XFADE_4WAY_IN,transpose=cclock):transition=$(word 4,$(T)),transpose=clock,$(XFADE_4WAY_OUT)
+fate-filter-xfade-4way-slide-%:  T = slideleft slideright slideup slidedown
+fate-filter-xfade-4way-cover-%:  T = coverleft coverright coverup coverdown
+fate-filter-xfade-4way-reveal-%: T = revealleft revealright revealup revealdown
+fate-filter-xfade-4way-slice-%:  T = hlslice hrslice vuslice vdslice
+FATE_XFADE_4WAY = $(foreach T,slide cover reveal slice,fate-filter-xfade-4way-$(T)-yuv444p fate-filter-xfade-4way-$(T)-gbrp16le)
+$(FATE_XFADE_4WAY): FMT = $(call FATE_TARGET_WORD,6)
+$(FATE_XFADE_4WAY): CMD = framecrc -lavfi "$(XFADE_4WAY)"
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT SPLIT NULL HFLIP VFLIP NEGATE TRANSPOSE XFADE) += $(FATE_XFADE_4WAY)
+
+# one transition in two directions, both outputs are equal
+XFADE_IN = $(call XFADE_4WAY_IN,$(1)):transition
+fate-filter-xfade-2way-squeeze-%: T = squeezev squeezeh
+fate-filter-xfade-2way-wipe-%:    T = wiperight wipedown
+FATE_XFADE_2WAY = $(foreach T,squeeze wipe,fate-filter-xfade-2way-$(T)-yuv444p fate-filter-xfade-2way-$(T)-gbrp16le)
+$(FATE_XFADE_2WAY): FMT = $(call FATE_TARGET_WORD,6)
+$(FATE_XFADE_2WAY): CMD = framecrc -lavfi "$(call XFADE_IN,null)=$(word 1,$(T)),$(XFADE_4WAY_OUT);$(call XFADE_IN,transpose)=$(word 2,$(T)),transpose,$(XFADE_4WAY_OUT)"
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT SPLIT NULL HFLIP VFLIP NEGATE TRANSPOSE XFADE) += $(FATE_XFADE_2WAY)
+
+# built-in and custom expression, both outputs are equal
+fate-filter-xfade-custom-fade-%:     T = fade
+fate-filter-xfade-custom-fade-%:     E = A*P+B*(1-P)
+fate-filter-xfade-custom-wipeleft-%: T = wipeleft
+fate-filter-xfade-custom-wipeleft-%: E = if(gt(X\,floor(W*P))\,B\,A)
+fate-filter-xfade-custom-wipeup-%:   T = wipeup
+fate-filter-xfade-custom-wipeup-%:   E = if(gt(Y\,floor(H*P))\,B\,A)
+FATE_XFADE_CUSTOM = $(foreach T,fade wipeleft wipeup,fate-filter-xfade-custom-$(T)-yuv444p fate-filter-xfade-custom-$(T)-gbrp16le)
+$(FATE_XFADE_CUSTOM): FMT = $(call FATE_TARGET_WORD,6)
+$(FATE_XFADE_CUSTOM): CMD = framecrc -lavfi "$(call XFADE_IN,null)=$(T),$(XFADE_4WAY_OUT);$(call XFADE_IN,null)=custom:expr=$(E),$(XFADE_4WAY_OUT)"
+
+# flip the picture with a0() to b3(), both outputs are equal
+XFADE_FLIP = if(eq(PLANE\,0)\,$(1)0(W-1-X\,Y)\,if(eq(PLANE\,1)\,$(1)1(W-1-X\,Y)\,if(eq(PLANE\,2)\,$(1)2(W-1-X\,Y)\,$(1)3(W-1-X\,Y))))
+XFADE_PIXELS_SRC = testsrc2=s=40x32:r=8:d=1.5:alpha=$(1),format=rgba,scale=flags=accurate_rnd+bitexact,format=$(call FATE_NE,$(FMT))
+XFADE_PIXELS_IN = $(call XFADE_PIXELS_SRC,80)[a];$(call XFADE_PIXELS_SRC,200),negate,vflip[b];[a][b]xfade=offset=0.25:transition
+XFADE_FRAMES = trim=start_frame=3:end_frame=10
+FATE_XFADE_PIXELS = $(addprefix fate-filter-xfade-custom-pixels-, yuva444p gbrap16le)
+$(FATE_XFADE_PIXELS): FMT = $(call FATE_TARGET_WORD,6)
+$(FATE_XFADE_PIXELS): CMD = framecrc -lavfi "$(XFADE_PIXELS_IN)=fade,hflip,$(XFADE_FRAMES),$(XFADE_4WAY_OUT);$(XFADE_PIXELS_IN)=custom:expr=$(call XFADE_FLIP,a)*P+$(call XFADE_FLIP,b)*(1-P),$(XFADE_FRAMES),$(XFADE_4WAY_OUT)"
+
+# The float rounding depends on the platform, so allow a difference of 1 from
+# the custom expression. All output samples are 0.
+XFADE_MAX = $(if $(findstring 16,$(FMT)),65535,255)
+XFADE_BG  = $(if $(findstring 16,$(FMT)),$(1),$(2))
+# smoothstep between two edges
+XFADE_STEP   = (st(0\,clip(($(3)-$(1))/($(2)-$(1))\,0\,1))*ld(0)*(3-2*ld(0)))
+# from B to A along a smooth edge
+XFADE_SMOOTH = st(1\,$(call XFADE_STEP,0,1,$(1)))*B+(1-ld(1))*A
+# through a third colour, $(1) for A and $(2) for B
+XFADE_THIRD  = P*(st(1\,$(call XFADE_STEP,0.8,1,P))*A+(1-ld(1))*$(1))+(1-P)*(st(1\,$(call XFADE_STEP,0.2,1,P))*$(2)+(1-ld(1))*B)
+XFADE_SPEED  = st(1\,pow(P\,1+log($(1))))*A+(1-ld(1))*B
+
+fate-filter-xfade-formula-smoothleft-%:  E = $(call XFADE_SMOOTH,1+X/W-2*P)
+fate-filter-xfade-formula-smoothright-%: E = $(call XFADE_SMOOTH,1+(W-1-X)/W-2*P)
+fate-filter-xfade-formula-smoothup-%:    E = $(call XFADE_SMOOTH,1+Y/H-2*P)
+fate-filter-xfade-formula-smoothdown-%:  E = $(call XFADE_SMOOTH,1+(H-1-Y)/H-2*P)
+fate-filter-xfade-formula-diagtl-%:      E = $(call XFADE_SMOOTH,1+X/W*Y/H-2*P)
+fate-filter-xfade-formula-diagtr-%:      E = $(call XFADE_SMOOTH,1+(W-1-X)/W*Y/H-2*P)
+fate-filter-xfade-formula-diagbl-%:      E = $(call XFADE_SMOOTH,1+X/W*(H-1-Y)/H-2*P)
+fate-filter-xfade-formula-diagbr-%:      E = $(call XFADE_SMOOTH,1+(W-1-X)/W*(H-1-Y)/H-2*P)
+fate-filter-xfade-formula-vertopen-%:    E = $(call XFADE_SMOOTH,2-abs(2*X/W-1)-2*P)
+fate-filter-xfade-formula-vertclose-%:   E = $(call XFADE_SMOOTH,1+abs(2*X/W-1)-2*P)
+fate-filter-xfade-formula-horzopen-%:    E = $(call XFADE_SMOOTH,2-abs(2*Y/H-1)-2*P)
+fate-filter-xfade-formula-horzclose-%:   E = $(call XFADE_SMOOTH,1+abs(2*Y/H-1)-2*P)
+fate-filter-xfade-formula-circleopen-%:  E = $(call XFADE_SMOOTH,1-hypot(X-W/2\,Y-H/2)/hypot(W/2\,H/2)-(P-0.5)*3)
+fate-filter-xfade-formula-circleclose-%: E = $(call XFADE_SMOOTH,hypot(X-W/2\,Y-H/2)/hypot(W/2\,H/2)+(0.5-P)*3)
+fate-filter-xfade-formula-radial-%:      E = $(call XFADE_SMOOTH,atan2(X-W/2\,Y-H/2)-(P-0.5)*PI*2.5)
+fate-filter-xfade-formula-fadeblack-%:   E = $(call XFADE_THIRD,$(BG),$(BG))
+fate-filter-xfade-formula-fadeblack-%:   BG = $(call XFADE_BG,0,if(PLANE\,127\,0))
+fate-filter-xfade-formula-fadewhite-%:   E = $(call XFADE_THIRD,$(BG),$(BG))
+fate-filter-xfade-formula-fadewhite-%:   BG = $(call XFADE_BG,65535,if(PLANE\,127\,255))
+fate-filter-xfade-formula-fadegrays-%:   E = $(call XFADE_THIRD,$(call XFADE_BG,floor((a0(X\,Y)+a1(X\,Y)+a2(X\,Y))/3),if(PLANE\,128\,A)),$(call XFADE_BG,floor((b0(X\,Y)+b1(X\,Y)+b2(X\,Y))/3),if(PLANE\,128\,B)))
+fate-filter-xfade-formula-fadefast-%:    E = $(call XFADE_SPEED,1+abs(A-B)/$(XFADE_MAX))
+fate-filter-xfade-formula-fadeslow-%:    E = $(call XFADE_SPEED,2-abs(A-B)/$(XFADE_MAX))
+FATE_XFADE_FORMULA = $(foreach T,smoothleft smoothright smoothup smoothdown diagtl diagtr diagbl diagbr vertopen vertclose horzopen horzclose circleopen circleclose radial fadeblack fadewhite fadegrays fadefast fadeslow,fate-filter-xfade-formula-$(T)-yuv444p fate-filter-xfade-formula-$(T)-gbrp16le)
+$(FATE_XFADE_FORMULA): FMT = $(call FATE_TARGET_WORD,6)
+$(FATE_XFADE_FORMULA): REF = $(SRC_PATH)/tests/ref/fate/filter-xfade-formula-$(FMT)
+$(FATE_XFADE_FORMULA): CMD = framecrc -lavfi "$(call XFADE_IN,null)=$(call FATE_TARGET_WORD,5)[x];$(call XFADE_IN,null)=custom:expr=$(E)[y];[x][y]blend=all_expr=gt(abs(A-B)\,1)*$(XFADE_MAX),$(XFADE_4WAY_OUT)"
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT SPLIT NULL HFLIP VFLIP NEGATE XFADE BLEND) += $(FATE_XFADE_FORMULA)
+
+FATE_XFADE_SINGLE = $(foreach T,circlecrop rectcrop distance pixelize wipetl wipetr wipebl wipebr zoomin,fate-filter-xfade-$(T)-yuv444p fate-filter-xfade-$(T)-gbrp16le)
+$(FATE_XFADE_SINGLE): FMT = $(call FATE_TARGET_WORD,5)
+$(FATE_XFADE_SINGLE): CMD = framecrc -lavfi "$(call XFADE_IN,null)=$(call FATE_TARGET_WORD,4),$(XFADE_4WAY_OUT)"
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT SPLIT NULL HFLIP VFLIP NEGATE XFADE) += $(FATE_XFADE_CUSTOM) $(FATE_XFADE_SINGLE)
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT HFLIP VFLIP NEGATE TRIM XFADE, SWSCALE_ALPHA) += $(FATE_XFADE_PIXELS)
+
 # Top-bottom stereo with an odd view height: the second view has to stay inside
 # the chroma planes of the input and of the output frame. With vflip, a row
 # written past the end of a plane is in front of the buffer.
