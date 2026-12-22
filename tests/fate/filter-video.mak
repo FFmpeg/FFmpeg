@@ -548,6 +548,10 @@ FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT SPLIT DCTDNOIZ HSTACK CROP) +
 FATE_FILTER_VSYNTH_PGMYUV-$(CONFIG_TELECINE_FILTER) += fate-filter-telecine
 fate-filter-telecine: CMD = framecrc -c:v pgmyuv -i $(SRC) -vf telecine
 
+# tpad needs a valid EOF timestamp from a movie without frames
+FATE_FILTER-$(call FILTERFRAMECRC, MOVIE COLOR TPAD, LAVFI_INDEV WRAPPED_AVFRAME_DECODER) += fate-filter-movie-empty
+fate-filter-movie-empty: CMD = framecrc -lavfi movie=filename=color=d=0:f=lavfi,tpad=stop_duration=0.08:color=gray
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 TPAD) += fate-filter-tpad-add fate-filter-tpad-clone fate-filter-tpad-add-duration
 fate-filter-tpad-add:   CMD = framecrc -lavfi testsrc2=d=1:r=2,tpad=start=1:stop=3:color=gray
 fate-filter-tpad-clone: CMD = framecrc -lavfi testsrc2=d=1:r=2,tpad=start=1:stop=2:stop_mode=clone:color=black

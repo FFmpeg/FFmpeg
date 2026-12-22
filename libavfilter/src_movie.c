@@ -359,6 +359,7 @@ static av_cold int movie_common_init(AVFilterContext *ctx)
         movie->max_stream_index = FFMAX(movie->max_stream_index, st->index);
         movie->st[i].discontinuity_threshold =
             av_rescale_q(movie->discontinuity_threshold, AV_TIME_BASE_Q, st->time_base);
+        movie->st[i].last_pts = AV_NOPTS_VALUE;
 
         movie->st[i].frame = av_frame_alloc();
         if (!movie->st[i].frame)
@@ -637,7 +638,9 @@ static int activate(AVFilterContext *ctx)
         } else {
             for (int i = 0; i < ctx->nb_outputs; i++) {
                 if (movie->st[i].eof) {
-                    ff_outlink_set_status(ctx->outputs[i], AVERROR_EOF, movie->st[i].last_pts);
+                    int64_t pts = movie->st[i].last_pts;
+                    ff_outlink_set_status(ctx->outputs[i], AVERROR_EOF,
+                                          pts == AV_NOPTS_VALUE ? 0 : pts);
                     nb_eofs++;
                 }
             }
