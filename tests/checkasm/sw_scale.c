@@ -20,7 +20,6 @@
 #include <string.h>
 
 #include "libavutil/common.h"
-#include "libavutil/intreadwrite.h"
 #include "libavutil/mem.h"
 #include "libavutil/mem_internal.h"
 
@@ -28,13 +27,6 @@
 #include "libswscale/swscale_internal.h"
 
 #include "checkasm.h"
-
-#define randomize_buffers(buf, size)      \
-    do {                                  \
-        int j;                            \
-        for (j = 0; j < size; j+=4)       \
-            AV_WN32(buf + j, rnd());      \
-    } while (0)
 
 static void yuv2planeX_8_ref(const int16_t *filter, int filterSize,
                              const int16_t **src, uint8_t *dest, int dstW,
@@ -141,8 +133,8 @@ static void check_yuv2yuv1(int accurate)
     LOCAL_ALIGNED_16(uint8_t, dst1, [DEST_SIZE]);
     LOCAL_ALIGNED_8(uint8_t, dither, [8]);
 
-    randomize_buffers((uint8_t*)dither, 8);
-    randomize_buffers((uint8_t*)src_pixels, LARGEST_INPUT_SIZE * sizeof(int16_t));
+    checkasm_randomize(dither, 8);
+    checkasm_randomize(src_pixels, LARGEST_INPUT_SIZE * sizeof(int16_t));
     sws = sws_alloc_context();
     if (accurate)
         sws->flags |= SWS_ACCURATE_RND;
@@ -158,7 +150,7 @@ static void check_yuv2yuv1(int accurate)
             if (check_func(c->yuv2plane1, "yuv2yuv1_%d_%d_%s", offset, dstW, accurate_str)){
                 /* dst0 and dst1 start bit-identical so that any write outside
                  * of the dstW output window shows up as a guard mismatch. */
-                randomize_buffers(dst0, DEST_SIZE);
+                checkasm_randomize(dst0, DEST_SIZE);
                 memcpy(dst1, dst0, DEST_SIZE);
                 dst_ref = dst0 + DEST_GUARD;
                 dst_new = dst1 + DEST_GUARD;
@@ -232,7 +224,7 @@ static void check_yuv2yuvX(int accurate, int bit_depth, int dst_pix_format)
     } *vFilterData;
     uint8_t d_val = rnd();
     memset(dither, d_val, LARGEST_INPUT_SIZE);
-    randomize_buffers((uint8_t*)src_pixels, LARGEST_FILTER * LARGEST_INPUT_SIZE * sizeof(int16_t));
+    checkasm_randomize(src_pixels, LARGEST_FILTER * LARGEST_INPUT_SIZE * sizeof(int16_t));
     sws = sws_alloc_context();
     sws->dst_format = dst_pix_format;
     if (accurate)
@@ -338,8 +330,8 @@ static void check_yuv2nv12cX(int accurate)
     LOCAL_ALIGNED_16(uint8_t, dither, [LARGEST_INPUT_SIZE]);
     uint8_t d_val = rnd();
     memset(dither, d_val, LARGEST_INPUT_SIZE);
-    randomize_buffers((uint8_t*)srcU_pixels, LARGEST_FILTER * LARGEST_INPUT_SIZE * sizeof(int16_t));
-    randomize_buffers((uint8_t*)srcV_pixels, LARGEST_FILTER * LARGEST_INPUT_SIZE * sizeof(int16_t));
+    checkasm_randomize(srcU_pixels, LARGEST_FILTER * LARGEST_INPUT_SIZE * sizeof(int16_t));
+    checkasm_randomize(srcV_pixels, LARGEST_FILTER * LARGEST_INPUT_SIZE * sizeof(int16_t));
     for (int i = 0; i < LARGEST_FILTER; i++) {
         srcU[i] = &srcU_pixels[i * LARGEST_INPUT_SIZE];
         srcV[i] = &srcV_pixels[i * LARGEST_INPUT_SIZE];
@@ -422,7 +414,7 @@ static void check_hscale(void)
                  const uint8_t *src, const int16_t *filter,
                  const int32_t *filterPos, int filterSize);
 
-    randomize_buffers(src, SRC_PIXELS + MAX_FILTER_WIDTH - 1);
+    checkasm_randomize(src, SRC_PIXELS + MAX_FILTER_WIDTH - 1);
 
     for (hpi = 0; hpi < HSCALE_PAIRS; hpi++) {
         const int src_bits = hscale_pairs[hpi][0];
@@ -531,7 +523,7 @@ static void check_hyscale_fast(void)
                 int srcW = FFMIN(HSCALE_FAST_SRC_SIZE,
                                  (dstW * xInc) >> 16);
 
-                randomize_buffers(src, srcW + 16);
+                checkasm_randomize(src, srcW + 16);
                 memset(dst0, 0, dstW * sizeof(dst0[0]));
                 memset(dst1, 0, dstW * sizeof(dst1[0]));
 
@@ -583,8 +575,8 @@ static void check_hcscale_fast(void)
                 int srcW = FFMIN(HCSCALE_FAST_SRC_SIZE,
                                  (dstW * xInc) >> 16);
 
-                randomize_buffers(src1, srcW + 16);
-                randomize_buffers(src2, srcW + 16);
+                checkasm_randomize(src1, srcW + 16);
+                checkasm_randomize(src2, srcW + 16);
                 memset(dst0, 0, dstW * sizeof(dst0[0]));
                 memset(dst1, 0, dstW * sizeof(dst1[0]));
                 memset(dst2, 0, dstW * sizeof(dst2[0]));
