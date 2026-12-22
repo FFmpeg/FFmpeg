@@ -18,10 +18,12 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#include "config.h"
 #include "avfilter.h"
 #include "filters.h"
 #include "video.h"
 #include "libavutil/imgutils.h"
+#include "libavutil/bswap.h"
 #include "libavutil/intreadwrite.h"
 #include "libavutil/opt.h"
 #include "libavutil/lfg.h"
@@ -263,7 +265,7 @@ static int draw_gradients_slice(AVFilterContext *ctx, void *arg, int job, int nb
     for (int y = start; y < end; y++) {
         for (int x = 0; x < width; x++) {
             float factor = project(s->fx0, s->fy0, s->fx1, s->fy1, x, y, type);
-            dst[x] = lerp_colors(s->color_rgba, s->nb_colors, s->nb_colors + (type >= 2 && type <= 3), factor);
+            dst[x] = av_le2ne32(lerp_colors(s->color_rgba, s->nb_colors, s->nb_colors + (type >= 2 && type <= 3), factor));
         }
 
         dst += linesize;
@@ -287,7 +289,12 @@ static int draw_gradients_slice16(AVFilterContext *ctx, void *arg, int job, int 
     for (int y = start; y < end; y++) {
         for (int x = 0; x < width; x++) {
             float factor = project(s->fx0, s->fy0, s->fx1, s->fy1, x, y, type);
-            dst[x] = lerp_colors16(s->color_rgba, s->nb_colors, s->nb_colors + (type >= 2 && type <= 3), factor);
+            uint64_t color = lerp_colors16(s->color_rgba, s->nb_colors, s->nb_colors + (type >= 2 && type <= 3), factor);
+
+            // the first component is in the low bits and goes first in memory
+            if (HAVE_BIGENDIAN)
+                color = color << 48 | (color & 0xffff0000) << 16 | (color >> 16 & 0xffff0000) | color >> 48;
+            dst[x] = color;
         }
 
         dst += linesize;

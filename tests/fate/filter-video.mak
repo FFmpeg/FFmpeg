@@ -328,6 +328,9 @@ FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC FORMAT GEQ SCALE SPLIT VIBRANCE) += f
 fate-filter-vibrance-shared-rgb24: CMD = framecrc -filter_complex_threads 4 -filter_complex "$(call FATE_VIBRANCE_SRC,gbrp,16),format=rgb24,split[a][b];[b]vibrance=1.28[c]" -map "[a]" -map "[c]" -flags +bitexact
 fate-filter-vibrance-shared-rgb48: CMD = framecrc -filter_complex_threads 4 -filter_complex "$(call FATE_VIBRANCE_SRC,gbrp16,4112),format=rgb48,split[b][a];[b]vibrance=1.44,scale,format=rgb48le[d];[a]scale,format=rgb48le[c]" -map "[c]" -map "[d]" -flags +bitexact
 
+FATE_FILTER-$(call FILTERFRAMECRC, GRADIENTS FORMAT) += fate-filter-gradients-rgba
+fate-filter-gradients-rgba: CMD = framecrc -lavfi "gradients=s=32x24:r=1:d=1:speed=0:seed=1:n=2:c0=0x10ff5080:x0=4:y0=0:x1=20:y1=0:c1=0x705020ff,format=rgba" -flags +bitexact
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT WAVEFORM) += fate-filter-waveform-alpha
 fate-filter-waveform-alpha: CMD = framecrc -lavfi testsrc2=s=65x49:r=1:d=1,format=yuva444p,waveform=components=15:graticule=green,format=yuv444p -flags +bitexact
 
