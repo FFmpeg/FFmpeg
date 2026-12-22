@@ -2326,7 +2326,8 @@ static void mxf_write_index_table_segment(AVFormatContext *s)
             }
 
             if (!(mxf->index_entries[i].flags & 0x33)) { // I-frame
-                sc->max_gop = FFMAX(sc->max_gop, i - key_index);
+                if (key_index < 0 || !(mxf->index_entries[key_index].flags & 0x33)) // I-frame
+                    sc->max_gop = FFMAX(sc->max_gop, i - key_index);
                 mxf->last_key_index = key_index;
                 key_index = i;
             }
