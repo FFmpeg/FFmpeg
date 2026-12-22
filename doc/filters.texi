@@ -27501,6 +27501,10 @@ first/second/third/fourth component of first input.
 Return the value of the pixel at location (@var{x},@var{y}) of the
 first/second/third/fourth component of second input.
 @end table
+
+When slice threading is active, each slice has its own expression state.
+Set @code{threads=1} on @code{xfade} if the expression needs a single shared
+state across all pixels.
 @end table
 
 @subsection Examples

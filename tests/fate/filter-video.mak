@@ -1975,6 +1975,15 @@ fate-filter-xfade-eof-both:        CMD = framecrc -lavfi "$(XFADE_A_SHORT)[a];$(
 fate-filter-xfade-eof-second-trim: CMD = framecrc -lavfi "$(XFADE_A),trim=end_frame=4"
 fate-filter-xfade-eof-both fate-filter-xfade-eof-second-trim: REF = $(SRC_PATH)/tests/ref/fate/filter-xfade-eof-second
 
+# the variables are per thread, both outputs are equal
+XFADE_VARIABLES_IN = testsrc2=s=160x120:r=8:d=1.5,format=yuv444p,split[a][b0];[b0]negate[b];[a][b]xfade=offset=0.25:transition=custom:expr
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT SPLIT NEGATE XFADE) += fate-filter-xfade-custom-variables
+fate-filter-xfade-custom-variables: CMD = framecrc -filter_complex_threads 5 -lavfi "$(XFADE_VARIABLES_IN)=mod(X+A\,256);$(XFADE_VARIABLES_IN)=0*st(0\,X)+mod(ld(0)+A\,256)"
+
+# without slice threads the slices share the variables
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT SPLIT XFADE) += fate-filter-xfade-custom-serial
+fate-filter-xfade-custom-serial: CMD = framecrc -filter_complex_threads 2 -lavfi "testsrc2=s=4x4:r=4:d=1,format=yuv444p,split[a][b];[a][b]xfade=transition=custom:thread_type=0:expr=mod(st(0\,ld(0)+1)\,256)"
+
 # Top-bottom stereo with an odd view height: the second view has to stay inside
 # the chroma planes of the input and of the output frame. With vflip, a row
 # written past the end of a plane is in front of the buffer.

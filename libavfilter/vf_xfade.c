@@ -19,6 +19,7 @@
  */
 
 #include "libavutil/eval.h"
+#include "libavutil/mem.h"
 #include "libavutil/opt.h"
 #include "libavutil/pixdesc.h"
 #include "libavutil/pixfmt.h"
@@ -132,7 +133,9 @@ typedef struct XFadeContext {
     void (*transitionf)(AVFilterContext *ctx, const AVFrame *a, const AVFrame *b, AVFrame *out, float progress,
                         int slice_start, int slice_end, int jobnr);
 
-    AVExpr *e;
+    AVExpr **e;
+    int nb_exprs;
+    int nb_jobs;
 } XFadeContext;
 
 static const char *const var_names[] = {   "X",   "Y",   "W",   "H",   "A",   "B",   "PLANE",          "P",        NULL };
@@ -167,7 +170,11 @@ static av_cold void uninit(AVFilterContext *ctx)
 {
     XFadeContext *s = ctx->priv;
 
-    av_expr_free(s->e);
+    if (s->e) {
+        for (int i = 0; i < s->nb_exprs; i++)
+            av_expr_free(s->e[i]);
+        av_freep(&s->e);
+    }
 }
 
 #define OFFSET(x) offsetof(XFadeContext, x)
@@ -249,6 +256,7 @@ static void custom##name##_transition(AVFilterContext *ctx,                     
                             int slice_start, int slice_end, int jobnr)               \
 {                                                                                    \
     XFadeContext *s = ctx->priv;                                                     \
+    AVExpr *e = s->e[s->nb_exprs == 1 ? 0 : jobnr];                                  \
     const int height = slice_end - slice_start;                                      \
     const int width = out->width;                                                    \
                                                                                      \
@@ -270,7 +278,7 @@ static void custom##name##_transition(AVFilterContext *ctx,                     
                 values[VAR_X] = x;                                                   \
                 values[VAR_A] = xf0[x];                                              \
                 values[VAR_B] = xf1[x];                                              \
-                dst[x] = av_expr_eval(s->e, values, s);                              \
+                dst[x] = av_expr_eval(e, values, s);                                 \
             }                                                                        \
                                                                                      \
             dst += out->linesize[p] / div;                                           \
@@ -2181,6 +2189,8 @@ static int config_output(AVFilterLink *outlink)
     default: return AVERROR_BUG;
     }
 
+    s->nb_jobs = av_clip(ff_filter_get_nb_threads(ctx), 1, outlink->h);
+
     if (s->transition == CUSTOM) {
         static const char *const func2_names[]    = {
             "a0", "a1", "a2", "a3",
@@ -2191,14 +2201,20 @@ static int config_output(AVFilterLink *outlink)
             a0, a1, a2, a3,
             b0, b1, b2, b3,
             NULL };
-        int ret;
 
         if (!s->custom_str)
             return AVERROR(EINVAL);
-        ret = av_expr_parse(&s->e, s->custom_str, var_names,
-                            NULL, NULL, func2_names, func2, 0, ctx);
-        if (ret < 0)
-            return ret;
+        /* without threads the slices run in order and st() carries over to the next one */
+        s->nb_exprs = ctx->thread_type ? s->nb_jobs : 1;
+        s->e = av_calloc(s->nb_exprs, sizeof(*s->e));
+        if (!s->e)
+            return AVERROR(ENOMEM);
+        for (int i = 0; i < s->nb_exprs; i++) {
+            int ret = av_expr_parse(&s->e[i], s->custom_str, var_names,
+                                    NULL, NULL, func2_names, func2, 0, ctx);
+            if (ret < 0)
+                return ret;
+        }
     }
 
     return 0;
@@ -2231,8 +2247,7 @@ static int xfade_frame(AVFilterContext *ctx, AVFrame *a, AVFrame *b)
     av_frame_copy_props(out, a);
 
     td.xf[0] = a, td.xf[1] = b, td.out = out, td.progress = progress;
-    ff_filter_execute(ctx, xfade_slice, &td, NULL,
-                      FFMIN(outlink->h, ff_filter_get_nb_threads(ctx)));
+    ff_filter_execute(ctx, xfade_slice, &td, NULL, s->nb_jobs);
 
     out->pts = s->pts;
 
