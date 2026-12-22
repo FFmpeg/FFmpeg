@@ -274,6 +274,12 @@ static void remap1_##bits##bit_line_c(uint8_t *dst, int width, const uint8_t *co
 DEFINE_REMAP1_LINE( 8, 1)
 DEFINE_REMAP1_LINE(16, 2)
 
+static void clip_line(uint16_t *dst, int width, uint16_t max_value)
+{
+    for (int x = 0; x < width; x++)
+        dst[x] = FFMIN(dst[x], max_value);
+}
+
 /**
  * Generate remapping function with a given window size and pixel depth.
  *
@@ -288,6 +294,9 @@ static int remap##ws##_##bits##bit_slice(AVFilterContext *ctx, void *arg, int jo
     const SliceXYRemap *r = &s->slice_remap[jobnr];                                                        \
     const AVFrame *in = td->in;                                                                            \
     AVFrame *out = td->out;                                                                                \
+    /* linear can only overshoot above 12 bits */                                                          \
+    const int clip = bits > 8 && ws > 1 && s->max_value < UINT16_MAX &&                                    \
+                     (ws > 2 || s->max_value > 4095);                                                      \
                                                                                                            \
     av_assert1(s->nb_planes <= AV_VIDEO_MAX_PLANES);                                                       \
                                                                                                            \
@@ -318,6 +327,8 @@ static int remap##ws##_##bits##bit_slice(AVFilterContext *ctx, void *arg, int jo
                 const int16_t *const ker = r->ker[map] + (y - slice_start) * (int64_t)uv_linesize * ws * ws;\
                                                                                                            \
                 s->remap_line(dst + y * out_linesize, width, src, in_linesize, u, v, ker);                 \
+                if (clip)                                                                                  \
+                    clip_line((uint16_t *)(dst + y * out_linesize), width, s->max_value);                  \
             }                                                                                              \
                                                                                                            \
             for (int y = slice_start; y < slice_end && mask; y++) {                                        \

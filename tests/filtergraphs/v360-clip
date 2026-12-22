@@ -1,0 +1,5 @@
+nullsrc=s=30x20:r=1:d=1, format=gray14, geq=lum=16383 [white0];
+nullsrc=s=24x16:r=1:d=1, format=gray14, geq=lum=16383, v360=c3x2:c3x2:interp=linear:w=30:h=20 [white1];
+[white0][white1] concat, setpts=N/TB, scale, format=gray14le;
+nullsrc=s=24x16:r=1:d=1, format=gray12, geq=lum='4095*lt(mod(X,4),2)', v360=c3x2:c3x2:interp=cubic:w=48:h=32, crop=10:10:19:19, scale, format=gray12le;
+nullsrc=s=24x16:r=1:d=1, format=gray10, geq=lum='1023*lt(mod(X,4),2)', v360=c3x2:c3x2:interp=lagrange9:w=48:h=32, crop=10:10:19:19, scale, format=gray10le
