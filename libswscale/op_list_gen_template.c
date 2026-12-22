@@ -48,6 +48,7 @@ typedef enum SwsEnumFlags {
     /* Extra options to vary */
     ENUM_LUT3D          = 1 << 5, /* also with static and dynamic 3DLUTs */
     ENUM_ROUNDING       = 1 << 6, /* with and without SWS_ACCURATE_RND */
+    ENUM_DITHER         = 1 << 7, /* with every SwsDither */
 } SwsEnumFlags;
 
 struct EnumFmtPriv {
@@ -249,6 +250,26 @@ static int enum_rounding(struct EnumFmtPriv *s)
     return ret;
 }
 
+static int enum_dither(struct EnumFmtPriv *s)
+{
+    int ret = 0;
+    if (!(s->flags & ENUM_DITHER))
+        return enum_rounding(s);
+
+    const SwsDither dither = s->ctx->dither;
+    for (SwsDither d = 0; d < SWS_DITHER_NB; d++) {
+        if (d == SWS_DITHER_AUTO)
+            continue;
+        s->ctx->dither = d;
+        ret = enum_rounding(s);
+        if (ret < 0)
+            break;
+    }
+
+    s->ctx->dither = dither;
+    return ret;
+}
+
 static int count_pix_fmts(const enum AVPixelFormat *fmts)
 {
     int count = 0;
@@ -304,5 +325,5 @@ int ff_sws_enum_op_lists(SwsContext *ctx, void *opaque,
     if (!s.nb_src || !s.nb_dst)
         return 0;
 
-    return enum_rounding(&s);
+    return enum_dither(&s);
 }
