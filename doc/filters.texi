@@ -26022,6 +26022,9 @@ Set if input video is flipped horizontally/vertically. Boolean values.
 @item in_trans
 Set if input video is transposed. Boolean value, by default disabled.
 
+The default output size and @option{id_fov} use the size of the input after
+undoing the transpose.
+
 @item out_trans
 Set if output video needs to be transposed. Boolean value, by default disabled.
 

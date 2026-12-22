@@ -4493,9 +4493,6 @@ static int config_output(AVFilterLink *outlink)
         FFMIN(s->in_offset_h[1],
               AV_CEIL_RSHIFT(inlink->h, desc->log2_chroma_h) - s->inplaneheight[1]);
 
-    s->in_width = s->inplanewidth[0];
-    s->in_height = s->inplaneheight[0];
-
     switch (s->in) {
     case CYLINDRICAL:
     case FLAT:
@@ -4520,27 +4517,24 @@ static int config_output(AVFilterLink *outlink)
     if (s->iv_fov == 0.f)
         s->iv_fov = default_iv_fov;
 
+    if (s->in_transpose)
+        FFSWAP(int, w, h);
+
     if (s->id_fov > 0.f)
         fov_from_dfov(s->in, s->id_fov, w, h, &s->ih_fov, &s->iv_fov);
 
-    if (s->in_transpose)
-        FFSWAP(int, s->in_width, s->in_height);
-
     // The remap code stores input coordinates in int16_t
-    if (s->in_width < 1 || s->in_width > INT16_MAX ||
-        s->in_height < 1 || s->in_height > INT16_MAX) {
+    if (w < 1 || w > INT16_MAX || h < 1 || h > INT16_MAX) {
         av_log(ctx, AV_LOG_ERROR,
                "Input dimensions %dx%d are outside the allowed range [1, %d].\n",
-               s->in_width, s->in_height, INT16_MAX);
+               w, h, INT16_MAX);
         return AVERROR(EINVAL);
     }
 
     {
         int min_w, min_h;
-        const int pw = s->in_transpose ? AV_CEIL_RSHIFT(h, desc->log2_chroma_h)
-                                       : AV_CEIL_RSHIFT(w, desc->log2_chroma_w);
-        const int ph = s->in_transpose ? AV_CEIL_RSHIFT(w, desc->log2_chroma_w)
-                                       : AV_CEIL_RSHIFT(h, desc->log2_chroma_h);
+        const int pw = s->in_transpose ? s->inplaneheight[1] : s->inplanewidth[1];
+        const int ph = s->in_transpose ? s->inplanewidth[1] : s->inplaneheight[1];
 
         projection_min_size(s->in, &min_w, &min_h);
         if (pw < min_w || ph < min_h) {
@@ -4888,9 +4882,6 @@ static int config_output(AVFilterLink *outlink)
     } else {
         if (s->out_transpose)
             FFSWAP(int, w, h);
-
-        if (s->in_transpose)
-            FFSWAP(int, w, h);
     }
 
     if (w < 1 || w > INT16_MAX || h < 1 || h > INT16_MAX) {
@@ -4898,6 +4889,18 @@ static int config_output(AVFilterLink *outlink)
                "Output dimensions %dx%d are outside the allowed range [1, %d].\n",
                w, h, INT16_MAX);
         return AVERROR(EINVAL);
+    }
+
+    /* Keep derived stereo view boundaries on the chroma grid. */
+    if (!s->width && !s->height && s->in_transpose) {
+        if (s->out_stereo == STEREO_SBS) {
+            const int mask = (1 << desc->log2_chroma_w) - 1;
+            w = FFMIN(w + mask, INT16_MAX) & ~mask;
+        }
+        if (s->out_stereo == STEREO_TB) {
+            const int mask = (1 << desc->log2_chroma_h) - 1;
+            h = FFMIN(h + mask, INT16_MAX) & ~mask;
+        }
     }
 
     s->width  = w;

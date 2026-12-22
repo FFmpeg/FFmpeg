@@ -1,0 +1,3 @@
+color=red:s=192x216:r=1:d=1, format=yuv420p [l];
+color=blue:s=192x216:r=1:d=1, format=yuv420p [r];
+[l][r] hstack, v360=eac:equirect:in_stereo=sbs:in_trans=1:ih_flip=1:out_stereo=tb:interp=near
