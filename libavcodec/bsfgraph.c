@@ -384,13 +384,13 @@ int av_bsf_graph_source_needs_input(const AVBitStreamFilterGraph *graph)
 {
     const FFBitStreamFilterGraph *graphi = cffbsffiltergraph(graph);
     int nb_requests, nb_requests_max = -1;
-    int best_input = AVERROR(EOF);
+    int best_input = AVERROR_EOF;
 
     for (int i = 0; i < graphi->source_links_count; i++) {
         const BitStreamFilterLinkInternal *sourcei = graphi->source_links[i];
         const AVBitStreamFilterLink *source = &sourcei->l;
 
-        if (av_bsf_source_get_status(source->src) == AVERROR(EOF))
+        if (av_bsf_source_get_status(source->src) == AVERROR_EOF)
             continue;
 
         nb_requests = ff_bsf_source_get_nb_failed_requests(source->src);

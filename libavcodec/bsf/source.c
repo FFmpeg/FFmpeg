@@ -131,7 +131,7 @@ int av_bsf_source_get_status(AVBitStreamFilterContext *ctx)
     if (!s->eof && ff_bsf_outlink_get_status(ctx->outputs[0]))
         s->eof = 1;
 
-    return s->eof ? AVERROR(EOF) : 0;
+    return s->eof ? AVERROR_EOF : 0;
 }
 
 static av_cold int preinit(AVBitStreamFilterContext *ctx)
