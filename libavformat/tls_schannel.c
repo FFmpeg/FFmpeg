@@ -864,6 +864,7 @@ static int tls_handshake_loop(URLContext *h, int initial)
                 goto fail;
             }
             c->enc_buf_offset += ret;
+#if CONFIG_UDP_PROTOCOL
             if (s->is_dtls && !recv_addr_len) {
                 ff_udp_get_last_recv_addr(uc, &recv_addr, &recv_addr_len);
 
@@ -876,6 +877,7 @@ static int tls_handshake_loop(URLContext *h, int initial)
                     av_log(h, AV_LOG_TRACE, "Set UDP remote addr on UDP socket, now 'connected'\n");
                 }
             }
+#endif
         }
 
         /* input buffers */
