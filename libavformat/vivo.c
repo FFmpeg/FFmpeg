@@ -317,6 +317,10 @@ restart:
     pkt->stream_index = stream_index;
     pkt->duration = duration;
 
+    // the picture coding type is bit 9 of PTYPE, 0 for intra
+    if (!stream_index && vivo->version < 2 && pkt->size > 4 && !(pkt->data[4] & 2))
+        pkt->flags |= AV_PKT_FLAG_KEY;
+
     return ret;
 }
 
