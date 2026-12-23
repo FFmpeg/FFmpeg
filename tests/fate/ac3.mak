@@ -45,11 +45,11 @@ fate-ac3-fixed-5.1-downmix-stereo: REF = $(SAMPLES)/ac3/monsters_inc_5.1_448_sma
 
 FATE_EAC3 += fate-eac3-1
 fate-eac3-1: CMD = pcm -i $(TARGET_SAMPLES)/eac3/csi_miami_5.1_256_spx_small.eac3
-fate-eac3-1: REF = $(SAMPLES)/eac3/csi_miami_5.1_256_spx_small_v2.pcm
+fate-eac3-1: REF = $(SAMPLES)/eac3/csi_miami_5.1_256_spx_small_v3.pcm
 
 FATE_EAC3 += fate-eac3-2
 fate-eac3-2: CMD = pcm -i $(TARGET_SAMPLES)/eac3/csi_miami_stereo_128_spx_small.eac3
-fate-eac3-2: REF = $(SAMPLES)/eac3/csi_miami_stereo_128_spx_small_v2.pcm
+fate-eac3-2: REF = $(SAMPLES)/eac3/csi_miami_stereo_128_spx_small_v3.pcm
 
 FATE_EAC3 += fate-eac3-3
 fate-eac3-3: CMD = pcm -i $(TARGET_SAMPLES)/eac3/matrix2_commentary1_stereo_192_small.eac3
@@ -66,15 +66,15 @@ fate-eac3-5: REF = $(SAMPLES)/eac3/the_great_wall_7.1.pcm
 # zero-bit AHT coupling mantissas need independent six-block reconstruction.
 FATE_EAC3 += fate-eac3-coupling-aht
 fate-eac3-coupling-aht: CMD = pcm -i $(TARGET_SAMPLES)/eac3/coupling_aht.ec3
-fate-eac3-coupling-aht: REF = $(SAMPLES)/eac3/coupling_aht.pcm
+fate-eac3-coupling-aht: REF = $(SAMPLES)/eac3/coupling_aht_v2.pcm
 
 FATE_EAC3_FIXED += fate-eac3-fixed-1
 fate-eac3-fixed-1: CMD = pcm -c:a ac3_fixed -i $(TARGET_SAMPLES)/eac3/csi_miami_5.1_256_spx_small.eac3
-fate-eac3-fixed-1: REF = $(SAMPLES)/eac3/csi_miami_5.1_256_spx_small_v2.pcm
+fate-eac3-fixed-1: REF = $(SAMPLES)/eac3/csi_miami_5.1_256_spx_small_v3.pcm
 
 FATE_EAC3_FIXED += fate-eac3-fixed-2
 fate-eac3-fixed-2: CMD = pcm -c:a ac3_fixed -i $(TARGET_SAMPLES)/eac3/csi_miami_stereo_128_spx_small.eac3
-fate-eac3-fixed-2: REF = $(SAMPLES)/eac3/csi_miami_stereo_128_spx_small_v2.pcm
+fate-eac3-fixed-2: REF = $(SAMPLES)/eac3/csi_miami_stereo_128_spx_small_v3.pcm
 
 FATE_EAC3_FIXED += fate-eac3-fixed-3
 fate-eac3-fixed-3: CMD = pcm -c:a ac3_fixed -i $(TARGET_SAMPLES)/eac3/matrix2_commentary1_stereo_192_small.eac3
@@ -92,7 +92,7 @@ fate-eac3-fixed-5: REF = $(SAMPLES)/eac3/the_great_wall_7.1.pcm
 
 FATE_EAC3_FIXED += fate-eac3-fixed-coupling-aht
 fate-eac3-fixed-coupling-aht: CMD = pcm -c:a ac3_fixed -i $(TARGET_SAMPLES)/eac3/coupling_aht.ec3
-fate-eac3-fixed-coupling-aht: REF = $(SAMPLES)/eac3/coupling_aht.pcm
+fate-eac3-fixed-coupling-aht: REF = $(SAMPLES)/eac3/coupling_aht_v2.pcm
 
 $(FATE_AC3) $(FATE_EAC3) $(FATE_EAC3_FIXED): CMP = oneoff
 
