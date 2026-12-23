@@ -454,10 +454,11 @@ static void check_hscale(void)
                     // The coefficients sum to the 1.0 point for the hscale
                     // functions (1 << 14).
 
+                    const int coeff = (1 << 14) / (width - 1);
                     for (j = 0; j < width; j++) {
-                        filter[i * width + j] = -((1 << 14) / (width - 1));
+                        filter[i * width + j] = -coeff;
                     }
-                    filter[i * width + (rnd() % width)] = ((1 << 15) - 1);
+                    filter[i * width + (rnd() % width)] = (1 << 14) + (width - 1) * coeff;
                 }
 
                 for (i = 0; i < MAX_FILTER_WIDTH; i++) {
