@@ -615,8 +615,19 @@ written into the unfinished file.
 @end table
 
 @item movie_timescale @var{scale}
-Set the timescale written in the movie header box (@code{mvhd}).
-Range is 1 to INT_MAX. Default is @code{1000}.
+Set the timescale written in the movie header box (@code{mvhd}). The
+durations in the track header (@code{tkhd}) and edit list (@code{elst})
+boxes use the same timescale.
+
+Range is 0 to INT_MAX. Default is @code{0}, which derives the timescale
+from the stream time bases: the least common multiple of their
+denominators, ignoring attached pictures, but at least @code{1000}. If
+that value does not fit, @code{1000} is used. For example, video with a
+time base of 1/90000 and audio with a time base of 1/48000 give
+@code{720000}.
+
+Set it to @code{1000} to get the fixed timescale that was the default
+before.
 
 @item rtpflags @var{flags}
 Add RTP hinting tracks to the output file.
