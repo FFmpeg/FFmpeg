@@ -138,6 +138,9 @@ static av_cold int ac3_decode_init(AVCodecContext *avctx)
 
     ac3_downmix(avctx);
 
+    // The first block overlaps the last one of the frame before.
+    avctx->seek_preroll = FFMAX(avctx->seek_preroll, AC3_BLOCK_SIZE);
+
     for (i = 0; i < AC3_MAX_CHANNELS; i++) {
         s->xcfptr[i] = s->transform_coeffs[i];
         s->dlyptr[i] = s->delay[i];
