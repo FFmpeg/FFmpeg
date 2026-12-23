@@ -2440,10 +2440,10 @@ static int xyz_to_ball(const V360Context *s,
 {
     const float l = hypotf(vec[0], vec[1]);
     const float r = sqrtf(1.f - vec[2]) / M_SQRT2;
-    const float d = l > 0.f ? l : 1.f;
 
-    const float uf = scale(r * vec[0] / d, width);
-    const float vf = scale(r * vec[1] / d, height);
+    /* The whole rim maps to the back pole. Pick the point on the right. */
+    const float uf = scale(l > 0.f ? r * vec[0] / l : r, width);
+    const float vf = scale(l > 0.f ? r * vec[1] / l : 0.f, height);
 
     const int ui = floorf(uf);
     const int vi = floorf(vf);
@@ -2987,7 +2987,9 @@ static int xyz_to_fisheye(const V360Context *s,
     float uf = vec[0] / lh * phi / s->iflat_range[0];
     float vf = vec[1] / lh * phi / s->iflat_range[1];
 
-    const int visible = -0.5f < uf && uf < 0.5f && -0.5f < vf && vf < 0.5f;
+    /* Only the forward ray maps to the center. */
+    const int visible = (h > 0.f || vec[2] > 0.f) &&
+                        -0.5f < uf && uf < 0.5f && -0.5f < vf && vf < 0.5f;
     int ui, vi;
 
     uf = scale(uf * 2.f, width);
