@@ -104,7 +104,7 @@ static uint32_t lerp_color(uint8_t c0[4], uint8_t c1[4], float x)
     return (lrintf(c0[0] * y + c1[0] * x)) << 0  |
            (lrintf(c0[1] * y + c1[1] * x)) << 8  |
            (lrintf(c0[2] * y + c1[2] * x)) << 16 |
-           (lrintf(c0[3] * y + c1[3] * x)) << 24;
+           (uint32_t)lrintf(c0[3] * y + c1[3] * x) << 24;
 }
 
 static uint64_t lerp_color16(uint8_t c0[4], uint8_t c1[4], float x)
