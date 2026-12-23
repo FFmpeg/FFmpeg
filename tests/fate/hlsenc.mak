@@ -187,6 +187,31 @@ fate-hls-fmp4-movflags: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -v error -count_pa
     -show_entries stream=nb_read_packets -of default=nw=1 $(TARGET_PATH)/tests/data/hls_fmp4_hybrid_fragmented.m3u8
 
 FATE_SAMPLES_FFMPEG += $(FATE_HLSENC-yes)
+tests/data/hls-fmp4-cbcs.m3u8: TAG = GEN
+tests/data/hls-fmp4-cbcs.m3u8: ffmpeg$(PROGSSUF)$(EXESUF) | tests/data
+	$(Q)printf '\000\021\042\063\104\125\146\167\210\231\252\273\314\335\356\377' > tests/data/hls-fmp4-cbcs.key
+	$(Q)printf '%s\n' hls-fmp4-cbcs.key '$(TARGET_PATH)/tests/data/hls-fmp4-cbcs.key' > tests/data/hls-fmp4-cbcs.keyinfo
+	$(M)$(TARGET_EXEC) $(TARGET_PATH)/$< -nostdin \
+        -stream_loop 1 -i $(TARGET_SAMPLES)/h264/dts_5frames.mkv -c:v copy \
+        -hls_segment_type fmp4 -bitexact \
+        -encryption_key 00112233445566778899aabbccddeeff \
+        -encryption_kid 102132435465768798a9b8c7d6e5f4a3 \
+        -hls_key_info_file '$(TARGET_PATH)/tests/data/hls-fmp4-cbcs.keyinfo' \
+        -hls_fmp4_init_filename hls-fmp4-cbcs-init.mp4 \
+        -hls_time 0.6 -hls_list_size 0 -f hls \
+        $(TARGET_PATH)/tests/data/hls-fmp4-cbcs.m3u8 2>/dev/null
+
+FATE_HLSENC_PROBE-$(call ALLYES, FFMPEG FFPROBE HLS_DEMUXER HLS_MUXER H264_DECODER FRAMECRC_MUXER PIPE_PROTOCOL FILE_PROTOCOL MATROSKA_DEMUXER MP4_MUXER) += fate-hls-fmp4-cbcs
+fate-hls-fmp4-cbcs: tests/data/hls-fmp4-cbcs.m3u8
+fate-hls-fmp4-cbcs: CLEANFILES = tests/data/hls-fmp4-cbcs.m3u8 tests/data/hls-fmp4-cbcs.key tests/data/hls-fmp4-cbcs.keyinfo tests/data/hls-fmp4-cbcs-init.mp4 tests/data/hls-fmp4-cbcs0.m4s tests/data/hls-fmp4-cbcs1.m4s
+# One input loop has five packets. Probe the start of the second fragment, too.
+fate-hls-fmp4-cbcs: CMD = grep ^\#EXT-X-KEY: tests/data/hls-fmp4-cbcs.m3u8 && \
+    cat tests/data/hls-fmp4-cbcs-init.mp4 tests/data/hls-fmp4-cbcs0.m4s tests/data/hls-fmp4-cbcs1.m4s | \
+    run ffprobe$(PROGSSUF)$(EXESUF) -v error -nofind_stream_info -read_intervals %+\#6 \
+    -show_data_hash md5 -show_entries packet=data_hash:packet_side_data=side_data_type \
+    -of default=nw=1:nk=1 pipe:0 && \
+    framecrc -allowed_extensions ALL -i $(TARGET_PATH)/tests/data/hls-fmp4-cbcs.m3u8 -map 0:v -c:v copy
+
 FATE_SAMPLES_FFMPEG_FFPROBE += $(FATE_HLSENC_PROBE-yes)
 
 # -- Tests below do not require FATE samples (lavfi-generated input only) --

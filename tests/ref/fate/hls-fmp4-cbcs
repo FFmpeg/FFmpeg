@@ -1,0 +1,29 @@
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI="hls-fmp4-cbcs.key"
+MD5:e571a8beacf6c86a1f17a2447996762b
+Encryption info
+MD5:dc764b5d235e5d03efb9634c04d2b8e4
+Encryption info
+MD5:83591cebe2518acee8bc2747d7283d21
+Encryption info
+MD5:aca3b30c032da0a7f0cecb2bc6120aaa
+Encryption info
+MD5:4a8a1cce16ab7830b7a13a82da2aa64d
+Encryption info
+MD5:e571a8beacf6c86a1f17a2447996762b
+Encryption info
+#extradata 0:       40, 0xcd870951
+#tb 0: 1/16000
+#media_type 0: video
+#codec_id 0: h264
+#dimensions 0: 512x256
+#sar 0: 1/1
+0,          0,          0,     2672,    14428, 0x1c626b86
+0,       2672,       2672,     2656,       11, 0x08f901f1, F=0x0
+0,       5328,       5328,     2672,       11, 0x09990211, F=0x0
+0,       8000,       8000,     2672,       11, 0x0a390231, F=0x0
+0,      10672,      10672,     2672,       11, 0x0ad90251, F=0x0
+0,      13344,      13344,     2672,    14428, 0x1c626b86
+0,      16016,      16016,     2656,       11, 0x08f901f1, F=0x0
+0,      18672,      18672,     2672,       11, 0x09990211, F=0x0
+0,      21344,      21344,     2672,       11, 0x0a390231, F=0x0
+0,      24016,      24016,     2672,       11, 0x0ad90251, F=0x0
