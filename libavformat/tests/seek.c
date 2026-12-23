@@ -112,6 +112,7 @@ int main(int argc, char **argv)
     int find_stream_info = 1;
     int64_t preseek = 0;
     int has_preseek = 0;
+    int seek_preroll = -1;
 
     if (argc == 4 && !strcmp(argv[1], "-check-index-allocation"))
         return check_index_allocation(argv[3], atoi(argv[2]));
@@ -142,6 +143,8 @@ int main(int argc, char **argv)
         } else if(!strcmp(argv[i], "-preseek")){
             preseek = strtoll(argv[i+1], NULL, 10);
             has_preseek = 1;
+        } else if(!strcmp(argv[i], "-seek_preroll")){
+            seek_preroll = atoi(argv[i+1]);
         } else if(!strcmp(argv[i], "-readfirst")){
             read_first = atoi(argv[i+1]);
         } else if(!strcmp(argv[i], "-seekframe")){
@@ -189,6 +192,10 @@ int main(int argc, char **argv)
             return 1;
         }
     }
+
+    for (i = 0; seek_preroll >= 0 && i < ic->nb_streams; i++)
+        if (ic->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO)
+            ic->streams[i]->codecpar->seek_preroll = seek_preroll;
 
     // A seek on the default stream before the packets of -readfirst.
     if (has_preseek) {

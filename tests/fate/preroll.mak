@@ -189,6 +189,10 @@ fate-preroll-opus-ogg-seek-frame: CMD = seek_output ogg "-i $(TARGET_SAMPLES)/ca
 FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_OGG_SECONDS_DEPS)) += fate-preroll-opus-ogg-seek-chained
 fate-preroll-opus-ogg-seek-chained: CMD = seek_chained_output $(PREROLL_OGG_SECONDS) -readfirst 1 -seekforw 4300000 -seekmin 0 -frames 1 -duration 0
 
+# Once the second link is read, a seek keeps the pre-roll set by the caller.
+FATE_PREROLL_SEEK-$(call ALLYES, $(PREROLL_OGG_SECONDS_DEPS)) += fate-preroll-opus-ogg-seek-chained-set
+fate-preroll-opus-ogg-seek-chained-set: CMD = seek_chained_output $(PREROLL_OGG_SECONDS) -seek_preroll 480 -readfirst 300 -seekforw 4300000 -seekmin 0 -frames 1 -duration 0 $(PREROLL_OPT)
+
 PREROLL_OGG_DELAYED = "-stream_loop 2 -i $(TARGET_SAMPLES)/caf/opus.caf -itsoffset 1 -i $(TARGET_SAMPLES)/caf/opus.caf -map 0:a -map 1:a -c copy -page_duration 20000"
 
 # Seek in the delayed, shorter Opus stream before avformat_find_stream_info().
