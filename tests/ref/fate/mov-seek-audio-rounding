@@ -10,6 +10,6 @@
 packet|stream_index=1|pts=3072|dts=3072
 packet|stream_index=0|pts=160|dts=80
 packet|stream_index=1|pts=4096|dts=4096
+packet|stream_index=1|pts=3072|dts=3072
 packet|stream_index=0|pts=160|dts=80
-packet|stream_index=0|pts=120|dts=120
-packet|stream_index=1|pts=6144|dts=6144
+packet|stream_index=1|pts=4096|dts=4096

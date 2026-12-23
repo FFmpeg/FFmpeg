@@ -15059,24 +15059,15 @@ static int64_t mov_get_skip_samples(AVStream *st, int sample)
 }
 
 static int64_t mov_seek_anchor(const AVStream *st, AVRational time_base,
-                               int64_t dts, int64_t pts, int preroll)
+                               int64_t dts, int64_t pts)
 {
-    const AVCodecParameters *par = st->codecpar;
-    int64_t delay = 0;
-
-    if (par->codec_type == AVMEDIA_TYPE_AUDIO && pts > dts) {
-        /* A seek with explicit preroll has already moved the primary DTS. */
-        if (preroll || par->seek_preroll <= 0 || par->sample_rate <= 0)
-            pts = dts;
-        else
-            delay = av_rescale_q_rnd(par->seek_preroll, (AVRational){ 1, par->sample_rate },
-                                     st->time_base, AV_ROUND_UP);
-    }
-    if (pts == dts)
+    /* Audio starts with the key in decode order, which leaves its decoder
+     * the reordering delay as history before the first picture. */
+    if (pts == dts || st->codecpar->codec_type == AVMEDIA_TYPE_AUDIO)
         return av_rescale_q(dts, time_base, st->time_base);
 
     /* Rounding the PTS up can skip a cue still active at the seek point. */
-    return av_sat_sub64(av_rescale_q_rnd(pts, time_base, st->time_base, AV_ROUND_DOWN), delay);
+    return av_rescale_q_rnd(pts, time_base, st->time_base, AV_ROUND_DOWN);
 }
 
 static int mov_read_seek(AVFormatContext *s, int stream_index, int64_t sample_time, int flags)
@@ -15138,7 +15129,7 @@ static int mov_read_seek(AVFormatContext *s, int stream_index, int64_t sample_ti
                 continue;
 
             mc->next_root_atom = 0;
-            timestamp = mov_seek_anchor(st, time_base, seek_dts, seek_pts, si->seek_has_preroll_flag);
+            timestamp = mov_seek_anchor(st, time_base, seek_dts, seek_pts);
             /* the video search takes a presentation time, undo its offset */
             if (seek_pts == seek_dts && seek_type == AVMEDIA_TYPE_VIDEO && st->codecpar->codec_type == seek_type)
                 timestamp = av_sat_add64(timestamp, av_sat_add64(sc->min_corrected_pts, sc->dts_shift));

@@ -7,7 +7,7 @@
 #dimensions 0: 48x32
 #sar 0: 1/1
 0,         -1,          0,        1,     1082, 0x1543d2d2
+packet|stream_index=1|pts=28672|dts=28672
 packet|stream_index=0|pts=8|dts=6
-packet|stream_index=0|pts=7|dts=7
-packet|stream_index=1|pts=36864|dts=36864
-packet|stream_index=1|pts=37888|dts=37888
+packet|stream_index=1|pts=29696|dts=29696
+packet|stream_index=1|pts=30720|dts=30720

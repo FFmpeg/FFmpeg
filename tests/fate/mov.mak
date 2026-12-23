@@ -363,8 +363,8 @@ fate-mov-seek-subtitle-rounding: CMD = run_with_temp \
     "ffprobe$(PROGSSUF)$(EXESUF) -v error -nofind_stream_info -read_intervals 4.48%+\#1 \
     -show_entries packet=stream_index,pts,duration -of compact" mp4
 
-# The video time base rounds 0.1596 s to a key at 0.160 s. Only at the
-# exact key time may the audio seek use that key's PTS and declared preroll.
+# The video time base rounds 0.1596 s to a key at 0.160 s. The audio starts
+# at the DTS of that key for both requests.
 FATE_MOV_FFMPEG_FFPROBE_SAMPLES-$(call TRANSCODE, MPEG4, MP4 MOV, LAVFI_INDEV TESTSRC2_FILTER WRAPPED_AVFRAME_DECODER AAC_DECODER) \
                         += fate-mov-seek-audio-rounding
 fate-mov-seek-audio-rounding: CMD = transcode lavfi "testsrc2=s=64x64:r=25:d=1" mp4 \
@@ -405,7 +405,8 @@ fate-mov-seek-sparse-secondary: CMD = run_with_patched_temp \
     -show_entries packet=stream_index,pts,dts,pos,flags -of csv=p=0" mp4 \
     2274 "\\0076" 2294 "\\0002" 2320 "\\0024" 2328 "\\0007\\0275" 2336 "\\0144free"
 
-# An AAC frame of preroll is shorter than one tick of the video clock.
+# The audio starts at the DTS of the video key, two ticks of the video clock
+# before its PTS.
 FATE_MOV_FFMPEG_FFPROBE_SAMPLES-$(call TRANSCODE, MPEG4, MP4 MOV, LAVFI_INDEV TESTSRC2_FILTER WRAPPED_AVFRAME_DECODER AAC_DECODER) \
                         += fate-mov-seek-aac-coarse-video-clock
 fate-mov-seek-aac-coarse-video-clock: CMD = transcode lavfi "testsrc2=s=48x32:r=10:d=1" mp4 \
