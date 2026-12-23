@@ -177,6 +177,7 @@ static int ogg_buffer_page(AVFormatContext *s, OGGStreamContext *oggstream)
 {
     OGGContext *ogg = s->priv_data;
     OGGPageList **p = &ogg->page_list;
+    const OGGPage *page = &oggstream->page;
     OGGPageList *l = av_malloc(sizeof(*l));
     unsigned earlier_pages = oggstream->page_count;
 
@@ -184,8 +185,15 @@ static int ogg_buffer_page(AVFormatContext *s, OGGStreamContext *oggstream)
         ogg_reset_cur_page(oggstream);
         return AVERROR(ENOMEM);
     }
-    memcpy(&l->page, &oggstream->page, offsetof(OGGPage, data) + oggstream->page.size);
-    l->page.size = oggstream->page.size;
+    l->page.start_granule  = page->start_granule;
+    l->page.granule        = page->granule;
+    l->page.stream_index   = page->stream_index;
+    l->page.flags          = page->flags;
+    l->page.header         = page->header;
+    l->page.segments_count = page->segments_count;
+    l->page.size           = page->size;
+    memcpy(l->page.segments, page->segments, page->segments_count);
+    memcpy(l->page.data, page->data, page->size);
 
     oggstream->page.start_granule = ogg_granule_to_timestamp(oggstream, oggstream->page.granule);
     oggstream->page_count++;
