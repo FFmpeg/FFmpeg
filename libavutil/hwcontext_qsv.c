@@ -1721,6 +1721,12 @@ static int qsv_transfer_data_child(AVHWFramesContext *ctx, AVFrame *dst,
     return ret;
 }
 
+static int planes_fit_one_pitch(const AVFrame *frame)
+{
+    return frame->linesize[0] >= 0 &&
+           (!frame->linesize[1] || frame->linesize[1] == frame->linesize[0]);
+}
+
 static int map_frame_to_surface(const AVFrame *frame, mfxFrameSurface1 *surface)
 {
     switch (frame->format) {
@@ -1839,7 +1845,7 @@ static int qsv_transfer_data_from(AVHWFramesContext *ctx, AVFrame *dst,
     /* According to MSDK spec for mfxframeinfo, "Width must be a multiple of 16.
      * Height must be a multiple of 16 for progressive frame sequence and a
      * multiple of 32 otherwise.", so align all frames to 16 before downloading. */
-    if (dst->height & 15 || dst->linesize[0] & 15 || dst->linesize[0] < 0) {
+    if (dst->height & 15 || dst->linesize[0] & 15 || !planes_fit_one_pitch(dst)) {
         realigned = 1;
         if (tmp_frame->format != dst->format ||
             tmp_frame->width  != tmp_width ||
@@ -1928,7 +1934,7 @@ static int qsv_transfer_data_to(AVHWFramesContext *ctx, AVFrame *dst,
     /* According to MSDK spec for mfxframeinfo, "Width must be a multiple of 16.
      * Height must be a multiple of 16 for progressive frame sequence and a
      * multiple of 32 otherwise.", so align all frames to 16 before uploading. */
-    if (src->height & 15 || src->linesize[0] & 15 || src->linesize[0] < 0) {
+    if (src->height & 15 || src->linesize[0] & 15 || !planes_fit_one_pitch(src)) {
         realigned = 1;
         if (tmp_frame->format != src->format ||
             tmp_frame->width  != FFALIGN(src->width, 16) ||
