@@ -2627,7 +2627,7 @@ static int dash_read_packet(AVFormatContext *s, AVPacket *pkt)
             return FFERROR_REDO;
         }
     }
-    return ret;
+    return ret ? ret : AVERROR_EXIT;
 }
 
 static int dash_close(AVFormatContext *s)
