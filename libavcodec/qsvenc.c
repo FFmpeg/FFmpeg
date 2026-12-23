@@ -2063,7 +2063,8 @@ static int submit_frame(QSVEncContext *q, const AVFrame *frame,
          if ((frame->height & (q->height_align - 1) || frame->linesize[0] & (q->width_align - 1)) ||
              frame->linesize[0] < 0 ||
             ((frame->format == AV_PIX_FMT_NV12 || frame->format == AV_PIX_FMT_P010 || frame->format == AV_PIX_FMT_P012) &&
-             (frame->data[1] - frame->data[0] != frame->linesize[0] * FFALIGN(qf->frame->height, q->height_align)))) {
+             (frame->linesize[1] != frame->linesize[0] ||
+              frame->data[1] - frame->data[0] != frame->linesize[0] * FFALIGN(qf->frame->height, q->height_align)))) {
             int tmp_w, tmp_h;
             if (qf->frame_is_input_ref) {
                 av_frame_unref(qf->frame);
