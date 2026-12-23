@@ -30,12 +30,14 @@
 
 static void apcm_dequant_add(GetBitContext *gb, int16_t *dst, const int *frame_bits)
 {
-    int i, val;
+    int i;
     int maxidx = get_bits(gb, 6);
     const int16_t *tab = ff_gsm_dequant_tab[maxidx];
     for (i = 0; i < 13; i++) {
-        val = get_bits(gb, frame_bits[i]);
-        dst[3 * i] += tab[ff_gsm_requant_tab[frame_bits[i]][val]];
+        /* the 1 and 2-bit levels are halfway between two 3-bit levels */
+        int bits = frame_bits[i];
+        int pos  = ((2 * get_bits(gb, bits) + 1) << (3 - bits)) - 1;
+        dst[3 * i] += (tab[pos >> 1] + tab[(pos + 1) >> 1] + 1) >> 1;
     }
 }
 

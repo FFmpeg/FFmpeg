@@ -105,6 +105,9 @@ fate-g726le: $(FATE_G726LE)
 FATE_GSM-$(call FRAMECRC, WAV, GSM) += fate-gsm-ms
 fate-gsm-ms: CMD = framecrc -i $(TARGET_SAMPLES)/gsm/ciao.wav
 
+FATE_GSM-$(call FRAMECRC, WAV, GSM_MS) += fate-gsm-ms-msn
+fate-gsm-ms-msn: CMD = framecrc -i $(TARGET_SAMPLES)/gsm/msn-8200.wav
+
 FATE_GSM-$(call FRAMECRC, MOV, GSM) += fate-gsm-toast
 fate-gsm-toast: CMD = framecrc -i $(TARGET_SAMPLES)/gsm/sample-gsm-8000.mov -t 10
 
