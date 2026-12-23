@@ -213,11 +213,11 @@ static void check_yuv2yuvX(int accurate, int bit_depth, int dst_pix_format)
                        int dstW, const uint8_t *dither, int offset);
 
     const int16_t **src;
-    LOCAL_ALIGNED_16(int16_t, src_pixels, [LARGEST_FILTER * LARGEST_INPUT_SIZE]);
-    LOCAL_ALIGNED_16(int16_t, filter_coeff, [LARGEST_FILTER]);
-    LOCAL_ALIGNED_16(uint16_t, dst0, [LARGEST_INPUT_SIZE]);
-    LOCAL_ALIGNED_16(uint16_t, dst1, [LARGEST_INPUT_SIZE]);
-    LOCAL_ALIGNED_16(uint8_t, dither, [LARGEST_INPUT_SIZE]);
+    LOCAL_ALIGNED_64(int16_t, src_pixels, [LARGEST_FILTER * LARGEST_INPUT_SIZE]);
+    LOCAL_ALIGNED_64(int16_t, filter_coeff, [LARGEST_FILTER]);
+    LOCAL_ALIGNED_64(uint16_t, dst0, [LARGEST_INPUT_SIZE]);
+    LOCAL_ALIGNED_64(uint16_t, dst1, [LARGEST_INPUT_SIZE]);
+    LOCAL_ALIGNED_64(uint8_t, dither, [LARGEST_INPUT_SIZE]);
     union VFilterData{
         const int16_t *src;
         uint16_t coeff[8];
@@ -400,16 +400,16 @@ static void check_hscale(void)
     int i, j, fsi, hpi, width, dstWi;
 
     // padded
-    LOCAL_ALIGNED_32(uint16_t, src_buf, [FFALIGN(SRC_PIXELS + MAX_FILTER_WIDTH - 1, 4)]);
+    LOCAL_ALIGNED_64(uint16_t, src_buf, [FFALIGN(SRC_PIXELS + MAX_FILTER_WIDTH - 1, 4)]);
     const uint8_t *src = (const uint8_t *) src_buf;
-    LOCAL_ALIGNED_32(uint32_t, dst0, [SRC_PIXELS]);
-    LOCAL_ALIGNED_32(uint32_t, dst1, [SRC_PIXELS]);
+    LOCAL_ALIGNED_64(uint32_t, dst0, [SRC_PIXELS]);
+    LOCAL_ALIGNED_64(uint32_t, dst1, [SRC_PIXELS]);
 
     // padded
-    LOCAL_ALIGNED_32(int16_t, filter, [SRC_PIXELS * MAX_FILTER_WIDTH + MAX_FILTER_WIDTH]);
-    LOCAL_ALIGNED_32(int32_t, filterPos, [SRC_PIXELS]);
-    LOCAL_ALIGNED_32(int16_t, filterAvx2, [SRC_PIXELS * MAX_FILTER_WIDTH + MAX_FILTER_WIDTH]);
-    LOCAL_ALIGNED_32(int32_t, filterPosAvx, [SRC_PIXELS]);
+    LOCAL_ALIGNED_64(int16_t, filter, [SRC_PIXELS * MAX_FILTER_WIDTH + MAX_FILTER_WIDTH]);
+    LOCAL_ALIGNED_64(int32_t, filterPos, [SRC_PIXELS]);
+    LOCAL_ALIGNED_64(int16_t, filterAvx2, [SRC_PIXELS * MAX_FILTER_WIDTH + MAX_FILTER_WIDTH]);
+    LOCAL_ALIGNED_64(int32_t, filterPosAvx, [SRC_PIXELS]);
 
     // The dst parameter here is either int16_t or int32_t but we use void* to
     // just cover both cases.
