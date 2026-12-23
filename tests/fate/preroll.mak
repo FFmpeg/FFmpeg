@@ -76,6 +76,18 @@ fate-preroll-aac-mov-seek-video: CMD = run libavformat/tests/seek$(EXESUF) $(TAR
 FATE_PREROLL_SEEK-$(call ALLYES, MOV_DEMUXER MP3_DEMUXER MP4_MUXER H264_PARSER H264_DECODER MP3FLOAT_DECODER FILE_PROTOCOL) += fate-preroll-mp3-mov-seek-video-noflag
 fate-preroll-mp3-mov-seek-video-noflag: CMD = seek_output mp4 "-i $(TARGET_SAMPLES)/h264/twofields_packet.mp4 -i $(TARGET_SAMPLES)/gapless/gapless.mp3 -map 0:v:0 -map 1:a:0 -c copy" -seekback 1200000 -frames 2 -duration 0
 
+# The same seek next to a USAC track, with one of its few keyframes between
+# the DTS and the PTS of the video key: the audio starts from it.
+# 1: output options, 2: options of the audio input, 3: seek target
+PREROLL_USAC_VIDEO = "-i $(TARGET_SAMPLES)/h264/twofields_packet.mp4 $(2) -stream_loop 4 -i $(TARGET_SAMPLES)/aac/usac/xhe_target_level.m4a -map 1:a:0 -map 0:v:0 -c copy $(1)" -seekback $(3) -frames 4 -duration 0
+FATE_PREROLL_SEEK-$(call ALLYES, MOV_DEMUXER MP4_MUXER AAC_DECODER FILE_PROTOCOL) += fate-preroll-usac-mov-seek-video-noflag fate-preroll-usac-mov-seek-video-short
+fate-preroll-usac-mov-seek-video-noflag: CMD = seek_output mp4 $(call PREROLL_USAC_VIDEO,,,1200000)
+FATE_PREROLL_SEEK-$(call ALLYES, MOV_DEMUXER MP4_MUXER H264_PARSER H264_DECODER AAC_DECODER FILE_PROTOCOL) += fate-preroll-usac-mov-frag-seek-video-noflag
+fate-preroll-usac-mov-frag-seek-video-noflag: CMD = seek_output mp4 $(call PREROLL_USAC_VIDEO,-movflags frag_keyframe,,1200000)
+# With the flag, a keyframe too close to the target for the pre-roll is not
+# used: discarding from there would drop samples past the target.
+fate-preroll-usac-mov-seek-video-short: CMD = seek_output mp4 $(call PREROLL_USAC_VIDEO,,-itsoffset 0.06,1080000) $(PREROLL_OPT)
+
 # A seek on the stream that starts later, close enough to its start that
 # the seek targets it: the other stream is already past its own start.
 FATE_PREROLL_SEEK-$(call ALLYES, MOV_DEMUXER MOV_MUXER AAC_DECODER FILE_PROTOCOL) += fate-preroll-aac-mov-seek-staggered
