@@ -747,7 +747,7 @@ static int rm_sync(AVFormatContext *s, int64_t *timestamp, int *flags, int *stre
                        "DATA tag in middle of chunk, file may be broken.\n");
             }
 
-            if(state > (unsigned)0xFFFF || state <= 12)
+            if(state > (unsigned)0xFFFF || state < 12)
                 continue;
             len=state - 12;
             state= 0xFFFFFFFF;
@@ -763,9 +763,9 @@ static int rm_sync(AVFormatContext *s, int64_t *timestamp, int *flags, int *stre
             if (mlti_id + num == st->id)
                 break;
         }
-        if (i == s->nb_streams) {
+        if (i == s->nb_streams || !len) {
 skip:
-            /* skip packet if unknown number */
+            /* skip packet if empty or unknown number */
             avio_skip(pb, len);
             rm->remaining_len = 0;
             continue;
