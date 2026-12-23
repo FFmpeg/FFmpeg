@@ -685,6 +685,7 @@ static av_always_inline int mvf_equal(const MvField *a, const MvField *b)
 
 static av_always_inline int mvf_run_equal(const MvField *a, const MvField *b, int n)
 {
+    // Keep the comparison sizes constant so the compiler can inline memcmp.
     switch (n) {
     case 16: return !memcmp(a, b, 16 * sizeof(*a));
     case 13: return !memcmp(a, b, 13 * sizeof(*a));
