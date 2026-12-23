@@ -158,13 +158,13 @@ static int vivo_read_header(AVFormatContext *s)
 
         line = vivo->text;
         while (*line) {
-            line_end = strstr(line, "\r\n");
+            line_end = strpbrk(line, "\r\n");
             if (!line_end)
                 break;
 
             *line_end = 0;
             key = line;
-            line = line_end + 2; // skip \r\n
+            line = line_end + 1;
 
             if (line_end == key) // skip blank lines
                 continue;
@@ -235,17 +235,20 @@ static int vivo_read_header(AVFormatContext *s)
     vst->codecpar->codec_tag  = 0;
     vst->codecpar->codec_type = AVMEDIA_TYPE_VIDEO;
 
-    if (vivo->version == 1) {
+    if (vivo->version < 2)
         vst->codecpar->codec_id = AV_CODEC_ID_H263;
+
+    if (vivo->version == 1 || ast->codecpar->sample_rate == 8000) {
         ast->codecpar->codec_id = AV_CODEC_ID_G723_1;
         ast->codecpar->bits_per_coded_sample = 8;
         ast->codecpar->block_align = 24;
         ast->codecpar->bit_rate = 6400;
+        vivo->duration = 240;
     } else {
         ast->codecpar->codec_id = AV_CODEC_ID_SIREN;
         ast->codecpar->bits_per_coded_sample = 16;
         ast->codecpar->block_align = 40;
-        ast->codecpar->bit_rate = 6400;
+        ast->codecpar->bit_rate = 16000;
         vivo->duration = 320;
     }
 
