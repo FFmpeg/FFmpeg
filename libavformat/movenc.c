@@ -7289,7 +7289,7 @@ static int mov_flush_fragment_internal(AVFormatContext *s, int force,
     // tracks may need to be filled in.
     for (i = 0; i < mov->nb_streams; i++) {
         MOVTrack *track = &mov->tracks[i];
-        if (!track->end_reliable && !track->end_trimmed) {
+        if (track->start_dts != AV_NOPTS_VALUE && !track->end_reliable && !track->end_trimmed) {
             const AVPacket *pkt = ff_interleaved_peek(s, i);
             if (pkt) {
                 int64_t offset, dts, pts;
