@@ -220,6 +220,7 @@ typedef struct OptionsContext {
     SpecifierOptList filters;
     SpecifierOptList reinit_filters;
     SpecifierOptList drop_changed;
+    SpecifierOptList seek_prerolls;
     SpecifierOptList fix_sub_duration;
     SpecifierOptList fix_sub_duration_heartbeat;
     SpecifierOptList canvas_sizes;

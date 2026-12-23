@@ -2868,6 +2868,19 @@ to the @option{-ss} option is considered an actual timestamp, and is not
 offset by the start time of the file. This matters only for files which do
 not start from timestamp 0, such as transport streams.
 
+@item -seek_preroll[:@var{stream_specifier}] @var{samples} (@emph{input,per-stream})
+Set the number of samples to decode and discard before the target of a seek
+in the matching audio streams, in place of the pre-roll declared by the
+container or the decoder. It can be longer or shorter.
+
+When an audio stream matches, this also adds the @code{preroll} flag to the
+seeks in the input, unless @option{-seek_flags} is set. The flag applies to all
+the streams of the input: the streams without this option use the pre-roll they
+declare, and the video can start from an earlier keyframe. With stream copy, the
+packets of the pre-roll are part of the output.
+
+This option does not apply to the inpoints of the concat demuxer.
+
 @item -thread_queue_size @var{size} (@emph{output})
 This option specifies the maximum number of packets per stream that may be
 queued to each muxing thread.

@@ -1,0 +1,7 @@
+#tb 0: 1/14112000
+#media_type 0: audio
+#codec_id 0: mp3
+#sample_rate 0: 44100
+#channel_layout_name 0: stereo
+0,    7372800,    7372800,   368640,      418, 0x1d54ccd4, S=1, Skip Samples,       10, 0x05240084
+0,    7741440,    7741440,   368640,      418, 0xc011ceff

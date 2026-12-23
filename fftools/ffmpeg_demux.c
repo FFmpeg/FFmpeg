@@ -133,6 +133,7 @@ typedef struct Demuxer {
 
     int64_t               recording_time;
     int                   accurate_seek;
+    int                   seek_flags;
 
     /* number of times input stream should be looped */
     int                   loop;
@@ -218,7 +219,7 @@ static int seek_to_start(Demuxer *d, Timestamp end_pts)
     AVFormatContext *is = ifile->ctx;
     int ret;
 
-    ret = avformat_seek_file(is, -1, INT64_MIN, is->start_time, is->start_time, 0);
+    ret = avformat_seek_file(is, -1, INT64_MIN, is->start_time, is->start_time, d->seek_flags);
     if (ret < 0)
         return ret;
 
@@ -2326,6 +2327,31 @@ static int input_interrupt_cb(void *opaque)
     return sch_is_stopping(opaque) || int_cb.callback(int_cb.opaque);
 }
 
+/* Set the pre-roll of the matching audio streams. Return 1 if there is one. */
+static int set_seek_preroll(const OptionsContext *o, void *logctx, AVFormatContext *ic)
+{
+    int ret = 0;
+
+    for (int i = 0; i < ic->nb_streams; i++) {
+        AVStream *st = ic->streams[i];
+        int samples = INT_MIN;
+
+        if (st->codecpar->codec_type != AVMEDIA_TYPE_AUDIO)
+            continue;
+        opt_match_per_stream_int(logctx, &o->seek_prerolls, ic, st, &samples);
+        if (samples == INT_MIN)
+            continue;
+        if (samples < 0) {
+            av_log(logctx, AV_LOG_ERROR, "-seek_preroll must not be negative\n");
+            return AVERROR(EINVAL);
+        }
+        st->codecpar->seek_preroll = samples;
+        ret = 1;
+    }
+
+    return ret;
+}
+
 int ifile_open(const OptionsContext *o, const char *filename, Scheduler *sch)
 {
     Demuxer   *d;
@@ -2340,6 +2366,7 @@ int ifile_open(const OptionsContext *o, const char *filename, Scheduler *sch)
     const char* subtitle_codec_name = NULL;
     const char*     data_codec_name = NULL;
     int scan_all_pmts_set = 0;
+    int has_seek_flags;
 
     int64_t start_time     = o->start_time;
     int64_t start_time_eof = o->start_time_eof;
@@ -2472,6 +2499,8 @@ int ifile_open(const OptionsContext *o, const char *filename, Scheduler *sch)
     if (o->bitexact)
         ic->flags |= AVFMT_FLAG_BITEXACT;
 
+    has_seek_flags = !!av_dict_get(o->g->format_opts, "seek_flags", NULL, AV_DICT_MATCH_CASE);
+
     if (!av_dict_get(o->g->format_opts, "scan_all_pmts", NULL, AV_DICT_MATCH_CASE)) {
         av_dict_set(&o->g->format_opts, "scan_all_pmts", "1", AV_DICT_DONT_OVERWRITE);
         scan_all_pmts_set = 1;
@@ -2536,6 +2565,12 @@ int ifile_open(const OptionsContext *o, const char *filename, Scheduler *sch)
         }
     }
 
+    ret = set_seek_preroll(o, d, ic);
+    if (ret < 0)
+        return ret;
+    if (ret && !has_seek_flags)
+        d->seek_flags |= AVSEEK_FLAG_PREROLL;
+
     if (start_time != AV_NOPTS_VALUE && start_time_eof != AV_NOPTS_VALUE) {
         av_log(d, AV_LOG_WARNING, "Cannot use -ss and -sseof both, using -ss\n");
         start_time_eof = AV_NOPTS_VALUE;
@@ -2577,7 +2612,7 @@ int ifile_open(const OptionsContext *o, const char *filename, Scheduler *sch)
                 seek_timestamp -= 3*AV_TIME_BASE / 23;
             }
         }
-        ret = avformat_seek_file(ic, -1, INT64_MIN, seek_timestamp, seek_timestamp, 0);
+        ret = avformat_seek_file(ic, -1, INT64_MIN, seek_timestamp, seek_timestamp, d->seek_flags);
         if (ret < 0) {
             av_log(d, AV_LOG_WARNING, "could not seek to position %0.3f\n",
                    (double)timestamp / AV_TIME_BASE);

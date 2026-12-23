@@ -49,6 +49,10 @@ endef
 $(eval $(call FATE_PREROLL_MATCH_TEST,mp3,MP3,MP3FLOAT,mp3float,gapless/gapless.mp3))
 $(eval $(call FATE_PREROLL_MATCH_TEST,mp3-itunes,MP3,MP3FLOAT,mp3float,gapless/gapless-itunes.mp3))
 
+# A pre-roll set in ffmpeg, shorter than the declared one, also requests it.
+FATE_PREROLL_FFMPEG-$(call FRAMECRC, MP3, MP3FLOAT) += fate-preroll-mp3-set
+fate-preroll-mp3-set: CMD = framecrc -copyts -seek_preroll:a 1152 -ss $(PREROLL_SEEK_TS) -i $(TARGET_SAMPLES)/gapless/gapless.mp3 -c copy -frames:a 2
+
 # A seek that lands inside the priming, which here spans the first three
 # packets: the rest of the priming, or the pre-roll if longer, is skipped.
 FATE_PREROLL_FFMPEG-$(call FRAMECRC, CAF, AAC, PCM_S16LE_ENCODER ARESAMPLE_FILTER VOLUME_FILTER) += fate-preroll-aac-caf-decode-in-priming

@@ -251,6 +251,10 @@ typedef struct AVCodecParameters {
     /**
      * Number of audio samples to skip after a discontinuity.
      *
+     * For demuxing, a caller can replace it after avformat_find_stream_info(),
+     * with a longer or a shorter value. It is then used by the seeks made with
+     * AVSEEK_FLAG_PREROLL.
+     *
      * Audio only.
      */
     int seek_preroll;
