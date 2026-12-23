@@ -22,6 +22,7 @@
 #include "filters.h"
 #include "video.h"
 #include "libavutil/imgutils.h"
+#include "libavutil/intreadwrite.h"
 #include "libavutil/opt.h"
 #include "libavutil/lfg.h"
 #include "libavutil/random_seed.h"
@@ -122,10 +123,9 @@ static uint32_t lerp_colors(uint8_t arr[8][4], int nb_colors, int nb_wrap_colors
     int i, j;
 
     if (nb_colors == 1 || step <= 0.0) {
-        return arr[0][0] | (arr[0][1] << 8) | (arr[0][2] << 16) | (arr[0][3] << 24);
+        return AV_RL32(arr[0]);
     } else if (step >= 1.0) {
-        i = nb_colors - 1;
-        return arr[i][0] | (arr[i][1] << 8) | (arr[i][2] << 16) | (arr[i][3] << 24);
+        return AV_RL32(arr[nb_colors - 1]);
     }
 
     scl = step * (nb_wrap_colors - 1);
