@@ -186,6 +186,15 @@ static size_t flac_fifo_space(const FifoBuffer *f)
     return f->end - f->buffer - flac_fifo_size(f);
 }
 
+static uint8_t *flac_fifo_ptr(const FifoBuffer *f, size_t offset)
+{
+    size_t tail = f->end - f->rptr;
+    av_assert0(offset <= (size_t)(f->end - f->buffer));
+    if (offset >= tail)
+        return f->buffer + (offset - tail);
+    return f->rptr + offset;
+}
+
 /**
  * Non-destructive fast fifo pointer fetching
  * Returns a pointer from the specified offset.
@@ -203,11 +212,9 @@ static uint8_t *flac_fifo_read_wrap(FLACParseContext *fpc, int offset, int len,
                                     uint8_t **wrap_buf, int *allocated_size)
 {
     FifoBuffer   *f   = &fpc->fifo_buf;
-    uint8_t *start    = f->rptr + offset;
+    uint8_t *start    = flac_fifo_ptr(f, offset);
     uint8_t *tmp_buf;
 
-    if (start >= f->end)
-        start -= f->end - f->buffer;
     if (f->end - start >= len)
         return start;
 
@@ -225,7 +232,9 @@ static uint8_t *flac_fifo_read_wrap(FLACParseContext *fpc, int offset, int len,
         tmp_buf = (uint8_t*)tmp_buf + seg_len;
 // memory barrier needed for SMP here in theory
 
-        start += seg_len - (f->end - f->buffer);
+        start += seg_len;
+        if (start == f->end)
+            start = f->buffer;
         len -= seg_len;
     } while (len > 0);
 
@@ -241,10 +250,8 @@ static uint8_t *flac_fifo_read_wrap(FLACParseContext *fpc, int offset, int len,
  **/
 static uint8_t *flac_fifo_read(FifoBuffer *f, int offset, int *len)
 {
-    uint8_t *start    = f->rptr + offset;
+    uint8_t *start = flac_fifo_ptr(f, offset);
 
-    if (start >= f->end)
-        start -= f->end - f->buffer;
     *len = FFMIN(*len, f->end - start);
     return start;
 }
@@ -323,9 +330,7 @@ static void flac_fifo_drain(FifoBuffer *f, size_t size)
     if (size_cur == size)
         f->empty = 1;
 
-    f->rptr += size;
-    if (f->rptr >= f->end)
-        f->rptr -= f->end - f->buffer;
+    f->rptr = flac_fifo_ptr(f, size);
 }
 
 static int flac_fifo_alloc(FifoBuffer *f, size_t size)
@@ -884,15 +889,14 @@ static int flac_parse(AVCodecParserContext *s, AVCodecContext *avctx,
 
         /* restore the state pre-padding */
         if (fpc->end_padded) {
-            int empty = flac_fifo_size(&fpc->fifo_buf) == MAX_FRAME_HEADER_SIZE;
-            int warp = fpc->fifo_buf.wptr - fpc->fifo_buf.buffer < MAX_FRAME_HEADER_SIZE;
+            FifoBuffer *f = &fpc->fifo_buf;
+            int empty = flac_fifo_size(f) == MAX_FRAME_HEADER_SIZE;
             /* HACK: drain the tail of the fifo */
-            fpc->fifo_buf.wptr -= MAX_FRAME_HEADER_SIZE;
-            if (warp) {
-                fpc->fifo_buf.wptr += fpc->fifo_buf.end -
-                    fpc->fifo_buf.buffer;
-            }
-            fpc->fifo_buf.empty = empty;
+            if (f->wptr - f->buffer < MAX_FRAME_HEADER_SIZE)
+                f->wptr = f->end - (MAX_FRAME_HEADER_SIZE - (f->wptr - f->buffer));
+            else
+                f->wptr -= MAX_FRAME_HEADER_SIZE;
+            f->empty = empty;
             read_start = read_end = NULL;
         }
     }
