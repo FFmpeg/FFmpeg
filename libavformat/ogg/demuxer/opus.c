@@ -74,8 +74,6 @@ static int parse_opus_header(AVFormatContext *avf, AVStream *st, struct ogg_stre
     memcpy(st->codecpar->extradata, packet, os->psize);
 
     st->codecpar->sample_rate = 48000;
-    st->codecpar->seek_preroll = av_rescale(OPUS_SEEK_PREROLL_MS,
-                                            st->codecpar->sample_rate, 1000);
     avpriv_set_pts_info(st, 64, 1, OPUS_TIMESTAMP_RATE);
 
     priv->need_comments = 1;
@@ -97,8 +95,16 @@ static int opus_header(AVFormatContext *avf, int idx)
             return AVERROR(ENOMEM);
     }
 
-    if (os->flags & OGG_FLAG_BOS)
-        return parse_opus_header(avf, st, os, priv, packet, os->psize);
+    if (os->flags & OGG_FLAG_BOS) {
+        int ret = parse_opus_header(avf, st, os, priv, packet, os->psize);
+
+        // Not in parse_opus_header(): the next link of a chain keeps the
+        // pre-roll that probing settled on.
+        if (ret >= 0)
+            st->codecpar->seek_preroll = av_rescale(OPUS_SEEK_PREROLL_MS,
+                                                    st->codecpar->sample_rate, 1000);
+        return ret;
+    }
 
     if (priv->need_comments) {
         if (os->psize < 8 || memcmp(packet, "OpusTags", 8))
