@@ -198,8 +198,8 @@ static int init_muxer(AVFormatContext *s, AVDictionary **options)
     unsigned nb_type[FF_ARRAY_ELEMS(default_codec_offsets)] = { 0 };
     int ret = 0;
 
-    if (options)
-        av_dict_copy(&tmp, *options, 0);
+    if (options && (ret = av_dict_copy(&tmp, *options, 0)) < 0)
+        goto fail;
 
     if ((ret = av_opt_set_dict(s, &tmp)) < 0)
         goto fail;
