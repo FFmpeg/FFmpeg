@@ -408,7 +408,7 @@ int ff_h264_build_ref_list(H264Context *h, H264SliceContext *sl)
                 else
                     return -1;
             }
-            if (h->noref_gray>0 && sl->ref_list[list][index].parent->gray && h->non_gray) {
+            if (h->noref_gray>0 && sl->ref_list[list][index].parent->gray && h->intra_seen) {
                 for (int j=0; j<sl->list_count; j++) {
                     int list2 = (list+j)&1;
                     if (h->default_ref[list2].parent && !h->default_ref[list2].parent->gray

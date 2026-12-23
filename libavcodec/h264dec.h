@@ -595,7 +595,7 @@ typedef struct H264Context {
     struct AVRefStructPool *decode_error_flags_pool;
     int ref2frm[MAX_SLICES][2][64];     ///< reference to frame number lists, used in the loop filter, the first 2 are for -2,-1
 
-    int non_gray;                       ///< Did we encounter a intra frame after a gray gap frame
+    int intra_seen;                     ///< Whether an intra slice has been encountered since the last decoder flush
     int noref_gray;
     int skip_gray;
 } H264Context;

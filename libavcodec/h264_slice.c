@@ -495,7 +495,7 @@ int ff_h264_update_thread_context(AVCodecContext *dst,
     h->poc.prev_frame_num        = h->poc.frame_num;
 
     h->recovery_frame        = h1->recovery_frame;
-    h->non_gray              = h1->non_gray;
+    h->intra_seen            = h1->intra_seen;
 
     return err;
 }
@@ -2146,7 +2146,7 @@ static int h264_slice_init(H264Context *h, H264SliceContext *sl,
 
     if (sl->slice_type_nos == AV_PICTURE_TYPE_I) {
         h->cur_pic_ptr->gray = 0;
-        h->non_gray = 1;
+        h->intra_seen = 1;
     } else {
         int gray = 0;
         for (j = 0; j < sl->list_count; j++) {

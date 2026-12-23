@@ -489,7 +489,7 @@ static av_cold void h264_decode_flush(AVCodecContext *avctx)
     ff_h264_unref_picture(&h->cur_pic);
 
     h->mb_y = 0;
-    h->non_gray = 0;
+    h->intra_seen = 0;
 
     ff_h264_free_tables(h);
     h->context_initialized = 0;
@@ -1020,7 +1020,7 @@ static int finalize_frame(H264Context *h, AVFrame *dst, H264Picture *out, int *g
          out->recovered)) {
 
         if (h->skip_gray > 0 &&
-            h->non_gray && out->gray &&
+            h->intra_seen && out->gray &&
             !(h->avctx->flags2 & AV_CODEC_FLAG2_SHOW_ALL)
         )
             return 0;
