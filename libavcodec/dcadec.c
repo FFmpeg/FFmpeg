@@ -31,6 +31,13 @@
 #include "dca_syncwords.h"
 #include "profiles.h"
 
+/**
+ * Core samples output after a seek before the output is within about 1 LSB
+ * (16 bits) of a continuous decode. The synthesis filter needs 480, and the
+ * error of the subbands coded with ADPCM decays from there.
+ */
+#define DCA_SEEK_PREROLL    8192
+
 #define MIN_PACKET_SIZE     16
 #define MAX_PACKET_SIZE     0x104000
 
@@ -360,6 +367,14 @@ static int dcadec_decode_frame(AVCodecContext *avctx, AVFrame *frame,
         return AVERROR_INVALIDDATA;
     }
 
+    // The pre-roll is a number of core samples, and extensions output more.
+    if (s->packet & DCA_PACKET_CORE)
+        avctx->seek_preroll = FFMAX(s->seek_preroll,
+                                    av_rescale(DCA_SEEK_PREROLL, avctx->sample_rate,
+                                               s->core.sample_rate));
+    else
+        avctx->seek_preroll = s->seek_preroll;
+
     *got_frame_ptr = 1;
 
     return avpkt->size;
@@ -402,6 +417,7 @@ static av_cold int dcadec_init(AVCodecContext *avctx)
     DCAContext *s = avctx->priv_data;
 
     s->avctx = avctx;
+    s->seek_preroll = avctx->seek_preroll;
     s->core.avctx = avctx;
     s->exss.avctx = avctx;
     s->xll.avctx = avctx;

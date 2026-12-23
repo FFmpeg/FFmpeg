@@ -67,6 +67,7 @@ typedef struct DCAContext {
     unsigned int    buffer_size;
 
     int     packet; ///< Packet flags
+    int     seek_preroll; ///< Pre-roll set before opening, the least exported
 
     int     request_channel_layout; ///< Converted from avctx.request_channel_layout
     int     core_only;              ///< Core only decoding flag
