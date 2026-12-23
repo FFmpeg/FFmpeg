@@ -206,21 +206,34 @@ fate-mov-stream-shorter-than-movie: CMD = framemd5 -flags +bitexact -i $(TARGET_
 fate-mov-aac-2048-priming: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -show_packets -print_format compact $(TARGET_SAMPLES)/mov/aac-2048-priming.mov
 
 # stts leaves the 43 padding samples out of the last packet, or splits them with
-# the packet before it. The disc subtitle makes room for the iTunSMPB atom.
-MOV_AAC_ITUNSMPB = $(addprefix fate-mov-aac-itunsmpb-,short split)
+# the packet before it. The disc subtitle makes room for one or two iTunSMPB atoms.
+MOV_AAC_ITUNSMPB = $(addprefix fate-mov-aac-itunsmpb-,short split timescale duplicate replace namespace)
 FATE_MOV_FFMPEG_FFPROBE-$(call ALLYES, ANULLSRC_FILTER ATRIM_FILTER ARESAMPLE_FILTER ASETPTS_FILTER AAC_ENCODER \
                                       AAC_DECODER MP4_MUXER MOV_DEMUXER FILE_PROTOCOL) += $(MOV_AAC_ITUNSMPB)
 $(MOV_AAC_ITUNSMPB): SMPB_SAMPLES = 2005
 fate-mov-aac-itunsmpb-split: SMPB_SAMPLES = 2024
 fate-mov-aac-itunsmpb-split: SMPB_SHIFT = ,asetpts=PTS-19*N/1024
-SMPB_TAG = \000\000\000\164----\000\000\000\034mean\000\000\000\000com.apple.iTunes\000\000\000\024name\000\000\000\000iTunSMPB\000\000\000\074data\000\000\000\001\000\000\000\000 00000000 00000400 0000002B 00000000000007D5
+$(addprefix fate-mov-aac-itunsmpb-,timescale duplicate namespace): SMPB_SAMPLES = 2048
+# Double the mdhd timescale, duration and stts delta, leaving the sample counts unchanged.
+fate-mov-aac-itunsmpb-timescale: SMPB_CLOCK = patch_bytes "$$tmp" $$((size - 574)) "\000\001\167\000\000\000\030\000" && \
+    patch_bytes "$$tmp" $$((size - 303)) "\000\000\010\000" &&
+fate-mov-aac-itunsmpb-timescale: SMPB_SHOW = :stream=time_base
+SMPB_ATOM = \000\000\000\164----\000\000\000\034mean\000\000\000\000com.apple.iTunes\000\000\000\024name\000\000\000\000iTunSMPB\000\000\000\074data\000\000\000\001\000\000\000\000 00000000
+SMPB_TAG = $(SMPB_ATOM) 00000400 0000002B 00000000000007D5
+fate-mov-aac-itunsmpb-duplicate: SMPB_DUP = $(SMPB_ATOM) 00000400 00000056 00000000000007AA
+fate-mov-aac-itunsmpb-replace: SMPB_SAMPLES = 1024
+fate-mov-aac-itunsmpb-replace: SMPB_TAG = $(SMPB_ATOM) 00000400 00000056 0000000000000000
+fate-mov-aac-itunsmpb-replace: SMPB_DUP = $(SMPB_ATOM) 00000000 0000002B 00000000000007D5
+fate-mov-aac-itunsmpb-namespace: SMPB_TAG = $(subst com.apple.iTunes,org.example.smpb,$(SMPB_ATOM)) 00000400 00000056 00000000000007AA
+fate-mov-aac-itunsmpb-namespace: SMPB_DUP = $(SMPB_ATOM) 00000400 0000002B 00000000000007D5
 $(MOV_AAC_ITUNSMPB): REF = $(SRC_PATH)/tests/ref/fate/mov-aac-itunsmpb
+fate-mov-aac-itunsmpb-replace fate-mov-aac-itunsmpb-timescale: REF = $(SRC_PATH)/tests/ref/fate/mov-$(@:fate-mov-%=%)
 $(MOV_AAC_ITUNSMPB): CMD = tmp="$$outfile.mp4" && cleanfiles="$$cleanfiles $$tmp" && \
     ffmpeg -filter_complex anullsrc=r=48000:cl=mono,atrim=end_sample=$(SMPB_SAMPLES),aresample$(SMPB_SHIFT) \
-        -c:a aac -bitexact -use_editlist 0 -metadata disc_subtitle=$$(printf %040d 0) -y "$$(target_path "$$tmp")" && \
-    size=$$(wc -c < "$$tmp") && \
-    patch_bytes "$$tmp" $$((size - 116)) "$(SMPB_TAG)" && \
-    probe -v error -show_entries frame=nb_samples:format_tags=iTunSMPB -of csv=p=0 "$$(target_path "$$tmp")"
+        -c:a aac -bitexact -use_editlist 0 -metadata disc_subtitle=$$(printf %0$(if $(SMPB_DUP),156,40)d 0) -y "$$(target_path "$$tmp")" && \
+    size=$$(wc -c < "$$tmp") && $(SMPB_CLOCK) \
+    patch_bytes "$$tmp" $$((size - $(if $(SMPB_DUP),232,116))) "$(SMPB_TAG)$(SMPB_DUP)" && \
+    probe -v error -show_entries frame=nb_samples:format_tags=iTunSMPB$(SMPB_SHOW) -of csv=p=0 "$$(target_path "$$tmp")"
 
 # The container's priming and the pre-roll a seek needs are different things.
 FATE_MOV_FFPROBE-$(call DEMDEC, MOV, AAC) += fate-mov-aac-2048-priming-preroll

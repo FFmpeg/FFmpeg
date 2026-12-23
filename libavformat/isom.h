@@ -355,6 +355,7 @@ typedef struct MOVStreamContext {
     int open_key_samples_count;
     uint32_t min_sample_duration;
     int stored_time_scale; ///< best_fit_ts: time scale the sample table was moved from, 0 if it was not
+    int64_t smpb_count;    ///< valid samples of the iTunSMPB tag in use, 0 if there is none
     int64_t smpb_end;      ///< coded sample the iTunSMPB padding starts at, 0 if not known
     int smpb_frame_size;   ///< frame size smpb_end is based on
 

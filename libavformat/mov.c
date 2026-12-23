@@ -6494,21 +6494,30 @@ static int mov_read_custom(MOVContext *c, AVIOContext *pb, MOVAtom atom)
         MOVStreamContext *sc = st->priv_data;
         AVCodecParameters *par = st->codecpar;
 
-        if (par->sample_rate > 0 && strcmp(key, "iTunSMPB") == 0) {
+        if (sc->smpb_count && !av_strcasecmp(key, "iTunSMPB"))
+            goto end;
+        if (c->trak_index < 0 && par->sample_rate > 0 &&
+            !strcmp(mean, "com.apple.iTunes") && !strcmp(key, "iTunSMPB")) {
             int64_t priming, remainder, samples;
             const AVRational sample_tb = { 1, par->sample_rate };
-            // The counts are in the clock the sample table is stored with.
-            const AVRational tag_tb = sc->stored_time_scale ?
+            // By default the counts are in the clock the sample table is stored with.
+            AVRational tag_tb = sc->stored_time_scale ?
                 (AVRational){ 1, sc->stored_time_scale } : st->time_base;
             if (ff_itunes_parse_smpb(val, &priming, &remainder, &samples) >= 0) {
+                int64_t total = priming + samples + remainder;
                 /* Fragments can add samples after the sample table. */
                 int64_t coded = !c->trex_count && sc->stbl_index_entries == sc->sample_count ?
                                 (int64_t)sc->sample_count * par->frame_size : 0;
                 int64_t duration = av_rescale_q(st->duration, st->time_base, sample_tb);
 
+                /* Counts of all coded samples, or of all HE-AAC core samples, are not in ticks. */
+                if (total && (coded == total || coded == total * 2))
+                    tag_tb = (AVRational){ coded / total, par->sample_rate };
+                /* Use the first tag with a valid sample count. */
+                sc->smpb_count = samples;
                 sc->smpb_end = 0;
                 ffstream(st)->first_discard_sample = ffstream(st)->last_discard_sample = 0;
-                if (priming > 0 && priming < 16384)
+                if (priming < 16384 && (priming || (!sc->elst_count && par->codec_id == AV_CODEC_ID_AAC)))
                     par->initial_padding = av_rescale_q(priming, tag_tb, sample_tb);
                 remainder = av_rescale_q(remainder, tag_tb, sample_tb);
                 samples   = av_rescale_q(samples, tag_tb, sample_tb);
@@ -6544,6 +6553,7 @@ static int mov_read_custom(MOVContext *c, AVIOContext *pb, MOVAtom atom)
                "Unhandled or malformed custom metadata of size %"PRId64"\n", atom.size);
     }
 
+end:
     avio_seek(pb, end, SEEK_SET);
     av_freep(&key);
     av_freep(&val);
