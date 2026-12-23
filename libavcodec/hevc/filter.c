@@ -22,6 +22,8 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#include <assert.h>
+
 #include "libavutil/common.h"
 #include "libavutil/internal.h"
 
@@ -674,22 +676,22 @@ static void deblocking_filter_CTB(const HEVCContext *s, const HEVCLayerContext *
     }
 }
 
+static_assert(sizeof(MvField) == 12, "MvField must have no padding for memcmp");
+
 static av_always_inline int mvf_equal(const MvField *a, const MvField *b)
 {
-    return !memcmp(a, b, offsetof(MvField, pred_flag) + sizeof(a->pred_flag));
+    return !memcmp(a, b, sizeof(*a));
 }
 
 static av_always_inline int mvf_run_equal(const MvField *a, const MvField *b, int m)
 {
-    const size_t tail = offsetof(MvField, pred_flag) + sizeof(a->pred_flag);
-
     switch (m) {
-    case 15: return !memcmp(a, b, 15 * sizeof(*a) + tail);
-    case 12: return !memcmp(a, b, 12 * sizeof(*a) + tail);
-    case  7: return !memcmp(a, b,  7 * sizeof(*a) + tail);
-    case  4: return !memcmp(a, b,  4 * sizeof(*a) + tail);
-    case  3: return !memcmp(a, b,  3 * sizeof(*a) + tail);
-    default: return !memcmp(a, b, tail);
+    case 15: return !memcmp(a, b, 16 * sizeof(*a));
+    case 12: return !memcmp(a, b, 13 * sizeof(*a));
+    case  7: return !memcmp(a, b,  8 * sizeof(*a));
+    case  4: return !memcmp(a, b,  5 * sizeof(*a));
+    case  3: return !memcmp(a, b,  4 * sizeof(*a));
+    default: return mvf_equal(a, b);
     }
 }
 

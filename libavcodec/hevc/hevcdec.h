@@ -306,10 +306,11 @@ typedef struct Mv {
     int16_t y;  ///< vertical component of motion vector
 } Mv;
 
+/* This struct must be kept padding-free for memcmp in the loop filter */
 typedef struct MvField {
     DECLARE_ALIGNED(4, Mv, mv)[2];
     int8_t ref_idx[2];
-    int8_t pred_flag;
+    int16_t pred_flag; // 8-bit is enough, but extended to 16-bit to avoid any padding
 } MvField;
 
 typedef struct NeighbourAvailable {
