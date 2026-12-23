@@ -319,6 +319,8 @@ int ff_mov_cbcs_set_extradata(MOVMuxCencContext* ctx, enum AVMediaType codec_typ
             case AV_CODEC_ID_VP9:
                 break;
             default:
+                av_log(ctx->log_ctx, AV_LOG_ERROR, "CBCS encryption is unsupported for %s tracks\n",
+                       avcodec_get_name(ctx->codec_id));
                 return AVERROR(EINVAL);
         }
     }
