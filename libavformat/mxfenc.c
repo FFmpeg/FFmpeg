@@ -514,11 +514,19 @@ typedef struct MXFContext {
     int64_t start_pts;       ///< pts of the first displayed video frame
 } MXFContext;
 
+static void mxf_make_uuid(UID uid, enum MXFMetadataSetType type, int value)
+{
+    memcpy(uid, uuid_base, 10);
+    AV_WB16(uid + 10, type);
+    AV_WB32(uid + 12, value);
+}
+
 static void mxf_write_uuid(AVIOContext *pb, enum MXFMetadataSetType type, int value)
 {
-    avio_write(pb, uuid_base, 10);
-    avio_wb16(pb, type);
-    avio_wb32(pb, value);
+    UID uid;
+
+    mxf_make_uuid(uid, type, value);
+    avio_write(pb, uid, sizeof(uid));
 }
 
 static void mxf_write_umid(AVFormatContext *s, int type)
@@ -730,10 +738,25 @@ static void mxf_write_local_tag(AVFormatContext *s, int size, int tag)
     avio_wb16(pb, size);
 }
 
-static void mxf_write_metadata_key(AVIOContext *pb, unsigned int value)
+static void mxf_write_metadata_key(AVFormatContext *s, const char *name, unsigned int value)
 {
-    avio_write(pb, header_metadata_key, 13);
-    avio_wb24(pb, value);
+    UID key;
+
+    memcpy(key, header_metadata_key, 13);
+    AV_WB24(key + 13, value);
+    PRINT_KEY(s, name, key);
+    avio_write(s->pb, key, sizeof(key));
+}
+
+static void mxf_write_instance_uid(AVFormatContext *s, const char *name,
+                                   enum MXFMetadataSetType type, int value)
+{
+    UID uid;
+
+    mxf_make_uuid(uid, type, value);
+    PRINT_KEY(s, name, uid);
+    mxf_write_local_tag(s, 16, 0x3C0A);
+    avio_write(s->pb, uid, sizeof(uid));
 }
 
 static const MXFCodecUL *mxf_get_codec_ul_by_id(const MXFCodecUL *uls, int id)
@@ -791,14 +814,11 @@ static void mxf_write_preface(AVFormatContext *s)
     MXFContext *mxf = s->priv_data;
     AVIOContext *pb = s->pb;
 
-    mxf_write_metadata_key(pb, 0x012f00);
-    PRINT_KEY(s, "preface key", pb->buf_ptr - 16);
+    mxf_write_metadata_key(s, "preface key", 0x012f00);
     klv_encode_ber_length(pb, 138 + 16LL * DESCRIPTOR_COUNT(mxf->essence_container_count));
 
     // write preface set uid
-    mxf_write_local_tag(s, 16, 0x3C0A);
-    mxf_write_uuid(pb, Preface, 0);
-    PRINT_KEY(s, "preface uid", pb->buf_ptr - 16);
+    mxf_write_instance_uid(s, "preface uid", Preface, 0);
 
     // last modified date
     mxf_write_local_tag(s, 8, 0x3B02);
@@ -925,8 +945,7 @@ static void mxf_write_identification(AVFormatContext *s)
                                   AV_STRINGIFY(LIBAVFORMAT_VERSION);
     int length;
 
-    mxf_write_metadata_key(pb, 0x013000);
-    PRINT_KEY(s, "identification key", pb->buf_ptr - 16);
+    mxf_write_metadata_key(s, "identification key", 0x013000);
 
     length = 100 +mxf_utf16_local_tag_length(company) +
                   mxf_utf16_local_tag_length(product) +
@@ -935,9 +954,7 @@ static void mxf_write_identification(AVFormatContext *s)
     klv_encode_ber_length(pb, length);
 
     // write uid
-    mxf_write_local_tag(s, 16, 0x3C0A);
-    mxf_write_uuid(pb, Identification, 0);
-    PRINT_KEY(s, "identification uid", pb->buf_ptr - 16);
+    mxf_write_instance_uid(s, "identification uid", Identification, 0);
 
     // write generation uid
     mxf_write_local_tag(s, 16, 0x3C09);
@@ -968,14 +985,11 @@ static void mxf_write_content_storage(AVFormatContext *s, MXFPackage *packages, 
     AVIOContext *pb = s->pb;
     int i;
 
-    mxf_write_metadata_key(pb, 0x011800);
-    PRINT_KEY(s, "content storage key", pb->buf_ptr - 16);
+    mxf_write_metadata_key(s, "content storage key", 0x011800);
     klv_encode_ber_length(pb, 60 + (16 * package_count));
 
     // write uid
-    mxf_write_local_tag(s, 16, 0x3C0A);
-    mxf_write_uuid(pb, ContentStorage, 0);
-    PRINT_KEY(s, "content storage uid", pb->buf_ptr - 16);
+    mxf_write_instance_uid(s, "content storage uid", ContentStorage, 0);
 
     // write package reference
     mxf_write_local_tag(s, 16 * package_count + 8, 0x1901);
@@ -996,14 +1010,11 @@ static void mxf_write_track(AVFormatContext *s, AVStream *st, MXFPackage *packag
     AVIOContext *pb = s->pb;
     MXFStreamContext *sc = st->priv_data;
 
-    mxf_write_metadata_key(pb, 0x013b00);
-    PRINT_KEY(s, "track key", pb->buf_ptr - 16);
+    mxf_write_metadata_key(s, "track key", 0x013b00);
     klv_encode_ber_length(pb, 80);
 
     // write track uid
-    mxf_write_local_tag(s, 16, 0x3C0A);
-    mxf_write_uuid(pb, Track, mxf->track_instance_count);
-    PRINT_KEY(s, "track uid", pb->buf_ptr - 16);
+    mxf_write_instance_uid(s, "track uid", Track, mxf->track_instance_count);
 
     // write track id
     mxf_write_local_tag(s, 4, 0x4801);
@@ -1070,14 +1081,10 @@ static void mxf_write_sequence(AVFormatContext *s, AVStream *st, MXFPackage *pac
     AVIOContext *pb = s->pb;
     enum MXFMetadataSetType component;
 
-    mxf_write_metadata_key(pb, 0x010f00);
-    PRINT_KEY(s, "sequence key", pb->buf_ptr - 16);
+    mxf_write_metadata_key(s, "sequence key", 0x010f00);
     klv_encode_ber_length(pb, 80);
 
-    mxf_write_local_tag(s, 16, 0x3C0A);
-    mxf_write_uuid(pb, Sequence, mxf->track_instance_count);
-
-    PRINT_KEY(s, "sequence uid", pb->buf_ptr - 16);
+    mxf_write_instance_uid(s, "sequence uid", Sequence, mxf->track_instance_count);
     mxf_write_common_fields(s, st);
 
     // write structural component
@@ -1096,7 +1103,7 @@ static void mxf_write_timecode_component(AVFormatContext *s, AVStream *st, MXFPa
     MXFContext *mxf = s->priv_data;
     AVIOContext *pb = s->pb;
 
-    mxf_write_metadata_key(pb, 0x011400);
+    mxf_write_metadata_key(s, "timecode component key", 0x011400);
     klv_encode_ber_length(pb, 75);
 
     // UID
@@ -1123,15 +1130,11 @@ static void mxf_write_structural_component(AVFormatContext *s, AVStream *st, MXF
     MXFContext *mxf = s->priv_data;
     AVIOContext *pb = s->pb;
 
-    mxf_write_metadata_key(pb, 0x011100);
-    PRINT_KEY(s, "structural component key", pb->buf_ptr - 16);
+    mxf_write_metadata_key(s, "structural component key", 0x011100);
     klv_encode_ber_length(pb, 108);
 
     // write uid
-    mxf_write_local_tag(s, 16, 0x3C0A);
-    mxf_write_uuid(pb, SourceClip, mxf->track_instance_count);
-
-    PRINT_KEY(s, "structural component uid", pb->buf_ptr - 16);
+    mxf_write_instance_uid(s, "structural component uid", SourceClip, mxf->track_instance_count);
     mxf_write_common_fields(s, st);
 
     // write start_position
@@ -1157,12 +1160,9 @@ static void mxf_write_tape_descriptor(AVFormatContext *s)
 {
     AVIOContext *pb = s->pb;
 
-    mxf_write_metadata_key(pb, 0x012e00);
-    PRINT_KEY(s, "tape descriptor key", pb->buf_ptr - 16);
+    mxf_write_metadata_key(s, "tape descriptor key", 0x012e00);
     klv_encode_ber_length(pb, 20);
-    mxf_write_local_tag(s, 16, 0x3C0A);
-    mxf_write_uuid(pb, TapeDescriptor, 0);
-    PRINT_KEY(s, "tape_desc uid", pb->buf_ptr - 16);
+    mxf_write_instance_uid(s, "tape_desc uid", TapeDescriptor, 0);
 }
 
 
@@ -1173,13 +1173,10 @@ static void mxf_write_multi_descriptor(AVFormatContext *s)
     const uint8_t *ul;
     int i;
 
-    mxf_write_metadata_key(pb, 0x014400);
-    PRINT_KEY(s, "multiple descriptor key", pb->buf_ptr - 16);
+    mxf_write_metadata_key(s, "multiple descriptor key", 0x014400);
     klv_encode_ber_length(pb, 64 + 16LL * s->nb_streams);
 
-    mxf_write_local_tag(s, 16, 0x3C0A);
-    mxf_write_uuid(pb, MultipleDescriptor, 0);
-    PRINT_KEY(s, "multi_desc uid", pb->buf_ptr - 16);
+    mxf_write_instance_uid(s, "multi_desc uid", MultipleDescriptor, 0);
 
     // write sample rate
     mxf_write_local_tag(s, 8, 0x3001);
@@ -1881,7 +1878,7 @@ static int mxf_write_tagged_value(AVFormatContext *s, const char* name, const ch
     if (!name_size || indirect_value_size == 13)
         return 1;
 
-    mxf_write_metadata_key(pb, 0x013f00);
+    mxf_write_metadata_key(s, "tagged value key", 0x013f00);
     klv_encode_ber_length(pb, 24 + name_size + indirect_value_size);
 
     // write instance UID
@@ -1929,25 +1926,20 @@ static int mxf_write_package(AVFormatContext *s, MXFPackage *package)
     if (package->type == MaterialPackage) {
         if (mxf->store_user_comments)
             user_comment_count = mxf_write_user_comments(s, s->metadata);
-        mxf_write_metadata_key(pb, 0x013600);
-        PRINT_KEY(s, "Material Package key", pb->buf_ptr - 16);
+        mxf_write_metadata_key(s, "Material Package key", 0x013600);
         klv_encode_ber_length(pb, 92 + name_size + (16*track_count) + (16*user_comment_count) + 12LL*mxf->store_user_comments);
     } else {
-        mxf_write_metadata_key(pb, 0x013700);
-        PRINT_KEY(s, "Source Package key", pb->buf_ptr - 16);
+        mxf_write_metadata_key(s, "Source Package key", 0x013700);
         klv_encode_ber_length(pb, 112 + name_size + (16*track_count) + 12LL*mxf->store_user_comments); // 20 bytes length for descriptor reference
     }
 
     // write uid
-    mxf_write_local_tag(s, 16, 0x3C0A);
-    mxf_write_uuid(pb, package->type, package->instance);
+    mxf_write_instance_uid(s, "package uid", package->type, package->instance);
     av_log(s, AV_LOG_DEBUG, "package type:%d\n", package->type);
-    PRINT_KEY(s, "package uid", pb->buf_ptr - 16);
 
     // write package umid
     mxf_write_local_tag(s, 32, 0x4401);
     mxf_write_umid(s, package->instance);
-    PRINT_KEY(s, "package umid second part", pb->buf_ptr - 16);
 
     // package name
     if (name_size)
@@ -2026,7 +2018,7 @@ static int mxf_write_essence_container_data(AVFormatContext *s)
 {
     AVIOContext *pb = s->pb;
 
-    mxf_write_metadata_key(pb, 0x012300);
+    mxf_write_metadata_key(s, "essence container data key", 0x012300);
     klv_encode_ber_length(pb, 72);
 
     mxf_write_local_tag(s, 16, 0x3C0A); // Instance UID
