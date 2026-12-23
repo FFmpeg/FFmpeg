@@ -434,7 +434,7 @@ static int swf_read_packet(AVFormatContext *s, AVPacket *pkt)
             case 3:
                 pix_fmt = AV_PIX_FMT_PAL8;
                 for (i = 0; i < colormapsize; i++)
-                    if (alpha_bmp)  colormap[i] = buf[3]<<24 | AV_RB24(buf + 4*i);
+                    if (alpha_bmp)  colormap[i] = (unsigned)buf[4*i + 3]<<24 | AV_RB24(buf + 4*i);
                     else            colormap[i] = 0xffU <<24 | AV_RB24(buf + 3*i);
                 pal = av_packet_new_side_data(pkt, AV_PKT_DATA_PALETTE, AVPALETTE_SIZE);
                 if (!pal) {
