@@ -1,0 +1,4 @@
+packet|pts=47040|dts=47040|duration=960
+packet|pts=48000|dts=48000|duration=960
+packet|pts=48960|dts=48960|duration=960
+stream|codec_name=dts|sample_rate=48000|initial_padding=0|seek_preroll=0

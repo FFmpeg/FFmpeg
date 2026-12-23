@@ -36,18 +36,39 @@ $(eval $(call FATE_PREROLL_TEST,opus-mpegts,MPEGTS,OPUS,opus/test-8-7.1.opus-sma
 $(eval $(call FATE_PREROLL_TEST,mp3,MP3,MP3FLOAT,gapless/gapless.mp3))
 $(eval $(call FATE_PREROLL_TEST,mp3-itunes,MP3,MP3FLOAT,gapless/gapless-itunes.mp3))
 
+# The pre-roll declared for DTS and the packets after a seek.
+FATE_PREROLL_FFPROBE-$(call DEMDEC, DTS, DCA) += fate-preroll-dts-landing
+fate-preroll-dts-landing: CMD = run ffprobe$(PROGSSUF)$(EXESUF) $(PREROLL_OPT) -select_streams a:0 -read_intervals $(PREROLL_SEEK_TS)%+\#3 -show_entries packet=pts,dts,duration:stream=codec_name,sample_rate,initial_padding,seek_preroll -print_format compact $(TARGET_SAMPLES)/dts/dts_es.dts
+
 # Decoded output after a seek, compared with the same span decoded from the
 # start of the stream: only the frames that match it exactly are printed. A
 # decoder that converges to the exact output once its pre-roll is discarded
 # prints every frame from the target on.
-# 1: test name, 2: demuxer, 3: decoder, 4: decoder name, 5: sample
+# 1: test name, 2: demuxer, 3: decoder, 4: decoder name, 5: sample,
+# 6: seek target (optional), 7: decoder options (optional)
 define FATE_PREROLL_MATCH_TEST
 FATE_PREROLL_FFMPEG-$(call FRAMECRC, $(2), $(3), PCM_S16LE_ENCODER ARESAMPLE_FILTER AMIX_FILTER ASTATS_FILTER AMETADATA_FILTER ATRIM_FILTER ASETPTS_FILTER) += fate-preroll-$(1)-match
-fate-preroll-$(1)-match: CMD = framecrc $(PREROLL_OPT) -ss $(PREROLL_SEEK_TS) -t 0.3 -c:a $(4) -i $(TARGET_SAMPLES)/$(5) -c:a $(4) -i $(TARGET_SAMPLES)/$(5) -filter_complex "[0:a:0]asetpts=PTS-STARTPTS[seek];[1:a:0]atrim=start=$(PREROLL_SEEK_TS):duration=0.3,asetpts=PTS-STARTPTS[full];[seek][full]amix=inputs=2:weights=1|-1:duration=shortest,astats=metadata=1:reset=1:measure_overall=Peak_level:measure_perchannel=none,ametadata=mode=select:key=lavfi.astats.Overall.Peak_level:value=-inf:function=expr:expr=eq(FRAMEVAL\,USERVAL),aresample" -c:a pcm_s16le
+fate-preroll-$(1)-match: CMD = framecrc $(PREROLL_OPT) -ss $(or $(6),$(PREROLL_SEEK_TS)) -t 0.3 -c:a $(4) $(7) -i $(TARGET_SAMPLES)/$(5) -c:a $(4) $(7) -i $(TARGET_SAMPLES)/$(5) -filter_complex "[0:a:0]asetpts=PTS-STARTPTS[seek];[1:a:0]atrim=start=$(or $(6),$(PREROLL_SEEK_TS)):duration=0.3,asetpts=PTS-STARTPTS[full];[seek][full]amix=inputs=2:weights=1|-1:duration=shortest,astats=metadata=1:reset=1:measure_overall=Peak_level:measure_perchannel=none,ametadata=mode=select:key=lavfi.astats.Overall.Peak_level:value=-inf:function=expr:expr=eq(FRAMEVAL\,USERVAL),aresample" -c:a pcm_s16le
 endef
 
 $(eval $(call FATE_PREROLL_MATCH_TEST,mp3,MP3,MP3FLOAT,mp3float,gapless/gapless.mp3))
 $(eval $(call FATE_PREROLL_MATCH_TEST,mp3-itunes,MP3,MP3FLOAT,mp3float,gapless/gapless-itunes.mp3))
+
+# Seed dither from the input frame so that the overlap is tested independently.
+$(eval $(call FATE_PREROLL_MATCH_TEST,eac3,EAC3,EAC3,eac3,eac3/the_great_wall_7.1.eac3,2.017,-cons_noisegen 1))
+
+# Decoders that only come close to a continuous decode after a seek: the
+# frames printed are those within a peak difference of it, silenced so that
+# the output does not depend on the platform. amix halves the difference.
+# 1: test name, 2: demuxer, 3: decoder, 4: decoder name, 5: sample,
+# 6: seek target, 7: peak level of the halved difference, in dB
+define FATE_PREROLL_CLOSE_MATCH_TEST
+FATE_PREROLL_FFMPEG-$(call FRAMECRC, $(2), $(3), PCM_S16LE_ENCODER ARESAMPLE_FILTER AMIX_FILTER ASTATS_FILTER AMETADATA_FILTER ATRIM_FILTER ASETPTS_FILTER VOLUME_FILTER) += fate-preroll-$(1)-match
+fate-preroll-$(1)-match: CMD = framecrc $(PREROLL_OPT) -ss $(6) -t 0.3 -c:a $(4) -i $(TARGET_SAMPLES)/$(5) -c:a $(4) -i $(TARGET_SAMPLES)/$(5) -filter_complex "[0:a:0]asetpts=PTS-STARTPTS[seek];[1:a:0]atrim=start=$(6):duration=0.3,asetpts=PTS-STARTPTS[full];[seek][full]amix=inputs=2:weights=1|-1:duration=shortest,astats=metadata=1:reset=1:measure_overall=Peak_level:measure_perchannel=none,ametadata=mode=select:key=lavfi.astats.Overall.Peak_level:value=$(7):function=less,volume=0,aresample" -c:a pcm_s16le
+endef
+
+# DTS converges to within 1 LSB, -96.3296 dB.
+$(eval $(call FATE_PREROLL_CLOSE_MATCH_TEST,dts,DTS,DCA,dca,dts/dts_es.dts,2.017,-96.32959))
 
 # A pre-roll set in ffmpeg, shorter than the declared one, also requests it.
 FATE_PREROLL_FFMPEG-$(call FRAMECRC, MP3, MP3FLOAT) += fate-preroll-mp3-set
@@ -91,6 +112,11 @@ fate-preroll-usac-mov-frag-seek-video-noflag: CMD = seek_output mp4 $(call PRERO
 # With the flag, a keyframe too close to the target for the pre-roll is not
 # used: discarding from there would drop samples past the target.
 fate-preroll-usac-mov-seek-video-short: CMD = seek_output mp4 $(call PREROLL_USAC_VIDEO,,-itsoffset 0.06,1080000) $(PREROLL_OPT)
+
+# A forward seek next to an AC-3 track, open at the end: it lands on a video
+# packet, and the audio that follows starts less than a frame before the target.
+FATE_PREROLL_SEEK-$(call ALLYES, MOV_DEMUXER AC3_DEMUXER MPEGTS_MUXER MPEGTS_DEMUXER H264_MP4TOANNEXB_BSF H264_PARSER H264_DECODER AC3_PARSER AC3_DECODER FILE_PROTOCOL) += fate-preroll-ac3-mpegts-seek-forward
+fate-preroll-ac3-mpegts-seek-forward: CMD = seek_output mpegts "-i $(TARGET_SAMPLES)/h264/twofields_packet.mp4 -i $(TARGET_SAMPLES)/ac3/millers_crossing_4.0.ac3 -map 0:v:0 -map 1:a:0 -c copy" -seekforw 1633367 -seekmin 0 -frames 2 -duration 0 $(PREROLL_OPT)
 
 # A seek on the stream that starts later, close enough to its start that
 # the seek targets it: the other stream is already past its own start.
