@@ -1243,6 +1243,10 @@ fate-filter-crop_scale_vflip: CMD = video_filter "null,null,crop=iw-200:ih-200:2
 FATE_FILTER_VSYNTH_VIDEO_FILTER-$(call ALLYES, CROP_FILTER VFLIP_FILTER) += fate-filter-crop_vflip
 fate-filter-crop_vflip: CMD = video_filter "crop=iw-100:ih-100:100:100,vflip"
 
+# the first segment closes early, the second one still gets its frames
+FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SEGMENT TRIM) += fate-filter-segment-early-eof
+fate-filter-segment-early-eof: CMD = framecrc -filter_complex "testsrc2=s=64x48:r=5:d=2,segment=frames=4[a0][b];[a0]trim=end_frame=1[a]" -map "[a]" -map "[b]"
+
 FATE_FILTER_VSYNTH_VIDEO_FILTER-$(CONFIG_NULL_FILTER) += fate-filter-null
 fate-filter-null: CMD = video_filter "null"
 
