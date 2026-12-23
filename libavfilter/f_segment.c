@@ -186,13 +186,23 @@ static int activate(AVFilterContext *ctx)
     FilterLink      *inl = ff_filter_link(inlink);
     SegmentContext *s = ctx->priv;
     AVFrame *frame = NULL;
-    int ret, status;
+    int ret, status, nb_eofs = 0;
     int64_t max_samples;
     int64_t diff;
     int64_t pts;
 
     for (int i = s->current_point; i < s->nb_points; i++) {
-        FF_FILTER_FORWARD_STATUS_BACK_ALL(ctx->outputs[i], ctx);
+        status = ff_outlink_get_status(ctx->outputs[i]);
+        if (status == AVERROR_EOF)
+            nb_eofs++;
+        else if (status) {
+            ff_inlink_set_status(inlink, status);
+            return 0;
+        }
+    }
+    if (nb_eofs == s->nb_points - s->current_point) {
+        ff_inlink_set_status(inlink, AVERROR_EOF);
+        return 0;
     }
 
     switch (inlink->type) {
@@ -231,14 +241,22 @@ static int activate(AVFilterContext *ctx)
             s->current_point++;
         }
 
+        // Consume closed segments up to the boundary of the next one.
+        if (ff_outlink_get_status(ctx->outputs[s->current_point])) {
+            av_frame_free(&frame);
+            ff_filter_set_ready(ctx, 10);
+            return 0;
+        }
         ret = ff_filter_frame(ctx->outputs[s->current_point], frame);
     }
 
     if (ret < 0) {
         return ret;
     } else if (ff_inlink_acknowledge_status(inlink, &status, &pts)) {
-        for (int i = s->current_point; i < s->nb_points; i++)
-            ff_outlink_set_status(ctx->outputs[i], status, pts);
+        for (int i = s->current_point; i < s->nb_points; i++) {
+            if (!ff_outlink_get_status(ctx->outputs[i]))
+                ff_outlink_set_status(ctx->outputs[i], status, pts);
+        }
         return 0;
     } else {
         for (int i = s->current_point; i < s->nb_points; i++) {
