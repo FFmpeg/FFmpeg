@@ -448,15 +448,15 @@ fate-filter-atempo: CMD = pcm -i $(TARGET_PATH)/tests/data/asynth-44100-1.wav -a
 fate-filter-atempo: CMP = oneoff
 fate-filter-atempo: REF = $(SAMPLES)/filter-reference/atempo.pcm
 
-fate-filter-aloop: CMD = framecrc -filter_complex "sine=r=48000:f=480:d=4,aloop=loop=4:start=48000:size=48000,asetnsamples=9600"
-FATE_AFILTER-$(call ALLYES, SINE_FILTER ALOOP_FILTER ASETNSAMPLES_FILTER PCM_S16LE_ENCODER FRAMECRC_MUXER PIPE_PROTOCOL) += fate-filter-aloop
-
 FATE_FILTER_AMOVIE_SEEK = fate-filter-amovie-seek fate-filter-amovie-seek-discontinuity
 fate-filter-amovie-seek-discontinuity: AMOVIE_OPTS = :discontinuity=1
-$(FATE_FILTER_AMOVIE_SEEK): tests/data/asynth-8000-1.wav
+$(FATE_FILTER_AMOVIE_SEEK): SRC = $(TARGET_SAMPLES)/wav/200828-005.wav
 $(FATE_FILTER_AMOVIE_SEEK): REF = $(SRC_PATH)/tests/ref/fate/filter-amovie-seek
-$(FATE_FILTER_AMOVIE_SEEK): CMD = framecrc -lavfi "amovie='$(TARGET_PATH)/tests/data/asynth-8000-1.wav':sp=5.5$(AMOVIE_OPTS)"
-FATE_AFILTER-$(call FILTERDEMDEC, AMOVIE, WAV, PCM_S16LE) += $(FATE_FILTER_AMOVIE_SEEK)
+$(FATE_FILTER_AMOVIE_SEEK): CMD = framecrc -f lavfi -i "amovie='$(SRC)':sp=12.1$(AMOVIE_OPTS)"
+FATE_AFILTER_SAMPLES-$(call FILTERDEMDEC, AMOVIE, WAV, PCM_S16LE) += $(FATE_FILTER_AMOVIE_SEEK)
+
+fate-filter-aloop: CMD = framecrc -filter_complex "sine=r=48000:f=480:d=4,aloop=loop=4:start=48000:size=48000,asetnsamples=9600"
+FATE_AFILTER-$(call ALLYES, SINE_FILTER ALOOP_FILTER ASETNSAMPLES_FILTER PCM_S16LE_ENCODER FRAMECRC_MUXER PIPE_PROTOCOL) += fate-filter-aloop
 
 fate-filter-anullsink: CMD = framecrc -f lavfi -i "sine=d=1" -af "aresample=22050,asplit[a][b];[a]anullsink;[b]atrim=end_sample=256"
 FATE_AFILTER-$(call ALLYES, LAVFI_INDEV SINE_FILTER ARESAMPLE_FILTER ASPLIT_FILTER ANULLSINK_FILTER ATRIM_FILTER PCM_S16LE_ENCODER FRAMECRC_MUXER PIPE_PROTOCOL) += fate-filter-anullsink
