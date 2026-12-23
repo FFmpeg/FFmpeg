@@ -71,6 +71,11 @@ fate-preroll-opus-mkv-landing-end: CMD = run ffprobe$(PROGSSUF)$(EXESUF) $(PRERO
 FATE_PREROLL_SEEK-$(call DEMDEC, MOV, AAC H264) += fate-preroll-aac-mov-seek-video
 fate-preroll-aac-mov-seek-video: CMD = run libavformat/tests/seek$(EXESUF) $(TARGET_SAMPLES)/h264/twofields_packet.mp4 -stream_id 0 -seekback 182000 -frames 4 -duration 3 $(PREROLL_OPT)
 
+# A seek on the video stream without the pre-roll flag, next to an MP3
+# track: the pre-roll its decoder declares is for seeks with the flag.
+FATE_PREROLL_SEEK-$(call ALLYES, MOV_DEMUXER MP3_DEMUXER MP4_MUXER H264_PARSER H264_DECODER MP3FLOAT_DECODER FILE_PROTOCOL) += fate-preroll-mp3-mov-seek-video-noflag
+fate-preroll-mp3-mov-seek-video-noflag: CMD = seek_output mp4 "-i $(TARGET_SAMPLES)/h264/twofields_packet.mp4 -i $(TARGET_SAMPLES)/gapless/gapless.mp3 -map 0:v:0 -map 1:a:0 -c copy" -seekback 1200000 -frames 2 -duration 0
+
 # A seek on the stream that starts later, close enough to its start that
 # the seek targets it: the other stream is already past its own start.
 FATE_PREROLL_SEEK-$(call ALLYES, MOV_DEMUXER MOV_MUXER AAC_DECODER FILE_PROTOCOL) += fate-preroll-aac-mov-seek-staggered
