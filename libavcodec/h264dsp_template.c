@@ -60,8 +60,9 @@ static void FUNCC(weight_h264_pixels ## W)(uint8_t *_block, ptrdiff_t stride, in
         op_scale1(15); \
     } \
 } \
-static void FUNCC(biweight_h264_pixels ## W)(uint8_t *_dst, uint8_t *_src, ptrdiff_t stride, int height, \
-                                             int log2_denom, int weightd, int weights, int offset) \
+static void FUNCC(biweight_h264_pixels ## W)(uint8_t *restrict _dst, uint8_t *_src, \
+                                             ptrdiff_t stride, int height, int log2_denom, \
+                                             int weightd, int weights, int offset) \
 { \
     int y; \
     pixel *dst = (pixel*)_dst; \
