@@ -391,6 +391,7 @@ static int lcevc_parse_nal_header(H2645NAL *nal, void *logctx)
         return AVERROR_INVALIDDATA;
 
     nal->type = get_bits(gb, 5);
+    skip_bits(gb, 9);
 
     av_log(logctx, AV_LOG_DEBUG,
            "nal_unit_type: %d(%s)\n",
