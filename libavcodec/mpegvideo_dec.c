@@ -155,16 +155,37 @@ int ff_mpeg_update_thread_context(AVCodecContext *dst,
     s->workaround_bugs      = s1->workaround_bugs;
 
     // MPEG-4 timing info
-    memcpy(&s->last_time_base, &s1->last_time_base,
-           (char *) &s1->pb_field_time + sizeof(s1->pb_field_time) -
-           (char *) &s1->last_time_base);
+    s->last_time_base  = s1->last_time_base;
+    s->time_base       = s1->time_base;
+    s->time            = s1->time;
+    s->last_non_b_time = s1->last_non_b_time;
+    s->pp_time         = s1->pp_time;
+    s->pb_time         = s1->pb_time;
+    s->pp_field_time   = s1->pp_field_time;
+    s->pb_field_time   = s1->pb_field_time;
 
     // B-frame info
     s->low_delay    = s1->low_delay;
 
     // MPEG-2/interlacing info
-    memcpy(&s->progressive_sequence, &s1->progressive_sequence,
-           (char *) &s1->first_field + sizeof(s1->first_field) - (char *) &s1->progressive_sequence);
+    s->progressive_sequence       = s1->progressive_sequence;
+    memcpy(s->mpeg_f_code, s1->mpeg_f_code, sizeof(s->mpeg_f_code));
+    s->picture_structure          = s1->picture_structure;
+    s->intra_dc_precision         = s1->intra_dc_precision;
+    s->frame_pred_frame_dct       = s1->frame_pred_frame_dct;
+    s->top_field_first            = s1->top_field_first;
+    s->concealment_motion_vectors = s1->concealment_motion_vectors;
+    s->q_scale_type               = s1->q_scale_type;
+    s->intra_vlc_format           = s1->intra_vlc_format;
+    s->alternate_scan             = s1->alternate_scan;
+    s->repeat_first_field         = s1->repeat_first_field;
+    s->chroma_420_type            = s1->chroma_420_type;
+    s->chroma_format              = s1->chroma_format;
+    s->chroma_x_shift             = s1->chroma_x_shift;
+    s->chroma_y_shift             = s1->chroma_y_shift;
+    s->progressive_frame          = s1->progressive_frame;
+    memcpy(s->full_pel, s1->full_pel, sizeof(s->full_pel));
+    s->first_field                = s1->first_field;
 
     return ret;
 }
