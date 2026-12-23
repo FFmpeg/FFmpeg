@@ -5597,6 +5597,7 @@ static int mov_build_index(MOVContext *mov, AVStream *st)
                     e->size = sample_size;
                     e->min_distance = distance;
                     e->flags = keyframe ? AVINDEX_KEYFRAME : 0;
+                    sc->has_nonkey |= !keyframe;
                     av_log(mov->fc, AV_LOG_TRACE, "AVIndex stream %d, sample %u, offset %"PRIx64", dts %"PRId64", "
                             "size %u, distance %u, keyframe %d\n", st->index, current_sample,
                             current_offset, current_dts, sample_size, distance, keyframe);
@@ -7231,6 +7232,7 @@ static int mov_read_trun(MOVContext *c, AVIOContext *pb, MOVAtom atom)
             distance = 0;
             index_entry_flags |= AVINDEX_KEYFRAME;
         }
+        sc->has_nonkey |= !keyframe;
         // Fragments can overlap in time.  Discard overlapping frames after
         // decoding.
         if (prev_dts >= dts)
@@ -15140,9 +15142,12 @@ static int64_t mov_get_skip_samples(AVStream *st, int sample)
 static int64_t mov_seek_anchor(const AVStream *st, AVRational time_base,
                                int64_t dts, int64_t pts)
 {
+    const MOVStreamContext *sc = st->priv_data;
+
     /* Audio starts with the key in decode order, which leaves its decoder
-     * the reordering delay as history before the first picture. */
-    if (pts == dts || st->codecpar->codec_type == AVMEDIA_TYPE_AUDIO)
+     * the reordering delay as history before the first picture. A track with
+     * non-key samples needs none: its decoder starts clean on a keyframe. */
+    if (pts == dts || (st->codecpar->codec_type == AVMEDIA_TYPE_AUDIO && !sc->has_nonkey))
         return av_rescale_q(dts, time_base, st->time_base);
 
     /* Rounding the PTS up can skip a cue still active at the seek point. */
@@ -15188,7 +15193,7 @@ static int mov_read_seek(AVFormatContext *s, int stream_index, int64_t sample_ti
         int64_t next_root_atom = mc->next_root_atom;
         int64_t presentation = AV_NOPTS_VALUE;
         const enum AVMediaType seek_type = st->codecpar->codec_type;
-        int64_t seek_pts = seek_dts;
+        int64_t seek_pts = seek_dts, audio_pts;
 
         if (seek_type == AVMEDIA_TYPE_VIDEO)
             presentation = FFMAX(edit ? edit->presentation_start : INT64_MIN,
@@ -15196,6 +15201,10 @@ static int mov_read_seek(AVFormatContext *s, int stream_index, int64_t sample_ti
         if ((flags & AVSEEK_FLAG_BACKWARD) && presentation != AV_NOPTS_VALUE &&
             av_compare_ts(presentation, time_base, si->seek_ts, si->seek_time_base) <= 0)
             seek_pts = presentation;
+        /* sample_time leaves the audio its pre-roll before the request. */
+        audio_pts = (flags & AVSEEK_FLAG_ANY) ? seek_dts : seek_pts;
+        if (si->seek_has_preroll_flag)
+            audio_pts = FFMAX(FFMIN(audio_pts, sample_time), seek_dts);
         sti->skip_samples = mov_get_skip_samples(st, sample);
 
         for (i = 0; i < s->nb_streams; i++) {
@@ -15208,7 +15217,8 @@ static int mov_read_seek(AVFormatContext *s, int stream_index, int64_t sample_ti
                 continue;
 
             mc->next_root_atom = 0;
-            timestamp = mov_seek_anchor(st, time_base, seek_dts, seek_pts);
+            timestamp = mov_seek_anchor(st, time_base, seek_dts,
+                                        st->codecpar->codec_type == AVMEDIA_TYPE_AUDIO ? audio_pts : seek_pts);
             /* the video search takes a presentation time, undo its offset */
             if (seek_pts == seek_dts && seek_type == AVMEDIA_TYPE_VIDEO && st->codecpar->codec_type == seek_type)
                 timestamp = av_sat_add64(timestamp, av_sat_add64(sc->min_corrected_pts, sc->dts_shift));
