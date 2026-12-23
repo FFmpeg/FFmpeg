@@ -257,6 +257,15 @@ static int pix_fmt_to_mfx_fourcc(int format)
     return MFX_FOURCC_NV12;
 }
 
+static int planes_fit_one_pitch(const AVFrame *frame)
+{
+    int chroma_linesize = frame->linesize[0] >> (frame->format == AV_PIX_FMT_YUV420P);
+
+    return frame->linesize[0] >= 0 &&
+           (!frame->linesize[1] || frame->linesize[1] == chroma_linesize) &&
+           (!frame->linesize[2] || frame->linesize[2] == chroma_linesize);
+}
+
 static int map_frame_to_surface(AVFrame *frame, mfxFrameSurface1 *surface)
 {
     switch (frame->format) {
@@ -428,7 +437,7 @@ static QSVFrame *submit_frame(QSVVPPContext *s, AVFilterLink *inlink, AVFrame *p
         qsv_frame->surface = *(mfxFrameSurface1 *)qsv_frame->frame->data[3];
     } else {
         /* make a copy if the input is not padded as libmfx requires */
-        if (picref->height & 31 || picref->linesize[0] & 31 || picref->linesize[0] < 0) {
+        if (picref->height & 31 || picref->linesize[0] & 31 || !planes_fit_one_pitch(picref)) {
             qsv_frame->frame = ff_get_video_buffer(inlink,
                                                    FFALIGN(inlink->w, 32),
                                                    FFALIGN(inlink->h, 32));
@@ -506,7 +515,7 @@ static QSVFrame *query_frame(QSVVPPContext *s, AVFilterLink *outlink, const AVFr
         out_frame->frame = ff_get_video_buffer(outlink,
                                                FFALIGN(outlink->w, 128),
                                                FFALIGN(outlink->h, 64));
-        if (out_frame->frame && out_frame->frame->linesize[0] < 0) {
+        if (out_frame->frame && !planes_fit_one_pitch(out_frame->frame)) {
             av_frame_free(&out_frame->frame);
             out_frame->frame = ff_default_get_video_buffer(outlink,
                                                            FFALIGN(outlink->w, 128),
