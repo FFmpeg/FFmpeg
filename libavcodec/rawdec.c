@@ -396,6 +396,9 @@ static int raw_decode(AVCodecContext *avctx, AVFrame *frame,
             if (avpkt->size > vid_size && pal_size <= AVPALETTE_SIZE) {
                 const uint8_t *pal = avpkt->data + vid_size;
                 memcpy(context->palette->data, pal, pal_size);
+                if (HAVE_BIGENDIAN)
+                    context->bbdsp.bswap_buf((uint32_t *)context->palette->data,
+                                             (const uint32_t *)context->palette->data, pal_size / 4);
             }
         }
     }
