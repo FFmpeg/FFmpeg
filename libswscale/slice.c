@@ -60,12 +60,12 @@ static int alloc_lines(SwsSlice *s, int size, int width)
         for (j = 0; j < n; ++j) {
             // chroma plane line U and V are expected to be contiguous in memory
             // by mmx vertical scaler code
-            s->plane[i].line[j] = av_mallocz(size * 2 + 32);
+            s->plane[i].line[j] = av_mallocz((size + ALIGN_64) * 2);
             if (!s->plane[i].line[j]) {
                 free_lines(s);
                 return AVERROR(ENOMEM);
             }
-            s->plane[ii].line[j] = s->plane[i].line[j] + size + 16;
+            s->plane[ii].line[j] = s->plane[i].line[j] + size + ALIGN_64;
             if (s->is_ring) {
                s->plane[i].line[j+n] = s->plane[i].line[j];
                s->plane[ii].line[j+n] = s->plane[ii].line[j];
@@ -254,7 +254,7 @@ int ff_init_filters(SwsInternal * c)
     int need_chr_conv = !isGray(c->opts.dst_format) && (c->chrToYV12 || c->readChrPlanar);
     int need_gamma = c->is_internal_gamma;
     int srcIdx, dstIdx;
-    int dst_stride = FFALIGN(c->opts.dst_w * sizeof(int16_t) + 66, 16);
+    int dst_stride = FFALIGN(c->opts.dst_w * sizeof(int16_t) + 66, ALIGN_64);
 
     uint32_t * pal = usePal(c->opts.src_format) ? c->pal_yuv : (uint32_t*)c->input_rgb2yuv_table;
     int res = 0;

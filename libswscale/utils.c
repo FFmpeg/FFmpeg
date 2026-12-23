@@ -1233,7 +1233,7 @@ av_cold int ff_sws_init_single_context(SwsContext *sws, SwsFilter *srcFilter,
     int srcH              = sws->src_h;
     int dstW              = sws->dst_w;
     int dstH              = sws->dst_h;
-    int dst_stride        = FFALIGN(dstW * sizeof(int16_t) + 66, 16);
+    int dst_stride        = FFALIGN(dstW * sizeof(int16_t) + 66, ALIGN_64);
     int flags, cpu_flags;
     enum AVPixelFormat srcFormat, dstFormat;
     const AVPixFmtDescriptor *desc_src;
@@ -1886,9 +1886,9 @@ av_cold int ff_sws_init_single_context(SwsContext *sws, SwsFilter *srcFilter,
 
     c->needAlpha = (CONFIG_SWSCALE_ALPHA && isALPHA(sws->src_format) && isALPHA(sws->dst_format)) ? 1 : 0;
 
-    // 64 / c->scalingBpp is the same as 16 / sizeof(scaling_intermediate)
-    c->uv_off   = (dst_stride>>1) + 64 / (c->dstBpc &~ 7);
-    c->uv_offx2 = dst_stride + 16;
+    // 4 * ALIGN_64 / c->scalingBpp is the same as ALIGN_64 / sizeof(scaling_intermediate)
+    c->uv_off   = (dst_stride>>1) + 4 * ALIGN_64 / (c->dstBpc &~ 7);
+    c->uv_offx2 = dst_stride + ALIGN_64;
 
     av_assert0(c->chrDstH <= dstH);
 
