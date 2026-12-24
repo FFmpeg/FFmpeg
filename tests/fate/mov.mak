@@ -853,6 +853,12 @@ fate-mov-avif-colr-fallback: CMD = stream_remux mov $(TARGET_SAMPLES)/avif/still
   -color_range pc -bsf:v av1_metadata=transfer_characteristics=1" "-c:v av1" "-map 0 -c:v copy" \
   "-of compact -show_entries stream=color_range,color_space,color_transfer,color_primaries"
 
+# Changing operating parameters must not add sample descriptions in AVIF
+FATE_MOV_FFMPEG_SAMPLES-$(call REMUX, AVIF MOV, IVF_DEMUXER AV1_DECODER AV1_PARSER EXTRACT_EXTRADATA_BSF) \
+                           += fate-mov-avif-single-stsd
+fate-mov-avif-single-stsd: CMD = stream_remux ivf $(TARGET_SAMPLES)/av1/seq_hdr_op_param_info.ivf "-c:v av1" avif \
+    "-bsf:v extract_extradata -frames:v 3" "-c:v av1" "-c:v copy"
+
 # avif demuxing - still image with 1 item.
 FATE_MOV_FFMPEG_SAMPLES-$(call FRAMECRC, MOV, AV1, AV1_PARSER) \
                            += fate-mov-avif-demux-still-image-1-item

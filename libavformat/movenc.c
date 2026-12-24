@@ -8189,7 +8189,8 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
     }
 
     int prev_stsd_index = trk->last_stsd_index;
-    if (sd && sd->size > 0) {
+    /* AVIF allows one sample description only */
+    if (sd && sd->size > 0 && mov->mode != MODE_AVIF) {
         int i;
         for (i = 0; i < trk->stsd_count; i++) {
             if (trk->extradata_size[i] == sd->size && !memcmp(trk->extradata[i], sd->data, sd->size))
@@ -8600,8 +8601,10 @@ static int mov_write_single_packet(AVFormatContext *s, AVPacket *pkt)
             trk->par->codec_id == AV_CODEC_ID_FLAC) {
         size_t side_size;
         uint8_t *side = av_packet_get_side_data(pkt, AV_PKT_DATA_NEW_EXTRADATA, &side_size);
-        /* Overwrite extradata only on flush packets or when no extradata was available during init */
-        if (side_size > 0 && (!pkt->size || !trk->extradata_size[trk->last_stsd_index])) {
+        /* Overwrite extradata only on flush packets, when no extradata was available during init
+         * or on the first AVIF packet, as AVIF allows one sample description only */
+        if (side_size > 0 && (!pkt->size || !trk->extradata_size[trk->last_stsd_index] ||
+                              (mov->mode == MODE_AVIF && !trk->entry))) {
             ret = mov_set_extradata(trk, trk->last_stsd_index, side, side_size);
             if (ret < 0)
                 return ret;
