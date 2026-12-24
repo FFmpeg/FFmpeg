@@ -72,7 +72,7 @@ typedef struct SmoothStreamingContext {
     int window_size;
     int extra_window_size;
     int lookahead_count;
-    int min_frag_duration;
+    int64_t min_frag_duration;
     int remove_at_exit;
     OutputStream *streams;
     int has_video, has_audio;
@@ -592,7 +592,7 @@ static int ism_write_packet(AVFormatContext *s, AVPacket *pkt)
     AVStream *st = s->streams[pkt->stream_index];
     FFStream *const sti = ffstream(st);
     OutputStream *os = &c->streams[pkt->stream_index];
-    int64_t end_dts = (c->nb_fragments + 1) * (int64_t) c->min_frag_duration;
+    int64_t end_dts = (c->nb_fragments + 1) * c->min_frag_duration;
     int ret;
 
     if (sti->first_dts == AV_NOPTS_VALUE)
