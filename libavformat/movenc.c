@@ -410,13 +410,8 @@ static int mov_write_iacb_tag(AVFormatContext *s, AVIOContext *pb, MOVTrack *tra
 #endif
 
 struct eac3_info {
-    AVPacket *pkt;
-    uint8_t eof;
-    uint8_t ec3_done;
-    uint8_t num_blocks;
-
     /* Layout of the EC3SpecificBox */
-    /* maximum bitrate */
+    /* maximum bitrate, 13 bits */
     uint16_t data_rate;
     int8_t   ac3_bit_rate_code;
     /* number of independent substreams */
@@ -445,13 +440,77 @@ struct eac3_info {
     uint8_t complexity_index_type_a;
 };
 
+/* Read the layout and the rates from the first packet, kept as extradata. */
+static int mov_parse_eac3_info(MOVTrack *track, struct eac3_info *info)
+{
+    const uint8_t *data = track->extradata[0];
+    int size = track->extradata_size[0];
+    AC3HeaderInfo header, *hdr = &header;
+    int64_t bit_rate = 0;
+    int first = 1;
+
+    memset(info, 0, sizeof(*info));
+    info->ac3_bit_rate_code = -1;
+
+    /* Packed samples may contain several independent frames. */
+    for (int offset = 0; offset < size; offset += hdr->frame_size) {
+        if (avpriv_ac3_parse_header(&hdr, data + offset, size - offset) < 0) {
+            /* The filter keeps data that follows the frames of a packet. */
+            if (offset)
+                break;
+            return AVERROR_INVALIDDATA;
+        }
+
+        if (hdr->frame_type != EAC3_FRAME_TYPE_DEPENDENT) {
+            bit_rate = 0;
+            info->ac3_bit_rate_code = FFMAX(info->ac3_bit_rate_code,
+                                            hdr->ac3_bit_rate_code);
+            info->complexity_index_type_a = FFMAX(info->complexity_index_type_a,
+                                                  hdr->complexity_index_type_a);
+
+            first = !offset;
+            if (first) {
+                info->substream[0].fscod = hdr->sr_code;
+                info->substream[0].bsid  = hdr->bitstream_id;
+                info->substream[0].bsmod = hdr->bitstream_mode;
+                info->substream[0].acmod = hdr->channel_mode;
+                info->substream[0].lfeon = hdr->lfe_on;
+            }
+        } else if (first) {
+            info->substream[0].num_dep_sub++;
+            if (hdr->channel_map_present) {
+                /* chanmap is a 16-bit field read MSB-first, so flag index
+                 * i sits at bit (15 - i), matching the indexing of
+                 * ff_eac3_custom_channel_map_locations. chan_loc bits 0-7
+                 * carry flag indices 5-12, i.e. chanmap bit (10 - j).
+                 * The mapping is not contiguous at the top: index 13
+                 * (Lts/Rts) has no chan_loc bit and is skipped, and
+                 * chan_loc bit 8 carries LFE2, which is index 14 and so
+                 * chanmap bit 1. */
+                for (int j = 0; j < 8; j++)
+                    info->substream[0].chan_loc |= ((hdr->channel_map >> (10 - j)) & 1) << j;
+                info->substream[0].chan_loc |= (hdr->channel_map & 2) << 7;
+            } else {
+                info->substream[0].chan_loc |= hdr->channel_mode;
+            }
+        }
+        /* Dependent substreams add to the rate of their independent one. */
+        bit_rate += hdr->bit_rate;
+        info->data_rate = FFMAX(info->data_rate, FFMIN(bit_rate / 1000, 0x1FFF));
+
+        if (track->par->codec_id == AV_CODEC_ID_AC3)
+            break;
+    }
+    return size ? 0 : AVERROR_INVALIDDATA;
+}
+
 static int mov_write_ac3_tag(AVFormatContext *s, AVIOContext *pb, MOVTrack *track)
 {
-    struct eac3_info *info = track->eac3_priv;
+    struct eac3_info ec3, *info = &ec3;
     PutBitContext pbc;
     uint8_t buf[3];
 
-    if (!info || !info->ec3_done) {
+    if (mov_parse_eac3_info(track, info) < 0) {
         av_log(s, AV_LOG_ERROR,
                "Cannot write moov atom before AC3 packets."
                " Set the delay_moov flag to fix this.\n");
@@ -498,200 +557,20 @@ static const AVPacketSideData *mov_skip_samples(const AVPacket *pkt)
     return sd && sd->size >= 10 ? sd : NULL;
 }
 
-static int handle_eac3(MOVMuxContext *mov, AVPacket *pkt, MOVTrack *track)
-{
-    AC3HeaderInfo *hdr = NULL;
-    struct eac3_info *info;
-    int num_blocks, ret;
-
-    if (!track->eac3_priv) {
-        if (!(track->eac3_priv = av_mallocz(sizeof(*info))))
-            return AVERROR(ENOMEM);
-
-        ((struct eac3_info *)track->eac3_priv)->ac3_bit_rate_code = -1;
-    }
-    info = track->eac3_priv;
-
-    if (!info->pkt && !(info->pkt = av_packet_alloc()))
-        return AVERROR(ENOMEM);
-
-    if (info->eof) {
-        av_assert1(!info->pkt->size);
-        ret = pkt->size;
-        goto end;
-    }
-
-    if ((ret = avpriv_ac3_parse_header(&hdr, pkt->data, pkt->size)) < 0) {
-        if (ret == AVERROR(ENOMEM))
-            goto end;
-
-        /* drop the packets until we see a good one */
-        if (!track->entry) {
-            av_log(mov->fc, AV_LOG_WARNING, "Dropping invalid packet from start of the stream\n");
-            ret = 0;
-        } else
-            ret = AVERROR_INVALIDDATA;
-        goto end;
-    }
-
-    info->data_rate = FFMAX(info->data_rate, hdr->bit_rate / 1000);
-    info->ac3_bit_rate_code = FFMAX(info->ac3_bit_rate_code,
-                                    hdr->ac3_bit_rate_code);
-    info->complexity_index_type_a = hdr->complexity_index_type_a;
-
-    num_blocks = hdr->num_blocks;
-
-    if (!info->ec3_done) {
-        /* AC-3 substream must be the first one */
-        if (hdr->bitstream_id <= 10 && hdr->substreamid != 0) {
-            ret = AVERROR(EINVAL);
-            goto end;
-        }
-
-        /* this should always be the case, given that our AC-3 parser
-         * concatenates dependent frames to their independent parent */
-        if (hdr->frame_type == EAC3_FRAME_TYPE_INDEPENDENT ||
-            hdr->frame_type == EAC3_FRAME_TYPE_AC3_CONVERT) {
-            /* substream ids must be incremental */
-            if (hdr->substreamid > info->num_ind_sub + 1) {
-                ret = AVERROR(EINVAL);
-                goto end;
-            }
-
-            if (hdr->substreamid == info->num_ind_sub + 1) {
-                //info->num_ind_sub++;
-                avpriv_request_sample(mov->fc, "Multiple independent substreams");
-                ret = AVERROR_PATCHWELCOME;
-                goto end;
-            } else if (hdr->substreamid < info->num_ind_sub ||
-                       hdr->substreamid == 0 && info->substream[0].bsid) {
-                info->ec3_done = 1;
-                goto concatenate;
-            }
-        } else {
-            if (hdr->substreamid != 0) {
-                avpriv_request_sample(mov->fc, "Multiple non EAC3 independent substreams");
-                ret = AVERROR_PATCHWELCOME;
-                goto end;
-            }
-        }
-
-        /* fill the info needed for the "dec3" atom */
-        info->substream[hdr->substreamid].fscod = hdr->sr_code;
-        info->substream[hdr->substreamid].bsid  = hdr->bitstream_id;
-        info->substream[hdr->substreamid].bsmod = hdr->bitstream_mode;
-        info->substream[hdr->substreamid].acmod = hdr->channel_mode;
-        info->substream[hdr->substreamid].lfeon = hdr->lfe_on;
-
-        if (track->par->codec_id == AV_CODEC_ID_AC3) {
-            // with AC-3 we only require the information of a single packet,
-            // so we can finish as soon as the basic values of the bit stream
-            // have been set to the track's informational structure.
-            info->ec3_done = 1;
-            goto concatenate;
-        }
-
-        /* Parse dependent substream(s), if any */
-        if (pkt->size != hdr->frame_size) {
-            int cumul_size = hdr->frame_size;
-            int parent = hdr->substreamid;
-
-            while (cumul_size != pkt->size) {
-                ret = avpriv_ac3_parse_header(&hdr, pkt->data + cumul_size, pkt->size - cumul_size);
-                if (ret < 0)
-                    goto end;
-                if (hdr->frame_type != EAC3_FRAME_TYPE_DEPENDENT) {
-                    ret = AVERROR(EINVAL);
-                    goto end;
-                }
-                info->substream[parent].num_dep_sub++;
-                ret /= 8;
-
-                /* get the dependent stream channel map, if exists */
-                if (hdr->channel_map_present) {
-                    /* chanmap is a 16-bit field read MSB-first, so flag index
-                     * i sits at bit (15 - i), matching the indexing of
-                     * ff_eac3_custom_channel_map_locations. chan_loc bits 0-7
-                     * carry flag indices 5-12, i.e. chanmap bit (10 - j).
-                     * The mapping is not contiguous at the top: index 13
-                     * (Lts/Rts) has no chan_loc bit and is skipped, and
-                     * chan_loc bit 8 carries LFE2, which is index 14 and so
-                     * chanmap bit 1. */
-                    for (int j = 0; j < 8; j++) {
-                        if ((hdr->channel_map >> (10 - j)) & 1)
-                            info->substream[parent].chan_loc |= 1 << j;
-                    }
-                    if ((hdr->channel_map >> 1) & 1)
-                        info->substream[parent].chan_loc |= 1 << 8;
-                } else {
-                    info->substream[parent].chan_loc |= hdr->channel_mode;
-                }
-                cumul_size += hdr->frame_size;
-            }
-        }
-    }
-
-concatenate:
-    if (!info->num_blocks && num_blocks == 6) {
-        ret = pkt->size;
-        goto end;
-    }
-    else if (info->num_blocks + num_blocks > 6) {
-        ret = AVERROR_INVALIDDATA;
-        goto end;
-    }
-
-    if (!info->num_blocks) {
-        ret = av_packet_ref(info->pkt, pkt);
-        if (!ret)
-            info->num_blocks = num_blocks;
-        goto end;
-    } else {
-        const AVPacketSideData *sd;
-        int64_t duration = pkt->duration;
-        if ((ret = av_grow_packet(info->pkt, pkt->size)) < 0)
-            goto end;
-        sd = mov_skip_samples(pkt);
-        if (sd) {
-            uint8_t *buf = av_packet_new_side_data(info->pkt, AV_PKT_DATA_SKIP_SAMPLES, sd->size);
-            if (buf)
-                memcpy(buf, sd->data, sd->size);
-            if (track->par->frame_size)
-                duration = FFMAX(av_rescale_q(track->par->frame_size, (AVRational){ 1, track->par->sample_rate },
-                                              track->st->time_base), duration);
-        }
-        memcpy(info->pkt->data + info->pkt->size - pkt->size, pkt->data, pkt->size);
-        info->num_blocks += num_blocks;
-        info->pkt->duration += duration;
-        if (info->num_blocks != 6)
-            goto end;
-        av_packet_unref(pkt);
-        av_packet_move_ref(pkt, info->pkt);
-        info->num_blocks = 0;
-    }
-    ret = pkt->size;
-
-end:
-    av_free(hdr);
-
-    return ret;
-}
-
 static int mov_write_eac3_tag(AVFormatContext *s, AVIOContext *pb, MOVTrack *track)
 {
     PutBitContext pbc;
     uint8_t *buf;
-    struct eac3_info *info;
+    struct eac3_info ec3, *info = &ec3;
     int size, i;
 
-    if (!track->eac3_priv) {
+    if (mov_parse_eac3_info(track, info) < 0) {
         av_log(s, AV_LOG_ERROR,
                "Cannot write moov atom before EAC3 packets."
                " Set the delay_moov flag to fix this.\n");
         return AVERROR(EINVAL);
     }
 
-    info = track->eac3_priv;
     size = 2 + (4 * (info->num_ind_sub + 1)) + (2 * !!info->complexity_index_type_a);
     buf = av_malloc(size);
     if (!buf) {
@@ -7769,7 +7648,6 @@ int ff_mov_set_fragment_end_hint(AVFormatContext *s, int stream_index,
     MOVMuxContext *mov = s->priv_data;
     AVStream *st;
     MOVTrack *track;
-    const struct eac3_info *info;
     int64_t offset, dts, pts, candidate_duration, end_pts;
     int needs_pts_continuity;
 
@@ -7780,26 +7658,18 @@ int ff_mov_set_fragment_end_hint(AVFormatContext *s, int stream_index,
 
     st = s->streams[stream_index];
     track = st->priv_data;
-    info = track->eac3_priv;
     if (track->start_dts == AV_NOPTS_VALUE || (!track->entry && !cut_pts))
         return 0;
 
-    if (info && info->pkt && info->pkt->size) {
-        /* A buffered E-AC-3 syncframe already starts the next MP4 sample. */
-        pkt = info->pkt;
-        dts = pkt->dts;
-        pts = pkt->pts;
-    } else {
-        if (ff_get_muxer_ts_offset(s, stream_index, &offset) < 0)
-            return 0;
+    if (ff_get_muxer_ts_offset(s, stream_index, &offset) < 0)
+        return 0;
 
-        dts = av_rescale_q(pkt->dts, src_time_base, st->time_base) + offset;
-        pts = pkt->pts == AV_NOPTS_VALUE
-            ? AV_NOPTS_VALUE
-            : av_rescale_q(pkt->pts, src_time_base, st->time_base) + offset;
-        if (track->dts_shift != AV_NOPTS_VALUE)
-            dts += track->dts_shift;
-    }
+    dts = av_rescale_q(pkt->dts, src_time_base, st->time_base) + offset;
+    pts = pkt->pts == AV_NOPTS_VALUE
+        ? AV_NOPTS_VALUE
+        : av_rescale_q(pkt->pts, src_time_base, st->time_base) + offset;
+    if (track->dts_shift != AV_NOPTS_VALUE)
+        dts += track->dts_shift;
 
     candidate_duration = av_sat_sub64(dts, track->start_dts);
     if (candidate_duration < 0 ||
@@ -7999,7 +7869,7 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
 
     /* copy extradata if it exists */
     if (trk->extradata_size[0] == 0 && par->extradata_size > 0 &&
-        !TAG_IS_AVCI(trk->tag) &&
+        !TAG_IS_AVCI(trk->tag) && par->codec_id != AV_CODEC_ID_EAC3 &&
         (par->codec_id != AV_CODEC_ID_DNXHD)) {
         ret = mov_set_extradata(trk, 0, par->extradata, par->extradata_size);
         if (ret < 0)
@@ -8013,6 +7883,8 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
          par->codec_id == AV_CODEC_ID_VP9 ||
          par->codec_id == AV_CODEC_ID_EVC ||
          par->codec_id == AV_CODEC_ID_LCEVC ||
+         par->codec_id == AV_CODEC_ID_AC3 ||
+         par->codec_id == AV_CODEC_ID_EAC3 ||
          par->codec_id == AV_CODEC_ID_TRUEHD) && !trk->extradata_size[0] &&
          !TAG_IS_AVCI(trk->tag)) {
         /* copy frame to create needed atoms */
@@ -8171,21 +8043,6 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
             }
         }
 
-    } else if (par->codec_id == AV_CODEC_ID_AC3 ||
-               par->codec_id == AV_CODEC_ID_EAC3) {
-        size = handle_eac3(mov, pkt, trk);
-        if (size < 0)
-            return size;
-        else if (!size)
-            goto end;
-        if (trk->cenc.aes_ctr || trk->cenc.aes_cbc) {
-            ret = ff_mov_cenc_write_packet(&trk->cenc, pb, pkt->data, size);
-            if (ret < 0) {
-                return ret;
-            }
-        } else {
-            avio_write(pb, pkt->data, size);
-        }
     } else if (par->codec_id == AV_CODEC_ID_EIA_608) {
         size = 8;
 
@@ -9223,11 +9080,6 @@ static void mov_free(AVFormatContext *s)
         av_freep(&track->frag_info);
         av_packet_free(&track->cover_image);
 
-        if (track->eac3_priv) {
-            struct eac3_info *info = track->eac3_priv;
-            av_packet_free(&info->pkt);
-            av_freep(&track->eac3_priv);
-        }
         for (int j = 0; track->extradata && j < track->stsd_count; j++)
             av_freep(&track->extradata[j]);
         av_freep(&track->extradata);
@@ -9632,6 +9484,13 @@ static int mov_init_track(AVFormatContext *s, MOVTrack *track,
     }
 
     avpriv_set_pts_info(st, 64, 1, track->timescale);
+
+    /* Store six audio blocks per E-AC-3 sample. */
+    if (st->codecpar->codec_id == AV_CODEC_ID_EAC3) {
+        ret = ff_stream_add_bitstream_filter(st, "eac3_frame_merge", NULL);
+        if (ret < 0)
+            return ret;
+    }
 
     if (mov->encryption_scheme == MOV_ENC_CENC_AES_CTR) {
         ret = ff_mov_cenc_init(&track->cenc, mov->encryption_scheme_str, mov->encryption_key, NULL,
@@ -10200,7 +10059,8 @@ static int mov_write_header(AVFormatContext *s)
         if (st->codecpar->extradata_size) {
             if (st->codecpar->codec_id == AV_CODEC_ID_DVD_SUBTITLE)
                 mov_create_dvd_sub_decoder_specific_info(track, st);
-            else if (!TAG_IS_AVCI(track->tag) && st->codecpar->codec_id != AV_CODEC_ID_DNXHD) {
+            else if (!TAG_IS_AVCI(track->tag) && st->codecpar->codec_id != AV_CODEC_ID_DNXHD &&
+                     st->codecpar->codec_id != AV_CODEC_ID_EAC3) {
                 ret = mov_set_extradata(track, track->last_stsd_index,
                                         st->codecpar->extradata, st->codecpar->extradata_size);
                 if (ret < 0)
@@ -10485,27 +10345,6 @@ static int mov_write_trailer(AVFormatContext *s)
                 return res;
             trk->last_sample_is_subtitle_end = 1;
         }
-    }
-
-    //Also check for a buffered EAC3 packet
-    for (i = 0; i < mov->nb_tracks; i++) {
-        MOVTrack *trk = &mov->tracks[i];
-        if (trk->par->codec_id != AV_CODEC_ID_EAC3)
-            continue;
-        struct eac3_info *info = trk->eac3_priv;
-        if (!info || !info->pkt || !info->pkt->size)
-            continue;
-
-        av_packet_move_ref(mov->pkt, info->pkt);
-        /* mov_write_single_packet() expects DTS before its track shift. */
-        if (trk->dts_shift != AV_NOPTS_VALUE)
-            mov->pkt->dts -= trk->dts_shift;
-        info->eof = 1;
-        res = mov_write_single_packet(s, mov->pkt);
-        if (res < 0)
-            return res;
-
-        av_packet_unref(mov->pkt);
     }
 
     // Check if we have any tracks that require squashing.

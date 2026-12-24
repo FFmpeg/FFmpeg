@@ -2675,6 +2675,8 @@ static int hls_write_header(AVFormatContext *s)
                 continue;
             }
             avpriv_set_pts_info(outer_st, inner_st->pts_wrap_bits, inner_st->time_base.num, inner_st->time_base.den);
+            /* Filter before cutting, so segments hold whole samples. */
+            FFSWAP(struct AVBSFContext *, ffstream(outer_st)->bsfc, ffstream(inner_st)->bsfc);
             if (outer_st->codecpar->codec_id == AV_CODEC_ID_HEVC &&
                 outer_st->codecpar->codec_tag != MKTAG('h','v','c','1') &&
                 outer_st->codecpar->codec_tag != MKTAG('h','e','v','1')) {

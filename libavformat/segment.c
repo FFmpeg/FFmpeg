@@ -838,6 +838,10 @@ static int seg_init(AVFormatContext *s)
         AVStream *inner_st  = oc->streams[i];
         AVStream *outer_st = s->streams[i];
         avpriv_set_pts_info(outer_st, inner_st->pts_wrap_bits, inner_st->time_base.num, inner_st->time_base.den);
+        /* Filter before cutting, so segments hold whole samples. PCM filters
+         * stay in the child, as they start over in each file. */
+        if (outer_st->codecpar->codec_id == AV_CODEC_ID_EAC3)
+            FFSWAP(struct AVBSFContext *, ffstream(outer_st)->bsfc, ffstream(inner_st)->bsfc);
     }
 
     if (oc->avoid_negative_ts > 0 && s->avoid_negative_ts < 0)
@@ -1054,12 +1058,8 @@ static int seg_check_bitstream(AVFormatContext *s, AVStream *st,
     if (ffofmt(oc->oformat)->check_bitstream) {
         AVStream *const ost = oc->streams[st->index];
         int ret = ffofmt(oc->oformat)->check_bitstream(oc, ost, pkt);
-        if (ret == 1) {
-            FFStream *const  sti = ffstream(st);
-            FFStream *const osti = ffstream(ost);
-             sti->bsfc = osti->bsfc;
-            osti->bsfc = NULL;
-        }
+        if (ret == 1 && ffstream(ost)->bsfc)
+            FFSWAP(struct AVBSFContext *, ffstream(st)->bsfc, ffstream(ost)->bsfc);
         return ret;
     }
     return 1;

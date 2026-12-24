@@ -303,6 +303,15 @@ fate-mov-g723_1-trim: CMD = transcode lavfi "anullsrc=r=8000:cl=mono:d=0.021" mo
 FATE_MOV_FFMPEG-$(call REMUX, MOV, EAC3_ENCODER AC3_PARSER LAVFI_INDEV PCM_U8_DECODER ANULLSRC_FILTER ARESAMPLE_FILTER) += fate-mov-eac3-last-frame-trim
 fate-mov-eac3-last-frame-trim: CMD = transcode lavfi "anullsrc=r=48000:cl=mono:d=0.021" mov "-auto_conversion_filters -c:a eac3" "-c copy"
 
+# Remux a dec3 with the wrong service type and missing JOC signaling.
+FATE_MOV_FFMPEG_FFPROBE_SAMPLES-$(call ALLYES, EAC3_DEMUXER AC3_PARSER MP4_MUXER MOV_DEMUXER FILE_PROTOCOL) += fate-mov-eac3-dec3
+fate-mov-eac3-dec3: CLEANFILES = tests/data/mov-eac3-dec3.mp4
+fate-mov-eac3-dec3: CMD = run_with_patched_temp \
+    "$(FFMPEG) -nostdin -v error -i $(TARGET_SAMPLES)/eac3/coupling_aht.ec3 -c:a copy -frames:a 1 -fflags +bitexact -y" \
+    "$(FFMPEG) -nostdin -v error -c:a copy -y $(TARGET_PATH)/tests/data/mov-eac3-dec3.mp4 -i" mp4 2052 "\\057\\000\\000\\000" && \
+    probe -v error -show_data -show_entries stream=extradata -of compact "$$target_tmpfile" && \
+    probe -v error -show_data -show_entries stream=extradata -of compact $(TARGET_PATH)/tests/data/mov-eac3-dec3.mp4
+
 # Same trim for Vorbis, whose last 1024-sample packet is shortened to 1008.
 FATE_MOV_FFMPEG-$(call REMUX, MP4 MOV, VORBIS_ENCODER LAVFI_INDEV PCM_U8_DECODER ANULLSRC_FILTER ARESAMPLE_FILTER) += fate-mov-mp4-vorbis-trim
 fate-mov-mp4-vorbis-trim: CMD = transcode lavfi "anullsrc=r=48000:cl=stereo:d=0.021" mp4 "-auto_conversion_filters -c:a vorbis -strict -2 -use_editlist 0" "-c copy"

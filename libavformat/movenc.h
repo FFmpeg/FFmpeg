@@ -189,8 +189,6 @@ typedef struct MOVTrack {
         int     slices;
     } vc1_info;
 
-    void       *eac3_priv;
-
     MOVMuxCencContext cenc;
 
     uint32_t palette[AVPALETTE_COUNT];

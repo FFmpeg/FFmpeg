@@ -1620,6 +1620,10 @@ static int dash_write_header(AVFormatContext *s)
         if ((ret = avformat_write_header(os->ctx, NULL)) < 0)
             return ret;
 
+        /* Filter before cutting, so segments hold whole samples. */
+        FFSWAP(struct AVBSFContext *, ffstream(s->streams[i])->bsfc,
+                                     ffstream(os->ctx->streams[0])->bsfc);
+
         // Flush init segment
         // Only for WebM segment, since for mp4 delay_moov is set and
         // the init segment is thus flushed after the first packets.
@@ -2233,12 +2237,8 @@ static int dash_check_bitstream(AVFormatContext *s, AVStream *st,
         AVStream *const ost = oc->streams[0];
         int ret;
         ret = ffofmt(oc->oformat)->check_bitstream(oc, ost, avpkt);
-        if (ret == 1) {
-            FFStream *const  sti = ffstream(st);
-            FFStream *const osti = ffstream(ost);
-             sti->bsfc = osti->bsfc;
-            osti->bsfc = NULL;
-        }
+        if (ret == 1 && ffstream(ost)->bsfc)
+            FFSWAP(struct AVBSFContext *, ffstream(st)->bsfc, ffstream(ost)->bsfc);
         return ret;
     }
     return 1;
