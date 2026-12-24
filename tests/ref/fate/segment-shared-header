@@ -1,0 +1,27 @@
+./bare0
+./bare1
+./bare2
+./in.srt
+./part0
+./part1
+./part2
+./whole0
+== bare0
+      <p
+        begin="00:00:00.200"
+        end="00:00:00.300"><span region="Default">first</span></p>
+== bare1
+      <p
+        begin="00:00:01.100"
+        end="00:00:01.300"><span region="Default">second</span></p>
+== bare2
+      <p
+        begin="00:00:02.300"
+        end="00:00:02.900"><span region="Default">third</span></p>
+== part2
+      <p
+        begin="00:00:02.300"
+        end="00:00:02.900"><span region="Default">third</span></p>
+    </div>
+  </body>
+</tt>

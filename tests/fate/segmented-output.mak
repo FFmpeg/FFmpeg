@@ -135,6 +135,116 @@ FATE_SEGOUT_SAMPLES += $(FATE_TEE_SAMPLES-yes)
 FATE_SEGOUT_FFMPEG += $(FATE_TEE-yes)
 FATE_SEGOUT_FFMPEG_FFPROBE += $(FATE_TEE_PROBE-yes)
 
+# segment, with framecrc to show the packets and a csv list to show the cuts
+SEGOUT_SEGMENT = -c copy -bitexact -f segment -segment_format framecrc
+
+# Cuts at the next keyframes, 1.0 and 1.4. The delta makes 1.4 late enough.
+FATE_SEGMENTED-yes += fate-segment-times
+fate-segment-times: CMD = output_dir && \
+    ffmpeg $(SEGOUT_IN) -map 0 -t 1.7 $(SEGOUT_SEGMENT) -segment_times 0.5,1.41 -segment_time_delta 0.02 \
+        -segment_list $(SEGOUT_DIR)/list.csv $(SEGOUT_DIR)/part%d && \
+    list_files && show_files list.csv part0 part1 part2
+
+# Without break_non_keyframes the cuts move to the next keyframe.
+FATE_SEGMENTED-yes += fate-segment-frames
+fate-segment-frames: CMD = output_dir && \
+    $(foreach break,0 1,ffmpeg $(SEGOUT_IN) -map 0:v $(SEGOUT_SEGMENT) -y -segment_frames 3,10,11 -break_non_keyframes $(break) \
+        -segment_list $(SEGOUT_DIR)/$(break).csv $(SEGOUT_DIR)/part%d &&) show_files 0.csv 1.csv
+
+# The keyframe at 1.4 is too close to the cut at 1.0.
+FATE_SEGMENTED-yes += fate-segment-min-duration
+fate-segment-min-duration: CMD = output_dir && \
+    $(foreach min,0 0.5,ffmpeg $(SEGOUT_IN) -map 0 $(SEGOUT_SEGMENT) -y -segment_time 0.6 -min_seg_duration $(min) \
+        -segment_list $(SEGOUT_DIR)/$(min).csv $(SEGOUT_DIR)/part%d &&) show_files 0.csv 0.5.csv
+
+# Cuts at audio packets, which are 0.072 seconds long.
+FATE_SEGMENTED-yes += fate-segment-reference-stream
+fate-segment-reference-stream: CMD = output_dir && \
+    ffmpeg $(SEGOUT_IN) -map 0 $(SEGOUT_SEGMENT) -segment_time 0.5 -reference_stream a:0 \
+        -segment_list $(SEGOUT_DIR)/list.csv $(SEGOUT_DIR)/part%d && show_files list.csv
+
+# Two of the times pass before the next keyframe.
+FATE_SEGMENTED-yes += fate-segment-write-empty
+fate-segment-write-empty: CMD = output_dir && \
+    ffmpeg $(SEGOUT_IN) -map 0:v $(SEGOUT_SEGMENT) -segment_times 0.1,0.2,0.5 -write_empty_segments 1 \
+        -segment_list $(SEGOUT_DIR)/list.csv $(SEGOUT_DIR)/part%d && list_files && show_files list.csv part1
+
+# Every segment starts at 10 seconds.
+FATE_SEGMENTED-yes += fate-segment-reset-timestamps
+fate-segment-reset-timestamps: CMD = output_dir && \
+    ffmpeg $(SEGOUT_IN) -map 0:v $(SEGOUT_SEGMENT) -segment_times 1.4,2 -reset_timestamps 1 -initial_offset 10 \
+        $(SEGOUT_DIR)/part%d && show_files part0 part1 part2
+
+# Three subtitles in a segment each. TTML has a header and a trailer, and no
+# offsets that depend on them.
+SEGOUT_SRT  = printf "1\n00:00:00,200 --> 00:00:00,300\nfirst\n\n2\n00:00:01,100 --> 00:00:01,300\nsecond\n\n3\n00:00:02,300 --> 00:00:02,900\nthird\n" > $$filesdir/in.srt
+SEGOUT_TTML = -i $(SEGOUT_DIR)/in.srt -c:s ttml -bitexact -f segment -segment_format ttml
+FATE_SEGMENTED-$(call ALLYES, SRT_DEMUXER SUBRIP_DECODER TTML_ENCODER TTML_MUXER) += fate-segment-shared-header
+fate-segment-shared-header: CMD = output_dir && $(SEGOUT_SRT) && \
+    ffmpeg $(SEGOUT_TTML) -segment_times 0.5,1.5 -individual_header_trailer 0 $(SEGOUT_DIR)/part%d && \
+    ffmpeg $(SEGOUT_TTML) -segment_times 0.5,1.5 -write_header_trailer 0 $(SEGOUT_DIR)/bare%d && \
+    ffmpeg $(SEGOUT_TTML) -segment_time 100 $(SEGOUT_DIR)/whole%d && \
+    list_files && cat $$filesdir/part0 $$filesdir/part1 $$filesdir/part2 | cmp - $$filesdir/whole0 && \
+    cmp $$filesdir/part1 $$filesdir/bare1 && show_files bare0 bare1 bare2 part2
+
+FATE_SEGMENTED-yes += fate-segment-list-escape
+fate-segment-list-escape: CMD = output_dir && \
+    $(foreach list,list.csv list.txt list.ffconcat,$(SEGOUT_RUN) $(SEGOUT_IN) -map 0:v -c copy -y -f segment \
+        -segment_times 1,2 -segment_list $(SEGOUT_DIR)/$(list) \
+        -segment_list_entry_prefix "a \"b\"/" "$(SEGOUT_DIR)/it'\''s, part %d.nut" &&) \
+    list_files && show_files list.csv list.txt list.ffconcat
+
+# The concat demuxer reads these names back.
+FATE_SEGMENTED-$(call ALLYES, CONCAT_DEMUXER MATROSKA_MUXER MATROSKA_DEMUXER) += fate-segment-ffconcat
+fate-segment-ffconcat: CMD = output_dir && \
+    ffmpeg $(SEGOUT_IN) -map 0:v -c copy $(SEGOUT_DIR)/whole.mkv && \
+    $(SEGOUT_RUN) $(SEGOUT_IN) -map 0:v -c copy -f segment -segment_times 1,2 -reset_timestamps 1 \
+        -segment_list $(SEGOUT_DIR)/list.ffconcat "$(SEGOUT_DIR)/it'\''s, part %d.mkv" && \
+    same_packets "-i $(SEGOUT_DIR)/whole.mkv" "-safe 0 -i $(SEGOUT_DIR)/list.ffconcat" && show_files list.ffconcat
+
+# The media sequence number is that of the first listed segment, 7 or 7 + 3.
+FATE_SEGMENTED-yes += fate-segment-list-m3u8
+fate-segment-list-m3u8: CMD = output_dir && \
+    ffmpeg $(SEGOUT_IN) -map 0 $(SEGOUT_SEGMENT) -segment_time 0.1 -segment_start_number 7 \
+        -segment_list $(SEGOUT_DIR)/all.m3u8 -segment_list_flags live $(SEGOUT_DIR)/part%03d && \
+    ffmpeg $(SEGOUT_IN) -map 0 $(SEGOUT_SEGMENT) -y -segment_time 0.1 -segment_start_number 7 -segment_list_size 3 \
+        -segment_list $(SEGOUT_DIR)/last.m3u8 -segment_list_entry_prefix http://host/ $(SEGOUT_DIR)/part%03d && \
+    list_files && show_files all.m3u8 last.m3u8
+
+# The names count from 7 modulo 4 and the media sequence from 7 + 4 * 1. First four
+# segments, then six of which the last three are listed.
+SEGOUT_WRAP = ffmpeg $(SEGOUT_IN) -map 0:v -t $(1) $(SEGOUT_SEGMENT) -segment_time 0.1 -segment_wrap 4 -segment_wrap_number 1 \
+        -segment_start_number 7 -segment_list_size $(2) -segment_list $(SEGOUT_DIR)/$(2).m3u8 $(SEGOUT_DIR)/$(2)-part%d
+FATE_SEGMENTED-yes += fate-segment-wrap
+fate-segment-wrap: CMD = output_dir && \
+    $(call SEGOUT_WRAP,2,0) && $(call SEGOUT_WRAP,3,3) && list_files && show_files 0.m3u8 3.m3u8 3-part2 3-part3
+
+# At 10 fps the segments are 4, 6, 4, 6, 2 and 8 frames long.
+FATE_SEGMENTED-$(CONFIG_FFMETADATA_MUXER) += fate-segment-increment-tc
+fate-segment-increment-tc: CMD = output_dir && \
+    ffmpeg $(SEGOUT_IN) -map 0:v -c copy -r 10 -bitexact -f segment -segment_format ffmetadata -segment_time 0.1 -increment_tc 1 \
+        -metadata timecode=01:00:00:00 -metadata:s:v timecode=02:59:59:01 $(SEGOUT_DIR)/part%d && \
+    show_files part0 part1 part2 part3 part4 part5
+
+FATE_SEGMENTED_PROBE-$(call ALLYES, MPEGTS_MUXER MPEGTS_DEMUXER) += fate-segment-program
+fate-segment-program: CMD = output_dir && \
+    ffmpeg $(SEGOUT_IN_4) $(SEGOUT_PROGRAMS) -c copy -bitexact -f segment -segment_times 2.2 $(SEGOUT_DIR)/part%d.ts && \
+    $(SEGOUT_PROBE) $(SEGOUT_DIR)/part1.ts
+
+FATE_SEGMENTED-$(CONFIG_IMAGE2_MUXER) += fate-segment-refuse
+fate-segment-refuse: CMD = output_dir && try_options "$(SEGOUT_IN) -map 0:v $(SEGOUT_SEGMENT)" $(SEGOUT_DIR)/part%d \
+    "-segment_times 1,2" "-segment_times 2,1" "-segment_times 1,x" "-segment_times 1,,2" "-segment_frames 2,1" "-segment_frames 1,x" \
+    "-segment_times 1 -segment_frames 1" "-segment_time 1 -min_seg_duration 2" "-segment_format bogus" "-segment_format image2" \
+    "-segment_format_options bogus=1" "-reference_stream s" "-segment_atclocktime 1 -segment_time 0" && \
+    try_options "$(SEGOUT_IN) -map 0:v $(SEGOUT_SEGMENT)" "" $(SEGOUT_DIR)/part%d $(SEGOUT_DIR)/part
+
+FATE_SEGMENTED-yes := $(if $(call ALLYES, $(SEGOUT_DEPS) SEGMENT_MUXER), $(FATE_SEGMENTED-yes))
+FATE_SEGMENTED_PROBE-yes := $(if $(call ALLYES, $(SEGOUT_DEPS) FFPROBE SEGMENT_MUXER), $(FATE_SEGMENTED_PROBE-yes))
+$(FATE_SEGMENTED-yes) $(FATE_SEGMENTED_PROBE-yes): $(SEGOUT_SRC) $(SEGOUT_SRC2)
+FATE_SEGOUT_FFMPEG += $(FATE_SEGMENTED-yes)
+FATE_SEGOUT_FFMPEG_FFPROBE += $(FATE_SEGMENTED_PROBE-yes)
+fate-segment: $(FATE_SEGMENTED-yes) $(FATE_SEGMENTED_PROBE-yes)
+
 FATE_FFMPEG += $(FATE_SEGOUT_FFMPEG)
 FATE_FFMPEG_FFPROBE += $(FATE_SEGOUT_FFMPEG_FFPROBE)
 FATE_SAMPLES_FFMPEG += $(FATE_SEGOUT_SAMPLES)

@@ -1,0 +1,60 @@
+./0-part0
+./0-part1
+./0-part2
+./0-part3
+./0.m3u8
+./3-part0
+./3-part1
+./3-part2
+./3-part3
+./3.m3u8
+== 0.m3u8
+#EXTM3U
+#EXT-X-VERSION:3
+#EXT-X-MEDIA-SEQUENCE:11
+#EXT-X-ALLOW-CACHE:YES
+#EXT-X-TARGETDURATION:1
+#EXTINF:0.400000,
+0-part3
+#EXTINF:0.600000,
+0-part0
+#EXTINF:0.400000,
+0-part1
+#EXTINF:0.600000,
+0-part2
+#EXT-X-ENDLIST
+== 3.m3u8
+#EXTM3U
+#EXT-X-VERSION:3
+#EXT-X-MEDIA-SEQUENCE:14
+#EXT-X-ALLOW-CACHE:YES
+#EXT-X-TARGETDURATION:1
+#EXTINF:0.600000,
+3-part2
+#EXTINF:0.200000,
+3-part3
+#EXTINF:0.800000,
+3-part0
+#EXT-X-ENDLIST
+== 3-part2
+#extradata 0:       30, 0x445404d7
+#tb 0: 1/81920
+#media_type 0: video
+#codec_id 0: mpeg4
+#dimensions 0: 64x48
+#sar 0: 1/1
+0,     114688,     114688,     8192,     1374, 0xf0547c02
+0,     122880,     122880,     8192,       55, 0xe9731c3b, F=0x0
+0,     131072,     131072,     8192,       53, 0x2d291e32, F=0x0
+0,     139264,     139264,     8192,       80, 0xc1082c61, F=0x0
+0,     147456,     147456,     8192,       80, 0xa9312b47, F=0x0
+0,     155648,     155648,     8192,        9, 0x0e5a0475, F=0x0
+== 3-part3
+#extradata 0:       30, 0x445404d7
+#tb 0: 1/81920
+#media_type 0: video
+#codec_id 0: mpeg4
+#dimensions 0: 64x48
+#sar 0: 1/1
+0,     163840,     163840,     8192,     1354, 0xa4e98346
+0,     172032,     172032,     8192,      122, 0x20dc3c1e, F=0x0

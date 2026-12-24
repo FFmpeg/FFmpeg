@@ -1,0 +1,15 @@
+-segment_times 1,2: accepted
+-segment_times 2,1: refused
+-segment_times 1,x: refused
+-segment_times 1,,2: refused
+-segment_frames 2,1: refused
+-segment_frames 1,x: refused
+-segment_times 1 -segment_frames 1: refused
+-segment_time 1 -min_seg_duration 2: refused
+-segment_format bogus: refused
+-segment_format image2: refused
+-segment_format_options bogus=1: refused
+-reference_stream s: refused
+-segment_atclocktime 1 -segment_time 0: refused
+part%d: accepted
+part: refused

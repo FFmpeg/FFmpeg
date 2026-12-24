@@ -1,0 +1,36 @@
+== part0
+;FFMETADATA1
+timecode=01:00:00:00
+[STREAM]
+encoder=Lavc mpeg4
+timecode=02:59:59:01
+== part1
+;FFMETADATA1
+timecode=01:00:00:4
+[STREAM]
+encoder=Lavc mpeg4
+timecode=02:59:59:5
+== part2
+;FFMETADATA1
+timecode=01:00:01:0
+[STREAM]
+encoder=Lavc mpeg4
+timecode=03:00:00:1
+== part3
+;FFMETADATA1
+timecode=01:00:01:4
+[STREAM]
+encoder=Lavc mpeg4
+timecode=03:00:00:5
+== part4
+;FFMETADATA1
+timecode=01:00:02:0
+[STREAM]
+encoder=Lavc mpeg4
+timecode=03:00:01:1
+== part5
+;FFMETADATA1
+timecode=01:00:02:2
+[STREAM]
+encoder=Lavc mpeg4
+timecode=03:00:01:3

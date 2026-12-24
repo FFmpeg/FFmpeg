@@ -1,0 +1,17 @@
+./list.csv
+./part0
+./part1
+./part2
+./part3
+== list.csv
+part0,0.000000,0.400000
+part1,0.400000,0.400000
+part2,0.400000,1.000000
+part3,1.000000,3.000000
+== part1
+#extradata 0:       30, 0x445404d7
+#tb 0: 1/81920
+#media_type 0: video
+#codec_id 0: mpeg4
+#dimensions 0: 64x48
+#sar 0: 1/1

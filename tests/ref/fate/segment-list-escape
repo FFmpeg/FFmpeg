@@ -1,0 +1,19 @@
+./it's, part 0.nut
+./it's, part 1.nut
+./it's, part 2.nut
+./list.csv
+./list.ffconcat
+./list.txt
+== list.csv
+"a ""b""/it's, part 0.nut",0.000000,1.000000
+"a ""b""/it's, part 1.nut",1.000000,2.000000
+"a ""b""/it's, part 2.nut",2.000000,3.000000
+== list.txt
+a "b"/it's, part 0.nut
+a "b"/it's, part 1.nut
+a "b"/it's, part 2.nut
+== list.ffconcat
+ffconcat version 1.0
+file a\ "b"/it\'s,\ part\ 0.nut
+file a\ "b"/it\'s,\ part\ 1.nut
+file a\ "b"/it\'s,\ part\ 2.nut
