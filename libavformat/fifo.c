@@ -409,10 +409,11 @@ static int fifo_thread_attempt_recovery(FifoThreadContext *ctx, FifoMessage *msg
     ret = fifo_thread_dispatch_message(ctx, msg);
     if (ret < 0) {
         if (is_recoverable(fifo, ret)) {
-            return fifo_thread_process_recovery_failure(ctx, msg, ret);
-        } else {
-            goto fail;
+            ret = fifo_thread_process_recovery_failure(ctx, msg, ret);
+            if (ret == AVERROR(EAGAIN))
+                return ret;
         }
+        goto fail;
     } else {
         av_log(avf, AV_LOG_INFO, "Recovery successful\n");
         ctx->recovery_nr = 0;
