@@ -1046,7 +1046,8 @@ static int parse_cinespace(AVFilterContext *ctx, FILE *f)
 
                 a   = out_prelut[c][idx + 0];
                 b   = out_prelut[c][idx + 1];
-                mix = x - in_prelut[c][idx];
+                mix = in_prelut[c][idx + 1] - in_prelut[c][idx];
+                mix = mix > 0.0f ? (x - in_prelut[c][idx]) / mix : 1.0f;
 
                 lut3d->prelut.lut[c][i] = sanitizef(lerpf(a, b, mix));
             }
