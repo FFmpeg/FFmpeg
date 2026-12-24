@@ -19,6 +19,7 @@
  */
 
 #include "libavutil/imgutils.h"
+#include "libavutil/common.h"
 #include "libavutil/mem.h"
 #include "libavutil/opt.h"
 #include "libavutil/pixdesc.h"
@@ -58,21 +59,14 @@ typedef struct GuidedContext {
     int planewidth[4];
     int planeheight[4];
 
-    float *I;
-    float *II;
-    float *P;
-    float *IP;
-    float *meanI;
-    float *meanII;
-    float *meanP;
-    float *meanIP;
+    int32_t *I;
+    void *II;
+    int32_t *P;
+    void *IP;
 
     float *A;
     float *B;
-    float *meanA;
-    float *meanB;
-
-    int (*box_slice)(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs);
+    void *box_tmp;
 } GuidedContext;
 
 #define OFFSET(x) offsetof(GuidedContext, x)
@@ -98,48 +92,122 @@ AVFILTER_DEFINE_CLASS(guided);
 typedef struct ThreadData {
     int width;
     int height;
-    float *src;
-    float *dst;
-    int srcStride;
-    int dstStride;
+    void *plane;
+    void *tmp;
 } ThreadData;
 
-static int box_slice(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
-{
-    GuidedContext *s = ctx->priv;
-    ThreadData *t = arg;
-
-    const int width  = t->width;
-    const int height = t->height;
-    const int src_stride = t->srcStride;
-    const int dst_stride = t->dstStride;
-    const int slice_start = ff_slice_pos(height, jobnr, nb_jobs);
-    const int slice_end   = ff_slice_pos(height, jobnr + 1, nb_jobs);
-    const int radius = s->radius;
-    const float *src = t->src;
-    float *dst = t->dst;
-
-    int w;
-    int numPix;
-    w = (radius << 1) + 1;
-    numPix = w * w;
-    for (int i = slice_start;i < slice_end;i++) {
-        for (int j = 0;j < width;j++) {
-            float temp = 0.0;
-            for (int row = -radius;row <= radius;row++) {
-                for (int col = -radius;col <= radius;col++) {
-                    int x = i + row;
-                    int y = j + col;
-                    x = (x < 0) ? 0 : (x >= height ? height - 1 : x);
-                    y = (y < 0) ? 0 : (y >= width ? width - 1 : y);
-                    temp += src[x * src_stride + y];
-                }
-            }
-            dst[i * dst_stride + j] = temp / numPix;
-        }
-    }
-    return 0;
+#define DEFINE_BOX(name, type, sum_type, normalize)                             \
+static int box_horizontal_##name(AVFilterContext *ctx, void *arg,               \
+                                 int jobnr, int nb_jobs)                        \
+{                                                                               \
+    GuidedContext *s = ctx->priv;                                               \
+    ThreadData *t = arg;                                                        \
+    const int width  = t->width;                                                \
+    const int height = t->height;                                               \
+    const int radius = s->radius;                                               \
+    const type *src = t->plane;                                                 \
+    type *tmp = t->tmp;                                                         \
+                                                                                \
+    const int slice_start = ff_slice_pos(height, jobnr, nb_jobs);               \
+    const int slice_end   = ff_slice_pos(height, jobnr + 1, nb_jobs);           \
+                                                                                \
+    for (int i = slice_start; i < slice_end; i++) {                             \
+        const type *src_row = src + i * width;                                  \
+        type *tmp_row = tmp + i * width;                                        \
+        sum_type sum = 0;                                                       \
+                                                                                \
+        for (int k = -radius; k <= radius; k++)                                 \
+            sum += src_row[av_clip(k, 0, width - 1)];                           \
+                                                                                \
+        for (int j = 0; j < width; j++) {                                       \
+            tmp_row[j] = sum;                                                   \
+            if (j + 1 < width) {                                                \
+                sum += src_row[av_clip(j + radius + 1, 0, width - 1)];          \
+                sum -= src_row[av_clip(j - radius, 0, width - 1)];              \
+            }                                                                   \
+        }                                                                       \
+    }                                                                           \
+    return 0;                                                                   \
+}                                                                               \
+                                                                                \
+static int box_vertical_##name(AVFilterContext *ctx, void *arg,                 \
+                               int jobnr, int nb_jobs)                          \
+{                                                                               \
+    GuidedContext *s = ctx->priv;                                               \
+    ThreadData *t = arg;                                                        \
+    const int width  = t->width;                                                \
+    const int height = t->height;                                               \
+    const int radius = s->radius;                                               \
+    const type *tmp = t->tmp;                                                   \
+    type *dst = t->plane;                                                       \
+    const int slice_start = ff_slice_pos(width, jobnr, nb_jobs);                \
+    const int slice_end   = ff_slice_pos(width, jobnr + 1, nb_jobs);            \
+    const int box_size = (radius << 1) + 1;                                     \
+    const double scale = 1.0 / (box_size * box_size);                           \
+    enum { BLOCK_WIDTH = 64 };                                                  \
+                                                                                \
+    for (int j = slice_start; j < slice_end;) {                                 \
+        const int block_width = FFMIN(BLOCK_WIDTH, slice_end - j);              \
+        sum_type sum[BLOCK_WIDTH] = { 0 };                                      \
+                                                                                \
+        for (int k = -radius; k <= radius; k++) {                               \
+            const type *row = tmp + av_clip(k, 0, height - 1) * width + j;      \
+            for (int x = 0; x < block_width; x++)                               \
+                sum[x] += row[x];                                               \
+        }                                                                       \
+                                                                                \
+        for (int i = 0; i + 1 < height; i++) {                                  \
+            type *dst_row = dst + i * width + j;                                \
+            const type *add = tmp +                                             \
+                av_clip(i + radius + 1, 0, height - 1) * width + j;             \
+            const type *sub = tmp +                                             \
+                av_clip(i - radius, 0, height - 1) * width + j;                 \
+                                                                                \
+            for (int x = 0; x < block_width; x++) {                             \
+                if (normalize)                                                  \
+                    dst_row[x] = sum[x] * scale;                                \
+                else                                                            \
+                    dst_row[x] = sum[x];                                        \
+                sum[x] += add[x];                                               \
+                sum[x] -= sub[x];                                               \
+            }                                                                   \
+        }                                                                       \
+                                                                                \
+        type *dst_row = dst + (height - 1) * width + j;                         \
+        for (int x = 0; x < block_width; x++) {                                 \
+            if (normalize)                                                      \
+                dst_row[x] = sum[x] * scale;                                    \
+            else                                                                \
+                dst_row[x] = sum[x];                                            \
+        }                                                                       \
+                                                                                \
+        j += block_width;                                                       \
+    }                                                                           \
+    return 0;                                                                   \
 }
+
+DEFINE_BOX(flt, float, double, 1)
+// The i32 path blurs samples and 8-bit products (255 * 255 < 65535).
+// Even the add-before-subtract update is at most 42 * 41 * 65535.
+DEFINE_BOX(i32, int32_t, int32_t, 0)
+DEFINE_BOX(i64, int64_t, int64_t, 0)
+
+static void box_blur(AVFilterContext *ctx, ThreadData *t, void *plane,
+                     avfilter_action_func *horizontal, avfilter_action_func *vertical)
+{
+    const int64_t area = (int64_t)t->width * t->height;
+    // Keep enough samples per job to amortize the two dispatches.
+    const int nb_threads = FFMIN(ff_filter_get_nb_threads(ctx),
+                                 FFMAX(1, area / 2048));
+
+    // The horizontal pass finishes reading before the vertical pass overwrites the plane.
+    t->plane = plane;
+    ff_filter_execute(ctx, horizontal, t, NULL, FFMIN(t->height, nb_threads));
+    ff_filter_execute(ctx, vertical, t, NULL, FFMIN(t->width, nb_threads));
+}
+
+#define BOX_BLUR(name, plane) \
+    box_blur(ctx, &t, plane, box_horizontal_##name, box_vertical_##name)
 
 static const enum AVPixelFormat pix_fmts[] = {
     AV_PIX_FMT_YUVA444P, AV_PIX_FMT_YUV444P, AV_PIX_FMT_YUV440P,
@@ -188,98 +256,100 @@ static int config_input(AVFilterLink *inlink)
     s->planeheight[0] = s->planeheight[3] = inlink->h;
 
     s->nb_planes = av_pix_fmt_count_planes(inlink->format);
-    s->box_slice = box_slice;
     return 0;
 }
 
-#define GUIDED(type, name)                                                              \
+#define GUIDED(type, name, product, product_box)                                        \
 static int guided_##name(AVFilterContext *ctx, GuidedContext *s,                        \
                           const uint8_t *ssrc, const uint8_t *ssrcRef,                  \
                           uint8_t *ddst, int radius, float eps, int width, int height,  \
                           int src_stride, int src_ref_stride, int dst_stride,           \
                           float maxval)                                                 \
 {                                                                                       \
-    int ret = 0;                                                                        \
     type *dst = (type *)ddst;                                                           \
     const type *src = (const type *)ssrc;                                               \
     const type *srcRef = (const type *)ssrcRef;                                         \
                                                                                         \
-    int sub = s->sub;                                                                   \
-    int h = (height % sub) == 0 ? height / sub : height / sub + 1;                      \
-    int w = (width % sub) == 0 ? width / sub : width / sub + 1;                         \
+    const int sub = s->sub;                                                             \
+    const int guidance = s->guidance;                                                   \
+    const int h = (height + sub - 1) / sub;                                             \
+    const int w = (width + sub - 1) / sub;                                              \
                                                                                         \
     ThreadData t;                                                                       \
-    const int nb_threads = ff_filter_get_nb_threads(ctx);                               \
-    float *I = s->I;                                                                    \
-    float *II = s->II;                                                                  \
-    float *P = s->P;                                                                    \
-    float *IP = s->IP;                                                                  \
-    float *meanI = s->meanI;                                                             \
-    float *meanII = s->meanII;                                                          \
-    float *meanP = s->meanP;                                                            \
-    float *meanIP = s->meanIP;                                                          \
+    int32_t *I = s->I;                                                                  \
+    product *II = s->II;                                                                \
+    int32_t *P = s->P;                                                                  \
+    product *IP = s->IP;                                                                \
     float *A = s->A;                                                                    \
     float *B = s->B;                                                                    \
-    float *meanA = s->meanA;                                                            \
-    float *meanB = s->meanB;                                                            \
                                                                                         \
-    for (int i = 0;i < h;i++) {                                                         \
-        for (int j = 0;j < w;j++) {                                                     \
-            int x = i * w + j;                                                          \
-            I[x]  = src[(i * src_stride + j) * sub] / maxval;                           \
-            II[x] = I[x] * I[x];                                                        \
-            P[x]  = srcRef[(i * src_ref_stride + j) * sub] / maxval;                    \
-            IP[x] = I[x] * P[x];                                                        \
+    for (int i = 0; i < h; i++) {                                                       \
+        for (int j = 0; j < w; j++) {                                                   \
+            const int x = i * w + j;                                                    \
+            const int32_t v = src[(i * src_stride + j) * sub];                          \
+            I[x] = v;                                                                   \
+            II[x] = (product)v * v;                                                     \
+            if (guidance == ON) {                                                       \
+                const int32_t p = srcRef[(i * src_ref_stride + j) * sub];               \
+                P[x] = p;                                                               \
+                IP[x] = (product)v * p;                                                 \
+            }                                                                           \
         }                                                                               \
     }                                                                                   \
                                                                                         \
-    t.width  = w;                                                                       \
+    t.width = w;                                                                        \
     t.height = h;                                                                       \
-    t.srcStride = w;                                                                    \
-    t.dstStride = w;                                                                    \
-    t.src = I;                                                                          \
-    t.dst = meanI;                                                                      \
-    ff_filter_execute(ctx, s->box_slice, &t, NULL, FFMIN(h, nb_threads));               \
-    t.src = II;                                                                         \
-    t.dst = meanII;                                                                     \
-    ff_filter_execute(ctx, s->box_slice, &t, NULL, FFMIN(h, nb_threads));               \
-    t.src = P;                                                                          \
-    t.dst = meanP;                                                                      \
-    ff_filter_execute(ctx, s->box_slice, &t, NULL, FFMIN(h, nb_threads));               \
-    t.src = IP;                                                                         \
-    t.dst = meanIP;                                                                     \
-    ff_filter_execute(ctx, s->box_slice, &t, NULL, FFMIN(h, nb_threads));               \
+    t.tmp = s->box_tmp;                                                                 \
+    BOX_BLUR(i32, I);                                                                   \
+    BOX_BLUR(product_box, II);                                                          \
+    if (guidance == ON) {                                                               \
+        BOX_BLUR(i32, P);                                                               \
+        BOX_BLUR(product_box, IP);                                                      \
+    }                                                                                   \
                                                                                         \
-    for (int i = 0;i < h;i++) {                                                         \
-        for (int j = 0;j < w;j++) {                                                     \
-            int x = i * w + j;                                                          \
-            float varI = meanII[x] - (meanI[x] * meanI[x]);                             \
-            float covIP = meanIP[x] - (meanI[x] * meanP[x]);                            \
-            A[x] = covIP / (varI + eps);                                                \
-            B[x] = meanP[x] - A[x] * meanI[x];                                          \
+    const int box_size = (radius << 1) + 1;                                             \
+    const int window_area = box_size * box_size;                                        \
+    const double norm_scale = 1.0 / ((double)window_area * maxval);                     \
+                                                                                        \
+    for (int i = 0; i < h; i++) {                                                       \
+        for (int j = 0; j < w; j++) {                                                   \
+            const int x = i * w + j;                                                    \
+            const int64_t si = I[x];                                                    \
+            const int64_t sii = II[x];                                                  \
+            const int64_t sp = guidance == ON ? P[x] : si;                              \
+            const int64_t sip = guidance == ON ? IP[x] : sii;                           \
+            /* Each product is at most (41 * 41 * 65535)^2 at radius 20. */                   \
+            const int64_t var_num = (int64_t)window_area * sii - si * si;               \
+            const int64_t cov_num = (int64_t)window_area * sip - si * sp;               \
+            const double mean_i = si * norm_scale;                                      \
+            const double mean_p = sp * norm_scale;                                      \
+            const double var = var_num * norm_scale * norm_scale;                       \
+            const double cov = cov_num * norm_scale * norm_scale;                       \
+            const double denom = var + eps;                                             \
+            const double a = denom != 0.0 ? cov / denom : 0.0;                          \
+                                                                                        \
+            A[x] = a;                                                                   \
+            B[x] = mean_p - a * mean_i;                                                 \
         }                                                                               \
     }                                                                                   \
                                                                                         \
-    t.src = A;                                                                          \
-    t.dst = meanA;                                                                      \
-    ff_filter_execute(ctx, s->box_slice, &t, NULL, FFMIN(h, nb_threads));               \
-    t.src = B;                                                                          \
-    t.dst = meanB;                                                                      \
-    ff_filter_execute(ctx, s->box_slice, &t, NULL, FFMIN(h, nb_threads));               \
+    BOX_BLUR(flt, A);                                                                   \
+    BOX_BLUR(flt, B);                                                                   \
                                                                                         \
-    for (int i = 0;i < height;i++) {                                                    \
-        for (int j = 0;j < width;j++) {                                                 \
-            int x = i / sub * w + j / sub;                                              \
-            dst[i * dst_stride + j] = meanA[x] * src[i * src_stride + j] +              \
-                                      meanB[x] * maxval;                                \
+    for (int i = 0; i < height; i++) {                                                  \
+        for (int j = 0; j < width; j++) {                                               \
+            const int x = i / sub * w + j / sub;                                        \
+            const double q = (double)A[x] * src[i * src_stride + j] +                   \
+                             (double)B[x] * maxval;                                     \
+            dst[i * dst_stride + j] = av_clipd(q, 0.0, maxval);                         \
         }                                                                               \
     }                                                                                   \
                                                                                         \
-    return ret;                                                                         \
+    return 0;                                                                           \
 }
 
-GUIDED(uint8_t, byte)
-GUIDED(uint16_t, word)
+GUIDED(uint8_t,  byte, int32_t, i32)
+GUIDED(uint16_t, word, int64_t, i64)
 
 static int filter_frame(AVFilterContext *ctx, AVFrame **out, AVFrame *in, AVFrame *ref)
 {
@@ -340,6 +410,7 @@ static int config_output(AVFilterLink *outlink)
     FilterLink         *ol = ff_filter_link(outlink);
     FFFrameSyncIn *in;
     int w, h, ret;
+    const size_t product_size = s->depth <= 8 ? sizeof(int32_t) : sizeof(int64_t);
 
     if (s->guidance == ON) {
         if (ctx->inputs[0]->w != ctx->inputs[1]->w ||
@@ -356,25 +427,22 @@ static int config_output(AVFilterLink *outlink)
     ol->frame_rate = il->frame_rate;
 
     s->I      = av_calloc(w * h, sizeof(*s->I));
-    s->II     = av_calloc(w * h, sizeof(*s->II));
-    s->P      = av_calloc(w * h, sizeof(*s->P));
-    s->IP     = av_calloc(w * h, sizeof(*s->IP));
-    s->meanI  = av_calloc(w * h, sizeof(*s->meanI));
-    s->meanII = av_calloc(w * h, sizeof(*s->meanII));
-    s->meanP  = av_calloc(w * h, sizeof(*s->meanP));
-    s->meanIP = av_calloc(w * h, sizeof(*s->meanIP));
+    s->II     = av_calloc(w * h, product_size);
 
     s->A      = av_calloc(w * h, sizeof(*s->A));
     s->B      = av_calloc(w * h, sizeof(*s->B));
-    s->meanA  = av_calloc(w * h, sizeof(*s->meanA));
-    s->meanB  = av_calloc(w * h, sizeof(*s->meanA));
+    s->box_tmp = av_calloc(w * h, FFMAX(sizeof(float), product_size));
 
-    if (!s->I || !s->II || !s->P || !s->IP || !s->meanI || !s->meanII || !s->meanP ||
-        !s->meanIP || !s->A || !s->B || !s->meanA || !s->meanB)
+    if (!s->I || !s->II || !s->A || !s->B || !s->box_tmp)
         return AVERROR(ENOMEM);
 
     if (s->guidance == OFF)
         return 0;
+
+    s->P      = av_calloc(w * h, sizeof(*s->P));
+    s->IP     = av_calloc(w * h, product_size);
+    if (!s->P || !s->IP)
+        return AVERROR(ENOMEM);
 
     if ((ret = ff_framesync_init(&s->fs, ctx, 2)) < 0)
         return ret;
@@ -466,14 +534,9 @@ static av_cold void uninit(AVFilterContext *ctx)
     av_freep(&s->II);
     av_freep(&s->P);
     av_freep(&s->IP);
-    av_freep(&s->meanI);
-    av_freep(&s->meanII);
-    av_freep(&s->meanP);
-    av_freep(&s->meanIP);
     av_freep(&s->A);
     av_freep(&s->B);
-    av_freep(&s->meanA);
-    av_freep(&s->meanB);
+    av_freep(&s->box_tmp);
 
     return;
 }
