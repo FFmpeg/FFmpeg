@@ -1,0 +1,21 @@
+./out/Manifest
+./out/QualityLevels(63971)/FragmentInfo(audio=20201361)
+./out/QualityLevels(63971)/FragmentInfo(audio=30185941)
+./out/QualityLevels(63971)/Fragments(audio=20201361)
+./out/QualityLevels(63971)/Fragments(audio=30185941)
+./out/QualityLevels(712938)/FragmentInfo(video=20000000)
+./out/QualityLevels(712938)/FragmentInfo(video=30000000)
+./out/QualityLevels(712938)/Fragments(video=20000000)
+./out/QualityLevels(712938)/Fragments(video=30000000)
+== out/Manifest
+<?xml version="1.0" encoding="utf-8"?>
+<SmoothStreamingMedia MajorVersion="2" MinorVersion="0" Duration="35333333">
+<StreamIndex Type="video" QualityLevels="1" Chunks="1" Url="QualityLevels({bitrate})/Fragments(video={start time})">
+<QualityLevel Index="0" Bitrate="712938" FourCC="H264" MaxWidth="480" MaxHeight="272" CodecPrivateData="000000016742001e8d681e08e9a8080808100000000168ce09c8" />
+<c t="30000000" d="5333333" />
+</StreamIndex>
+<StreamIndex Type="audio" QualityLevels="1" Chunks="1" Url="QualityLevels({bitrate})/Fragments(audio={start time})">
+<QualityLevel Index="0" Bitrate="63971" FourCC="AACL" SamplingRate="44100" Channels="1" BitsPerSample="16" PacketSize="4" AudioTag="255" CodecPrivateData="1208" />
+<c t="30185941" d="4664172" />
+</StreamIndex>
+</SmoothStreamingMedia>

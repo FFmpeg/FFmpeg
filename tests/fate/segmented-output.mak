@@ -494,6 +494,58 @@ FATE_SEGOUT_FFMPEG += $(FATE_HLS_OUT-yes)
 FATE_SEGOUT_FFMPEG_FFPROBE += $(FATE_HLS_OUT_PROBE-yes)
 fate-hlsenc: $(FATE_HLS_OUT-yes) $(FATE_HLS_OUT_PROBE-yes)
 
+# smoothstreaming, where times are in units of 100 ns. The sample has a keyframe
+# per second.
+SEGOUT_ISM_IN = -i $(TARGET_SAMPLES)/filter/sample-in-issue-505.mov
+SEGOUT_ISM    = -map 0 -c copy -bitexact -f smoothstreaming -min_frag_duration 500000
+
+FATE_SMOOTH-yes += fate-smoothstreaming-manifest
+fate-smoothstreaming-manifest: CMD = output_dir && \
+    ffmpeg $(SEGOUT_ISM_IN) $(SEGOUT_ISM) $(SEGOUT_DIR)/out && list_files && show_files out/Manifest
+
+# A FragmentInfo is the moof box at the start of its fragment. All fragments
+# after a header give the packets of a plain ismv file.
+SEGOUT_ISMV = -map 0:$(patsubst video,v,$(1:audio=a)) -c copy -bitexact -f ismv -movflags empty_moov+frag_custom
+SEGOUT_FRAGMENTS = \
+    ffmpeg $(SEGOUT_ISM_IN) $(call SEGOUT_ISMV,$(1)) $(SEGOUT_DIR)/$(1)-whole && \
+    ffmpeg $(SEGOUT_ISM_IN) $(call SEGOUT_ISMV,$(1)) -t 0 $(SEGOUT_DIR)/$(1)-header && \
+    joined="concat:$(SEGOUT_DIR)/$(1)-header" && \
+    (for time in $(3); do \
+        name="out/QualityLevels($(2))/Fragments($(1)=$$time)" && file="$$filesdir/$$name" && \
+        set -- $$(od -An -v -tu1 -N 4 "$$file") && \
+        dd if="$$file" bs=$$((($$1 << 24) + ($$2 << 16) + ($$3 << 8) + $$4)) count=1 2>/dev/null | \
+            cmp - "$$filesdir/out/QualityLevels($(2))/FragmentInfo($(1)=$$time)" || exit; \
+        joined="$$joined|$(SEGOUT_DIR)/$$name"; \
+    done && same_packets "-i $(SEGOUT_DIR)/$(1)-whole" "-i $$joined")
+FATE_SMOOTH-$(call ALLYES, CONCAT_PROTOCOL MOV_DEMUXER) += fate-smoothstreaming-fragments
+fate-smoothstreaming-fragments: CMD = output_dir && \
+    ffmpeg $(SEGOUT_ISM_IN) $(SEGOUT_ISM) $(SEGOUT_DIR)/out && \
+    $(call SEGOUT_FRAGMENTS,video,712938,0 10000000 20000000 30000000) && \
+    $(call SEGOUT_FRAGMENTS,audio,63971,0 10216780 20201361 30185941)
+
+# The source has no bit rate, so it is measured and the directory renamed.
+SEGOUT_CHECK_BITRATE = (for level in $$(sed -n "s/.* Bitrate=.\([0-9]*\).*/\1/p" $$filesdir/out/Manifest); do \
+        test $$level -gt 0 && test -d "$$filesdir/out/QualityLevels($$level)" && echo renamed || exit; \
+    done)
+FATE_SMOOTH-$(CONFIG_MATROSKA_DEMUXER) += fate-smoothstreaming-bitrate
+fate-smoothstreaming-bitrate: CMD = output_dir && \
+    ffmpeg -i $(TARGET_SAMPLES)/mkv/1242-small.mkv $(SEGOUT_ISM) $(SEGOUT_DIR)/out && \
+    $(SEGOUT_CHECK_BITRATE) && ! list_files | grep Tmp
+
+# Two fragments stay on disk and one in the manifest.
+FATE_SMOOTH-yes += fate-smoothstreaming-window
+fate-smoothstreaming-window: CMD = output_dir && \
+    ffmpeg $(SEGOUT_ISM_IN) $(SEGOUT_ISM) -window_size 1 -extra_window_size 1 -lookahead_count 0 $(SEGOUT_DIR)/out && \
+    list_files && show_files out/Manifest
+
+FATE_SMOOTH-yes += fate-smoothstreaming-remove
+fate-smoothstreaming-remove: CMD = output_dir && \
+    ffmpeg $(SEGOUT_ISM_IN) -remove_at_exit 1 $(SEGOUT_ISM) $(SEGOUT_DIR)/out && \
+    echo "left:" && ls $$filesdir
+
+FATE_SMOOTH-yes := $(if $(call FRAMECRC, MOV, , SMOOTHSTREAMING_MUXER ISMV_MUXER), $(FATE_SMOOTH-yes))
+FATE_SEGOUT_SAMPLES += $(FATE_SMOOTH-yes)
+
 FATE_FFMPEG += $(FATE_SEGOUT_FFMPEG)
 FATE_FFMPEG_FFPROBE += $(FATE_SEGOUT_FFMPEG_FFPROBE)
 FATE_SAMPLES_FFMPEG += $(FATE_SEGOUT_SAMPLES)
