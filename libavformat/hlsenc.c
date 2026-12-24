@@ -2983,6 +2983,9 @@ static int hls_write_packet(AVFormatContext *s, AVPacket *pkt)
                     return ret;
                 }
                 vs->size = range_length;
+                /* the file starts with earlier segments */
+                if (hls->max_seg_size > 0 && !hls->key_info_file && !hls->encrypt)
+                    vs->size -= vs->start_pos;
                 ret = hlsenc_io_close(s, &vs->out, filename);
                 if (ret < 0) {
                     av_log(s, AV_LOG_WARNING, "upload segment failed,"
@@ -3203,6 +3206,9 @@ static int hls_write_trailer(struct AVFormatContext *s)
             goto failed;
 
         vs->size = range_length;
+        if (hls->max_seg_size > 0 && !(hls->flags & HLS_SINGLE_FILE) &&
+            !hls->key_info_file && !hls->encrypt)
+            vs->size -= vs->start_pos;
         ret = hlsenc_io_close(s, &vs->out, filename);
         if (ret < 0) {
             av_log(s, AV_LOG_WARNING, "upload segment failed, will retry with a new http session.\n");
