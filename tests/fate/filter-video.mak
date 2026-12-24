@@ -62,6 +62,20 @@ FATE_FILTER-$(call FILTERFRAMECRC, VAGUEDENOISER TESTSRC2 FORMAT) += fate-filter
 fate-filter-vaguedenoiser-small-gray: CMD = framecrc -flags bitexact -lavfi testsrc2=s=64x2:r=1:d=1,format=gray,vaguedenoiser -frames:v 1
 fate-filter-vaguedenoiser-small-yuv420p: CMD = framecrc -flags bitexact -lavfi testsrc2=s=4x4:r=1:d=1,format=yuv420p,vaguedenoiser -frames:v 1
 
+FATE_FILTER-$(call FILTERFRAMECRC, GUIDED TESTSRC2 FORMAT) += fate-filter-guided
+fate-filter-guided: CMD = framecrc -flags bitexact -lavfi testsrc2=s=32x32:r=1:d=1,format=gray,guided=radius=3 -frames:v 1
+FATE_FILTER-$(call FILTERFRAMECRC, GUIDED COLOR FORMAT) += fate-filter-guided-flat
+fate-filter-guided-flat: CMD = framecrc -flags bitexact -lavfi color=c=white:s=32x32:r=1:d=1,format=gray,guided=radius=20:eps=0 -frames:v 1
+FATE_FILTER-$(call FILTERFRAMECRC, GUIDED TESTSRC2 NULLSRC FORMAT GEQ) += fate-filter-guided-guidance
+fate-filter-guided-guidance: CMD = framecrc -flags bitexact -lavfi "testsrc2=s=32x32:r=1:d=1,format=gray[a];nullsrc=s=32x32:r=1:d=1,format=gray,geq=lum=64+2*X+Y[b];[a][b]guided=guidance=on:radius=3" -frames:v 1
+FATE_FILTER-$(call FILTERFRAMECRC, GUIDED TESTSRC2 FORMAT SCALE) += fate-filter-guided-16
+fate-filter-guided-16: CMD = framecrc -filter_complex_threads 2 -flags bitexact -lavfi "testsrc2=s=144x36:r=1:d=1,format=gray16le,scale,format=gray16,guided=radius=5,scale" -pix_fmt gray16le -frames:v 1
+# At odd X the full-resolution guide is far outside the sampled guide's range.
+FATE_FILTER-$(call FILTERFRAMECRC, GUIDED NULLSRC FORMAT GEQ CROP SCALE) += fate-filter-guided-fast-clip
+fate-filter-guided-fast-clip: CMD = framecrc -flags bitexact -lavfi "nullsrc=s=32x12:r=1,format=gray16,geq=lum=if(mod(X\,2)\,65535\,mod(X/2\,2))[a];nullsrc=s=32x12:r=1,format=gray16,geq=lum=65535*mod(floor(X/2)\,2)[b];[a][b]guided=guidance=on:mode=fast:sub=2:radius=1:eps=0,crop=1:12:1:0,scale" -pix_fmt gray16le -frames:v 1
+FATE_FILTER-$(call FILTERFRAMECRC, GUIDED NULLSRC FORMAT GEQ SCALE) += fate-filter-guided-precision
+fate-filter-guided-precision: CMD = framecrc -flags bitexact -lavfi "nullsrc=s=32x12:r=1,format=gray16,geq=lum=50000+15*mod(X+Y\,2)[a];nullsrc=s=32x12:r=1,format=gray16,geq=lum=40000+5000*mod(X+Y\,2)[b];[a][b]guided=guidance=on:radius=1:eps=1e-9,scale" -pix_fmt gray16le -frames:v 1
+
 FATE_FILTER_SAMPLES-$(call FILTERDEMDEC, CODECVIEW, RM, RV40) += fate-filter-codecview-mvs
 fate-filter-codecview-mvs: CMD = framecrc -flags2 +export_mvs -i $(TARGET_SAMPLES)/real/spygames-2MB.rmvb -vf codecview=mv=pf+bf+bb -frames:v 60 -an
 
