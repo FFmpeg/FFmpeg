@@ -913,7 +913,7 @@ static int hls_mux_init(AVFormatContext *s, VariantStream *vs)
     AVFormatContext *oc;
     AVFormatContext *vtt_oc = NULL;
     int remaining_options;
-    int i, ret;
+    int i, j, ret;
 
     ret = avformat_alloc_output_context2(&vs->avf, vs->oformat, NULL, NULL);
     if (ret < 0)
@@ -969,10 +969,19 @@ static int hls_mux_init(AVFormatContext *s, VariantStream *vs)
         st->id = vs->streams[i]->id;
     }
 
-    for (i = 0; i < s->nb_programs; i++) {
-        ret = av_program_copy(oc, (const AVFormatContext *)s, s->programs[i]->id, 0);
+    if (s->nb_programs) {
+        int *stream_map = av_malloc_array(s->nb_streams, sizeof(*stream_map));
+        if (!stream_map)
+            return AVERROR(ENOMEM);
+        for (i = 0; i < s->nb_streams; i++)
+            stream_map[i] = -1;
+        for (i = j = 0; i < vs->nb_streams; i++)
+            if (vs->streams[i]->codecpar->codec_type != AVMEDIA_TYPE_SUBTITLE)
+                stream_map[vs->streams[i]->index] = j++;
+        ret = ff_programs_copy(oc, s, stream_map);
+        av_free(stream_map);
         if (ret < 0) {
-            av_log(s, AV_LOG_ERROR, "unable to transfer program %d to child muxer\n", s->programs[i]->id);
+            av_log(s, AV_LOG_ERROR, "unable to transfer programs to child muxer\n");
             return ret;
         }
     }
