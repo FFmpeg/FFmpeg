@@ -357,6 +357,10 @@ $(FATE_EARLY_EOF_APHASEMETER): SRC_GRAPH = aevalsrc=mod(n\,127)/128|mod(n\,127)/
 fate-filter-aphasemeter-early-eof-audio: CMD = framecrc -auto_conversion_filters -filter_complex "$(SRC_GRAPH)[a0][b];[a0]atrim=end_sample=200[a]" -map "[a]" -map "[b]"
 fate-filter-aphasemeter-early-eof-video: CMD = framecrc -auto_conversion_filters -filter_complex "$(SRC_GRAPH)[a][v];[v]trim=end_frame=1[b]" -map "[a]" -map "[b]"
 
+# fps repeats the last picture until the end time of the video
+FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC APHASEMETER FPS ARESAMPLE) += fate-filter-aphasemeter-eof-time
+fate-filter-aphasemeter-eof-time: CMD = framecrc -auto_conversion_filters -filter_complex "aevalsrc=0|0:s=8000:d=0.35:n=1024,aphasemeter=size=80x40[a][v];[v]fps=50[b]" -map "[a]" -map "[b]"
+
 FATE_AFILTER-$(call FILTERDEMDECENCMUX, JOIN ARESAMPLE, WAV, PCM_S16LE, PCM_S16LE, PCM_S16LE) += fate-filter-join
 fate-filter-join: SRC1 = $(TARGET_PATH)/tests/data/asynth-44100-2.wav
 fate-filter-join: SRC2 = $(TARGET_PATH)/tests/data/asynth-44100-3.wav

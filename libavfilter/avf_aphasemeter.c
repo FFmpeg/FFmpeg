@@ -385,7 +385,8 @@ static int activate(AVFilterContext *ctx)
         if (!ff_outlink_get_status(ctx->outputs[0]))
             ff_outlink_set_status(ctx->outputs[0], status, pts);
         if (s->do_video && !ff_outlink_get_status(ctx->outputs[1]))
-            ff_outlink_set_status(ctx->outputs[1], status, pts);
+            ff_outlink_set_status(ctx->outputs[1], status,
+                                  s->last_pts == AV_NOPTS_VALUE ? 0 : av_sat_add64(s->last_pts, 1));
         return 0;
     }
 
