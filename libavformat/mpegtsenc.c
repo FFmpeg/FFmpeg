@@ -297,7 +297,7 @@ static void mpegts_write_pat(AVFormatContext *s)
     q = data;
     if (ts->flags & MPEGTS_FLAG_NIT) {
         put16(&q, 0x0000);
-        put16(&q, NIT_PID);
+        put16(&q, 0xe000 | NIT_PID);
     }
     for (i = 0; i < ts->nb_services; i++) {
         service = ts->services[i];
