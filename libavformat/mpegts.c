@@ -3615,7 +3615,7 @@ static int mpegts_read_header(AVFormatContext *s)
         AVStream *st;
         int pcr_pid, pid, nb_packets, nb_pcrs, ret, pcr_l;
         int64_t pcrs[2], pcr_h;
-        int packet_count[2];
+        int packet_count[2], from_start = 0;
         uint8_t packet[TS_PACKET_SIZE];
         const uint8_t *data;
 
@@ -3634,8 +3634,16 @@ static int mpegts_read_header(AVFormatContext *s)
         nb_packets = -1;
         for (;;) {
             ret = read_packet(s, packet, ts->raw_packet_size, &data);
-            if (ret < 0)
-                return ret;
+            if (ret < 0) {
+                if (ret != AVERROR_EOF || from_start || avio_seek(pb, pos, SEEK_SET) < 0)
+                    return ret;
+                /* the PCRs of a short file may all be in what get_packet_size() read */
+                from_start = 1;
+                pcr_pid    = -1;
+                nb_pcrs    = 0;
+                nb_packets = -1;
+                continue;
+            }
             /* the packets read by get_packet_size() count too */
             if (nb_packets < 0)
                 nb_packets = (avio_tell(pb) - TS_PACKET_SIZE - pos) / ts->raw_packet_size;
