@@ -2081,8 +2081,10 @@ static int hls_start(AVFormatContext *s, VariantStream *vs, int defer_vtt)
                 /* append temp file content into single file */
                 av_freep(&vs->basename);
                 vs->basename = av_asprintf("%s", oc->url);
-            } else {
-                vs->basename_tmp = vs->basename;
+                if (!vs->basename_tmp || !vs->basename) {
+                    err = AVERROR(ENOMEM);
+                    goto fail;
+                }
             }
             set_http_options(s, &options, c);
             if (!vs->out_single_file)
@@ -2092,7 +2094,7 @@ static int hls_start(AVFormatContext *s, VariantStream *vs, int defer_vtt)
                     goto fail;
                 }
 
-            if ((err = hlsenc_io_open(s, &vs->out, vs->basename_tmp, &options)) < 0) {
+            if ((err = hlsenc_io_open(s, &vs->out, vs->basename_tmp ? vs->basename_tmp : vs->basename, &options)) < 0) {
                 if (c->ignore_io_errors)
                     err = 0;
                 goto fail;
@@ -3110,6 +3112,7 @@ static void hls_deinit(AVFormatContext *s)
         }
 
         av_freep(&vs->basename);
+        av_freep(&vs->basename_tmp);
         av_freep(&vs->base_output_dirname);
         av_freep(&vs->fmp4_init_filename);
         av_freep(&vs->vtt_basename);
