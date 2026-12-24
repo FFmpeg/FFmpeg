@@ -1522,9 +1522,8 @@ static void mpegts_insert_null_packet(AVFormatContext *s)
 
 /* Write a single transport stream packet with a PCR and no payload */
 static void mpegts_insert_pcr_only_pid(AVFormatContext *s, int pid, int cc,
-                                       int discontinuity)
+                                       int discontinuity, int64_t pcr)
 {
-    MpegTSWrite *ts = s->priv_data;
     uint8_t *q;
     uint8_t buf[TS_PACKET_SIZE];
 
@@ -1540,7 +1539,7 @@ static void mpegts_insert_pcr_only_pid(AVFormatContext *s, int pid, int cc,
         q[-1] |= 0x80;
 
     /* PCR coded into 6 bytes */
-    q += write_pcr_bits(q, get_pcr(ts));
+    q += write_pcr_bits(q, pcr);
 
     /* stuffing bytes */
     memset(q, STUFFING_BYTE, TS_PACKET_SIZE - (q - buf));
@@ -1550,7 +1549,8 @@ static void mpegts_insert_pcr_only_pid(AVFormatContext *s, int pid, int cc,
 static void mpegts_insert_pcr_only(AVFormatContext *s, AVStream *st)
 {
     MpegTSWriteStream *ts_st = st->priv_data;
-    mpegts_insert_pcr_only_pid(s, ts_st->pid, ts_st->cc, ts_st->discontinuity);
+    mpegts_insert_pcr_only_pid(s, ts_st->pid, ts_st->cc, ts_st->discontinuity,
+                               get_pcr(s->priv_data));
     ts_st->discontinuity = 0;
 }
 
@@ -1686,7 +1686,7 @@ static void mpegts_write_pes(AVFormatContext *s, AVStream *st,
                 /* Dedicated PCR PID: send adaptation-only packets on that PID */
                 if (pcr - ts->pcr_stream_last_pcr >= ts->pcr_stream_pcr_period) {
                     ts->pcr_stream_last_pcr = FFMAX(pcr - ts->pcr_stream_pcr_period, ts->pcr_stream_last_pcr + ts->pcr_stream_pcr_period);
-                    mpegts_insert_pcr_only_pid(s, ts->pcr_pid, 0, 0);
+                    mpegts_insert_pcr_only_pid(s, ts->pcr_pid, 0, 0, pcr);
                     pcr = get_pcr(ts);
                 }
                 ts->next_pcr = ts->pcr_stream_last_pcr + ts->pcr_stream_pcr_period;
@@ -1719,7 +1719,7 @@ static void mpegts_write_pes(AVFormatContext *s, AVStream *st,
                     int64_t cur_pcr = get_pcr(ts);
                     if (cur_pcr - ts->pcr_stream_last_pcr >= ts->pcr_stream_pcr_period) {
                         ts->pcr_stream_last_pcr = FFMAX(cur_pcr - ts->pcr_stream_pcr_period, ts->pcr_stream_last_pcr + ts->pcr_stream_pcr_period);
-                        mpegts_insert_pcr_only_pid(s, ts->pcr_pid, 0, 0);
+                        mpegts_insert_pcr_only_pid(s, ts->pcr_pid, 0, 0, cur_pcr);
                     } else {
                         mpegts_insert_null_packet(s);
                     }
@@ -1735,7 +1735,7 @@ static void mpegts_write_pes(AVFormatContext *s, AVStream *st,
             /* VBR mode with dedicated PCR PID */
             if (pcr - ts->pcr_stream_last_pcr >= ts->pcr_stream_pcr_period && is_start) {
                 ts->pcr_stream_last_pcr = FFMAX(pcr - ts->pcr_stream_pcr_period, ts->pcr_stream_last_pcr + ts->pcr_stream_pcr_period);
-                mpegts_insert_pcr_only_pid(s, ts->pcr_pid, 0, 0);
+                mpegts_insert_pcr_only_pid(s, ts->pcr_pid, 0, 0, pcr);
             }
         } else if (ts_st->pcr_period && pcr != AV_NOPTS_VALUE) {
             if (pcr - ts_st->last_pcr >= ts_st->pcr_period && is_start) {
