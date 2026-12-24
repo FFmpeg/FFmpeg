@@ -981,6 +981,8 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *insamples)
     ebur128->idx_insample = 0;
     ebur128->insamples = NULL;
 
+    if (ebur128->do_video && ff_outlink_frame_wanted(ctx->outputs[0]))
+        ff_filter_set_ready(ctx, 100);
     return ff_filter_frame(ctx->outputs[ebur128->do_video], insamples);
 }
 
@@ -990,7 +992,7 @@ static int activate(AVFilterContext *ctx)
     EBUR128Context *ebur128 = ctx->priv;
     AVFilterLink *voutlink = ctx->outputs[0];
     AVFilterLink *outlink = ctx->outputs[ebur128->do_video];
-    int ret;
+    int ret, processed = 0;
 
     FF_FILTER_FORWARD_STATUS_BACK(outlink, inlink);
     if (ebur128->do_video)
@@ -1010,15 +1012,23 @@ static int activate(AVFilterContext *ctx)
             ebur128->insamples = in;
     }
 
-    if (ebur128->insamples)
+    if (ebur128->insamples) {
         ret = filter_frame(inlink, ebur128->insamples);
+        if (ret < 0 || ebur128->insamples)
+            return ret;
+        processed = 1;
+    }
 
     FF_FILTER_FORWARD_STATUS_ALL(inlink, ctx);
+
+    if (processed)
+        return 0;
+
     FF_FILTER_FORWARD_WANTED(outlink, inlink);
     if (ebur128->do_video)
         FF_FILTER_FORWARD_WANTED(voutlink, inlink);
 
-    return ret;
+    return FFERROR_NOT_READY;
 }
 
 static int query_formats(const AVFilterContext *ctx,

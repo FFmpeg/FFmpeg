@@ -351,6 +351,10 @@ fate-filter-channelsplit-early-eof: CMD = framecrc -auto_conversion_filters -fil
 FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC ACROSSOVER ATRIM ARESAMPLE) += fate-filter-acrossover-early-eof
 fate-filter-acrossover-early-eof: CMD = framecrc -auto_conversion_filters -filter_complex "aevalsrc=0:s=8000:d=0.5,acrossover=split=1000[a0][b];[a0]atrim=end_sample=200[a]" -map "[a]" -map "[b]"
 
+# metadata=1 splits the input into 100 ms blocks, all 7 have to come out although the source has ended
+FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC EBUR128 CROP ARESAMPLE) += fate-filter-ebur128-blocks
+fate-filter-ebur128-blocks: CMD = framecrc -auto_conversion_filters -filter_complex "aevalsrc=mod(n\,127)/128|mod(n\,113)/128:s=8000:d=0.7:n=5600,ebur128=video=1:metadata=1[v][a];[v]crop=16:16:0:0[b]" -map "[a]" -map "[b]"
+
 FATE_EARLY_EOF_APHASEMETER = $(addprefix fate-filter-aphasemeter-early-eof-, audio video)
 FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC APHASEMETER ATRIM TRIM ARESAMPLE) += $(FATE_EARLY_EOF_APHASEMETER)
 $(FATE_EARLY_EOF_APHASEMETER): SRC_GRAPH = aevalsrc=mod(n\,127)/128|mod(n\,127)/128:s=8000:d=0.35:n=1024,aphasemeter=size=80x40
