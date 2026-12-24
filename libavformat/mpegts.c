@@ -3684,7 +3684,7 @@ static int mpegts_read_header(AVFormatContext *s)
 static int mpegts_raw_read_packet(AVFormatContext *s, AVPacket *pkt)
 {
     MpegTSContext *ts = s->priv_data;
-    int ret, i;
+    int ret, i, header_size;
     int64_t pcr_h, next_pcr_h, pos;
     int pcr_l, next_pcr_l;
     uint8_t pcr_buf[12];
@@ -3705,8 +3705,12 @@ static int mpegts_raw_read_packet(AVFormatContext *s, AVPacket *pkt)
         if (parse_pcr(&pcr_h, &pcr_l, pkt->data) == 0) {
             /* we read the next PCR (XXX: optimize it by using a bigger buffer */
             pos = avio_tell(s->pb);
+            header_size = ts->raw_packet_size == TS_DVHS_PACKET_SIZE ? 4 : 0;
+            ret = ffio_ensure_seekback(s->pb, MAX_PACKET_READAHEAD * ts->raw_packet_size);
+            if (ret < 0)
+                return ret;
             for (i = 0; i < MAX_PACKET_READAHEAD; i++) {
-                if (avio_seek(s->pb, pos + i * ts->raw_packet_size, SEEK_SET) < 0 ||
+                if (avio_seek(s->pb, pos + i * ts->raw_packet_size + header_size, SEEK_SET) < 0 ||
                     avio_read(s->pb, pcr_buf, sizeof(pcr_buf)) != sizeof(pcr_buf))
                     break;
                 if (parse_pcr(&next_pcr_h, &next_pcr_l, pcr_buf) == 0) {
