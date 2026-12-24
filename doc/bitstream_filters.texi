@@ -216,6 +216,22 @@ see page 44-46 or section 5.5 of
 
 Extract the core from a E-AC-3 stream, dropping extra channels.
 
+@section eac3_frame_merge
+
+Merge E-AC-3 frames into packets of six audio blocks, or 1536 samples, as
+ISOBMFF samples (ETSI TS 102 366 Annex F.2) and MPEG-TS access units
+(ATSC A/52 Annex G.3.3) require. Packets that hold more blocks are split.
+
+Groups start at the first frame, regardless of the converter sync flag. The
+first frame supplies the timestamp. At end of stream, the remaining blocks are
+output as a shorter packet. A packet that does not start with a valid frame,
+or that does not complete a group exactly, returns an error and is dropped with
+the unfinished group. Before the first output packet, an invalid packet is
+dropped alone, with a warning. Data after the valid frames of a packet is kept.
+Only substream 0 and its dependent substreams are supported, and a packet must
+start with an independent frame. A packet without data is dropped if it arrives
+inside a group.
+
 @section eia608_to_smpte436m
 
 Convert from a @code{EIA_608} stream to a @code{SMPTE_436M_ANC} data stream, wrapping the closed captions in CTA-708 CDP VANC packets.

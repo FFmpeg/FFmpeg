@@ -24,6 +24,7 @@ version <next>:
 - FLAC muxing in MOV
 - FLAC configuration support in CAF
 - VVC decoder supports multilayer bitstreams
+- eac3_frame_merge bitstream filter
 
 version 9.1:
 - ASTC image encoding and decoding via libastcenc, with .astc and KTX 1.0 muxers and demuxers
