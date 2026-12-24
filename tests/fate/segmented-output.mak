@@ -546,6 +546,13 @@ fate-smoothstreaming-remove: CMD = output_dir && \
 FATE_SMOOTH-yes := $(if $(call FRAMECRC, MOV, , SMOOTHSTREAMING_MUXER ISMV_MUXER), $(FATE_SMOOTH-yes))
 FATE_SEGOUT_SAMPLES += $(FATE_SMOOTH-yes)
 
+# hds
+FATE_HDS-$(call FRAMECRC, MOV, , HDS_MUXER) += fate-hds-remove
+fate-hds-remove: CMD = output_dir && \
+    $(foreach remove,0 1,ffmpeg $(SEGOUT_ISM_IN) -remove_at_exit $(remove) -map 0 -c copy -bitexact -f hds -min_frag_duration 500000 $(SEGOUT_DIR)/out$(remove) &&) \
+    list_files && ls $$filesdir
+FATE_SEGOUT_SAMPLES += $(FATE_HDS-yes)
+
 FATE_FFMPEG += $(FATE_SEGOUT_FFMPEG)
 FATE_FFMPEG_FFPROBE += $(FATE_SEGOUT_FFMPEG_FFPROBE)
 FATE_SAMPLES_FFMPEG += $(FATE_SEGOUT_SAMPLES)
