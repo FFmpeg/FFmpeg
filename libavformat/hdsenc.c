@@ -70,7 +70,7 @@ typedef struct HDSContext {
     const AVClass *class;  /* Class for private options. */
     int window_size;
     int extra_window_size;
-    int min_frag_duration;
+    int64_t min_frag_duration;
     int remove_at_exit;
 
     OutputStream *streams;
@@ -497,7 +497,7 @@ static int hds_write_packet(AVFormatContext *s, AVPacket *pkt)
     AVStream *st = s->streams[pkt->stream_index];
     FFStream *const sti = ffstream(st);
     OutputStream *os = &c->streams[s->streams[pkt->stream_index]->id];
-    int64_t end_dts = os->fragment_index * (int64_t)c->min_frag_duration;
+    int64_t end_dts = os->fragment_index * c->min_frag_duration;
     int ret;
 
     if (sti->first_dts == AV_NOPTS_VALUE)
