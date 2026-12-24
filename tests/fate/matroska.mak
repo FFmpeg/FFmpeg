@@ -78,7 +78,7 @@ fate-matroska-opus-cue-seek: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -read_interva
 
 # The WebM DASH manifest of a track with a codec delay, from cue times on the
 # segment clock.
-FATE_MATROSKA_FFMPEG_FFPROBE-$(call ALLYES, MATROSKA_DEMUXER OPUS_PARSER WEBM_MUXER WEBM_DASH_MANIFEST_DEMUXER FRAMECRC_MUXER FILE_PROTOCOL PIPE_PROTOCOL) += fate-matroska-opus-cue-dash
+FATE_MATROSKA_FFMPEG_FFPROBE-$(call ALLYES, MATROSKA_DEMUXER OPUS_PARSER OPUS_DECODER WEBM_MUXER WEBM_DASH_MANIFEST_DEMUXER FRAMECRC_MUXER FILE_PROTOCOL PIPE_PROTOCOL) += fate-matroska-opus-cue-dash
 fate-matroska-opus-cue-dash: CMD = stream_remux matroska $(TARGET_SAMPLES)/audiomatch/tones_opus_48000_stereo.mka "" webm "-dash 1 -cluster_time_limit 250" "" "-c copy" "-f webm_dash_manifest -show_entries stream_tags=webm_dash_manifest_bandwidth,webm_dash_manifest_cluster_keyframe,webm_dash_manifest_cue_timestamps"
 
 # This tests that the Matroska demuxer correctly demuxes WavPack
