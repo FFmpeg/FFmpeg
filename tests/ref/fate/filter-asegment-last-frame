@@ -1,0 +1,27 @@
+#tb 0: 1/8000
+#media_type 0: audio
+#codec_id 0: pcm_s16le
+#sample_rate 0: 8000
+#channel_layout_name 0: mono
+#tb 1: 1/8000
+#media_type 1: audio
+#codec_id 1: pcm_s16le
+#sample_rate 1: 8000
+#channel_layout_name 1: mono
+#tb 2: 1/8000
+#media_type 2: audio
+#codec_id 2: pcm_s16le
+#sample_rate 2: 8000
+#channel_layout_name 2: mono
+#tb 3: 1/8000
+#media_type 3: audio
+#codec_id 3: pcm_s16le
+#sample_rate 3: 8000
+#channel_layout_name 3: mono
+0,          0,          0,     1024,     2048, 0x7d66fa24
+0,       1024,       1024,     1024,     2048, 0x4287fa64
+0,       2048,       2048,     1024,     2048, 0x0b8afaa4
+0,       3072,       3072,       28,       56, 0x6492041a
+1,       3100,       3100,      300,      600, 0x5c044be5
+2,       3400,       3400,      400,      800, 0xf6d065b4
+3,       3800,       3800,      200,      400, 0x27ef2ba1

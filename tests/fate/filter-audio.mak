@@ -321,6 +321,9 @@ FATE_AFILTER-$(call FILTERDEMDECENCMUX, ASEGMENT, WAV, PCM_S16LE, PCM_S16LE, WAV
 # The 2500-sample boundary splits a frame after the first output closes.
 FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC ASEGMENT ATRIM ARESAMPLE) += fate-filter-asegment-early-eof
 fate-filter-asegment-early-eof: CMD = framecrc -auto_conversion_filters -filter_complex "aevalsrc=mod(n\,127)/128:s=8000:d=0.5:n=1024,asegment=samples=2500[a0][b];[a0]atrim=end_sample=200[a]" -map "[a]" -map "[b]"
+# the last source frame is split across all four outputs
+FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC ASEGMENT ARESAMPLE) += fate-filter-asegment-last-frame
+fate-filter-asegment-last-frame: CMD = framecrc -auto_conversion_filters -filter_complex "aevalsrc=mod(n\,127)/128:s=8000:d=0.5:n=1024,asegment=samples=3100|3400|3800[a][b][c][d]" -map "[a]" -map "[b]" -map "[c]" -map "[d]"
 
 FATE_FILTER_CHANNELMAP += fate-filter-channelmap-one-int
 fate-filter-channelmap-one-int: tests/data/filtergraphs/channelmap_one_int

@@ -186,7 +186,7 @@ static int activate(AVFilterContext *ctx)
     FilterLink      *inl = ff_filter_link(inlink);
     SegmentContext *s = ctx->priv;
     AVFrame *frame = NULL;
-    int ret, status;
+    int ret, status, more;
     int64_t max_samples;
     int64_t diff;
     int64_t pts;
@@ -223,6 +223,7 @@ static int activate(AVFilterContext *ctx)
         return AVERROR_BUG;
     }
 
+    more = ret > 0 && ff_inlink_queued_frames(inlink);
     if (ret > 0) {
         s->last_pts = frame->pts;
         while (s->current_point < s->nb_points - 1 &&
@@ -250,7 +251,11 @@ static int activate(AVFilterContext *ctx)
         return 0;
     } else {
         for (int i = s->current_point; i < s->nb_points; i++) {
-            if (ff_outlink_frame_wanted(ctx->outputs[i]))
+            if (!ff_outlink_frame_wanted(ctx->outputs[i]))
+                continue;
+            if (more)
+                ff_filter_set_ready(ctx, 10);
+            else
                 ff_inlink_request_frame(inlink);
         }
         return 0;
