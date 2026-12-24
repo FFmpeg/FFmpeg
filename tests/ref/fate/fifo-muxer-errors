@@ -1,0 +1,4 @@
+-queue_size 2 good: accepted
+missing/file: refused
+-format_opts bogus=1 file: refused
+-fifo_format bogus file: refused

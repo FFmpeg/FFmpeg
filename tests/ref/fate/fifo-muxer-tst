@@ -10,3 +10,116 @@ overflow without packet dropping: ok
 overflow with packet dropping: ok
 free without trailer with timeshift: ok
 free without trailer with failing output: ok
+flush count: 0
+pts seen nr: 4
+pts seen: 0,1,2,3
+flush count: 0
+pts seen nr: 0
+pts seen: 
+flush count: 0
+pts seen nr: 8
+pts seen: 7,8,9,10,11,12,13,14
+recovery after stream time: ok
+flush count: 0
+pts seen nr: 4
+pts seen: 0,1000,2,3000
+flush count: 0
+pts seen nr: 0
+pts seen: 
+flush count: 0
+pts seen nr: 8
+pts seen: 7000,8,9000,10,11000,12,13000,14
+recovery after stream time of two streams: ok
+flush count: 0
+pts seen nr: 4
+pts seen: -10,-9,-8,-7
+flush count: 0
+pts seen nr: 0
+pts seen: 
+flush count: 0
+pts seen nr: 7
+pts seen: -2,-1,0,1,2,3,4
+recovery after negative stream time: ok
+flush count: 0
+pts seen nr: 4
+pts seen: 1,0,3,2
+flush count: 0
+pts seen nr: 0
+pts seen: 
+flush count: 1
+pts seen nr: 10
+pts seen: 4,7,6,9,8,11,10,13,12,15
+recovery with reordered stream time: ok
+flush count: 0
+pts seen nr: 0
+pts seen: 
+flush count: 0
+pts seen nr: 0
+pts seen: 
+flush count: 1
+pts seen nr: 15
+pts seen: 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14
+stream time after failed header: ok
+stream time without packet dropping: ok
+flush count: 0
+pts seen nr: 3
+pts seen: 0,1000,2
+flush count: 1
+pts seen nr: 9
+pts seen: 6,7000,8,9000,10,11000,12,13000,14
+recovery with keyframe: ok
+flush count: 0
+pts seen nr: 7
+pts seen: 0,1,2,3,4,5,6
+flush count: 0
+pts seen nr: 0
+pts seen: 
+flush count: 0
+pts seen nr: 0
+pts seen: 
+flush count: 1
+pts seen nr: 8
+pts seen: 7,8,9,10,11,12,13,14
+enough recovery attempts: ok
+flush count: 0
+pts seen nr: 7
+pts seen: 0,1,2,3,4,5,6
+flush count: 0
+pts seen nr: 0
+pts seen: 
+flush count: 0
+pts seen nr: 0
+pts seen: 
+flush count: 0
+pts seen nr: 0
+pts seen: 
+too few recovery attempts: ok
+flush count: 0
+pts seen nr: 7
+pts seen: 0,1,2,3,4,5,6
+error without recovery: ok
+flush count: 0
+pts seen nr: 7
+pts seen: 0,1,2,3,4,5,6
+permanent error: ok
+flush count: 0
+pts seen nr: 7
+pts seen: 0,1,2,3,4,5,6
+flush count: 1
+pts seen nr: 8
+pts seen: 7,8,9,10,11,12,13,14
+recovery from any error: ok
+flush count: 0
+pts seen nr: 12
+pts seen: 0,1,2,3,4,5,6,7,8,9,10,11
+timeshift: ok
+flush count: 0
+pts seen nr: 4
+pts seen: 0,1,2,3
+flush count: 0
+pts seen nr: 0
+pts seen: 
+flush count: 0
+pts seen nr: 5
+pts seen: 7,8,9,10,11
+timeshift with recovery after stream time: ok

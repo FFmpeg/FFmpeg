@@ -20,6 +20,7 @@
  */
 
 #include <stdlib.h>
+#include "libavutil/mem.h"
 #include "libavutil/opt.h"
 #include "libavutil/time.h"
 #include "libavformat/avformat.h"
@@ -37,7 +38,11 @@
  * even though it is not accessible via the API.
  */
 #define FIFO_TEST
+/* Sleeps in fifo.c, the consumer polls the timeshift delay with them */
+static atomic_int nb_sleeps;
+#define av_usleep(usec) (atomic_fetch_add(&nb_sleeps, 1), av_usleep(usec))
 #include "libavformat/fifo.c"
+#undef av_usleep
 
 #define MAX_TST_PACKETS 128
 #define SLEEPTIME_50_MS 50000
@@ -50,6 +55,16 @@ typedef struct FailingMuxerPacketData {
     int recover_after;   /* set ret to zero after this number of recovery attempts */
     unsigned sleep_time; /* sleep for this long in write_packet to simulate long I/O operation */
 } FailingMuxerPacketData;
+
+/* Shared by a test and the muxer through AVFormatContext.opaque */
+typedef struct FifoTestState {
+    atomic_int header_failures; /* number of write_header calls that fail */
+    atomic_int sent;            /* packets given to the fifo muxer */
+    atomic_int sent_at_first;   /* the same when the first packet was written */
+} FifoTestState;
+
+/* Packet buffers that have not been freed */
+static atomic_int nb_buffers;
 
 typedef struct FifoTestMuxerContext {
     AVClass *class;
@@ -66,6 +81,10 @@ typedef struct FifoTestMuxerContext {
 static int fifo_test_header(AVFormatContext *avf)
 {
     FifoTestMuxerContext *ctx = avf->priv_data;
+    FifoTestState *state = avf->opaque;
+
+    if (state && atomic_fetch_sub(&state->header_failures, 1) > 0)
+        return AVERROR(ETIMEDOUT);
     return ctx->write_header_ret;
 }
 
@@ -97,6 +116,9 @@ static int fifo_test_packet(AVFormatContext *avf, AVPacket *pkt)
         }
 
         if (!ret) {
+            FifoTestState *state = avf->opaque;
+            if (state && !ctx->pts_written_nr)
+                atomic_store(&state->sent_at_first, atomic_load(&state->sent));
             ctx->pts_written[ctx->pts_written_nr++] = pkt->pts;
             av_packet_unref(pkt);
         }
@@ -154,16 +176,31 @@ const FFOutputFormat ff_fifo_test_muxer = {
     .write_trailer  = fifo_test_trailer,
     .deinit         = failing_deinit,
     .p.priv_class   = &failing_muxer_class,
-    .p.flags        = AVFMT_NOFILE,
+    .p.flags        = AVFMT_NOFILE | AVFMT_TS_NEGATIVE,
     .flags_internal = FF_OFMT_FLAG_ALLOW_FLUSH,
 };
 
 
+static void free_buffer(void *opaque, uint8_t *data)
+{
+    atomic_fetch_sub(&nb_buffers, 1);
+    av_free(data);
+}
+
 static int prepare_packet(AVPacket *pkt, const FailingMuxerPacketData *pkt_data, int64_t pts)
 {
-    int ret = av_new_packet(pkt, sizeof(*pkt_data));
-    if (ret < 0)
-        return ret;
+    size_t size = sizeof(*pkt_data) + AV_INPUT_BUFFER_PADDING_SIZE;
+    uint8_t *data = av_mallocz(size);
+    if (!data)
+        return AVERROR(ENOMEM);
+    pkt->buf = av_buffer_create(data, size, free_buffer, NULL, 0);
+    if (!pkt->buf) {
+        av_free(data);
+        return AVERROR(ENOMEM);
+    }
+    atomic_fetch_add(&nb_buffers, 1);
+    pkt->data = data;
+    pkt->size = sizeof(*pkt_data);
     memcpy(pkt->data, pkt_data, sizeof(*pkt_data));
 
     pkt->pts = pkt->dts = pts;
@@ -299,6 +336,225 @@ fail:
     return ret;
 }
 
+/* Write 15 packets of one second from start on. Packets first to last get data, a
+ * flush follows the packet after them, and video_delay swaps the pts of pairs.
+ * Returns the first error of a packet or flush. */
+static int write_packets(AVFormatContext *oc, AVDictionary **opts, AVPacket *pkt,
+                         const FailingMuxerPacketData *data, int first, int last, int start)
+{
+    static const FailingMuxerPacketData good;
+    int ret, ret_trailer;
+
+    for (unsigned i = 0; i < oc->nb_streams; i++)
+        oc->streams[i]->time_base = (AVRational){ 1, i ? 1000 : 1 };
+
+    ret = avformat_write_header(oc, opts);
+    if (ret < 0)
+        return ret;
+
+    for (int i = 0; i < 15 && ret >= 0; i++) {
+        int stream_index = i % oc->nb_streams;
+        ret = prepare_packet(pkt, i >= first && i <= last ? data : &good,
+                             (start + i) * oc->streams[stream_index]->time_base.den);
+        if (ret < 0)
+            break;
+        if (oc->streams[0]->codecpar->video_delay) {
+            pkt->pts = i ^ 1;
+            pkt->dts = i - 1;
+        }
+        pkt->stream_index = stream_index;
+        /* keyframes are packets 0, 6 and 12 of the first stream, and all of others */
+        if (stream_index || !(i % 6))
+            pkt->flags |= AV_PKT_FLAG_KEY;
+        ret = av_write_frame(oc, pkt);
+        av_packet_unref(pkt);
+        if (ret >= 0 && i == last + 1)
+            ret = av_write_frame(oc, NULL);
+    }
+
+    ret_trailer = av_write_trailer(oc);
+    if (ret_trailer < 0) {
+        fprintf(stderr, "Unexpected write_trailer error: %s\n", av_err2str(ret_trailer));
+        return AVERROR_BUG;
+    }
+    return ret;
+}
+
+/* The output is down for packets 4 and 5. */
+static int fifo_streamtime_test(AVFormatContext *oc, AVDictionary **opts,
+                                AVPacket *pkt, const FailingMuxerPacketData *data)
+{
+    return write_packets(oc, opts, pkt, data, 4, 5, 0);
+}
+
+/* The same with every other packet in a stream with another time base */
+static int fifo_two_streams_streamtime_test(AVFormatContext *oc, AVDictionary **opts,
+                                            AVPacket *pkt, const FailingMuxerPacketData *data)
+{
+    if (!avformat_new_stream(oc, NULL))
+        return AVERROR(ENOMEM);
+
+    return write_packets(oc, opts, pkt, data, 4, 5, 0);
+}
+
+/* The same from -10 seconds on */
+static int fifo_negative_streamtime_test(AVFormatContext *oc, AVDictionary **opts,
+                                         AVPacket *pkt, const FailingMuxerPacketData *data)
+{
+    return write_packets(oc, opts, pkt, data, 4, 5, -10);
+}
+
+/* Packet 4 fails and the next one has an earlier pts. */
+static int fifo_reordered_streamtime_test(AVFormatContext *oc, AVDictionary **opts,
+                                          AVPacket *pkt, const FailingMuxerPacketData *data)
+{
+    oc->streams[0]->codecpar->video_delay = 1;
+
+    return write_packets(oc, opts, pkt, data, 4, 4, 0);
+}
+
+/* The header fails twice, before any packet. */
+static int fifo_header_streamtime_test(AVFormatContext *oc, AVDictionary **opts,
+                                       AVPacket *pkt, const FailingMuxerPacketData *data)
+{
+    static FifoTestState state = { 2 };
+    oc->opaque = &state;
+
+    return write_packets(oc, opts, pkt, data, 0, 0, 0);
+}
+
+/* An audio packet between two video keyframes fails. */
+static int fifo_keyframe_test(AVFormatContext *oc, AVDictionary **opts,
+                              AVPacket *pkt, const FailingMuxerPacketData *data)
+{
+    AVStream *st = avformat_new_stream(oc, NULL);
+    if (!st)
+        return AVERROR(ENOMEM);
+
+    oc->streams[0]->codecpar->codec_type = AVMEDIA_TYPE_VIDEO;
+    oc->streams[0]->codecpar->width      = 16;
+    oc->streams[0]->codecpar->height     = 16;
+    st->codecpar->codec_type             = AVMEDIA_TYPE_AUDIO;
+    st->codecpar->sample_rate            = 8000;
+
+    return write_packets(oc, opts, pkt, data, 3, 3, 0);
+}
+
+static int fifo_one_packet_test(AVFormatContext *oc, AVDictionary **opts,
+                                AVPacket *pkt, const FailingMuxerPacketData *data)
+{
+    return write_packets(oc, opts, pkt, data, 7, 7, 0);
+}
+
+static int expect_error(int ret, int expected)
+{
+    if (ret == expected)
+        return 0;
+    fprintf(stderr, "Got '%s' instead of '%s'\n", av_err2str(ret), av_err2str(expected));
+    return AVERROR_BUG;
+}
+
+/* With a queue of one packet, one of the later packets returns the error. */
+static int fifo_error_test(AVFormatContext *oc, AVDictionary **opts,
+                           AVPacket *pkt, const FailingMuxerPacketData *data)
+{
+    return expect_error(write_packets(oc, opts, pkt, data, 7, 7, 0), data->ret);
+}
+
+static int fifo_options_test(AVFormatContext *oc, AVDictionary **opts,
+                             AVPacket *pkt, const FailingMuxerPacketData *data)
+{
+    return expect_error(avformat_write_header(oc, opts), AVERROR(EINVAL));
+}
+
+/* Wait until the consumer holds packets back. Only the second sleep is sure to
+ * follow a check that saw all packets sent so far. */
+static int wait_for_delay(void)
+{
+    int first = atomic_load(&nb_sleeps);
+
+    for (int i = 0; i < 1000; i++) {
+        if (atomic_load(&nb_sleeps) - first >= 2)
+            return 0;
+        av_usleep(SLEEPTIME_10_MS);
+    }
+    fprintf(stderr, "Packets were not held back\n");
+    return AVERROR_BUG;
+}
+
+/* Packets of 10 ms. The first one is written when the queue has six, which are
+ * 50 ms apart, and before the trailer. */
+static int fifo_timeshift_test(AVFormatContext *oc, AVDictionary **opts,
+                               AVPacket *pkt, const FailingMuxerPacketData *data)
+{
+    static FifoTestState state;
+    int ret, ret_trailer, sent_at_first;
+
+    oc->opaque = &state;
+    oc->streams[0]->time_base = (AVRational){ 1, 100 };
+
+    ret = avformat_write_header(oc, opts);
+    if (ret < 0)
+        return ret;
+
+    for (int i = 0; i < 12 && ret >= 0; i++) {
+        ret = prepare_packet(pkt, data, i);
+        if (ret < 0)
+            break;
+        atomic_fetch_add(&state.sent, 1);
+        ret = av_write_frame(oc, pkt);
+        av_packet_unref(pkt);
+        if (ret >= 0 && i == 4)
+            ret = wait_for_delay();
+    }
+
+    for (int i = 0; i < 1000 && !atomic_load(&state.sent_at_first); i++)
+        av_usleep(SLEEPTIME_10_MS);
+    sent_at_first = atomic_load(&state.sent_at_first);
+
+    ret_trailer = av_write_trailer(oc);
+    if (sent_at_first < 6) {
+        fprintf(stderr, "First packet written after %d packets\n", sent_at_first);
+        return AVERROR_BUG;
+    }
+    return ret < 0 ? ret : ret_trailer;
+}
+
+/* Packets of 10 ms. The output is down for packets 4 and 5, which must not count
+ * as buffered once they are dropped, so 6 and 7 stay queued. */
+static int fifo_timeshift_recovery_test(AVFormatContext *oc, AVDictionary **opts,
+                                        AVPacket *pkt, const FailingMuxerPacketData *data)
+{
+    static const FailingMuxerPacketData good;
+    FifoContext *fifo = oc->priv_data;
+    int ret, ret_trailer;
+
+    oc->streams[0]->time_base = (AVRational){ 1, 100 };
+
+    ret = avformat_write_header(oc, opts);
+    if (ret < 0)
+        return ret;
+
+    for (int i = 0; i < 12 && ret >= 0; i++) {
+        ret = prepare_packet(pkt, i == 4 || i == 5 ? data : &good, i);
+        if (ret < 0)
+            break;
+        ret = av_write_frame(oc, pkt);
+        av_packet_unref(pkt);
+        if (ret >= 0 && i == 7) {
+            ret = wait_for_delay();
+            if (ret >= 0 && av_thread_message_queue_nb_elems(fifo->queue) != 2) {
+                fprintf(stderr, "%d packets held back\n",
+                        av_thread_message_queue_nb_elems(fifo->queue));
+                ret = AVERROR_BUG;
+            }
+        }
+    }
+
+    ret_trailer = av_write_trailer(oc);
+    return ret < 0 ? ret : ret_trailer;
+}
+
 /* run_test() frees the initialized context after this returns. */
 static int fifo_no_trailer_test(AVFormatContext *oc, AVDictionary **opts,
                                 AVPacket *pkt, const FailingMuxerPacketData *data)
@@ -359,10 +615,15 @@ static int run_test(const TestCase *test)
     ret = test->test_func(oc, &opts, pkt, &test->pkt_data);
 
 end:
-    printf("%s: %s\n", test->test_name, ret < 0 ? "fail" : "ok");
     avformat_free_context(oc);
     av_packet_free(&pkt);
     av_dict_free(&opts);
+    ret1 = atomic_exchange(&nb_buffers, 0);
+    if (ret1) {
+        fprintf(stderr, "%d packets not freed\n", ret1);
+        ret = AVERROR_BUG;
+    }
+    printf("%s: %s\n", test->test_name, ret < 0 ? "fail" : "ok");
     return ret;
 }
 
@@ -396,6 +657,53 @@ const TestCase tests[] = {
         {fifo_no_trailer_test, "free without trailer with failing output",
          "attempt_recovery=1", 0, AVERROR(ETIMEDOUT)},
 
+        /* The attempt after the one of packet 4 is 3 seconds of stream time later,
+         * at packet 7, although the output works again from packet 6 on. */
+        {fifo_streamtime_test, "recovery after stream time",
+         "attempt_recovery=1:drop_pkts_on_overflow=1:recovery_wait_streamtime=1:recovery_wait_time=3",
+         1, 0, 0, {AVERROR(ETIMEDOUT), INT_MAX, 0}},
+        {fifo_two_streams_streamtime_test, "recovery after stream time of two streams",
+         "attempt_recovery=1:drop_pkts_on_overflow=1:recovery_wait_streamtime=1:recovery_wait_time=3",
+         1, 0, 0, {AVERROR(ETIMEDOUT), INT_MAX, 0}},
+        /* The attempts are at -6 and -2 seconds, with a flush between them. */
+        {fifo_negative_streamtime_test, "recovery after negative stream time",
+         "attempt_recovery=1:drop_pkts_on_overflow=1:recovery_wait_streamtime=1:recovery_wait_time=4",
+         1, 0, 0, {AVERROR(ETIMEDOUT), INT_MAX, 0}},
+        /* Without a wait only the failed packet is lost. */
+        {fifo_reordered_streamtime_test, "recovery with reordered stream time",
+         "attempt_recovery=1:drop_pkts_on_overflow=1:recovery_wait_streamtime=1:recovery_wait_time=0",
+         1, 0, 0, {AVERROR(ETIMEDOUT), INT_MAX, 0}},
+        /* A header has no stream time, so the first packet makes the next attempt. */
+        {fifo_header_streamtime_test, "stream time after failed header",
+         "attempt_recovery=1:drop_pkts_on_overflow=1:recovery_wait_streamtime=1:recovery_wait_time=3", 1},
+        {fifo_options_test, "stream time without packet dropping", "recovery_wait_streamtime=1"},
+
+        /* Nothing is written between the failure and the next video keyframe, packet 6. */
+        {fifo_keyframe_test, "recovery with keyframe",
+         "attempt_recovery=1:drop_pkts_on_overflow=1:restart_with_keyframe=1:recovery_wait_time=0",
+         1, 0, 0, {AVERROR(ETIMEDOUT), 1, 0}},
+
+        /* A packet that needs 3 attempts, and one that needs 4 */
+        {fifo_one_packet_test, "enough recovery attempts",
+         "attempt_recovery=1:max_recovery_attempts=3:recovery_wait_time=0",
+         1, 0, 0, {AVERROR(ETIMEDOUT), 3, 0}},
+        {fifo_error_test, "too few recovery attempts",
+         "attempt_recovery=1:max_recovery_attempts=3:recovery_wait_time=0:queue_size=1",
+         1, 0, 0, {AVERROR(ETIMEDOUT), 4, 0}},
+
+        {fifo_error_test, "error without recovery", "queue_size=1",
+         1, 0, 0, {AVERROR(ETIMEDOUT), 1, 0}},
+        {fifo_error_test, "permanent error", "attempt_recovery=1:recovery_wait_time=0:queue_size=1",
+         1, 0, 0, {AVERROR(EINVAL), 1, 0}},
+        {fifo_one_packet_test, "recovery from any error",
+         "attempt_recovery=1:recover_any_error=1:recovery_wait_time=0",
+         1, 0, 0, {AVERROR(EINVAL), 1, 0}},
+
+        {fifo_timeshift_test, "timeshift", "timeshift=0.05", 1},
+        {fifo_timeshift_recovery_test, "timeshift with recovery after stream time",
+         "timeshift=0.03:attempt_recovery=1:drop_pkts_on_overflow=1:recovery_wait_streamtime=1:recovery_wait_time=0.03",
+         1, 0, 0, {AVERROR(ETIMEDOUT), INT_MAX, 0}},
+
         {NULL}
 };
 
@@ -409,5 +717,5 @@ int main(int argc, char *argv[])
             ret_all = ret;
     }
 
-    return ret;
+    return ret_all;
 }

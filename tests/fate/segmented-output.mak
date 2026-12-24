@@ -580,6 +580,23 @@ fate-webm-chunk-refuse: CMD = output_dir && try_options "$(SEGOUT_VP9_IN) -f web
 FATE_WEBM_CHUNK-yes := $(if $(call FRAMECRC, MATROSKA, , WEBM_CHUNK_MUXER WEBM_MUXER CONCAT_PROTOCOL), $(FATE_WEBM_CHUNK-yes))
 FATE_SEGOUT_SAMPLES += $(FATE_WEBM_CHUNK-yes)
 
+# fifo
+FATE_FIFO_OUT-$(CONFIG_SEGMENT_MUXER) += fate-fifo-muxer-format-opts
+fate-fifo-muxer-format-opts: CMD = output_dir && \
+    ffmpeg $(SEGOUT_IN) -map 0 -c copy -bitexact -f fifo -fifo_format segment -format_opts segment_format=framecrc:segment_times=2.2 $(SEGOUT_DIR)/part%d && \
+    list_files && show_files part1
+
+FATE_FIFO_OUT-yes += fate-fifo-muxer-errors
+fate-fifo-muxer-errors: CMD = output_dir && \
+    try_options "$(SEGOUT_IN) -map 0 -c copy -bitexact -f fifo -fifo_format framecrc" "" "-queue_size 2 $(SEGOUT_DIR)/good" \
+        "$(SEGOUT_DIR)/missing/file" "-format_opts bogus=1 $(SEGOUT_DIR)/file" "-fifo_format bogus $(SEGOUT_DIR)/file" && \
+    ffmpeg $(SEGOUT_IN) -map 0 -c copy -bitexact -f framecrc $(SEGOUT_DIR)/direct && cmp $$filesdir/direct $$filesdir/good
+
+FATE_FIFO_OUT-yes := $(if $(call ALLYES, $(SEGOUT_DEPS) FIFO_MUXER), $(FATE_FIFO_OUT-yes))
+$(FATE_FIFO_OUT-yes): $(SEGOUT_SRC) $(SEGOUT_SRC2)
+FATE_SEGOUT_FFMPEG += $(FATE_FIFO_OUT-yes)
+fate-fifo-muxer: $(FATE_FIFO_OUT-yes)
+
 FATE_FFMPEG += $(FATE_SEGOUT_FFMPEG)
 FATE_FFMPEG_FFPROBE += $(FATE_SEGOUT_FFMPEG_FFPROBE)
 FATE_SAMPLES_FFMPEG += $(FATE_SEGOUT_SAMPLES)
