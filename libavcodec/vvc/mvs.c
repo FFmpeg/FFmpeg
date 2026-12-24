@@ -1112,7 +1112,8 @@ static int sb_temporal_luma_motion_data(const VVCLocalContext *lc, const MvField
 
 
 //8.5.5.3 Derivation process for subblock-based temporal merging candidates
-static int sb_temporal_merge_candidate(const VVCLocalContext* lc, NeighbourContext *nctx, PredictionUnit *pu)
+static int sb_temporal_merge_candidate(const VVCLocalContext *lc,
+    NeighbourContext *nctx, PredictionUnit *pu, const int merge_subblock_idx)
 {
     const VVCFrameContext *fc   = lc->fc;
     const CodingUnit *cu        = lc->cu;
@@ -1143,6 +1144,10 @@ static int sb_temporal_merge_candidate(const VVCLocalContext* lc, NeighbourConte
         const int sbw = cu->cb_width / mi->num_sb_x;
         const int sbh = cu->cb_height / mi->num_sb_y;
         MvField mvf = {0};
+
+        if (merge_subblock_idx)
+            return 1;
+
         for (int sby = 0; sby < mi->num_sb_y; sby++) {
             for (int sbx = 0; sbx < mi->num_sb_x; sbx++) {
                 int x = x0 + sbx * sbw;
@@ -1404,7 +1409,7 @@ static int sb_mv_merge_mode(const VVCLocalContext *lc, const int merge_subblock_
     init_neighbour_context(&nctx, lc);
 
     //SbCol
-    if (sb_temporal_merge_candidate(lc, &nctx, pu)) {
+    if (sb_temporal_merge_candidate(lc, &nctx, pu, merge_subblock_idx)) {
         if (merge_subblock_idx == num_cands)
             return 1;
         num_cands++;
