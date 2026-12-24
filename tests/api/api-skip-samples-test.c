@@ -19,7 +19,8 @@
 /**
  * Decode one packet carrying AV_PKT_DATA_SKIP_SAMPLES and print how many
  * samples are output, for skips at the start and padding at the end of the
- * frame, alone, together and overlapping.
+ * frame, alone, together and overlapping, and for a skip that is still pending
+ * when the decoder is flushed.
  * With a file, decode it with a skip on its first packet and an end discard
  * on each packet or just the first. Also check that a side-data-only packet
  * does not drain the decoder and that flushing clears the overlap.
@@ -492,8 +493,12 @@ static int make_trimmed_packet(AVPacket *pkt, int size, uint32_t skip, uint32_t 
     return 0;
 }
 
+/**
+ * @param flush decode the packet with the side data, flush the decoder and
+ *              return the number of samples of a second packet without it
+ */
 static int decoded_samples(const AVCodec *codec, int size, uint32_t skip, uint32_t discard,
-                           int drain)
+                           int drain, int flush)
 {
     int ilbc = codec && codec->id == AV_CODEC_ID_ILBC;
     AVCodecContext *ctx = NULL;
@@ -546,6 +551,18 @@ static int decoded_samples(const AVCodec *codec, int size, uint32_t skip, uint32
     ret = avcodec_send_packet(ctx, pkt);
     if (ret < 0)
         goto end;
+    if (flush) {
+        while ((ret = avcodec_receive_frame(ctx, frame)) >= 0)
+            av_frame_unref(frame);
+        if (ret != AVERROR(EAGAIN))
+            goto end;
+        avcodec_flush_buffers(ctx);
+
+        av_packet_free_side_data(pkt);
+        ret = avcodec_send_packet(ctx, pkt);
+        if (ret < 0)
+            goto end;
+    }
     if (drain) {
         ret = avcodec_send_packet(ctx, NULL);
         if (ret < 0)
@@ -772,7 +789,7 @@ int main(int argc, char **argv)
         };
         for (int i = 0; i < FF_ARRAY_ELEMS(blocks); i++) {
             int ret = decoded_samples(codec, 38 * blocks[i][0], blocks[i][1], blocks[i][2],
-                                      blocks[i][3]);
+                                      blocks[i][3], 0);
             if (ret < 0) {
                 fprintf(stderr, "decoding failed: %s\n", av_err2str(ret));
                 return 1;
@@ -790,13 +807,25 @@ int main(int argc, char **argv)
 
     for (int i = 0; i < FF_ARRAY_ELEMS(cases); i++) {
         int ret = decoded_samples(avcodec_find_decoder(AV_CODEC_ID_PCM_S16LE), FRAME_SAMPLES * 2,
-                                  cases[i][0], cases[i][1], 1);
+                                  cases[i][0], cases[i][1], 1, 0);
         if (ret < 0) {
             fprintf(stderr, "decoding failed: %s\n", av_err2str(ret));
             return 1;
         }
         printf("frame %d skip %4"PRIu32" discard %4"PRIu32": %d samples\n",
                FRAME_SAMPLES, cases[i][0], cases[i][1], ret);
+    }
+
+    /* skips shorter and longer than the packet before the flush */
+    for (int skip = 300; skip <= 3300; skip += 1500) {
+        int ret = decoded_samples(avcodec_find_decoder(AV_CODEC_ID_PCM_S16LE), FRAME_SAMPLES * 2,
+                                  skip, 0, 1, 1);
+        if (ret < 0) {
+            fprintf(stderr, "decoding failed: %s\n", av_err2str(ret));
+            return 1;
+        }
+        printf("frame %d after skip %4d and a flush: %d samples\n",
+               FRAME_SAMPLES, skip, ret);
     }
     return 0;
 }

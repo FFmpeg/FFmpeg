@@ -1008,7 +1008,6 @@ av_cold void ff_thread_flush(AVCodecContext *avctx)
     }
 
     avctx->internal->frame_decoder = NULL;
-    avctx->internal->skip_samples = 0;
     fctx->next_decoding = fctx->next_finished = 0;
     fctx->prev_thread = NULL;
 

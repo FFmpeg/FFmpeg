@@ -85,6 +85,12 @@ typedef struct DecodeContext {
      */
     int draining_started;
 
+    /**
+     * An audio frame has been decoded since the decoder was opened, so
+     * AVCodecInternal.skip_samples may no longer be the initial delay.
+     */
+    int audio_decoded;
+
     int64_t pts_correction_num_faulty_pts; /// Number of incorrect PTS values so far
     int64_t pts_correction_num_faulty_dts; /// Number of incorrect DTS values so far
     int64_t pts_correction_last_pts;       /// PTS of the last frame
@@ -336,6 +342,8 @@ static int discard_samples(AVCodecContext *avctx, AVFrame *frame, int64_t *disca
     /* Use the packet's decoder settings, keeping the skip on the parent. */
     if (avci->frame_decoder)
         avctx = avci->frame_decoder;
+
+    decode_ctx(avci)->audio_decoded = 1;
 
     side = av_frame_get_side_data(frame, AV_FRAME_DATA_SKIP_SAMPLES);
     if (side && side->size >= 10) {
@@ -2467,6 +2475,11 @@ av_cold void ff_decode_flush_buffers(AVCodecContext *avctx)
 
     dc->nb_draining_errors = 0;
     dc->draining_started   = 0;
+
+    /* Preserve the pending skip before the first frame so a startup flush
+     * keeps the initial delay. */
+    if (dc->audio_decoded)
+        avci->skip_samples = 0;
 
 #if CONFIG_LIBLCEVC_DEC
     if (!avci->is_frame_mt)

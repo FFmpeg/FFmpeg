@@ -2965,6 +2965,12 @@ int avcodec_fill_audio_frame(AVFrame *frame, int nb_channels,
  * @note for decoders, this function just releases any references the decoder
  * might keep internally, but the caller's references remain valid.
  *
+ * @note for audio decoders that have decoded audio since they were opened,
+ * this also drops the samples still to be skipped from the initial delay
+ * (AVCodecContext.delay) or from a start skip (AV_PKT_DATA_SKIP_SAMPLES).
+ * To decode from the start of a stream after that, supply its start skip on
+ * the first packet using AV_PKT_DATA_SKIP_SAMPLES, or open a new decoder.
+ *
  * @note for encoders, this function will only do something if the encoder
  * declares support for AV_CODEC_CAP_ENCODER_FLUSH. When called, the encoder
  * will drain any remaining packets, and can then be reused for a different

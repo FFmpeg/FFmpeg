@@ -5,3 +5,6 @@ frame 1000 skip  300 discard  400: 300 samples
 frame 1000 skip  300 discard  700: 0 samples
 frame 1000 skip  300 discard  800: 0 samples
 frame 1000 skip  300 discard 1100: 700 samples
+frame 1000 after skip  300 and a flush: 1000 samples
+frame 1000 after skip 1800 and a flush: 1000 samples
+frame 1000 after skip 3300 and a flush: 1000 samples
