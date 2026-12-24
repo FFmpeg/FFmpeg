@@ -1461,6 +1461,15 @@ fate-filter-scale-ref-timebase: CMD = $(SCALE_FRAME_PROBE) "testsrc2=s=160x90:r=
 # n and ref_n start at 0, ref_n is the number of the ref frame in use
 FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER SCALE_FILTER) += fate-filter-scale-frame-num
 fate-filter-scale-frame-num: CMD = $(SCALE_FRAME_PROBE) "testsrc2=s=160x90:r=4:d=2[m];testsrc2=s=64x48:r=2:d=2[r];[m][r]scale=eval=frame:w=100+n:h=50+ref_n"
+# the command runs when the inputs are resized, iw and rw are never equal in one frame pair
+FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER SENDCMD_FILTER SPLIT_FILTER SCALE_FILTER) += fate-filter-scale-ref-cmd-resize
+fate-filter-scale-ref-cmd-resize: CMD = $(SCALE_FRAME_PROBE) "testsrc2=s=128x96:r=4:d=1,sendcmd=c=0.5\ scale@a\ w\ 64\,scale@b\ w\ 32\,scale@o\ h\ 24,split[a][b];[a]scale@a=128:96[m];[b]scale@b=64:48[r];[m][r]scale@o=2048/(iw-rw):48"
+# the main size and sample aspect ratio change together with the command
+FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER SENDCMD_FILTER SCALE_FILTER) += fate-filter-scale-ref-cmd-resize-sar
+fate-filter-scale-ref-cmd-resize-sar: CMD = $(SCALE_FRAME_PROBE) "testsrc2=s=128x96:r=2:d=1,sendcmd=c=0.5\ scale@a\ w\ 32\,scale@o\ w\ -16,scale@a[m];testsrc2=s=64x16:r=2:d=1[r];[m][r]scale@o=32:rh:reset_sar=1"
+# the main frame is queued with its old size when the command drops the ref variable
+FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER SENDCMD_FILTER CROP_FILTER SCALE_FILTER) += fate-filter-scale-ref-cmd-queued
+fate-filter-scale-ref-cmd-queued: CMD = $(SCALE_FRAME_PROBE) "testsrc2=s=128x96:r=1:d=1,crop@a[m];testsrc2=s=64x48:r=1:d=1,sendcmd=c=0\ crop@a\ w\ 64\,scale@o\ w\ iw[r];[m][r]scale@o=rw:ih:eval=frame"
 
 # sizes that do not evaluate to an int are rejected, ffprobe exits with 1
 FATE_SCALE_SIZE_INVALID = $(addprefix fate-filter-scale-size-, circular range range-width nan-width)
