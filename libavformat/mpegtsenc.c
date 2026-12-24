@@ -1070,7 +1070,7 @@ static void write_packet(AVFormatContext *s, const uint8_t *packet)
     MpegTSWrite *ts = s->priv_data;
     if (ts->m2ts_mode) {
         int64_t pcr = get_pcr(s->priv_data);
-        uint32_t tp_extra_header = pcr % 0x3fffffff;
+        uint32_t tp_extra_header = pcr & 0x3fffffff;
         tp_extra_header = AV_RB32(&tp_extra_header);
         avio_write(s->pb, (unsigned char *) &tp_extra_header,
                    sizeof(tp_extra_header));
