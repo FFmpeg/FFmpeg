@@ -1,0 +1,17 @@
+./1/seg.m3u8
+./1/seg3.ts
+./1/seg4.ts
+./1/seg5.ts
+./2/seg.m3u8
+./2/seg2.ts
+./2/seg3.ts
+./2/seg4.ts
+./2/seg5.ts
+#EXTM3U
+#EXT-X-VERSION:3
+#EXT-X-MEDIA-SEQUENCE:4
+#EXTINF:0.200000,
+seg4.ts
+#EXTINF:0.800000,
+seg5.ts
+#EXT-X-ENDLIST

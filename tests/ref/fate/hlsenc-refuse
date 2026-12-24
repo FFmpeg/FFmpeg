@@ -1,0 +1,28 @@
+-start_number 1: accepted
+-hls_flags second_level_segment_index: refused
+-hls_flags second_level_segment_size: refused
+-hls_flags second_level_segment_duration: refused
+-hls_enc 1 -hls_enc_key short: refused
+-hls_enc 1 -hls_enc_iv short: refused
+-hls_key_info_file missing: refused
+-hls_key_info_file nokey: refused
+-hls_segment_filename same.ts: refused
+-var_stream_map v:0: accepted
+-var_stream_map v:0,v:0: refused
+-var_stream_map v:0,v:9: refused
+-var_stream_map v:x: refused
+-var_stream_map v:0,color:red: refused
+-cc_stream_map ccgroup:cc,instreamid:CC4: accepted
+-cc_stream_map ccgroup:cc: refused
+-cc_stream_map ccgroup:cc,instreamid:CC5: refused
+-cc_stream_map ccgroup:cc,instreamid:SERVICE64: refused
+-cc_stream_map ccgroup:cc,instreamid:XDS: refused
+-cc_stream_map ccgroup:cc,instreamid:CC4,color:red: refused
+list%v:
+accepted
+list:
+refused
+l%v/%v:
+refused
+twice the same stream:
+refused

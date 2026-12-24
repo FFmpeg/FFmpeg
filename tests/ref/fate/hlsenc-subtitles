@@ -1,0 +1,70 @@
+./in.srt
+./list0.m3u8
+./list00.ts
+./list01.ts
+./list02.ts
+./list03.ts
+./list04.ts
+./list05.ts
+./list1.m3u8
+./list10.ts
+./list10.vtt
+./list11.ts
+./list11.vtt
+./list12.ts
+./list12.vtt
+./list13.ts
+./list13.vtt
+./list14.ts
+./list14.vtt
+./list15.ts
+./list15.vtt
+./master.m3u8
+./text1.m3u8
+#EXTM3U
+#EXT-X-VERSION:3
+#EXT-X-STREAM-INF:BANDWIDTH=N,AVERAGE-BANDWIDTH=N,RESOLUTION=48x64,
+list0.m3u8
+
+#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="txt",NAME="words",DEFAULT=YES,LANGUAGE="eng",URI="text1.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=N,AVERAGE-BANDWIDTH=N,RESOLUTION=64x48,SUBTITLES="txt"
+list1.m3u8
+
+#EXTM3U
+#EXT-X-VERSION:3
+#EXT-X-TARGETDURATION:1
+#EXT-X-MEDIA-SEQUENCE:0
+#EXTINF:0.400000,
+list10.vtt
+#EXTINF:0.600000,
+list11.vtt
+#EXTINF:0.400000,
+list12.vtt
+#EXTINF:0.600000,
+list13.vtt
+#EXTINF:0.200000,
+list14.vtt
+#EXTINF:0.800000,
+list15.vtt
+#EXT-X-ENDLIST
+== list10.vtt
+WEBVTT
+
+00:00.200 --> 00:00.300
+first
+== list11.vtt
+WEBVTT
+== list12.vtt
+WEBVTT
+
+00:01.100 --> 00:01.300
+second
+== list13.vtt
+WEBVTT
+== list14.vtt
+WEBVTT
+== list15.vtt
+WEBVTT
+
+00:02.300 --> 00:02.900
+third

@@ -1,0 +1,13 @@
+./in.srt
+./list.m3u8
+./list4.ts
+./list4.vtt
+./list5.ts
+./list5.vtt
+./list_vtt.m3u8
+#EXTM3U
+#EXT-X-VERSION:3
+#EXT-X-MEDIA-SEQUENCE:5
+#EXTINF:0.800000,
+list5.vtt
+#EXT-X-ENDLIST

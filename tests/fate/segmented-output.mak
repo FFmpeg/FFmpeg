@@ -245,6 +245,255 @@ FATE_SEGOUT_FFMPEG += $(FATE_SEGMENTED-yes)
 FATE_SEGOUT_FFMPEG_FFPROBE += $(FATE_SEGMENTED_PROBE-yes)
 fate-segment: $(FATE_SEGMENTED-yes) $(FATE_SEGMENTED_PROBE-yes)
 
+# HLS, with a segment per video keyframe
+SEGOUT_HLS = -c copy -bitexact -f hls -hls_time 0.1
+# Playlists without time zone, codecs and the values that depend on sizes
+SEGOUT_M3U8 = sed -e "s/BANDWIDTH=[0-9]*/BANDWIDTH=N/g" -e "s/CODECS=\"[^\"]*\",*//" -e "s/\(TIME:.*\)[+-]....$$/\1/"
+# Play a copy without the directory of the key, a relative one does not resolve.
+SEGOUT_LOCAL = grep -q -F "URI=\"$(SEGOUT_DIR)/$(1)\"" $$filesdir/list.m3u8 && \
+    sed "s,URI=\".*/,URI=\"," $$filesdir/list.m3u8 > $$filesdir/local.m3u8 && \
+    same_packets "-i $(SEGOUT_DIR)/direct.ts" "-allowed_extensions ALL -i $(SEGOUT_DIR)/local.m3u8"
+# In playlists that lose or inherit segments the target duration changes.
+SEGOUT_M3U8_LIVE = $(SEGOUT_M3U8) -e /TARGETDURATION/d
+
+FATE_HLS_OUT-yes += fate-hlsenc-packets
+fate-hlsenc-packets: CMD = output_dir && \
+    ffmpeg $(SEGOUT_IN) -map 0 -c copy $(SEGOUT_DIR)/direct.ts && \
+    ffmpeg $(SEGOUT_IN) -map 0 $(SEGOUT_HLS) -hls_list_size 0 -hls_flags temp_file -hls_allow_cache 0 $(SEGOUT_DIR)/list.m3u8 && \
+    same_packets "-i $(SEGOUT_DIR)/direct.ts" "-i $(SEGOUT_DIR)/list.m3u8" && list_files && $(SEGOUT_M3U8) $$filesdir/list.m3u8
+
+FATE_HLS_OUT-$(CONFIG_CRYPTO_PROTOCOL) += fate-hlsenc-encrypt
+fate-hlsenc-encrypt: CMD = output_dir && \
+    ffmpeg $(SEGOUT_IN) -map 0 -c copy $(SEGOUT_DIR)/direct.ts && \
+    ffmpeg $(SEGOUT_IN) -map 0 $(SEGOUT_HLS) -hls_list_size 0 -hls_enc 1 -hls_enc_key 0123456789abcdef \
+        -hls_enc_iv ABCDEFGHIJKLMNOP -hls_enc_key_url $(SEGOUT_DIR)/secret.key $(SEGOUT_DIR)/list.m3u8 && \
+    $(call SEGOUT_LOCAL,secret.key) && show_files local.m3u8 secret.key
+
+# A random key in a file next to the playlist
+FATE_HLS_OUT-$(CONFIG_CRYPTO_PROTOCOL) += fate-hlsenc-encrypt-default
+fate-hlsenc-encrypt-default: CMD = output_dir && \
+    ffmpeg $(SEGOUT_IN) -map 0 -c copy $(SEGOUT_DIR)/direct.ts && \
+    ffmpeg $(SEGOUT_IN) -map 0 $(SEGOUT_HLS) -hls_list_size 0 -hls_enc 1 -hls_enc_iv ABCDEFGHIJKLMNOP $(SEGOUT_DIR)/list.m3u8 && \
+    $(call SEGOUT_LOCAL,list.m3u8.key) && list_files && show_files local.m3u8
+
+# Each segment is encrypted separately.
+FATE_HLS_OUT-$(CONFIG_CRYPTO_PROTOCOL) += fate-hlsenc-encrypt-single-file
+fate-hlsenc-encrypt-single-file: CMD = output_dir && \
+    ffmpeg $(SEGOUT_IN) -map 0 -c copy $(SEGOUT_DIR)/direct.ts && \
+    ffmpeg $(SEGOUT_IN) -map 0 $(SEGOUT_HLS) -hls_list_size 0 -hls_flags single_file -hls_enc 1 -hls_enc_iv ABCDEFGHIJKLMNOP \
+        $(SEGOUT_DIR)/list.m3u8 && \
+    $(call SEGOUT_LOCAL,list.m3u8.key) && grep KEY $$filesdir/local.m3u8 && grep -c BYTERANGE $$filesdir/local.m3u8
+
+# When the key info file is read again for each segment, a missing IV is the
+# sequence number.
+SEGOUT_KEY_INFO = ffmpeg $(SEGOUT_IN) -map 0 $(SEGOUT_HLS) -hls_list_size 0 -start_number 10 -hls_flags $(1) \
+        -hls_key_info_file $(SEGOUT_DIR)/$(2) $(SEGOUT_DIR)/$(1)-$(2).m3u8 && \
+    same_packets "-i $(SEGOUT_DIR)/direct.ts" "-allowed_extensions ALL -live_start_index 0 -i $(SEGOUT_DIR)/$(1)-$(2).m3u8" && \
+    grep -e KEY -e ts $$filesdir/$(1)-$(2).m3u8
+FATE_HLS_OUT-$(CONFIG_CRYPTO_PROTOCOL) += fate-hlsenc-key-info
+fate-hlsenc-key-info: CMD = output_dir && \
+    ffmpeg $(SEGOUT_IN) -map 0 -c copy $(SEGOUT_DIR)/direct.ts && \
+    printf "0123456789abcdef" > $$filesdir/secret.key && \
+    printf "secret.key\n$(SEGOUT_DIR)/secret.key\n" > $$filesdir/noiv && \
+    printf "secret.key\n$(SEGOUT_DIR)/secret.key\n00112233445566778899aabbccddeeff\n" > $$filesdir/iv && \
+    $(call SEGOUT_KEY_INFO,0,iv) && $(call SEGOUT_KEY_INFO,periodic_rekey,iv) && $(call SEGOUT_KEY_INFO,periodic_rekey,noiv)
+
+# The playlist replaces the key info file, so the second segment has no output.
+# The trailer must not write to it, and the first segment is kept.
+FATE_HLS_OUT-$(CONFIG_CRYPTO_PROTOCOL) += fate-hlsenc-key-info-lost
+fate-hlsenc-key-info-lost: CMD = output_dir && \
+    ffmpeg $(SEGOUT_IN) -map 0 -c copy $(SEGOUT_DIR)/direct.ts && \
+    printf "0123456789abcdef" > $$filesdir/secret.key && \
+    printf "secret.key\n$(SEGOUT_DIR)/secret.key\n00112233445566778899aabbccddeeff\n" > $$filesdir/list.m3u8 && \
+    try $(SEGOUT_IN) -map 0 $(SEGOUT_HLS) -hls_list_size 0 -hls_flags single_file+periodic_rekey \
+        -hls_key_info_file $(SEGOUT_DIR)/list.m3u8 $(SEGOUT_DIR)/list.m3u8 && \
+    $(SEGOUT_M3U8) $$filesdir/list.m3u8 && \
+    same_packets "-t 0.4 -i $(SEGOUT_DIR)/direct.ts" "-allowed_extensions ALL -i $(SEGOUT_DIR)/list.m3u8"
+
+# Two segments fill a file. Each range starts where the last one ended and has a
+# PAT, a PMT and video. The last range of a file ends where the file does.
+SEGOUT_CHECK_RANGES = (for name in list0.ts list1.ts list2.ts; do \
+        end=0 && \
+        for range in $$(sed -n -e /RANGE/h -e "/$$name/{x;s/.*://;p;}" $$filesdir/list.m3u8); do \
+            test $${range\#*@} -eq $$end && test $$(($${range%@*} % 188)) -eq 0 && \
+                dd if=$$filesdir/$$name bs=188 skip=$$(($$end / 188)) count=$$(($${range%@*} / 188)) 2>/dev/null | \
+                    od -An -v -tx1 | tr -d " \n" | grep -q "^\(474011.*\)*474000.*475000.*474100" && \
+                end=$$(($$end + $${range%@*})) || exit; \
+        done && \
+        test $$end -eq $$(($$(wc -c < $$filesdir/$$name))) || exit; \
+    done)
+FATE_HLS_OUT-yes += fate-hlsenc-segment-size
+fate-hlsenc-segment-size: CMD = output_dir && \
+    ffmpeg $(SEGOUT_IN) -map 0 -c copy $(SEGOUT_DIR)/direct.ts && \
+    ffmpeg $(SEGOUT_IN) -map 0 $(SEGOUT_HLS) -hls_list_size 0 -hls_segment_size 9000 $(SEGOUT_DIR)/list.m3u8 && \
+    same_packets "-i $(SEGOUT_DIR)/direct.ts" "-i $(SEGOUT_DIR)/list.m3u8" && list_files && \
+    grep ts $$filesdir/list.m3u8 && $(SEGOUT_CHECK_RANGES)
+
+# Two segments are listed, and as many others stay as the threshold says.
+FATE_HLS_OUT-yes += fate-hlsenc-delete
+fate-hlsenc-delete: CMD = output_dir && \
+    $(foreach keep,1 2,mkdir $$filesdir/$(keep) && \
+        ffmpeg $(SEGOUT_IN) -map 0 $(SEGOUT_HLS) -hls_list_size 2 -hls_flags delete_segments -hls_delete_threshold $(keep) \
+            $(SEGOUT_DIR)/$(keep)/seg.m3u8 &&) \
+    list_files && $(SEGOUT_M3U8_LIVE) $$filesdir/1/seg.m3u8
+
+# The tags of the old segments stay, and the new ones start with a discontinuity.
+FATE_HLS_OUT-yes += fate-hlsenc-append
+fate-hlsenc-append: CMD = output_dir && \
+    printf "%s\n" "\#EXTM3U" "\#EXT-X-VERSION:3" "\#EXT-X-TARGETDURATION:9" "\#EXT-X-MEDIA-SEQUENCE:40" "\#EXT-X-DISCONTINUITY-SEQUENCE:3" \
+        "\#EXTINF:8.25," old40.ts "\#EXT-X-DISCONTINUITY" "\#EXTINF:7.25," "\#EXT-X-PROGRAM-DATE-TIME:2020-01-15T12:00:00.250+0000" old41.ts \
+        "\#EXTINF:6.5," old42.ts "\#EXT-X-ENDLIST" > $$filesdir/old.m3u8 && \
+    $(foreach name,old40.ts old41.ts old42.ts,echo old > $$filesdir/$(name) &&) \
+    $(foreach size,0 7,cp $$filesdir/old.m3u8 $$filesdir/list.m3u8 && \
+        ffmpeg $(SEGOUT_IN) -map 0 $(SEGOUT_HLS) -hls_list_size $(size) -hls_flags append_list $(SEGOUT_DIR)/list.m3u8 && \
+        $(SEGOUT_M3U8_LIVE) $$filesdir/list.m3u8 &&) \
+    list_files
+
+# The old segment keeps its key.
+FATE_HLS_OUT-$(CONFIG_CRYPTO_PROTOCOL) += fate-hlsenc-append-encrypted
+fate-hlsenc-append-encrypted: CMD = output_dir && \
+    printf "%s\n" "\#EXTM3U" "\#EXT-X-MEDIA-SEQUENCE:40" "\#EXT-X-KEY:METHOD=AES-128,URI=\"old.key\",IV=0x000102030405060708090a0b0c0d0e0f" \
+        "\#EXTINF:8.5," old40.ts > $$filesdir/list.m3u8 && \
+    $(foreach name,old40.ts old.key,echo old > $$filesdir/$(name) &&) \
+    printf "0123456789abcdef" > $$filesdir/new.key && \
+    printf "new.key\n$(SEGOUT_DIR)/new.key\n00112233445566778899aabbccddeeff\n" > $$filesdir/info && \
+    ffmpeg $(SEGOUT_IN) -map 0 $(SEGOUT_HLS) -hls_list_size 0 -hls_flags append_list -hls_key_info_file $(SEGOUT_DIR)/info $(SEGOUT_DIR)/list.m3u8 && \
+    $(SEGOUT_M3U8_LIVE) $$filesdir/list.m3u8
+
+# Two videos that share two audio renditions
+SEGOUT_VARIANT = ffmpeg $(SEGOUT_IN2) -map $(2) -c copy -y $(SEGOUT_DIR)/direct.ts && \
+    same_packets "-i $(SEGOUT_DIR)/direct.ts" "-i $(SEGOUT_DIR)/$(1)/list.m3u8"
+FATE_HLS_OUT-yes += fate-hlsenc-variant-audio
+fate-hlsenc-variant-audio: CMD = output_dir && \
+    $(SEGOUT_RUN) $(SEGOUT_IN_4) $(SEGOUT_HLS) -hls_list_size 0 -master_pl_name master.m3u8 \
+        -var_stream_map "a:0,agroup:snd,name:en,language:eng a:1,agroup:snd,name:fr,language:fre,default:yes v:0,agroup:snd,name:low v:1,agroup:snd,name:high" \
+        $(SEGOUT_DIR)/%v/list.m3u8 && \
+    $(SEGOUT_M3U8) $$filesdir/master.m3u8 && \
+    $(call SEGOUT_VARIANT,en,0:a) && $(call SEGOUT_VARIANT,low,0:v) && $(call SEGOUT_VARIANT,fr,1:a) && $(call SEGOUT_VARIANT,high,1:v)
+
+# Variants without names are numbered.
+FATE_HLS_OUT-yes += fate-hlsenc-variant-delete
+fate-hlsenc-variant-delete: CMD = output_dir && \
+    $(SEGOUT_RUN) $(SEGOUT_IN_4) $(SEGOUT_HLS) -hls_list_size 1 -hls_flags delete_segments -var_stream_map "v:0,a:0 v:1,a:1" \
+        -hls_segment_filename $(SEGOUT_DIR)/v%v/%03d.ts $(SEGOUT_DIR)/v%v/list.m3u8 && \
+    $(SEGOUT_RUN) $(SEGOUT_IN_4) $(SEGOUT_HLS) -hls_list_size 1 -hls_flags delete_segments -var_stream_map "v:0,a:0,name:x v:1,a:1,name:y" \
+        -hls_segment_filename $(SEGOUT_DIR)/n%v/%03d.ts $(SEGOUT_DIR)/n%v/list.m3u8 && \
+    list_files $(foreach dir,v0 v1 nx ny,&& (cd $$filesdir/$(dir) && ls $$(grep ts list.m3u8)))
+
+# Only the second of the two videos has subtitles.
+FATE_HLS_OUT-$(call ALLYES, SRT_DEMUXER SUBRIP_DECODER WEBVTT_ENCODER WEBVTT_MUXER) += fate-hlsenc-subtitles
+fate-hlsenc-subtitles: CMD = output_dir && $(SEGOUT_SRT) && \
+    $(SEGOUT_RUN) $(SEGOUT_IN2) -i $(SEGOUT_DIR)/in.srt -map 0:v -map 1:v -map 2 $(SEGOUT_HLS) -c:s webvtt -hls_list_size 0 \
+        -master_pl_name master.m3u8 -hls_subtitle_path $(SEGOUT_DIR)/text%v.m3u8 \
+        -var_stream_map "v:1 v:0,s:0,sgroup:txt,sname:words,language:eng" $(SEGOUT_DIR)/list%v.m3u8 && \
+    list_files && $(SEGOUT_M3U8) $$filesdir/master.m3u8 $$filesdir/text1.m3u8 && \
+    show_files list10.vtt list11.vtt list12.vtt list13.vtt list14.vtt list15.vtt
+
+FATE_HLS_OUT-$(call ALLYES, SRT_DEMUXER SUBRIP_DECODER WEBVTT_ENCODER WEBVTT_MUXER) += fate-hlsenc-subtitles-delete
+fate-hlsenc-subtitles-delete: CMD = output_dir && $(SEGOUT_SRT) && \
+    ffmpeg $(SEGOUT_IN) -i $(SEGOUT_DIR)/in.srt -map 0 -map 1 $(SEGOUT_HLS) -c:s webvtt -hls_list_size 1 -hls_flags delete_segments \
+        $(SEGOUT_DIR)/list.m3u8 && list_files && $(SEGOUT_M3U8_LIVE) $$filesdir/list_vtt.m3u8
+
+# The old text segments stay in the playlist.
+FATE_HLS_OUT-$(call ALLYES, SRT_DEMUXER SUBRIP_DECODER WEBVTT_ENCODER WEBVTT_MUXER) += fate-hlsenc-subtitles-append
+fate-hlsenc-subtitles-append: CMD = output_dir && $(SEGOUT_SRT) && \
+    printf "%s\n" "\#EXTM3U" "\#EXT-X-TARGETDURATION:9" "\#EXT-X-MEDIA-SEQUENCE:40" "\#EXTINF:8.5," list40.ts "\#EXTINF:7.5," list41.ts > $$filesdir/list.m3u8 && \
+    sed "s/ts$$/vtt/" $$filesdir/list.m3u8 > $$filesdir/list_vtt.m3u8 && \
+    $(foreach name,list40.ts list41.ts list40.vtt list41.vtt,echo old > $$filesdir/$(name) &&) \
+    ffmpeg $(SEGOUT_IN) -i $(SEGOUT_DIR)/in.srt -map 0 -map 1 $(SEGOUT_HLS) -c:s webvtt -hls_list_size 0 -hls_flags append_list \
+        $(SEGOUT_DIR)/list.m3u8 && list_files && $(SEGOUT_M3U8_LIVE) $$filesdir/list_vtt.m3u8 && show_files list40.vtt list41.vtt list42.vtt
+
+FATE_HLS_OUT-yes += fate-hlsenc-captions
+fate-hlsenc-captions: CMD = output_dir && \
+    $(SEGOUT_RUN) $(SEGOUT_IN_4) $(SEGOUT_HLS) -master_pl_name master.m3u8 \
+        -cc_stream_map "ccgroup:cc,instreamid:CC1,language:en ccgroup:cc,instreamid:CC3" \
+        -var_stream_map "v:0,a:0,ccgroup:cc v:1,a:1" $(SEGOUT_DIR)/list%v.m3u8 && \
+    $(SEGOUT_M3U8) $$filesdir/master.m3u8
+
+# The duration is in microseconds.
+SEGOUT_CHECK_SIZES = (for name in $$(grep ts $$filesdir/size.m3u8); do \
+        test $$(expr $$name : "size-[0-5]-\([0-9]*\)") -eq $$(($$(wc -c < $$filesdir/$$name))) && echo same size || exit; \
+    done)
+FATE_HLS_OUT-yes += fate-hlsenc-second-level
+fate-hlsenc-second-level: CMD = output_dir && \
+    ffmpeg $(SEGOUT_IN) -map 0 $(SEGOUT_HLS) -hls_list_size 0 -strftime 1 -hls_flags second_level_segment_index+second_level_segment_duration \
+        -hls_segment_filename $(SEGOUT_DIR)/%%03d-%%08t.ts $(SEGOUT_DIR)/list.m3u8 && \
+    list_files && grep ts $$filesdir/list.m3u8 && \
+    ffmpeg $(SEGOUT_IN) -map 0 $(SEGOUT_HLS) -hls_list_size 0 -strftime 1 -hls_flags second_level_segment_index+second_level_segment_size \
+        -hls_segment_filename $(SEGOUT_DIR)/size-%%d-%%s.ts $(SEGOUT_DIR)/size.m3u8 && \
+    $(SEGOUT_CHECK_SIZES)
+
+# Numbers from the clock of the target. The microseconds have to be between two
+# runs with seconds, the date is only checked for its number of digits.
+SEGOUT_NUMBER = ffmpeg $(SEGOUT_IN) -map 0 $(SEGOUT_HLS) -hls_list_size 0 -hls_start_number_source $(1) $(SEGOUT_DIR)/$(2)-.m3u8 && \
+    $(2)=$$(sed -n "s/.*SEQUENCE://p" $$filesdir/$(2)-.m3u8) && grep -c "^$(2)-$$$(2).ts" $$filesdir/$(2)-.m3u8
+FATE_HLS_OUT-yes += fate-hlsenc-start-number-source
+fate-hlsenc-start-number-source: CMD = output_dir && \
+    $(call SEGOUT_NUMBER,epoch,before) && $(call SEGOUT_NUMBER,epoch_us,us) && $(call SEGOUT_NUMBER,epoch,after) && \
+    test $$before -gt 0 && test $${us%??????} -ge $$before && test $${us%??????} -le $$after && \
+    $(call SEGOUT_NUMBER,datetime,date) && echo $$date | sed "s/[0-9]/N/g"
+
+# A directory per segment, and the old files deleted
+FATE_HLS_OUT-yes += fate-hlsenc-mkdir
+fate-hlsenc-mkdir: CMD = output_dir && \
+    ffmpeg $(SEGOUT_IN) -map 0 $(SEGOUT_HLS) -hls_list_size 2 -strftime 1 -strftime_mkdir 1 -hls_flags second_level_segment_index+delete_segments \
+        -hls_segment_filename $(SEGOUT_DIR)/dir%%d/%%d.ts $(SEGOUT_DIR)/list.m3u8 && list_files
+
+# independent_segments is dropped, segments do not start with keyframes. All are
+# shorter than half a second, which makes the target duration 0.
+FATE_HLS_OUT-yes += fate-hlsenc-split-by-time
+fate-hlsenc-split-by-time: CMD = output_dir && \
+    ffmpeg $(SEGOUT_IN) -map 0 -c copy $(SEGOUT_DIR)/direct.ts && \
+    ffmpeg $(SEGOUT_IN) -map 0 -c copy -bitexact -f hls -hls_time 0.35 -hls_list_size 0 -hls_flags split_by_time+independent_segments \
+        -hls_base_url http://host/ $(SEGOUT_DIR)/list.m3u8 && \
+    sed "s,http://host/,," $$filesdir/list.m3u8 > $$filesdir/local.m3u8 && \
+    same_packets "-i $(SEGOUT_DIR)/direct.ts" "-i $(SEGOUT_DIR)/local.m3u8" && \
+    sed /TARGETDURATION/d $$filesdir/list.m3u8
+
+# An init section per variant, which is written again after each segment with
+# hls_fmp4_init_resend
+SEGOUT_FMP4 = mkdir $$filesdir/$(1) && \
+    run ffmpeg$(PROGSSUF)$(EXESUF) -nostdin -v verbose $(SEGOUT_IN) -map 0 $(SEGOUT_HLS) -hls_list_size 0 -hls_segment_type fmp4 -hls_fmp4_init_resend $(1) \
+        -var_stream_map "v:0 a:0" $(SEGOUT_DIR)/$(1)/%v.m3u8 2>$$filesdir/log && \
+    grep -c "Opening .*init_0.mp4. for writing" $$filesdir/log && grep -c "Opening .*init_1.mp4. for writing" $$filesdir/log && \
+    grep -c m4s $$filesdir/$(1)/0.m3u8 && grep -c m4s $$filesdir/$(1)/1.m3u8 && \
+    $(SEGOUT_RUN) $(SEGOUT_IN) -map 0 $(SEGOUT_HLS) -hls_segment_type fmp4 -hls_fmp4_init_resend $(1) -hls_fmp4_init_filename head-%v.mp4 \
+        -var_stream_map "v:0,name:pic a:0,name:snd" $(SEGOUT_DIR)/$(1)/%v.m3u8
+FATE_HLS_OUT-$(CONFIG_MP4_MUXER) += fate-hlsenc-variant-fmp4
+fate-hlsenc-variant-fmp4: CMD = output_dir && $(call SEGOUT_FMP4,0) && $(call SEGOUT_FMP4,1) \
+    $(foreach name,0 1 pic snd,&& grep MAP $$filesdir/0/$(name).m3u8) \
+    $(foreach name,init_0 init_1 head-pic head-snd,&& cmp $$filesdir/0/$(name).mp4 $$filesdir/1/$(name).mp4)
+
+FATE_HLS_OUT-yes += fate-hlsenc-refuse
+fate-hlsenc-refuse: CMD = output_dir && printf "secret.key\n" > $$filesdir/nokey && \
+    try_options "$(SEGOUT_IN) -map 0 $(SEGOUT_HLS)" $(SEGOUT_DIR)/list.m3u8 "-start_number 1" \
+        "-hls_flags second_level_segment_index" "-hls_flags second_level_segment_size" "-hls_flags second_level_segment_duration" \
+        "-hls_enc 1 -hls_enc_key short" "-hls_enc 1 -hls_enc_iv short" \
+        "-hls_key_info_file $(SEGOUT_DIR)/missing" "-hls_key_info_file $(SEGOUT_DIR)/nokey" "-hls_segment_filename $(SEGOUT_DIR)/same.ts" && \
+    try_options "$(SEGOUT_IN) -map 0:v $(SEGOUT_HLS)" $(SEGOUT_DIR)/list.m3u8 "-var_stream_map v:0" \
+        "-var_stream_map v:0,v:0" "-var_stream_map v:0,v:9" "-var_stream_map v:x" "-var_stream_map v:0,color:red" && \
+    try_options "$(SEGOUT_IN) -map 0 $(SEGOUT_HLS)" $(SEGOUT_DIR)/list.m3u8 "-cc_stream_map ccgroup:cc,instreamid:CC4" \
+        "-cc_stream_map ccgroup:cc" "-cc_stream_map ccgroup:cc,instreamid:CC5" "-cc_stream_map ccgroup:cc,instreamid:SERVICE64" \
+        "-cc_stream_map ccgroup:cc,instreamid:XDS" "-cc_stream_map ccgroup:cc,instreamid:CC4,color:red" \
+    $(foreach name,list%v list l%v/%v,&& echo "$(name):" && try $(SEGOUT_IN) -map 0 $(SEGOUT_HLS) -var_stream_map "v:0 a:0" $(SEGOUT_DIR)/$(name).m3u8) && \
+    echo "twice the same stream:" && try $(SEGOUT_IN) -map 0:v $(SEGOUT_HLS) -var_stream_map "v:0 v:0" $(SEGOUT_DIR)/list%v.m3u8
+
+# A program per variant. The subtitles are not in the TS segments.
+FATE_HLS_OUT_PROBE-$(call ALLYES, SRT_DEMUXER SUBRIP_DECODER WEBVTT_ENCODER WEBVTT_MUXER) += fate-hlsenc-program
+fate-hlsenc-program: CMD = output_dir && $(SEGOUT_SRT) && \
+    $(SEGOUT_RUN) $(SEGOUT_IN2) -i $(SEGOUT_DIR)/in.srt -map 0 -map 1 -map 2 $(SEGOUT_PROGRAMS) $(SEGOUT_HLS) -c:s webvtt \
+        -var_stream_map "v:0,a:0 s:0,v:1,a:1" $(SEGOUT_DIR)/list%v-.m3u8 && \
+    $(SEGOUT_PROBE) $(SEGOUT_DIR)/list0-0.ts && $(SEGOUT_PROBE) $(SEGOUT_DIR)/list1-0.ts
+
+SEGOUT_HLS_DEPS = $(SEGOUT_DEPS) HLS_MUXER MPEGTS_MUXER HLS_DEMUXER MPEGTS_DEMUXER \
+                  MPEG4VIDEO_PARSER MPEG4_DECODER MPEGAUDIO_PARSER
+FATE_HLS_OUT-yes := $(if $(call ALLYES, $(SEGOUT_HLS_DEPS)), $(FATE_HLS_OUT-yes))
+FATE_HLS_OUT_PROBE-yes := $(if $(call ALLYES, $(SEGOUT_HLS_DEPS) FFPROBE), $(FATE_HLS_OUT_PROBE-yes))
+$(FATE_HLS_OUT-yes) $(FATE_HLS_OUT_PROBE-yes): $(SEGOUT_SRC) $(SEGOUT_SRC2)
+FATE_SEGOUT_FFMPEG += $(FATE_HLS_OUT-yes)
+FATE_SEGOUT_FFMPEG_FFPROBE += $(FATE_HLS_OUT_PROBE-yes)
+fate-hlsenc: $(FATE_HLS_OUT-yes) $(FATE_HLS_OUT_PROBE-yes)
+
 FATE_FFMPEG += $(FATE_SEGOUT_FFMPEG)
 FATE_FFMPEG_FFPROBE += $(FATE_SEGOUT_FFMPEG_FFPROBE)
 FATE_SAMPLES_FFMPEG += $(FATE_SEGOUT_SAMPLES)
