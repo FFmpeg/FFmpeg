@@ -3832,7 +3832,7 @@ list of comma separated integer numbers, in increasing order.
 This option specifies to start a new segment whenever a reference
 stream key frame is found and the sequential number (starting from 0)
 of the frame is greater or equal to the next value in the list.
-In MP4 segments, E-AC-3 frames are counted in packets of six
+In MP4 and MPEG-TS segments, E-AC-3 frames are counted in packets of six
 audio blocks.
 
 @item segment_wrap @var{limit}

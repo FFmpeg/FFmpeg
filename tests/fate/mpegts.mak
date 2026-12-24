@@ -56,6 +56,14 @@ FATE_MPEGTS_FFMPEG_FFPROBE-$(call REMUX, MPEGTS, DRA_DEMUXER DRA_PARSER) += fate
 fate-mpegts-dra-plus-remux: CMD = stream_remux dra $(TARGET_SAMPLES)/dra/cdr-02bf.dra "" mpegts \
     "" "" "-c:a copy" "-show_entries stream=codec_name,codec_tag_string -of compact"
 
+# One-block frames are grouped into six blocks per packet, and PES packets that
+# hold several access units are split again.
+FATE_MPEGTS_FFMPEG_FFPROBE-$(call ALLYES, EAC3_DEMUXER AC3_PARSER MPEGTS_MUXER MPEGTS_DEMUXER FILE_PROTOCOL) += fate-mpegts-eac3-pes
+fate-mpegts-eac3-pes: CLEANFILES = tests/data/mpegts-eac3-pes.ts tests/data/mpegts-eac3-pes2.ts
+fate-mpegts-eac3-pes: CMD = ffmpeg -y -i $(TARGET_SAMPLES)/eac3/serenity_english_5.1_1536_small.eac3 -c copy -pes_payload_size 20000 $(TARGET_PATH)/tests/data/mpegts-eac3-pes.ts && \
+    ffmpeg -y -fflags +noparse+nofillin -i $(TARGET_PATH)/tests/data/mpegts-eac3-pes.ts -c copy -copyinkf $(TARGET_PATH)/tests/data/mpegts-eac3-pes2.ts && \
+    probe -v error -fflags +noparse+nofillin -show_entries packet=pts,size -of csv=p=0 $(TARGET_PATH)/tests/data/mpegts-eac3-pes2.ts
+
 FATE_MPEGTS_FFMPEG_FFPROBE-$(call REMUX, MPEGTS, DRA_PARSER) += fate-mpegts-dra-remux
 fate-mpegts-dra-remux: CMD = stream_remux mpegts $(TARGET_SAMPLES)/dra/shanghai-522-dra.ts "" mpegts \
     "-map 0:a:0" "" "-c:a copy" "-show_entries stream=codec_name,codec_tag_string -of compact"

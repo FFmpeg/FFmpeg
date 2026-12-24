@@ -1287,6 +1287,13 @@ static int mpegts_init(AVFormatContext *s)
 
         avpriv_set_pts_info(st, 33, 1, 90000);
 
+        /* A PES packet carries access units of six blocks (ATSC A/52 G.3.3). */
+        if (st->codecpar->codec_id == AV_CODEC_ID_EAC3) {
+            ret = ff_stream_add_bitstream_filter(st, "eac3_frame_merge", NULL);
+            if (ret < 0)
+                return ret;
+        }
+
         ts_st->payload = av_mallocz(ts_st->payload_capacity);
         if (!ts_st->payload) {
             return AVERROR(ENOMEM);
