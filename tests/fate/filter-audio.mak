@@ -374,6 +374,10 @@ fate-filter-ebur128-early-eof-audio: CMD = framecrc -auto_conversion_filters -fi
 fate-filter-ebur128-early-eof-audio-blocks: CMD = framecrc -auto_conversion_filters -filter_complex "$(SRC_GRAPH):metadata=1[b][a0];[a0]atrim=end_sample=200[a]" -map "[a]" -map "[b]"
 fate-filter-ebur128-early-eof-video: CMD = framecrc -auto_conversion_filters -filter_complex "$(SRC_GRAPH)[v][a];[v]trim=end_frame=1[b]" -map "[a]" -map "[b]"
 
+# checks only that all 7 blocks have a loudness, also those after the end of the video
+FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC EBUR128 AMETADATA CROP TRIM ARESAMPLE) += fate-filter-ebur128-video-metadata
+fate-filter-ebur128-video-metadata: CMD = framecrc -auto_conversion_filters -filter_complex "aevalsrc=mod(n\,127)/128|mod(n\,113)/128:s=8000:d=0.7:n=5600,ebur128=video=1:metadata=1[v][a0];[a0]ametadata=select:key=lavfi.r128.M[a];[v]crop=16:16:0:0,trim=end_frame=3[b]" -map "[a]" -map "[b]"
+
 # fps repeats the last picture until the end time of the video
 FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC APHASEMETER FPS ARESAMPLE) += fate-filter-aphasemeter-eof-time
 fate-filter-aphasemeter-eof-time: CMD = framecrc -auto_conversion_filters -filter_complex "aevalsrc=0|0:s=8000:d=0.35:n=1024,aphasemeter=size=80x40[a][v];[v]fps=50[b]" -map "[a]" -map "[b]"

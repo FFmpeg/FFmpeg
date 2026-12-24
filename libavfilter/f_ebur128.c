@@ -840,6 +840,74 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *insamples)
 
 #define LOG_FMT "TARGET:%d LUFS    M:%6.1f S:%6.1f     I:%6.1f %s       LRA:%6.1f LU"
 
+            if (ebur128->metadata) { /* happens only once per filter_frame call */
+                char metabuf[128];
+#define META_PREFIX "lavfi.r128."
+
+#define SET_META(name, var) do {                                            \
+    snprintf(metabuf, sizeof(metabuf), "%.3f", var);                        \
+    av_dict_set(&insamples->metadata, name, metabuf, 0);                    \
+} while (0)
+
+#define SET_META_PEAK(name, ptype) do {                                     \
+    if (ebur128->peak_mode & PEAK_MODE_ ## ptype ## _PEAKS) {               \
+        double max_peak = 0.0;                                              \
+        char key[64];                                                       \
+        for (int ch = 0; ch < nb_channels; ch++) {                          \
+            snprintf(key, sizeof(key),                                      \
+                     META_PREFIX AV_STRINGIFY(name) "_peaks_ch%d", ch);     \
+            max_peak = fmax(max_peak, ebur128->name##_peaks[ch]);           \
+            SET_META(key, ebur128->name##_peaks[ch]);                       \
+        }                                                                   \
+        snprintf(key, sizeof(key),                                          \
+                 META_PREFIX AV_STRINGIFY(name) "_peak");                   \
+        SET_META(key, max_peak);                                            \
+    }                                                                       \
+} while (0)
+
+                SET_META(META_PREFIX "M",        loudness_400);
+                SET_META(META_PREFIX "S",        loudness_3000);
+                SET_META(META_PREFIX "I",        ebur128->integrated_loudness);
+                SET_META(META_PREFIX "LRA",      ebur128->loudness_range);
+                SET_META(META_PREFIX "LRA.low",  ebur128->lra_low);
+                SET_META(META_PREFIX "LRA.high", ebur128->lra_high);
+
+                SET_META_PEAK(sample, SAMPLES);
+                SET_META_PEAK(true,   TRUE);
+            }
+
+            if (ebur128->loglevel != AV_LOG_QUIET) {
+                AVBPrint bp;
+
+                av_bprint_init(&bp, 0, AV_BPRINT_SIZE_UNLIMITED);
+                if (ebur128->scale == SCALE_TYPE_ABSOLUTE) {
+                    av_bprintf(&bp, "t: %-10s " LOG_FMT,
+                               av_ts2timestr(pts, &ctx->outputs[ebur128->do_video]->time_base),
+                               ebur128->target, loudness_400, loudness_3000,
+                               ebur128->integrated_loudness, "LUFS", ebur128->loudness_range);
+                } else {
+                    av_bprintf(&bp, "t: %-10s " LOG_FMT,
+                               av_ts2timestr(pts, &ctx->outputs[ebur128->do_video]->time_base),
+                               ebur128->target, loudness_400-ebur128->target, loudness_3000-ebur128->target,
+                               ebur128->integrated_loudness-ebur128->target, "LU", ebur128->loudness_range);
+                }
+
+#define PRINT_PEAKS(str, sp, ptype) do {                            \
+    if (ebur128->peak_mode & PEAK_MODE_ ## ptype ## _PEAKS) {       \
+        av_bprintf(&bp, "  " str ":");                              \
+        for (int ch = 0; ch < nb_channels; ch++)                    \
+            av_bprintf(&bp, " %5.1f", DBFS(sp[ch]));                \
+        av_bprintf(&bp, " dBFS");                                   \
+    }                                                               \
+} while (0)
+
+                PRINT_PEAKS("SPK", ebur128->sample_peaks, SAMPLES);
+                PRINT_PEAKS("FTPK", ebur128->true_peaks_per_frame, TRUE);
+                PRINT_PEAKS("TPK", ebur128->true_peaks,   TRUE);
+                ff_filter_log_lines(ctx, ebur128->loglevel, &bp);
+                av_bprint_finalize(&bp, NULL);
+            }
+
             /* push one video frame */
             if (ebur128->do_video) {
                 AVFrame *clone;
@@ -909,74 +977,6 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *insamples)
                 ebur128->idx_insample = idx_insample + 1;
                 ff_filter_set_ready(ctx, 100);
                 return ff_filter_frame(outlink, clone);
-            }
-
-            if (ebur128->metadata) { /* happens only once per filter_frame call */
-                char metabuf[128];
-#define META_PREFIX "lavfi.r128."
-
-#define SET_META(name, var) do {                                            \
-    snprintf(metabuf, sizeof(metabuf), "%.3f", var);                        \
-    av_dict_set(&insamples->metadata, name, metabuf, 0);                    \
-} while (0)
-
-#define SET_META_PEAK(name, ptype) do {                                     \
-    if (ebur128->peak_mode & PEAK_MODE_ ## ptype ## _PEAKS) {               \
-        double max_peak = 0.0;                                              \
-        char key[64];                                                       \
-        for (int ch = 0; ch < nb_channels; ch++) {                          \
-            snprintf(key, sizeof(key),                                      \
-                     META_PREFIX AV_STRINGIFY(name) "_peaks_ch%d", ch);     \
-            max_peak = fmax(max_peak, ebur128->name##_peaks[ch]);           \
-            SET_META(key, ebur128->name##_peaks[ch]);                       \
-        }                                                                   \
-        snprintf(key, sizeof(key),                                          \
-                 META_PREFIX AV_STRINGIFY(name) "_peak");                   \
-        SET_META(key, max_peak);                                            \
-    }                                                                       \
-} while (0)
-
-                SET_META(META_PREFIX "M",        loudness_400);
-                SET_META(META_PREFIX "S",        loudness_3000);
-                SET_META(META_PREFIX "I",        ebur128->integrated_loudness);
-                SET_META(META_PREFIX "LRA",      ebur128->loudness_range);
-                SET_META(META_PREFIX "LRA.low",  ebur128->lra_low);
-                SET_META(META_PREFIX "LRA.high", ebur128->lra_high);
-
-                SET_META_PEAK(sample, SAMPLES);
-                SET_META_PEAK(true,   TRUE);
-            }
-
-            if (ebur128->loglevel != AV_LOG_QUIET) {
-                AVBPrint bp;
-
-                av_bprint_init(&bp, 0, AV_BPRINT_SIZE_UNLIMITED);
-                if (ebur128->scale == SCALE_TYPE_ABSOLUTE) {
-                    av_bprintf(&bp, "t: %-10s " LOG_FMT,
-                               av_ts2timestr(pts, &outlink->time_base),
-                               ebur128->target, loudness_400, loudness_3000,
-                               ebur128->integrated_loudness, "LUFS", ebur128->loudness_range);
-                } else {
-                    av_bprintf(&bp, "t: %-10s " LOG_FMT,
-                               av_ts2timestr(pts, &outlink->time_base),
-                               ebur128->target, loudness_400-ebur128->target, loudness_3000-ebur128->target,
-                               ebur128->integrated_loudness-ebur128->target, "LU", ebur128->loudness_range);
-                }
-
-#define PRINT_PEAKS(str, sp, ptype) do {                            \
-    if (ebur128->peak_mode & PEAK_MODE_ ## ptype ## _PEAKS) {       \
-        av_bprintf(&bp, "  " str ":");                              \
-        for (int ch = 0; ch < nb_channels; ch++)                    \
-            av_bprintf(&bp, " %5.1f", DBFS(sp[ch]));                \
-        av_bprintf(&bp, " dBFS");                                   \
-    }                                                               \
-} while (0)
-
-                PRINT_PEAKS("SPK", ebur128->sample_peaks, SAMPLES);
-                PRINT_PEAKS("FTPK", ebur128->true_peaks_per_frame, TRUE);
-                PRINT_PEAKS("TPK", ebur128->true_peaks,   TRUE);
-                ff_filter_log_lines(ctx, ebur128->loglevel, &bp);
-                av_bprint_finalize(&bp, NULL);
             }
         }
     }
