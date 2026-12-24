@@ -222,7 +222,7 @@ typedef struct HLSContext {
     int use_localtime_mkdir;///< flag to mkdir dirname in timebased filename
     int allowcache;
     int64_t recording_time;
-    int64_t max_seg_size; // every segment file max size
+    int max_seg_size;     // every segment file max size
 
     char *baseurl;
     char *vtt_format_options_str;
@@ -2673,7 +2673,7 @@ static int hls_write_header(AVFormatContext *s)
                 if ((outer_st->codecpar->codec_type == AVMEDIA_TYPE_VIDEO) &&
                     (outer_st->codecpar->bit_rate > hls->max_seg_size)) {
                     av_log(s, AV_LOG_WARNING, "Your video bitrate is bigger than hls_segment_size, "
-                           "(%"PRId64 " > %"PRId64 "), the result maybe not be what you want.",
+                           "(%"PRId64 " > %d), the result maybe not be what you want.",
                            outer_st->codecpar->bit_rate, hls->max_seg_size);
                 }
             }
