@@ -782,9 +782,9 @@ static int parse_m3d(AVFilterContext *ctx, FILE *f)
     while (av_isspace(*p))                  \
         p++;                                \
     switch (*p) {                           \
-    case 'r': rgb_map[id] = 0; break;       \
-    case 'g': rgb_map[id] = 1; break;       \
-    case 'b': rgb_map[id] = 2; break;       \
+    case 'r': rgb_map[0] = id; break;       \
+    case 'g': rgb_map[1] = id; break;       \
+    case 'b': rgb_map[2] = id; break;       \
     }                                       \
     while (*p && !av_isspace(*p))           \
         p++;                                \
