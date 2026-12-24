@@ -1708,6 +1708,30 @@ void ff_inlink_set_status(AVFilterLink *link, int status)
         li->status_in = status;
 }
 
+int ff_outlinks_forward_status_back(AVFilterLink *const *outlinks,
+                                    unsigned nb_outlinks,
+                                    AVFilterLink *inlink)
+{
+    unsigned nb_eofs = 0;
+
+    for (unsigned i = 0; i < nb_outlinks; i++) {
+        int status = ff_outlink_get_status(outlinks[i]);
+
+        if (status == AVERROR_EOF) {
+            nb_eofs++;
+        } else if (status) {
+            ff_inlink_set_status(inlink, status);
+            return 1;
+        }
+    }
+
+    if (nb_eofs != nb_outlinks)
+        return 0;
+
+    ff_inlink_set_status(inlink, AVERROR_EOF);
+    return 1;
+}
+
 int ff_outlink_get_status(AVFilterLink *link)
 {
     FilterLinkInternal * const li = ff_link_internal(link);

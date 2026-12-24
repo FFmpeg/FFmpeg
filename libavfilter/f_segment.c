@@ -186,24 +186,14 @@ static int activate(AVFilterContext *ctx)
     FilterLink      *inl = ff_filter_link(inlink);
     SegmentContext *s = ctx->priv;
     AVFrame *frame = NULL;
-    int ret, status, nb_eofs = 0;
+    int ret, status;
     int64_t max_samples;
     int64_t diff;
     int64_t pts;
 
-    for (int i = s->current_point; i < s->nb_points; i++) {
-        status = ff_outlink_get_status(ctx->outputs[i]);
-        if (status == AVERROR_EOF)
-            nb_eofs++;
-        else if (status) {
-            ff_inlink_set_status(inlink, status);
-            return 0;
-        }
-    }
-    if (nb_eofs == s->nb_points - s->current_point) {
-        ff_inlink_set_status(inlink, AVERROR_EOF);
+    if (ff_outlinks_forward_status_back(ctx->outputs + s->current_point,
+                                        s->nb_points - s->current_point, inlink))
         return 0;
-    }
 
     switch (inlink->type) {
     case AVMEDIA_TYPE_VIDEO:

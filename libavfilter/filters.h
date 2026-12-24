@@ -710,6 +710,16 @@ static inline void ff_outlink_set_status(AVFilterLink *link, int status, int64_t
 } while (0)
 
 /**
+ * Forward an error from any of the output links to the input link, or EOF
+ * once all of them have ended. This discards all queued frames.
+ *
+ * @return 1 if activate() should return, 0 otherwise
+ */
+int ff_outlinks_forward_status_back(AVFilterLink *const *outlinks,
+                                    unsigned nb_outlinks,
+                                    AVFilterLink *inlink);
+
+/**
  * Acknowledge the status on an input link and forward it to an output link.
  * If the status is set, this macro will return immediately.
  */
