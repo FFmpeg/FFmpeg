@@ -1,0 +1,4 @@
+-header header %d.chk: accepted
+%d.chk: refused
+-header missing/header %d.chk: refused
+-header header missing/%d.chk: refused

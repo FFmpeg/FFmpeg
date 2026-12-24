@@ -553,6 +553,33 @@ fate-hds-remove: CMD = output_dir && \
     list_files && ls $$filesdir
 FATE_SEGOUT_SAMPLES += $(FATE_HDS-yes)
 
+# webm_chunk, where the header and all chunks give the packets of a plain WebM
+# file. The looped sample has keyframes at 0, 0.333 and 0.666 s.
+SEGOUT_VP9_IN = -stream_loop 2 -i $(TARGET_SAMPLES)/vp9-test-vectors/vp90-2-02-size-66x66.webm -map 0 -c copy -bitexact
+FATE_WEBM_CHUNK-$(CONFIG_VP9_SUPERFRAME_BSF) += fate-webm-chunk-video
+fate-webm-chunk-video: CMD = output_dir && \
+    ffmpeg $(SEGOUT_VP9_IN) $(SEGOUT_DIR)/whole.webm && \
+    ffmpeg $(SEGOUT_VP9_IN) -f webm_chunk -header $(SEGOUT_DIR)/header -chunk_start_index 5 $(SEGOUT_DIR)/%d.chk && \
+    list_files && \
+    same_packets "-i $(SEGOUT_DIR)/whole.webm" "-i concat:$(SEGOUT_DIR)/header|$(SEGOUT_DIR)/5.chk|$(SEGOUT_DIR)/6.chk|$(SEGOUT_DIR)/7.chk" && \
+    framecrc -i "concat:$(SEGOUT_DIR)/header|$(SEGOUT_DIR)/6.chk" -copyts -c copy
+
+SEGOUT_VORBIS_IN = -i $(TARGET_SAMPLES)/vp8/dash_audio1.webm -t 1 -map 0 -c copy -bitexact
+FATE_WEBM_CHUNK-yes += fate-webm-chunk-audio
+fate-webm-chunk-audio: CMD = output_dir && \
+    ffmpeg $(SEGOUT_VORBIS_IN) $(SEGOUT_DIR)/whole.webm && \
+    ffmpeg $(SEGOUT_VORBIS_IN) -f webm_chunk -header $(SEGOUT_DIR)/header -audio_chunk_duration 300 $(SEGOUT_DIR)/%d.chk && \
+    list_files && \
+    same_packets "-i $(SEGOUT_DIR)/whole.webm" "-i concat:$(SEGOUT_DIR)/header|$(SEGOUT_DIR)/0.chk|$(SEGOUT_DIR)/1.chk|$(SEGOUT_DIR)/2.chk|$(SEGOUT_DIR)/3.chk"
+
+FATE_WEBM_CHUNK-$(CONFIG_VP9_SUPERFRAME_BSF) += fate-webm-chunk-refuse
+fate-webm-chunk-refuse: CMD = output_dir && try_options "$(SEGOUT_VP9_IN) -f webm_chunk" "" \
+    "-header $(SEGOUT_DIR)/header $(SEGOUT_DIR)/%d.chk" "$(SEGOUT_DIR)/%d.chk" \
+    "-header $(SEGOUT_DIR)/missing/header $(SEGOUT_DIR)/%d.chk" "-header $(SEGOUT_DIR)/header $(SEGOUT_DIR)/missing/%d.chk"
+
+FATE_WEBM_CHUNK-yes := $(if $(call FRAMECRC, MATROSKA, , WEBM_CHUNK_MUXER WEBM_MUXER CONCAT_PROTOCOL), $(FATE_WEBM_CHUNK-yes))
+FATE_SEGOUT_SAMPLES += $(FATE_WEBM_CHUNK-yes)
+
 FATE_FFMPEG += $(FATE_SEGOUT_FFMPEG)
 FATE_FFMPEG_FFPROBE += $(FATE_SEGOUT_FFMPEG_FFPROBE)
 FATE_SAMPLES_FFMPEG += $(FATE_SEGOUT_SAMPLES)
