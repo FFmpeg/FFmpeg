@@ -1493,7 +1493,12 @@ static void retransmit_si_info(AVFormatContext *s, int force_pat, int force_sdt,
 
 static int write_pcr_bits(uint8_t *buf, int64_t pcr)
 {
-    int64_t pcr_low = pcr % SYSTEM_CLOCK_FREQUENCY_DIVISOR, pcr_high = pcr / SYSTEM_CLOCK_FREQUENCY_DIVISOR;
+    const int64_t wrap = (INT64_C(1) << 33) * SYSTEM_CLOCK_FREQUENCY_DIVISOR;
+    int64_t pcr_low, pcr_high;
+
+    pcr      = (pcr % wrap + wrap) % wrap;
+    pcr_low  = pcr % SYSTEM_CLOCK_FREQUENCY_DIVISOR;
+    pcr_high = pcr / SYSTEM_CLOCK_FREQUENCY_DIVISOR;
 
     *buf++ = pcr_high >> 25;
     *buf++ = pcr_high >> 17;
