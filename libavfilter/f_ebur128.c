@@ -848,6 +848,9 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *insamples)
                 double gauge_value;
                 int y_loudness_lu_graph, y_loudness_lu_gauge;
 
+                if (ff_outlink_get_status(outlink))
+                    continue;
+
                 if (ebur128->gauge_type == GAUGE_TYPE_MOMENTARY) {
                     gauge_value = loudness_400 - ebur128->target;
                 } else {
@@ -981,6 +984,12 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *insamples)
     ebur128->idx_insample = 0;
     ebur128->insamples = NULL;
 
+    if (ff_outlink_get_status(ctx->outputs[ebur128->do_video])) {
+        av_frame_free(&insamples);
+        // no output frame wakes the filter up again
+        ff_filter_set_ready(ctx, 100);
+        return 0;
+    }
     if (ebur128->do_video && ff_outlink_frame_wanted(ctx->outputs[0]))
         ff_filter_set_ready(ctx, 100);
     return ff_filter_frame(ctx->outputs[ebur128->do_video], insamples);
@@ -990,13 +999,11 @@ static int activate(AVFilterContext *ctx)
 {
     AVFilterLink *inlink = ctx->inputs[0];
     EBUR128Context *ebur128 = ctx->priv;
-    AVFilterLink *voutlink = ctx->outputs[0];
-    AVFilterLink *outlink = ctx->outputs[ebur128->do_video];
-    int ret, processed = 0;
+    int status, ret, processed = 0;
+    int64_t pts;
 
-    FF_FILTER_FORWARD_STATUS_BACK(outlink, inlink);
-    if (ebur128->do_video)
-        FF_FILTER_FORWARD_STATUS_BACK(voutlink, inlink);
+    if (ff_outlinks_forward_status_back(ctx->outputs, ctx->nb_outputs, inlink))
+        return 0;
 
     if (!ebur128->insamples) {
         AVFrame *in;
@@ -1019,14 +1026,18 @@ static int activate(AVFilterContext *ctx)
         processed = 1;
     }
 
-    FF_FILTER_FORWARD_STATUS_ALL(inlink, ctx);
+    if (ff_inlink_acknowledge_status(inlink, &status, &pts)) {
+        if (!ff_outlink_get_status(ctx->outputs[ebur128->do_video]))
+            ff_outlink_set_status(ctx->outputs[ebur128->do_video], status, pts);
+        if (ebur128->do_video && !ff_outlink_get_status(ctx->outputs[0]))
+            ff_outlink_set_status(ctx->outputs[0], status, pts);
+        return 0;
+    }
 
     if (processed)
         return 0;
 
-    FF_FILTER_FORWARD_WANTED(outlink, inlink);
-    if (ebur128->do_video)
-        FF_FILTER_FORWARD_WANTED(voutlink, inlink);
+    FF_FILTER_FORWARD_WANTED_ANY(ctx, inlink);
 
     return FFERROR_NOT_READY;
 }

@@ -361,6 +361,16 @@ $(FATE_EARLY_EOF_APHASEMETER): SRC_GRAPH = aevalsrc=mod(n\,127)/128|mod(n\,127)/
 fate-filter-aphasemeter-early-eof-audio: CMD = framecrc -auto_conversion_filters -filter_complex "$(SRC_GRAPH)[a0][b];[a0]atrim=end_sample=200[a]" -map "[a]" -map "[b]"
 fate-filter-aphasemeter-early-eof-video: CMD = framecrc -auto_conversion_filters -filter_complex "$(SRC_GRAPH)[a][v];[v]trim=end_frame=1[b]" -map "[a]" -map "[b]"
 
+# shorter than the 400 ms window, so the loudness in the picture does not depend on the samples
+FATE_EARLY_EOF_EBUR128 = $(addprefix fate-filter-ebur128-early-eof-, audio audio-blocks video)
+FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC EBUR128 ATRIM TRIM ARESAMPLE) += $(FATE_EARLY_EOF_EBUR128)
+$(FATE_EARLY_EOF_EBUR128): SRC_GRAPH = aevalsrc=mod(n\,127)/128|mod(n\,127)/128:s=48000:d=0.35:n=$(BLOCK),ebur128=video=1
+fate-filter-ebur128-early-eof-audio: BLOCK = 4800
+fate-filter-ebur128-early-eof-audio-blocks fate-filter-ebur128-early-eof-video: BLOCK = 16800
+fate-filter-ebur128-early-eof-audio: CMD = framecrc -auto_conversion_filters -filter_complex "$(SRC_GRAPH)[b][a0];[a0]atrim=end_sample=200[a]" -map "[a]" -map "[b]"
+fate-filter-ebur128-early-eof-audio-blocks: CMD = framecrc -auto_conversion_filters -filter_complex "$(SRC_GRAPH):metadata=1[b][a0];[a0]atrim=end_sample=200[a]" -map "[a]" -map "[b]"
+fate-filter-ebur128-early-eof-video: CMD = framecrc -auto_conversion_filters -filter_complex "$(SRC_GRAPH)[v][a];[v]trim=end_frame=1[b]" -map "[a]" -map "[b]"
+
 # fps repeats the last picture until the end time of the video
 FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC APHASEMETER FPS ARESAMPLE) += fate-filter-aphasemeter-eof-time
 fate-filter-aphasemeter-eof-time: CMD = framecrc -auto_conversion_filters -filter_complex "aevalsrc=0|0:s=8000:d=0.35:n=1024,aphasemeter=size=80x40[a][v];[v]fps=50[b]" -map "[a]" -map "[b]"
