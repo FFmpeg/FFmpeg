@@ -2137,16 +2137,14 @@ static int mxf_index_delta_count(AVFormatContext *s)
     return s->nb_streams + !IS_OPATOM(s);
 }
 
-static int mxf_check_frame_offset(AVFormatContext *s, int offset)
+// Clip an index entry offset to 8 bits, setting the out of range flag if needed.
+static int mxf_clip_frame_offset(MXFIndexEntry *ie, int offset)
 {
-    if (offset >= INT8_MIN && offset <= INT8_MAX)
-        return 0;
+    int clipped = av_clip_int8(offset);
 
-    av_log(s, AV_LOG_ERROR, "Current implementation requires frame offset (%d) "
-            "to be within the range of [%d,%d]. Please reduce encoder GOP size, "
-            "or add support for wider frame offset ranges.\n",
-            offset, INT8_MIN, INT8_MAX);
-    return AVERROR_PATCHWELCOME;
+    if (clipped != offset)
+        ie->flags |= 0x08;
+    return clipped;
 }
 
 // Fixed local tags and DeltaEntryArray, excluding the KLV key and length.
@@ -2248,19 +2246,18 @@ static void mxf_write_klv_fill(AVFormatContext *s)
     }
 }
 
-static int mxf_write_index_table_segment(AVFormatContext *s)
+static void mxf_write_index_table_segment(AVFormatContext *s)
 {
     MXFContext *mxf = s->priv_data;
     AVIOContext *pb = s->pb;
     int i, j;
     int key_index = mxf->last_key_index;
     int prev_non_b_picture = 0;
-    int err;
 
     av_log(s, AV_LOG_DEBUG, "edit units count %d\n", mxf->edit_units_count);
 
     if (!mxf->edit_units_count && !mxf->edit_unit_byte_count)
-        return 0;
+        return;
 
     if (mxf->edit_unit_byte_count) {
         mxf_write_index_table_segment_header(s, mxf->last_indexed_edit_unit, 0);
@@ -2297,26 +2294,20 @@ static int mxf_write_index_table_segment(AVFormatContext *s)
                     }
                     if (j == mxf->edit_units_count)
                         av_log(s, AV_LOG_WARNING, "missing frames\n");
-                    temporal_offset = j - key_index - pic_num_in_gop;
-                    err = mxf_check_frame_offset(s, temporal_offset);
-                    if (err < 0)
-                        return err;
+                    temporal_offset = mxf_clip_frame_offset(&mxf->index_entries[i],
+                                                            j - key_index - pic_num_in_gop);
                 }
             }
             avio_w8(pb, temporal_offset);
 
             if ((mxf->index_entries[i].flags & 0x30) == 0x30) { // back and forward prediction
-                int offset = mxf->last_key_index - i;
-                err = mxf_check_frame_offset(s, offset);
-                if (err < 0)
-                    return err;
+                int offset = mxf_clip_frame_offset(&mxf->index_entries[i],
+                                                   mxf->last_key_index - i);
                 sc->b_picture_count = FFMAX(sc->b_picture_count, i - prev_non_b_picture);
                 avio_w8(pb, offset);
             } else {
-                int offset = key_index - i;
-                err = mxf_check_frame_offset(s, offset);
-                if (err < 0)
-                    return err;
+                int offset = mxf_clip_frame_offset(&mxf->index_entries[i],
+                                                   key_index - i);
                 avio_w8(pb, offset); // key frame offset
                 if ((mxf->index_entries[i].flags & 0x20) == 0x20) // only forward
                     mxf->last_key_index = key_index;
@@ -2337,8 +2328,6 @@ static int mxf_write_index_table_segment(AVFormatContext *s)
         mxf->last_indexed_edit_unit += mxf->edit_units_count;
         mxf->edit_units_count = 0;
     }
-
-    return 0;
 }
 
 static int mxf_write_partition(AVFormatContext *s, int bodysid,
@@ -3827,9 +3816,7 @@ static int mxf_write_packet(AVFormatContext *s, AVPacket *pkt)
             if ((err = mxf_write_partition(s, 1, 2, header_open_partition_key, 1)) < 0)
                 return err;
             mxf_write_klv_fill(s);
-            err = mxf_write_index_table_segment(s);
-            if (err < 0)
-                return err;
+            mxf_write_index_table_segment(s);
         } else {
             if ((err = mxf_write_partition(s, 0, 0, header_open_partition_key, 1)) < 0)
                 return err;
@@ -3845,9 +3832,7 @@ static int mxf_write_packet(AVFormatContext *s, AVPacket *pkt)
             if ((err = mxf_write_partition(s, 1, 2, body_partition_key, 0)) < 0)
                 return err;
             mxf_write_klv_fill(s);
-            err = mxf_write_index_table_segment(s);
-            if (err < 0)
-                return err;
+            mxf_write_index_table_segment(s);
         }
 
         mxf_write_klv_fill(s);
@@ -3957,9 +3942,7 @@ static int mxf_write_footer(AVFormatContext *s)
         if ((err = mxf_write_partition(s, 0, 2, footer_partition_key, 0)) < 0)
             return err;
         mxf_write_klv_fill(s);
-        err = mxf_write_index_table_segment(s);
-        if (err < 0)
-            return err;
+        mxf_write_index_table_segment(s);
     }
 
     mxf_write_klv_fill(s);
@@ -3978,9 +3961,7 @@ static int mxf_write_footer(AVFormatContext *s)
             if ((err = mxf_write_partition(s, 1, 2, header_closed_partition_key, 1)) < 0)
                 return err;
             mxf_write_klv_fill(s);
-            err = mxf_write_index_table_segment(s);
-            if (err < 0)
-                return err;
+            mxf_write_index_table_segment(s);
         } else {
             if ((err = mxf_write_partition(s, 0, 0, header_closed_partition_key, 1)) < 0)
                 return err;
