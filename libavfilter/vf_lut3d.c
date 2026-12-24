@@ -148,7 +148,7 @@ static inline struct rgbvec interp_pyramid(const LUT3DContext *lut3d,
     const struct rgbvec c111 = lut3d->lut[next[0] * lutsize2 + next[1] * lutsize + next[2]];
     struct rgbvec c;
 
-    if (d.g > d.r && d.b > d.r) {
+    if (d.g >= d.r && d.b > d.r) {
         const struct rgbvec c001 = lut3d->lut[prev[0] * lutsize2 + prev[1] * lutsize + next[2]];
         const struct rgbvec c010 = lut3d->lut[prev[0] * lutsize2 + next[1] * lutsize + prev[2]];
         const struct rgbvec c011 = lut3d->lut[prev[0] * lutsize2 + next[1] * lutsize + next[2]];
