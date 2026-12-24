@@ -1,0 +1,73 @@
+== audio
+#tb 0: 1/16000
+#media_type 0: audio
+#codec_id 0: mp2
+#sample_rate 0: 16000
+#channel_layout_name 0: mono
+#tb 1: 1/16000
+#media_type 1: audio
+#codec_id 1: mp2
+#sample_rate 1: 16000
+#channel_layout_name 1: mono
+0,          0,          0,     1152,      288, 0x348d8f2a
+0,       1152,       1152,     1152,      288, 0xafaf8179
+1,       1600,       1600,     1152,      288, 0xd1009062
+0,       2304,       2304,     1152,      288, 0xa31f8b01
+1,       2752,       2752,     1152,      288, 0xa5347b32
+0,       3456,       3456,     1152,      288, 0x0c9486db
+1,       3904,       3904,     1152,      288, 0x6f3983bb
+0,       4608,       4608,     1152,      288, 0x47fe7e2c
+== mixed
+#extradata 0:       30, 0x445404d7
+#tb 0: 1/81920
+#media_type 0: video
+#codec_id 0: mpeg4
+#dimensions 0: 64x48
+#sar 0: 1/1
+#tb 1: 1/16000
+#media_type 1: audio
+#codec_id 1: mp2
+#sample_rate 1: 16000
+#channel_layout_name 1: mono
+0,          0,          0,     8192,     1329, 0x6e945f36
+0,       8192,       8192,     8192,       65, 0xf10b1ea9, F=0x0
+1,       1600,       1600,     1152,      288, 0xd1009062
+1,       2752,       2752,     1152,      288, 0xa5347b32
+0,      16384,      16384,     8192,       63, 0x0ac222d5, F=0x0
+1,       3904,       3904,     1152,      288, 0x6f3983bb
+== all
+#extradata 0:       30, 0x445404d7
+#extradata 2:       30, 0x46550558
+#tb 0: 1/81920
+#media_type 0: video
+#codec_id 0: mpeg4
+#dimensions 0: 64x48
+#sar 0: 1/1
+#tb 1: 1/16000
+#media_type 1: audio
+#codec_id 1: mp2
+#sample_rate 1: 16000
+#channel_layout_name 1: mono
+#tb 2: 1/81920
+#media_type 2: video
+#codec_id 2: mpeg4
+#dimensions 2: 48x64
+#sar 2: 1/1
+#tb 3: 1/16000
+#media_type 3: audio
+#codec_id 3: mp2
+#sample_rate 3: 16000
+#channel_layout_name 3: mono
+0,          0,          0,     8192,     1329, 0x6e945f36
+1,          0,          0,     1152,      288, 0x348d8f2a
+1,       1152,       1152,     1152,      288, 0xafaf8179
+0,       8192,       8192,     8192,       65, 0xf10b1ea9, F=0x0
+2,       8192,       8192,     8192,     1098, 0x98e3fa02
+3,       1600,       1600,     1152,      288, 0xd1009062
+1,       2304,       2304,     1152,      288, 0xa31f8b01
+3,       2752,       2752,     1152,      288, 0xa5347b32
+0,      16384,      16384,     8192,       63, 0x0ac222d5, F=0x0
+2,      16384,      16384,     8192,      236, 0x3090797e, F=0x0
+1,       3456,       3456,     1152,      288, 0x0c9486db
+3,       3904,       3904,     1152,      288, 0x6f3983bb
+1,       4608,       4608,     1152,      288, 0x47fe7e2c

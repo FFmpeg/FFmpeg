@@ -1,0 +1,5 @@
+[f=framecrc]first|[f=framecrc]good: accepted
+[f=framecrc]missing/x|[f=framecrc]good: refused
+[f=framecrc:onfail=ignore]missing/x|[f=image2:onfail=abort]single.m2v|[f=framecrc]good: refused
+one of two packets held by the filter:
+refused

@@ -1,0 +1,14 @@
+program|program_num=11
+stream|index=0|codec_type=video
+stream|index=1|codec_type=audio
+program|program_num=22
+stream|index=2|codec_type=video
+stream|index=3|codec_type=audio
+program|program_num=11
+stream|index=0|codec_type=audio
+program|program_num=22
+stream|index=1|codec_type=video
+stream|index=2|codec_type=audio
+program|pcr_pid=256
+stream|id=0x100
+stream|id=0x101

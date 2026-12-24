@@ -1,0 +1,39 @@
+./first
+./nofifo
+./part0
+./part1
+./second
+== part1
+#extradata 0:       30, 0x445404d7
+#tb 0: 1/81920
+#media_type 0: video
+#codec_id 0: mpeg4
+#dimensions 0: 64x48
+#sar 0: 1/1
+#tb 1: 1/16000
+#media_type 1: audio
+#codec_id 1: mp2
+#sample_rate 1: 16000
+#channel_layout_name 1: mono
+0,     180224,     180224,     8192,     1399, 0x5e78921e
+1,      35712,      35712,     1152,      288, 0x73d68b0f
+0,     188416,     188416,     8192,      135, 0x10eb4293, F=0x0
+1,      36864,      36864,     1152,      288, 0xa54e85c4
+1,      38016,      38016,     1152,      288, 0x98c589a6
+0,     196608,     196608,     8192,      148, 0x800e49bf, F=0x0
+1,      39168,      39168,     1152,      288, 0xe6558d24
+0,     204800,     204800,     8192,       42, 0x854513c0, F=0x0
+1,      40320,      40320,     1152,      288, 0x0e7784d6
+1,      41472,      41472,     1152,      288, 0x7f53833d
+0,     212992,     212992,     8192,       78, 0x137e236d, F=0x0
+1,      42624,      42624,     1152,      288, 0x5d5c87ff
+0,     221184,     221184,     8192,       77, 0x89b725a4, F=0x0
+1,      43776,      43776,     1152,      288, 0x8ded7ff7
+0,     229376,     229376,     8192,       45, 0xd44e1436, F=0x0
+1,      44928,      44928,     1152,      288, 0x26db841d
+1,      46080,      46080,     1152,      288, 0xf7a88583
+0,     237568,     237568,     8192,       61, 0x7e431ce6, F=0x0
+1,      47232,      47232,     1152,      288, 0x314485ae
+[f=framecrc:use_fifo=0:fifo_options=bogus=1]x: accepted
+[f=framecrc:use_fifo=1:fifo_options=bogus=1]x: refused
+-use_fifo 1 -fifo_options bogus=1 [f=framecrc]x: refused

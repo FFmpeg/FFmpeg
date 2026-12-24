@@ -1,0 +1,10 @@
+[f=framecrc]x|[f=framecrc]good: accepted
+[f=framecrc:onfail=maybe]x|[f=framecrc]good: refused
+[f=framecrc:use_fifo=maybe]x|[f=framecrc]good: refused
+[f=framecrc:select=q]x|[f=framecrc]good: refused
+[f=framecrc:bsfs/q=noise]x|[f=framecrc]good: refused
+[f=framecrc:bsfs=bogus]x|[f=framecrc]good: refused
+[f=framecrc:bogus=1]x|[f=framecrc]good: refused
+[f=bogus]x|[f=framecrc]good: refused
+[f=framecrc:fifo_options=bogus]x|[f=framecrc]good: refused
+[f=framecrc: refused

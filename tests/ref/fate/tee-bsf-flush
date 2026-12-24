@@ -1,0 +1,20 @@
+== rechunk
+#tb 0: 1/16000
+#media_type 0: audio
+#codec_id 0: pcm_s16le
+#sample_rate 0: 16000
+#channel_layout_name 0: mono
+0,          0,          0,      450,      900, 0x31d6b951
+0,        450,        450,      450,      900, 0x0be2c3b1
+0,        900,        900,      450,      900, 0x9ff4b85e
+0,       1350,       1350,      250,      500, 0x81770192
+== plain
+#tb 0: 1/16000
+#media_type 0: audio
+#codec_id 0: pcm_s16le
+#sample_rate 0: 16000
+#channel_layout_name 0: mono
+0,          0,          0,      500,     1000, 0x3b19edaf
+0,        500,        500,      500,     1000, 0xb462f131
+0,       1000,       1000,      500,     1000, 0xe389ed4c
+0,       1500,       1500,      100,      200, 0x26fb6ab7

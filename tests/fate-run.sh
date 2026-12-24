@@ -28,6 +28,7 @@ hwaccel=${17:-none}
 report_type=${18:-standard}
 keep=${19:-0}
 test "$keep" -ge 1 || cleanfiles=${20}
+cleandir=
 
 outdir="tests/data/fate"
 outfile="${outdir}/${test}"
@@ -1014,6 +1015,70 @@ null(){
     :
 }
 
+# Make an empty directory for the files of the test.
+output_dir(){
+    filesdir="${outdir:?}/${test:?}.dir"
+    rm -rf "$filesdir" && mkdir -p "$filesdir" || return
+    test "$keep" -ge 1 || cleandir=$filesdir
+}
+
+# List every file below the output directory.
+list_files(){
+    (cd "$filesdir" && find . -type f | sort)
+}
+
+# Print the given text files of the output directory.
+show_files(){
+    for file in "$@"; do
+        echo "== $file"
+        cat "$filesdir/$file" || return
+    done
+}
+
+# Compare the packets of two inputs, given as input and output options.
+same_packets(){
+    for packets in 1 2; do
+        framecrc $1 -c copy > "$filesdir/packets$packets" || return
+        shift
+    done
+    grep -c "^[0-9]" "$filesdir/packets1" &&
+        diff -u "$filesdir/packets1" "$filesdir/packets2"
+}
+
+# Print whether ffmpeg accepts its arguments. Its errors exit with 160 to 254, 8
+# for an unknown name, or 127 in some Windows shells. It exits with 255 after a
+# signal, and crashes and sanitizers have other values. 127 can also mean that
+# ffmpeg did not run, so its exit message is required.
+try(){
+    run ffmpeg${PROGSUF}${EXECSUF} -nostdin -v verbose -y "$@" 2>"$filesdir/try.log"
+    status=$?
+    cat "$filesdir/try.log" >&2
+    grep -q "Exiting with exit code" "$filesdir/try.log" || status="$status without an exit message"
+    rm -f "$filesdir/try.log"
+    case $status in
+        0) echo accepted ;;
+        255) echo "exit status 255" ;;
+        8|127|1[6-9][0-9]|2[0-9][0-9]) echo refused ;;
+        *) echo "exit status $status" ;;
+    esac
+}
+
+# Try each further argument between the options in $1 and the output in $2. The
+# first one should be valid.
+try_options(){
+    try_input=$1
+    try_output=$2
+    shift 2
+    try_dir=$target_path/$filesdir/
+    for try_opts in "$@"; do
+        try_label=$try_opts
+        while [ "$try_label" != "${try_label#*"$try_dir"}" ]; do
+            try_label=${try_label%%"$try_dir"*}${try_label#*"$try_dir"}
+        done
+        printf "%s: %s\n" "$try_label" "$(try $try_input $try_opts $try_output)"
+    done
+}
+
 # Disable globbing: command arguments may contain globbing characters and
 # must be kept verbatim
 set -f
@@ -1071,6 +1136,7 @@ if test $err = 0; then
     if test $keep -lt 2; then
         set +f
         rm -f "$outfile" "$errfile" "$cmpfile" $cleanfiles
+        test -z "$cleandir" || rm -rf "$cleandir"
     fi
 elif test $gen = "no"; then
     echo "Test $test failed. Look at $errfile for details."
