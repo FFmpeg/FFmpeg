@@ -627,6 +627,16 @@ enum AVCodecID ff_get_pcm_codec_id(int bps, int flt, int be, int sflags);
 AVStream *ff_stream_clone(AVFormatContext *dst_ctx, const AVStream *src);
 
 /**
+ * Copy all programs, except those that had streams but have none in dst.
+ * The streams of a program are in the order of dst.
+ *
+ * @param stream_map index in dst of each stream of src, or -1 if it is not there
+ * @return 0 on success, a negative AVERROR code on failure
+ */
+int ff_programs_copy(AVFormatContext *dst, const AVFormatContext *src,
+                     const int *stream_map);
+
+/**
  * Wrap ffurl_move() and log if error happens.
  *
  * @param url_src source path

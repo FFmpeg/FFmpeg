@@ -475,6 +475,42 @@ int av_program_copy(AVFormatContext *dst, const AVFormatContext *src, int progid
     return 0;
 }
 
+int ff_programs_copy(AVFormatContext *dst, const AVFormatContext *src,
+                     const int *stream_map)
+{
+    for (unsigned i = 0; i < src->nb_programs; i++) {
+        const AVProgram *src_prog = src->programs[i];
+        AVProgram *dst_prog;
+        unsigned nb_streams = 0;
+        int ret;
+
+        for (unsigned j = 0; j < src_prog->nb_stream_indexes; j++)
+            nb_streams += stream_map[src_prog->stream_index[j]] >= 0;
+        if (!nb_streams && src_prog->nb_stream_indexes)
+            continue;
+
+        ret = av_program_copy(dst, src, src_prog->id, 0);
+        if (ret < 0)
+            return ret;
+
+        /* av_program_copy() goes by stream index unless all ids are unique
+         * and nonzero, so replace its list */
+        dst_prog = dst->programs[dst->nb_programs - 1];
+        dst_prog->nb_stream_indexes = 0;
+        for (int idx = 0; idx < dst->nb_streams; idx++) {
+            for (unsigned j = 0; j < src_prog->nb_stream_indexes; j++) {
+                if (stream_map[src_prog->stream_index[j]] != idx)
+                    continue;
+                ret = av_program_add_stream_index2(dst, dst_prog->id, idx);
+                if (ret < 0)
+                    return ret;
+            }
+        }
+    }
+
+    return 0;
+}
+
 AVProgram *av_find_program_from_stream(AVFormatContext *ic, AVProgram *last, int s)
 {
     for (unsigned i = 0; i < ic->nb_programs; i++) {
