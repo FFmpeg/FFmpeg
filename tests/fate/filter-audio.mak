@@ -346,9 +346,9 @@ fate-filter-channelsplit: tests/data/asynth-44100-2.wav
 fate-filter-channelsplit: CMD = fmtstdout streamhash -auto_conversion_filters -i $(SRC) -filter_complex asetnsamples=n=1024:p=0,channelsplit
 
 # one output closes early, the other one still gets all 4000 samples
-FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC CHANNELSPLIT ATRIM ARESAMPLE, PCM_S16LE_ENCODER) += fate-filter-channelsplit-early-eof
+FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC CHANNELSPLIT ATRIM ARESAMPLE) += fate-filter-channelsplit-early-eof
 fate-filter-channelsplit-early-eof: CMD = framecrc -auto_conversion_filters -filter_complex "aevalsrc=0.25|0.5:s=8000:d=0.5,channelsplit[a0][b];[a0]atrim=end_sample=200[a]" -map "[a]" -map "[b]"
-FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC ACROSSOVER ATRIM ARESAMPLE, PCM_S16LE_ENCODER) += fate-filter-acrossover-early-eof
+FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC ACROSSOVER ATRIM ARESAMPLE) += fate-filter-acrossover-early-eof
 fate-filter-acrossover-early-eof: CMD = framecrc -auto_conversion_filters -filter_complex "aevalsrc=0:s=8000:d=0.5,acrossover=split=1000[a0][b];[a0]atrim=end_sample=200[a]" -map "[a]" -map "[b]"
 
 FATE_AFILTER-$(call FILTERDEMDECENCMUX, JOIN ARESAMPLE, WAV, PCM_S16LE, PCM_S16LE, PCM_S16LE) += fate-filter-join
