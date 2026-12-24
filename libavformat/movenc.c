@@ -5939,8 +5939,9 @@ static int mov_write_isml_manifest(AVIOContext *pb, MOVMuxContext *mov, AVFormat
 
     for (i = 0; i < mov->nb_tracks; i++) {
         MOVTrack *track = &mov->tracks[i];
-        struct mpeg4_bit_rate_values bit_rates =
-            calculate_mpeg4_bit_rates(track);
+        /* The declared bit rate, not the average of a delayed first fragment. */
+        MOVTrack declared = *track;
+        struct mpeg4_bit_rate_values bit_rates;
         const char *type;
         int track_id = track->track_id;
         char track_name_buf[32] = { 0 };
@@ -5955,6 +5956,9 @@ static int mov_write_isml_manifest(AVIOContext *pb, MOVMuxContext *mov, AVFormat
         } else {
             continue;
         }
+
+        declared.entry = 0;
+        bit_rates = calculate_mpeg4_bit_rates(&declared);
 
         avio_printf(pb, "<%s systemBitrate=\"%"PRIu32"\">\n", type,
                     bit_rates.avg_bit_rate);
@@ -7379,6 +7383,9 @@ static int mov_flush_fragment_internal(AVFormatContext *s, int force,
         if (mov->flags & FF_MOV_FLAG_DELAY_MOOV &&
             !(mov->flags & FF_MOV_FLAG_HYBRID_FRAGMENTED))
             mov_write_identification(s->pb, s);
+        /* The manifest needs the extradata, like the moov. */
+        if (mov->flags & FF_MOV_FLAG_DELAY_MOOV && mov->flags & FF_MOV_FLAG_ISML)
+            mov_write_isml_manifest(s->pb, mov, s);
         if ((ret = mov_write_initial_moov_tag(s->pb, mov, s)) < 0)
             return ret;
         if (mov->moov_end)
@@ -10217,7 +10224,7 @@ static int mov_write_header(AVFormatContext *s)
 
     avio_flush(pb);
 
-    if (mov->flags & FF_MOV_FLAG_ISML)
+    if (mov->flags & FF_MOV_FLAG_ISML && !(mov->flags & FF_MOV_FLAG_DELAY_MOOV))
         mov_write_isml_manifest(pb, mov, s);
 
     if (mov->flags & FF_MOV_FLAG_EMPTY_MOOV &&

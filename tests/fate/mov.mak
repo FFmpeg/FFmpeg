@@ -596,6 +596,13 @@ fate-mov-mp4-fragmented-ttml-dfxp: CMD = transcode srt $(TARGET_SAMPLES)/sub/Sub
   "-f lavfi -i smptehdbars=duration=24.5245:size=320x180:rate=24000/1001,format=yuv420p" \
   "" "" "data"
 
+# The live manifest waits for the extradata, like the delayed moov.
+FATE_MOV_FFMPEG_SAMPLES-$(call ALLYES, AAC_DEMUXER AAC_PARSER AAC_ADTSTOASC_BSF ISMV_MUXER FILE_PROTOCOL PIPE_PROTOCOL) += fate-mov-isml-delay-moov
+fate-mov-isml-delay-moov: CMD = ffmpeg -i $(TARGET_SAMPLES)/audiomatch/tones_afconvert_16000_mono_aac_lc.adts \
+    -c copy -bsf:a aac_adtstoasc -movflags isml+delay_moov -f ismv - | grep -a -c "name=\"CodecPrivateData\" value=\"1408\""
+fate-mov-isml-delay-moov: CMP = oneline
+fate-mov-isml-delay-moov: REF = 1
+
 FATE_MOV_FFMPEG_FFPROBE_SAMPLES-$(call ALLYES, ASF_DEMUXER MOV_DEMUXER ISMV_MUXER WMAV2_DECODER WMAPRO_DECODER FILE_PROTOCOL PIPE_PROTOCOL) += fate-mov-ismv-wma
 fate-mov-ismv-wma: CMD = cleanfiles="$$cleanfiles $$outfile.ismv" && \
     ffmpeg -i $(TARGET_SAMPLES)/wmav2/wma2-8000-mono.wma -i $(TARGET_SAMPLES)/isom/vc1-wmapro.ism \
