@@ -351,6 +351,12 @@ fate-filter-channelsplit-early-eof: CMD = framecrc -auto_conversion_filters -fil
 FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC ACROSSOVER ATRIM ARESAMPLE) += fate-filter-acrossover-early-eof
 fate-filter-acrossover-early-eof: CMD = framecrc -auto_conversion_filters -filter_complex "aevalsrc=0:s=8000:d=0.5,acrossover=split=1000[a0][b];[a0]atrim=end_sample=200[a]" -map "[a]" -map "[b]"
 
+FATE_EARLY_EOF_APHASEMETER = $(addprefix fate-filter-aphasemeter-early-eof-, audio video)
+FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC APHASEMETER ATRIM TRIM ARESAMPLE) += $(FATE_EARLY_EOF_APHASEMETER)
+$(FATE_EARLY_EOF_APHASEMETER): SRC_GRAPH = aevalsrc=mod(n\,127)/128|mod(n\,127)/128:s=8000:d=0.35:n=1024,aphasemeter=size=80x40
+fate-filter-aphasemeter-early-eof-audio: CMD = framecrc -auto_conversion_filters -filter_complex "$(SRC_GRAPH)[a0][b];[a0]atrim=end_sample=200[a]" -map "[a]" -map "[b]"
+fate-filter-aphasemeter-early-eof-video: CMD = framecrc -auto_conversion_filters -filter_complex "$(SRC_GRAPH)[a][v];[v]trim=end_frame=1[b]" -map "[a]" -map "[b]"
+
 FATE_AFILTER-$(call FILTERDEMDECENCMUX, JOIN ARESAMPLE, WAV, PCM_S16LE, PCM_S16LE, PCM_S16LE) += fate-filter-join
 fate-filter-join: SRC1 = $(TARGET_PATH)/tests/data/asynth-44100-2.wav
 fate-filter-join: SRC2 = $(TARGET_PATH)/tests/data/asynth-44100-3.wav

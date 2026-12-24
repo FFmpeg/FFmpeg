@@ -1,0 +1,20 @@
+#tb 0: 1/8000
+#media_type 0: audio
+#codec_id 0: pcm_s16le
+#sample_rate 0: 8000
+#channel_layout_name 0: stereo
+#tb 1: 1/25
+#media_type 1: video
+#codec_id 1: rawvideo
+#dimensions 1: 80x40
+#sar 1: 1/1
+0,          0,          0,      200,      800, 0x42fc530a
+1,          0,          0,        1,    12800, 0x0b5527d8
+1,          1,          1,        1,    12800, 0x8cbb2bd4
+1,          2,          2,        1,    12800, 0x12e52fd0
+1,          3,          3,        1,    12800, 0x9db533cc
+1,          4,          4,        1,    12800, 0x2d4937c8
+1,          5,          5,        1,    12800, 0xc1833bc4
+1,          6,          6,        1,    12800, 0x5a813fc0
+1,          7,          7,        1,    12800, 0xf82543bc
+1,          8,          8,        1,    12800, 0x532a4722

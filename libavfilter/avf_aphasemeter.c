@@ -239,7 +239,8 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *in)
 {
     AVFilterContext *ctx = inlink->dst;
     AudioPhaseMeterContext *s = ctx->priv;
-    AVFilterLink *outlink = s->do_video ? ctx->outputs[1] : NULL;
+    const int do_video = s->do_video && !ff_outlink_get_status(ctx->outputs[1]);
+    AVFilterLink *outlink = do_video ? ctx->outputs[1] : NULL;
     AVFilterLink *aoutlink = ctx->outputs[0];
     AVDictionary **metadata;
     const int rc = s->contrast[0];
@@ -255,8 +256,8 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *in)
     float angle = cosf(s->angle/180.0f*M_PIf);
     int64_t new_pts;
 
-    if (s->do_video && (!s->out || s->out->width  != outlink->w ||
-                                   s->out->height != outlink->h)) {
+    if (do_video && (!s->out || s->out->width  != outlink->w ||
+                                s->out->height != outlink->h)) {
         av_frame_free(&s->out);
         s->out = ff_get_video_buffer(outlink, outlink->w, outlink->h);
         if (!s->out) {
@@ -267,7 +268,7 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *in)
         out = s->out;
         for (i = 0; i < outlink->h; i++)
             memset(out->data[0] + i * out->linesize[0], 0, outlink->w * 4);
-    } else if (s->do_video) {
+    } else if (do_video) {
         ret = ff_inlink_make_frame_writable(outlink, &s->out);
         if (ret < 0)
             goto fail;
@@ -286,7 +287,7 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *in)
         const float phase = isnan(f) ? 1 : f;
         const int x = get_x(phase, s->w);
 
-        if (s->do_video) {
+        if (do_video) {
             dst = out->data[0] + x * 4;
             dst[0] = FFMIN(255, dst[0] + rc);
             dst[1] = FFMIN(255, dst[1] + gc);
@@ -298,7 +299,7 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *in)
     fphase /= in->nb_samples;
     s->phase = fphase;
 
-    if (s->do_video) {
+    if (do_video) {
         if (s->draw_median_phase) {
             dst = out->data[0] + get_x(fphase, s->w) * 4;
             AV_WL32(dst, AV_RL32(s->mpc));
@@ -328,9 +329,9 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *in)
         update_out_phase_detection(ctx, in, out_phase_measurement);
     }
 
-    if (s->do_video)
+    if (do_video)
         new_pts = av_rescale_q(in->pts, inlink->time_base, outlink->time_base);
-    if (s->do_video && new_pts != s->last_pts) {
+    if (do_video && new_pts != s->last_pts) {
         AVFrame *clone;
 
         s->out->pts = s->last_pts = new_pts;
@@ -346,6 +347,12 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *in)
             goto fail;
     }
     s->in = NULL;
+    if (ff_outlink_get_status(aoutlink)) {
+        av_frame_free(&in);
+        // no output frame wakes the filter up again
+        ff_filter_set_ready(ctx, 100);
+        return 0;
+    }
     return ff_filter_frame(aoutlink, in);
 fail:
     av_frame_free(&in);
@@ -356,13 +363,12 @@ fail:
 static int activate(AVFilterContext *ctx)
 {
     AVFilterLink *inlink = ctx->inputs[0];
-    AVFilterLink *outlink = ctx->outputs[0];
     AudioPhaseMeterContext *s = ctx->priv;
-    int ret;
+    int status, ret;
+    int64_t pts;
 
-    FF_FILTER_FORWARD_STATUS_BACK(outlink, inlink);
-    if (s->do_video)
-        FF_FILTER_FORWARD_STATUS_BACK(ctx->outputs[1], inlink);
+    if (ff_outlinks_forward_status_back(ctx->outputs, ctx->nb_outputs, inlink))
+        return 0;
 
     if (!s->in) {
         if (s->nb_samples > 0)
@@ -375,10 +381,15 @@ static int activate(AVFilterContext *ctx)
             return filter_frame(inlink, s->in);
     }
 
-    FF_FILTER_FORWARD_STATUS_ALL(inlink, ctx);
-    FF_FILTER_FORWARD_WANTED(outlink, inlink);
-    if (s->do_video)
-        FF_FILTER_FORWARD_WANTED(ctx->outputs[1], inlink);
+    if (ff_inlink_acknowledge_status(inlink, &status, &pts)) {
+        if (!ff_outlink_get_status(ctx->outputs[0]))
+            ff_outlink_set_status(ctx->outputs[0], status, pts);
+        if (s->do_video && !ff_outlink_get_status(ctx->outputs[1]))
+            ff_outlink_set_status(ctx->outputs[1], status, pts);
+        return 0;
+    }
+
+    FF_FILTER_FORWARD_WANTED_ANY(ctx, inlink);
 
     return FFERROR_NOT_READY;
 }
