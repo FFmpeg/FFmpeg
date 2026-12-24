@@ -47,7 +47,7 @@
 #include "libavutil/timestamp.h"
 
 typedef struct SegmentListEntry {
-    int index;
+    int64_t index;
     double start_time, end_time;
     int64_t start_pts;
     int64_t offset_pts;
@@ -73,7 +73,7 @@ typedef struct SegmentContext {
     const AVClass *class;  /**< Class for private options. */
     int segment_idx;       ///< index of the segment file to write, starting from 0
     int segment_idx_wrap;  ///< number after which the index wraps
-    int segment_idx_wrap_nb;  ///< number of time the index has wrapped
+    int segment_idx_wrap_nb;  ///< number of times the index had wrapped before the first segment
     int segment_count;     ///< number of segment files already written
     const AVOutputFormat *oformat;
     AVFormatContext *avf;
@@ -259,8 +259,7 @@ static int segment_start(AVFormatContext *s, int write_header)
     }
 
     seg->segment_idx++;
-    if ((seg->segment_idx_wrap) && (seg->segment_idx % seg->segment_idx_wrap == 0))
-        seg->segment_idx_wrap_nb++;
+    seg->cur_entry.index++;
 
     if ((err = set_segment_filename(s)) < 0)
         return err;
@@ -310,11 +309,11 @@ static int segment_list_open(AVFormatContext *s)
 
         avio_printf(seg->list_pb, "#EXTM3U\n");
         avio_printf(seg->list_pb, "#EXT-X-VERSION:3\n");
-        avio_printf(seg->list_pb, "#EXT-X-MEDIA-SEQUENCE:%d\n", seg->segment_list_entries->index);
+        avio_printf(seg->list_pb, "#EXT-X-MEDIA-SEQUENCE:%"PRId64"\n", seg->segment_list_entries->index);
         avio_printf(seg->list_pb, "#EXT-X-ALLOW-CACHE:%s\n",
                     seg->list_flags & SEGMENT_LIST_FLAG_CACHE ? "YES" : "NO");
 
-        av_log(s, AV_LOG_VERBOSE, "EXT-X-MEDIA-SEQUENCE:%d\n",
+        av_log(s, AV_LOG_VERBOSE, "EXT-X-MEDIA-SEQUENCE:%"PRId64"\n",
                seg->segment_list_entries->index);
 
         for (entry = seg->segment_list_entries; entry; entry = entry->next)
@@ -707,6 +706,7 @@ static int seg_init(AVFormatContext *s)
     int i;
 
     seg->segment_count = 0;
+    seg->cur_entry.index = seg->segment_idx + (int64_t)seg->segment_idx_wrap * seg->segment_idx_wrap_nb;
     if (!seg->write_header_trailer)
         seg->individual_header_trailer = 0;
 
@@ -973,7 +973,6 @@ calc_times:
             goto fail;
 
         seg->cut_pending = 0;
-        seg->cur_entry.index = seg->segment_idx + seg->segment_idx_wrap * seg->segment_idx_wrap_nb;
         seg->cur_entry.start_time = (double)pkt->pts * av_q2d(st->time_base);
         seg->cur_entry.start_pts = av_rescale_q(pkt->pts, st->time_base, AV_TIME_BASE_Q);
         seg->cur_entry.end_time = seg->cur_entry.start_time;
