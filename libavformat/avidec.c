@@ -1837,6 +1837,11 @@ static int avi_load_index(AVFormatContext *s)
             avi_read_idx1(s, size) >= 0) {
             avi->index_loaded=2;
             ret = 0;
+            /* Microsoft's writer pads files to 2 KiB with stale bytes. */
+            if (next <= avi->riff_end &&
+                avio_seek(pb, avi->riff_end, SEEK_SET) >= 0 &&
+                avio_rl32(pb) != MKTAG('R', 'I', 'F', 'F'))
+                avi->fsize = avi->riff_end;
         }else if (tag == MKTAG('L', 'I', 'S', 'T')) {
             if (size < 4) {
                 av_log(s, AV_LOG_WARNING, "Invalid size (%u) LIST in index\n", size);

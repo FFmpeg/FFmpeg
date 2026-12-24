@@ -25,6 +25,9 @@ fate-av1-annexb-demux: CMD = framecrc -c:v av1 -i $(TARGET_SAMPLES)/av1/annexb.o
 FATE_SAMPLES_DEMUX-$(call CRC, AST) += fate-ast
 fate-ast: CMD = crc -i $(TARGET_SAMPLES)/ast/demo11_02_partial.ast -c copy
 
+FATE_SAMPLES_DEMUX-$(call CRC, AVI) += fate-avi-riff-padding
+fate-avi-riff-padding: CMD = crc -i $(TARGET_SAMPLES)/wc4-xan/wc4_2.avi -c copy
+
 FATE_SAMPLES_DEMUX-$(call CRC, BINK) += fate-bink-demux
 fate-bink-demux: CMD = crc -i $(TARGET_SAMPLES)/bink/Snd0a7d9b58.dee -vn -c:a copy
 
