@@ -374,6 +374,8 @@ fate-filter-ebur128-early-eof-video: CMD = framecrc -auto_conversion_filters -fi
 # fps repeats the last picture until the end time of the video
 FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC APHASEMETER FPS ARESAMPLE) += fate-filter-aphasemeter-eof-time
 fate-filter-aphasemeter-eof-time: CMD = framecrc -auto_conversion_filters -filter_complex "aevalsrc=0|0:s=8000:d=0.35:n=1024,aphasemeter=size=80x40[a][v];[v]fps=50[b]" -map "[a]" -map "[b]"
+FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC EBUR128 FPS ARESAMPLE) += fate-filter-ebur128-eof-time
+fate-filter-ebur128-eof-time: CMD = framecrc -auto_conversion_filters -filter_complex "aevalsrc=0|0:s=8000:d=0.35:n=1024,ebur128=video=1[v][a];[v]fps=20[b]" -map "[a]" -map "[b]"
 
 FATE_AFILTER-$(call FILTERDEMDECENCMUX, JOIN ARESAMPLE, WAV, PCM_S16LE, PCM_S16LE, PCM_S16LE) += fate-filter-join
 fate-filter-join: SRC1 = $(TARGET_PATH)/tests/data/asynth-44100-2.wav

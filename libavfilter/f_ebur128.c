@@ -1027,10 +1027,13 @@ static int activate(AVFilterContext *ctx)
     }
 
     if (ff_inlink_acknowledge_status(inlink, &status, &pts)) {
+        const AVFrame *pic = ebur128->outpicref;
+
         if (!ff_outlink_get_status(ctx->outputs[ebur128->do_video]))
             ff_outlink_set_status(ctx->outputs[ebur128->do_video], status, pts);
         if (ebur128->do_video && !ff_outlink_get_status(ctx->outputs[0]))
-            ff_outlink_set_status(ctx->outputs[0], status, pts);
+            ff_outlink_set_status(ctx->outputs[0], status, pic && pic->pts != AV_NOPTS_VALUE ?
+                                  av_sat_add64(pic->pts, 1) : 0);
         return 0;
     }
 
