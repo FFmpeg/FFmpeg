@@ -26025,6 +26025,9 @@ Set if input video is transposed. Boolean value, by default disabled.
 @item out_trans
 Set if output video needs to be transposed. Boolean value, by default disabled.
 
+When exactly one of @option{in_trans} and @option{out_trans} is enabled,
+the output sample aspect ratio is the inverse of the input sample aspect ratio.
+
 @item h_offset
 @item v_offset
 Set output horizontal/vertical off-axis offset. Default is set to 0.

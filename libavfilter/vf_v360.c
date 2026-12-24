@@ -4980,6 +4980,8 @@ static int config_output(AVFilterLink *outlink)
 
     outlink->h = h;
     outlink->w = w;
+    if (s->in_transpose != s->out_transpose && inlink->sample_aspect_ratio.num)
+        outlink->sample_aspect_ratio = av_inv_q(inlink->sample_aspect_ratio);
 
     s->nb_threads = FFMIN(outlink->h, ff_filter_get_nb_threads(ctx));
     s->nb_planes = av_pix_fmt_count_planes(inlink->format);
@@ -5029,6 +5031,8 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *in)
         return AVERROR(ENOMEM);
     }
     av_frame_copy_props(out, in);
+    if (s->in_transpose != s->out_transpose && in->sample_aspect_ratio.num)
+        out->sample_aspect_ratio = av_inv_q(in->sample_aspect_ratio);
 
     td.in = in;
     td.out = out;
