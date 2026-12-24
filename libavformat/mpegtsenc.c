@@ -506,9 +506,24 @@ static int get_m2ts_stream_type(AVFormatContext *s, AVStream *st)
         stream_type = STREAM_TYPE_BLURAY_AUDIO_AC3;
         break;
     case AV_CODEC_ID_DTS:
-        stream_type = (st->codecpar->ch_layout.nb_channels > 6) ?
-                        STREAM_TYPE_BLURAY_AUDIO_DTS_HD :
-                        STREAM_TYPE_BLURAY_AUDIO_DTS;
+        switch (st->codecpar->profile) {
+        case AV_PROFILE_DTS_HD_MA:
+        case AV_PROFILE_DTS_HD_MA_X:
+        case AV_PROFILE_DTS_HD_MA_X_IMAX:
+            stream_type = STREAM_TYPE_BLURAY_AUDIO_DTS_HD_MASTER;
+            break;
+        case AV_PROFILE_DTS_HD_HRA:
+            stream_type = STREAM_TYPE_BLURAY_AUDIO_DTS_HD;
+            break;
+        case AV_PROFILE_UNKNOWN:
+            stream_type = (st->codecpar->ch_layout.nb_channels > 6) ?
+                            STREAM_TYPE_BLURAY_AUDIO_DTS_HD :
+                            STREAM_TYPE_BLURAY_AUDIO_DTS;
+            break;
+        default:
+            stream_type = STREAM_TYPE_BLURAY_AUDIO_DTS;
+            break;
+        }
         break;
     case AV_CODEC_ID_TRUEHD:
         stream_type = STREAM_TYPE_BLURAY_AUDIO_TRUEHD;
