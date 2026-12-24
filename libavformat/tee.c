@@ -522,13 +522,51 @@ fail:
     return ret;
 }
 
+static int write_filtered_packets(TeeSlave *tee_slave, int stream_index,
+                                  AVPacket *pkt, int flush)
+{
+    AVFormatContext *avf2 = tee_slave->avf;
+    AVBSFContext *bsfs = tee_slave->bsfs[stream_index];
+    int ret;
+
+    while ((ret = av_bsf_receive_packet(bsfs, pkt)) >= 0) {
+        pkt->stream_index = stream_index;
+        av_packet_rescale_ts(pkt, bsfs->time_base_out,
+                             avf2->streams[stream_index]->time_base);
+        ret = av_interleaved_write_frame(avf2, pkt);
+        if (ret < 0)
+            return ret;
+    }
+    if (ret == AVERROR(EAGAIN) || (flush && ret == AVERROR_EOF))
+        return 0;
+    return ret;
+}
+
+static int flush_bsfs(TeeSlave *tee_slave, AVPacket *pkt)
+{
+    for (unsigned i = 0; i < tee_slave->avf->nb_streams; i++) {
+        int ret = av_bsf_send_packet(tee_slave->bsfs[i], NULL);
+        if (ret >= 0)
+            ret = write_filtered_packets(tee_slave, i, pkt, 1);
+        if (ret < 0)
+            return ret;
+    }
+    return 0;
+}
+
 static int tee_write_trailer(AVFormatContext *avf)
 {
     TeeContext *tee = avf->priv_data;
     int ret_all = 0, ret;
 
     for (unsigned i = 0; i < tee->nb_slaves; i++) {
-        if ((ret = close_slave(&tee->slaves[i])) < 0) {
+        TeeSlave *tee_slave = &tee->slaves[i];
+        int flush_ret = tee_slave->avf ? flush_bsfs(tee_slave, ffformatcontext(avf)->pkt) : 0;
+
+        ret = close_slave(tee_slave);
+        if (flush_ret < 0)
+            ret = flush_ret;
+        if (ret < 0) {
             ret = tee_process_slave_failure(avf, i, ret);
             if (!ret_all && ret < 0)
                 ret_all = ret;
@@ -588,22 +626,7 @@ static int tee_write_packet(AVFormatContext *avf, AVPacket *pkt)
             continue;
         }
 
-        while(1) {
-            ret = av_bsf_receive_packet(bsfs, pkt2);
-            if (ret == AVERROR(EAGAIN)) {
-                ret = 0;
-                break;
-            } else if (ret < 0) {
-                break;
-            }
-
-            av_packet_rescale_ts(pkt2, bsfs->time_base_out,
-                                 avf2->streams[s2]->time_base);
-            ret = av_interleaved_write_frame(avf2, pkt2);
-            if (ret < 0)
-                break;
-        };
-
+        ret = write_filtered_packets(&tee->slaves[i], s2, pkt2, 0);
         if (ret < 0) {
             ret = tee_process_slave_failure(avf, i, ret);
             if (!ret_all && ret < 0)
