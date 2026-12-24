@@ -1079,6 +1079,60 @@ try_options(){
     done
 }
 
+# Encrypt the first bytes of a file as in SAMPLE-AES, which no muxer writes, and
+# compare the packets of an HLS playlist of it with the source.
+# Usage: sample_aes source bytes mux_options "offset size count distance"...
+# with one argument per frame, for the parts to encrypt.
+sample_aes(){
+    output_dir || return
+    target_dir=$(target_path "$filesdir")
+    segment=encrypted.${1##*.}
+    dd if="$1" of="$filesdir/plain" bs="$2" count=1 2>/dev/null &&
+        cp "$filesdir/plain" "$filesdir/$segment" || return
+    mux_opts=$3
+    shift 3
+
+    for frame in "$@"; do
+        set -- $frame
+        n=0
+        while [ $n -lt $3 ]; do
+            dd if="$filesdir/plain" bs=1 skip=$(($1 + n * $4)) count=$2 2>/dev/null || return
+            n=$((n + 1))
+        done > "$filesdir/clear"
+        ffmpeg -f data -i "$target_dir/clear" -map 0 -c copy -f data \
+            -encryption_key 30313233343536373839616263646566 \
+            -encryption_iv 000102030405060708090a0b0c0d0e0f -y "crypto:$target_dir/cipher" || return
+        n=0
+        while [ $n -lt $3 ]; do
+            dd if="$filesdir/cipher" bs=1 skip=$((n * $2)) count=$2 2>/dev/null |
+                dd of="$filesdir/$segment" bs=1 seek=$(($1 + n * $4)) conv=notrunc 2>/dev/null || return
+            n=$((n + 1))
+        done
+    done
+
+    if [ -n "$mux_opts" ]; then
+        ffmpeg -i "$target_dir/plain" -c copy $mux_opts "$target_dir/plain.ts" &&
+            ffmpeg -i "$target_dir/$segment" -c copy $mux_opts "$target_dir/encrypted.ts" &&
+            mv "$filesdir/plain.ts" "$filesdir/plain" || return
+        segment=encrypted.ts
+    fi
+
+    printf "0123456789abcdef" > "$filesdir/key"
+    {
+        printf "%s\n" "#EXTM3U" "#EXT-X-TARGETDURATION:1" \
+            "#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"key\",IV=0x000102030405060708090a0b0c0d0e0f"
+        # the demuxer reads ahead, so the segment is repeated
+        n=0
+        while [ $n -lt 40 ]; do
+            printf "%s\n" "#EXTINF:1," $segment
+            n=$((n + 1))
+        done
+        echo "#EXT-X-ENDLIST"
+    } > "$filesdir/list.m3u8"
+    same_packets "-i $target_dir/plain -frames:0 2" \
+        "-allowed_extensions ALL -i $target_dir/list.m3u8 -frames:0 2"
+}
+
 # Disable globbing: command arguments may contain globbing characters and
 # must be kept verbatim
 set -f

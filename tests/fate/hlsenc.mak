@@ -193,6 +193,16 @@ fate-hls-id3-codecs: CMD = mkdir -p tests/data/fate/hls-id3-codecs.dir && \
         -y $(TARGET_PATH)/tests/data/fate/hls-id3-codecs.dir/out.m3u8 && \
     grep -o "CODECS=.*" tests/data/fate/hls-id3-codecs.dir/master.m3u8
 
+# Audio frames are encrypted after 16 bytes, and H.264 slices in 16 of every 160
+# bytes.
+fate-hls-sample-aes-aac: CMD = sample_aes $(SAMPLES)/aac/foo.aac 787 "" "23 352 1 0" "401 384 1 0"
+# The other two frames are only there for the parser.
+fate-hls-sample-aes-h264: CMD = sample_aes $(SAMPLES)/h264-conformance/SVA_NL2_E.264 2942 "-bsf:v setts=ts=N*48000 -f mpegts" \
+    "57 16 12 160" "1919 16 2 160"
+FATE_HLS_SAMPLE_AES-$(call FRAMECRC, HLS AAC DATA, AAC, AAC_PARSER DATA_MUXER CRYPTO_PROTOCOL) += fate-hls-sample-aes-aac
+FATE_HLS_SAMPLE_AES-$(call FRAMECRC, HLS H264 MPEGTS DATA, H264, H264_PARSER SETTS_BSF MPEGTS_MUXER DATA_MUXER CRYPTO_PROTOCOL) += fate-hls-sample-aes-h264
+FATE_HLSENC-yes += $(FATE_HLS_SAMPLE_AES-yes)
+
 FATE_SAMPLES_FFMPEG += $(FATE_HLSENC-yes)
 tests/data/hls-fmp4-cbcs.m3u8: TAG = GEN
 tests/data/hls-fmp4-cbcs.m3u8: ffmpeg$(PROGSSUF)$(EXESUF) | tests/data
