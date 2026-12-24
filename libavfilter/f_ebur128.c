@@ -1118,6 +1118,7 @@ static av_cold void uninit(AVFilterContext *ctx)
     av_freep(&ebur128->i400.cache);
     av_freep(&ebur128->i3000.cache);
     av_frame_free(&ebur128->outpicref);
+    av_frame_free(&ebur128->insamples);
 #if CONFIG_SWRESAMPLE
     av_freep(&ebur128->swr_buf);
     swr_free(&ebur128->swr_ctx);
