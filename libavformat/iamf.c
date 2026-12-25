@@ -195,4 +195,7 @@ void ff_iamf_uninit_context(IAMFContext *c)
         av_free(c->param_definitions[i]);
     av_freep(&c->param_definitions);
     c->nb_param_definitions = 0;
+
+    av_freep(&c->ignored_substreams);
+    c->nb_ignored_substreams = 0;
 }

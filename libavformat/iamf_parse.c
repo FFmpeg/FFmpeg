@@ -787,24 +787,45 @@ static int audio_element_obu(void *s, IAMFContext *c, AVIOContext *pb, int len)
         }
 
     audio_element_type = avio_r8(pbc) >> 5;
-    if (audio_element_type > AV_IAMF_AUDIO_ELEMENT_TYPE_SCENE) {
-        av_log(s, AV_LOG_DEBUG, "Unknown audio_element_type referenced in an audio element. Ignoring\n");
-        ret = 0;
-        goto fail;
-    }
-
     codec_config_id = ffio_read_leb(pbc);
 
-    codec_config = ff_iamf_get_codec_config(c, codec_config_id);
-    if (!codec_config) {
-        av_log(s, AV_LOG_ERROR, "Non existent codec config id %d referenced in an audio element\n", codec_config_id);
+    nb_substreams = ffio_read_leb(pbc);
+    /* Each substream consumes at least one byte (its leb128 id) from the
+     * remaining OBU buffer, so a count larger than that cannot be valid and
+     * would only serve to force an oversized allocation. */
+    if (nb_substreams > len - avio_tell(pbc) || !nb_substreams) {
         ret = AVERROR_INVALIDDATA;
         goto fail;
     }
 
-    if (codec_config->codec_id == AV_CODEC_ID_NONE) {
-        av_log(s, AV_LOG_DEBUG, "Unknown codec id referenced in an audio element. Ignoring\n");
+    codec_config = ff_iamf_get_codec_config(c, codec_config_id);
+    if (audio_element_type > AV_IAMF_AUDIO_ELEMENT_TYPE_SCENE ||
+        (codec_config && codec_config->codec_id == AV_CODEC_ID_NONE)) {
+        /* Keep the IDs from the common header so we can also ignore the
+         * dependent Mix Presentations and Audio Frames (IAMF 3.6, 3.7). */
+        av_log(s, AV_LOG_DEBUG, "Ignoring unsupported Audio Element %u\n", audio_element_id);
+        for (int i = 0; i < nb_substreams; i++) {
+            IAMFIgnoredSubStream *substream = av_dynarray2_add((void **)&c->ignored_substreams,
+                                                              &c->nb_ignored_substreams,
+                                                              sizeof(*substream), NULL);
+            if (!substream) {
+                ret = AVERROR(ENOMEM);
+                goto fail;
+            }
+            substream->audio_element_id = audio_element_id;
+            substream->audio_substream_id = ffio_read_leb(pbc);
+            if (pbc->eof_reached) {
+                ret = AVERROR_INVALIDDATA;
+                goto fail;
+            }
+        }
         ret = 0;
+        goto fail;
+    }
+
+    if (!codec_config) {
+        av_log(s, AV_LOG_ERROR, "Non existent codec config id %d referenced in an audio element\n", codec_config_id);
+        ret = AVERROR_INVALIDDATA;
         goto fail;
     }
 
@@ -821,14 +842,6 @@ static int audio_element_obu(void *s, IAMFContext *c, AVIOContext *pb, int len)
         goto fail;
     }
 
-    nb_substreams = ffio_read_leb(pbc);
-    /* Each substream consumes at least one byte (its leb128 id) from the
-     * remaining OBU buffer, so a count larger than that cannot be valid and
-     * would only serve to force an oversized allocation. */
-    if (nb_substreams > len - avio_tell(pbc) || !nb_substreams) {
-        ret = AVERROR_INVALIDDATA;
-        goto fail;
-    }
     audio_element->codec_config_id = codec_config_id;
     audio_element->audio_element_id = audio_element_id;
     audio_element->substreams = av_calloc(nb_substreams, sizeof(*audio_element->substreams));
@@ -976,6 +989,7 @@ static int mix_presentation_obu(void *s, IAMFContext *c, AVIOContext *pb, int le
     AVIOContext *pbc;
     uint8_t *buf;
     unsigned nb_submixes, mix_presentation_id;
+    const int initial_nb_params = c->nb_param_definitions;
     int ret;
 
     buf = av_malloc(len);
@@ -1088,6 +1102,10 @@ static int mix_presentation_obu(void *s, IAMFContext *c, AVIOContext *pb, int le
             }
 
             submix_element->audio_element_id = ffio_read_leb(pbc);
+            if (pbc->eof_reached) {
+                ret = AVERROR_INVALIDDATA;
+                goto fail;
+            }
 
             for (int k = 0; k < c->nb_audio_elements; k++)
                 if (c->audio_elements[k]->audio_element_id == submix_element->audio_element_id) {
@@ -1096,6 +1114,14 @@ static int mix_presentation_obu(void *s, IAMFContext *c, AVIOContext *pb, int le
                 }
 
             if (!audio_element) {
+                for (int k = 0; k < c->nb_ignored_substreams; k++) {
+                    if (c->ignored_substreams[k].audio_element_id == submix_element->audio_element_id) {
+                        av_log(s, AV_LOG_DEBUG, "Ignoring Mix Presentation %u referencing unsupported Audio Element %u\n",
+                               mix_presentation_id, submix_element->audio_element_id);
+                        ret = 0;
+                        goto fail;
+                    }
+                }
                 av_log(s, AV_LOG_ERROR, "Invalid Audio Element with id %u referenced by Mix Parameters %u\n",
                        submix_element->audio_element_id, mix_presentation_id);
                 ret = AVERROR_INVALIDDATA;
@@ -1205,11 +1231,15 @@ static int mix_presentation_obu(void *s, IAMFContext *c, AVIOContext *pb, int le
     if (len)
         av_log(s, AV_LOG_WARNING, "Underread in mix_presentation_obu. %d bytes left at the end\n", len);
 
-    ret = 0;
-fail:
     av_free(buf);
-    if (ret < 0)
-        ff_iamf_free_mix_presentation(&mix_presentation);
+    return 0;
+fail:
+    /* The definitions registered by this OBU refer to parameters owned
+     * by the discarded presentation. Leave any reused definitions alone. */
+    while (c->nb_param_definitions > initial_nb_params)
+        av_freep(&c->param_definitions[--c->nb_param_definitions]);
+    ff_iamf_free_mix_presentation(&mix_presentation);
+    av_free(buf);
     return ret;
 }
 

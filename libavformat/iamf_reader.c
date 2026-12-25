@@ -55,9 +55,22 @@ static int audio_frame_obu(AVFormatContext *s, const IAMFDemuxContext *c,
         int64_t pos = avio_tell(pb);
         explicit_audio_substream_id = ffio_read_leb(pb);
         len -= avio_tell(pb) - pos;
+        if (len < 0 || pb->eof_reached)
+            return AVERROR_INVALIDDATA;
         audio_substream_id = explicit_audio_substream_id;
     } else
         audio_substream_id = type - IAMF_OBU_IA_AUDIO_FRAME_ID0;
+
+    /* Test the bitstream ID before any container stream ID offset. */
+    for (int i = 0; i < c->iamf.nb_ignored_substreams; i++) {
+        if (c->iamf.ignored_substreams[i].audio_substream_id == audio_substream_id) {
+            int64_t offset = avio_skip(pb, len);
+            if (offset < 0)
+                return offset == AVERROR_EOF ? AVERROR_INVALIDDATA : offset;
+            pkt->flags |= AV_PKT_FLAG_DISCARD;
+            return 0;
+        }
+    }
 
     st = find_stream_by_id(s, audio_substream_id, stream_id_offset);
     if (!st)
