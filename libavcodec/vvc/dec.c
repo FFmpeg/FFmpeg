@@ -123,6 +123,7 @@ static void ctu_nz_tl_init(TabList *l, VVCFrameContext *fc)
 
     TL_ADD(units,   ctu_count);
     TL_ADD(ctus,    ctu_count);
+    TL_ADD(cp_mv,   sps ? ctu_count * (sps->ctb_size_y / AFFINE_MIN_CU_SIZE) : 0);
     TL_ADD(deblock, ctu_count);
     TL_ADD(sao,     ctu_count);
     TL_ADD(alf,     ctu_count);
@@ -158,7 +159,6 @@ static void min_cb_nz_tl_init(TabList *l, VVCFrameContext *fc)
     for (int i = LUMA; i <= CHROMA; i++) {
         TL_ADD(cqt_depth[i], pic_size_in_min_cb);
         TL_ADD(cb_height[i], pic_size_in_min_cb);
-        TL_ADD(cp_mv[i],     pic_size_in_min_cb * MAX_CONTROL_POINTS);
         TL_ADD(cpm[i],       pic_size_in_min_cb);
         TL_ADD(pcmf[i],      pic_size_in_min_cb);
     }

@@ -191,10 +191,6 @@ static int derive_temporal_colocated_mvs(const VVCLocalContext *lc, MvField temp
 #define TAB_MVF_PU(v)                                                   \
     TAB_MVF(x ## v, y ## v)
 
-#define TAB_CP_MV(lx, x, y)                                              \
-    fc->tab.cp_mv[lx][((((y) >> min_cb_log2_size) * min_cb_width + ((x) >> min_cb_log2_size)) ) * MAX_CONTROL_POINTS]
-
-
 #define DERIVE_TEMPORAL_COLOCATED_MVS(sb_flag)                          \
     derive_temporal_colocated_mvs(lc, temp_col,                          \
                                   refIdxLx, mvLXCol, X, colPic,         \
@@ -399,36 +395,39 @@ static void derive_subblock_diff_mvs(const VVCLocalContext *lc, PredictionUnit* 
     }
 }
 
-static void store_cp_mv(const VVCLocalContext *lc, const MotionInfo *mi, const int lx)
+static inline int affine_cu_idx(int x, int y)
 {
-    VVCFrameContext *fc = lc->fc;
-    const CodingUnit *cu = lc->cu;
-    const int log2_min_cb_size = fc->ps.sps->min_cb_log2_size_y;
-    const int min_cb_size = fc->ps.sps->min_cb_size_y;
-    const int min_cb_width = fc->ps.pps->min_cb_width;
-    const int num_cp_mv = mi->motion_model_idc + 1;
+    const int col = (x & (MAX_CTU_SIZE - 1)) / AFFINE_MIN_CU_SIZE;
+    const int row = (y & (MAX_CTU_SIZE - 1)) / AFFINE_MIN_CU_SIZE;
+    return row * AFFINE_CUS_PER_CTU + col;
+}
 
-    for (int dy = 0; dy < cu->cb_height; dy += min_cb_size) {
-        for (int dx = 0; dx < cu->cb_width; dx += min_cb_size) {
-            const int x_cb = (cu->x0 + dx) >> log2_min_cb_size;
-            const int y_cb = (cu->y0 + dy) >> log2_min_cb_size;
-            const int offset = (y_cb * min_cb_width + x_cb) * MAX_CONTROL_POINTS;
+static VVCAffineCP *affine_edge_cp(const VVCFrameContext *fc, int x, int y, int w)
+{
+    const VVCSPS *sps = fc->ps.sps;
+    const int stride  = fc->ps.pps->ctb_width;
 
-            memcpy(&fc->tab.cp_mv[lx][offset], mi->mv[lx], sizeof(Mv) * num_cp_mv);
-        }
-    }
+    if ((x + w) & (sps->ctb_size_y - 1))
+        return NULL;
+
+    return fc->tab.cp_mv + (y / AFFINE_MIN_CU_SIZE) * stride + (x >> sps->ctb_log2_size_y);
 }
 
 //8.5.5.9 Derivation process for motion vector arrays from affine control point motion vectors
-void ff_vvc_store_sb_mvs(const VVCLocalContext *lc, PredictionUnit *pu)
+void ff_vvc_store_sb_mvs(VVCLocalContext *lc, PredictionUnit *pu)
 {
     const CodingUnit *cu  = lc->cu;
     const MotionInfo *mi  = &pu->mi;
     const int sbw         = cu->cb_width / mi->num_sb_x;
     const int sbh         = cu->cb_height / mi->num_sb_y;
     const int ctu_mask    = lc->fc->ps.sps->ctb_size_y - 1;
+    VVCAffineCP *cp       = affine_edge_cp(lc->fc, cu->x0, cu->y0, cu->cb_width);
     SubblockParams params[2];
     MvField mvf = {0};
+
+    if (!cp)
+        cp = &lc->affine_cp[affine_cu_idx(cu->x0, cu->y0)];
+    memcpy(cp->mv, mi->mv, sizeof(cp->mv));
 
     mvf.affine_x    = cu->x0 & ctu_mask;
     mvf.affine_y    = cu->y0 & ctu_mask;
@@ -438,7 +437,6 @@ void ff_vvc_store_sb_mvs(const VVCLocalContext *lc, PredictionUnit *pu)
     for (int i = 0; i < 2; i++) {
         const PredFlag mask = i + 1;
         if (mi->pred_flag & mask) {
-            store_cp_mv(lc, mi, i);
             init_subblock_params(params + i, mi, cu->cb_width, cu->cb_height, i);
             derive_subblock_diff_mvs(lc, pu, params + i, i);
             mvf.ref_idx[i] = mi->ref_idx[i];
@@ -897,19 +895,23 @@ static void affine_cps_from_nb(const VVCLocalContext *lc,
         l = &TAB_MVF(x_nb, y_nb + nbh - 1).mv[lx];
         r = &TAB_MVF(x_nb + nbw - 1, y_nb + nbh - 1).mv[lx];
     } else {
-        const int x = x_nb >> min_cb_log2_size;
-        const int y = y_nb >> min_cb_log2_size;
-        motion_model_idc_nb  = SAMPLE_CTB(fc->tab.mmi, x, y);
+        const VVCAffineCP *cp = affine_edge_cp(fc, x_nb, y_nb, nbw);
+        const int x           = x_nb >> min_cb_log2_size;
+        const int y           = y_nb >> min_cb_log2_size;
 
-        l = &TAB_CP_MV(lx, x_nb, y_nb);
-        r = &TAB_CP_MV(lx, x_nb + nbw - 1, y_nb) + 1;
+        motion_model_idc_nb = SAMPLE_CTB(fc->tab.mmi, x, y);
+
+        if (!cp)
+            cp = &lc->affine_cp[affine_cu_idx(x_nb, y_nb)];
+        l = cp->mv[lx];
+        r = l + 1;
     }
     mv_scale_hor = l->x * (1 << 7);
     mv_scale_ver = l->y * (1 << 7);
     d_hor_x = (r->x - l->x) * (1 << (7 - log2_nbw));
     d_ver_x = (r->y - l->y) * (1 << (7 - log2_nbw));
     if (!is_ctb_boundary && motion_model_idc_nb == MOTION_6_PARAMS_AFFINE) {
-        const Mv* lb = &TAB_CP_MV(lx, x_nb, y_nb + nbh - 1) + 2;
+        const Mv *lb = l + 2;
         d_hor_y = (lb->x - l->x) * (1 << (7 - log2_nbh));
         d_ver_y = (lb->y - l->y) * (1 << (7 - log2_nbh));
     } else {

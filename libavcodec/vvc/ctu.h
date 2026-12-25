@@ -71,6 +71,8 @@
 #define MAX_CONTROL_POINTS      3
 
 #define AFFINE_MIN_BLOCK_SIZE   4
+#define AFFINE_MIN_CU_SIZE      8
+#define AFFINE_CUS_PER_CTU      (MAX_CTU_SIZE / AFFINE_MIN_CU_SIZE)
 
 #define MRG_MAX_NUM_CANDS       6
 #define MAX_NUM_HMVP_CANDS      5
@@ -251,6 +253,10 @@ typedef enum IntraPredMode {
     INTRA_L_CCLM,
     INTRA_T_CCLM
 } IntraPredMode;
+
+typedef struct VVCAffineCP {
+    Mv mv[2][MAX_CONTROL_POINTS];
+} VVCAffineCP;
 
 typedef struct MotionInfo {
     MotionModelIdc motion_model_idc; ///< MotionModelIdc
@@ -486,6 +492,7 @@ typedef struct VVCLocalContext {
     NeighbourAvailable na;
 
     union {
+        VVCAffineCP affine_cp[AFFINE_CUS_PER_CTU * AFFINE_CUS_PER_CTU];
         struct {
             /* *2 for high bit depths */
             DECLARE_ALIGNED(32, uint8_t, edge_emu_buffer)[EDGE_EMU_BUFFER_STRIDE * EDGE_EMU_BUFFER_STRIDE * 2];
