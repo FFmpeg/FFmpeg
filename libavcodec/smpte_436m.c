@@ -108,7 +108,7 @@ static int smpte_436m_anc_decode_entry(const uint8_t *in, int size, AVSmpte436mC
     // https://pub.smpte.org/latest/st436/s436m-2006.pdf
     if (SMPTE_436M_ANC_ENTRY_HEADER_SIZE > size)
         return AVERROR_INVALIDDATA;
-    int needed_size  = SMPTE_436M_ANC_ENTRY_HEADER_SIZE;
+    size -= SMPTE_436M_ANC_ENTRY_HEADER_SIZE;
     anc->line_number = AV_RB16(in);
     in += 2;
     anc->wrapping_type = AV_RB8(in);
@@ -117,22 +117,31 @@ static int smpte_436m_anc_decode_entry(const uint8_t *in, int size, AVSmpte436mC
     in++;
     anc->payload_sample_count = AV_RB16(in);
     in += 2;
-    anc->payload_array_length = AV_RB32(in);
+    uint32_t payload_array_length = AV_RB32(in);
     in += 4;
     uint32_t payload_array_element_size = AV_RB32(in);
     in += 4;
     if (payload_array_element_size != 1)
         return AVERROR_INVALIDDATA;
-    needed_size += anc->payload_array_length;
-    if (needed_size > size)
+    if (payload_array_length > size)
         return AVERROR_INVALIDDATA;
-    if (anc->payload_array_length > AV_SMPTE_436M_CODED_ANC_PAYLOAD_CAPACITY)
+    int payload_size = av_smpte_436m_coded_anc_payload_size(anc->payload_sample_coding, anc->payload_sample_count);
+    if (payload_size < 0)
+        return payload_size;
+    // ST 436-1 Annex B: arrays can have no padding or more than needed for
+    // UInt32 alignment, so store them with the usual padding.
+    int is_10bit = anc->payload_sample_coding >= AV_SMPTE_436M_PAYLOAD_SAMPLE_CODING_10BIT_LUMA &&
+                   anc->payload_sample_coding <= AV_SMPTE_436M_PAYLOAD_SAMPLE_CODING_10BIT_LUMA_AND_COLOR_DIFF;
+    if (payload_array_length < (is_10bit ? payload_size : anc->payload_sample_count))
         return AVERROR_INVALIDDATA;
-    memcpy(anc->payload, in, anc->payload_array_length);
+    int copy_size = FFMIN(payload_array_length, payload_size);
+    memcpy(anc->payload, in, copy_size);
+    memset(anc->payload + copy_size, 0, payload_size - copy_size);
+    anc->payload_array_length = payload_size;
     int ret = av_smpte_436m_coded_anc_validate(anc);
     if (ret < 0)
         return ret;
-    return needed_size;
+    return SMPTE_436M_ANC_ENTRY_HEADER_SIZE + payload_array_length;
 }
 
 /**
