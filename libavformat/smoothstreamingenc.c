@@ -26,6 +26,7 @@
 
 #include "avformat.h"
 #include "internal.h"
+#include "movenc.h"
 #include "mux.h"
 #include "os_support.h"
 #include "avc.h"
@@ -185,6 +186,7 @@ static void ism_free(AVFormatContext *s)
 static void output_chunk_list(OutputStream *os, AVIOContext *out, int final, int skip, int window_size)
 {
     int removed = 0, i, start = 0;
+    int64_t end;
     if (os->nb_fragments <= 0)
         return;
     if (os->fragments[0]->n > 0)
@@ -193,12 +195,15 @@ static void output_chunk_list(OutputStream *os, AVIOContext *out, int final, int
         skip = 0;
     if (window_size)
         start = FFMAX(os->nb_fragments - skip - window_size, 0);
+    end = os->fragments[start]->start_time;
     for (i = start; i < os->nb_fragments - skip; i++) {
         Fragment *frag = os->fragments[i];
-        if (!final || removed)
+        /* Without a time, a fragment starts at the end of the previous one. */
+        if (!final || removed || frag->start_time != end)
             avio_printf(out, "<c t=\"%"PRIu64"\" d=\"%"PRIu64"\" />\n", frag->start_time, frag->duration);
         else
             avio_printf(out, "<c n=\"%d\" d=\"%"PRIu64"\" />\n", frag->n, frag->duration);
+        end = frag->start_time + frag->duration;
     }
 }
 
@@ -496,7 +501,8 @@ static int copy_moof(AVFormatContext *s, const char* infile, const char *outfile
     return ret;
 }
 
-static int ism_flush(AVFormatContext *s, int final)
+/* Write the fragment of one stream, or of all with a negative index. */
+static int ism_flush(AVFormatContext *s, int final, int stream)
 {
     SmoothStreamingContext *c = s->priv_data;
     int i, ret = 0;
@@ -506,7 +512,7 @@ static int ism_flush(AVFormatContext *s, int final)
         char filename[1024], target_filename[1024], header_filename[1024], curr_dirname[1024];
         int64_t size;
         int64_t start_ts, duration, moof_size;
-        if (!os->packets_written)
+        if (!os->packets_written || (stream >= 0 && i != stream))
             continue;
 
         snprintf(filename, sizeof(filename), "%s/temp", os->dirname);
@@ -597,9 +603,14 @@ static int ism_write_packet(AVFormatContext *s, AVPacket *pkt)
                       end_dts, AV_TIME_BASE_Q) >= 0 &&
         pkt->flags & AV_PKT_FLAG_KEY && os->packets_written) {
 
-        if ((ret = ism_flush(s, 0)) < 0)
+        if ((ret = ism_flush(s, 0, -1)) < 0)
             return ret;
         c->nb_fragments++;
+    } else if (os->packets_written &&
+               ff_mov_gap_starts_fragment(os->ctx, 0, pkt->dts)) {
+        /* The muxer leaves an audio gap to a new fragment, which needs its file. */
+        if ((ret = ism_flush(s, 0, pkt->stream_index)) < 0)
+            return ret;
     }
 
     os->packets_written++;
@@ -609,7 +620,7 @@ static int ism_write_packet(AVFormatContext *s, AVPacket *pkt)
 static int ism_write_trailer(AVFormatContext *s)
 {
     SmoothStreamingContext *c = s->priv_data;
-    ism_flush(s, 1);
+    ism_flush(s, 1, -1);
 
     if (c->remove_at_exit) {
         char filename[1024];

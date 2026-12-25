@@ -1,5 +1,5 @@
-f1baad350bf9a5459c56f9e3b98ff149 *tests/data/fate/mov-ima4-tail.mov
-777 tests/data/fate/mov-ima4-tail.mov
+f7e3d26a46447beb99ce8563b973c368 *tests/data/fate/mov-ima4-tail.mov
+765 tests/data/fate/mov-ima4-tail.mov
 #tb 0: 1/44100
 #media_type 0: audio
 #codec_id 0: pcm_s16le

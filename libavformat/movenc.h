@@ -98,6 +98,11 @@ typedef struct MOVFragmentBounds {
     int64_t end;
 } MOVFragmentBounds;
 
+typedef struct MOVGap {
+    int64_t dts;       ///< end of the sample before the gap
+    int64_t duration;
+} MOVGap;
+
 typedef struct MOVTrack {
     int         mode;
     int         entry_version;
@@ -106,6 +111,7 @@ typedef struct MOVTrack {
     uint64_t    time;
     int64_t     track_duration;
     int64_t     last_duration; ///< last known sample duration, for packets without one
+    int64_t     end_duration;  ///< duration of the last sample in track_duration, or 0 if unknown
     MOVFragmentBounds *fragment_bounds;
     int         last_sample_is_subtitle_end;
 
@@ -149,16 +155,23 @@ typedef struct MOVTrack {
     int64_t     start_cts;
     int64_t     end_pts;
     int64_t     elst_end_pts;
+    int64_t     start_pts;     ///< earliest presentation time, after the leading skip
     int64_t     edit_start;    ///< presentation start of the first sample
     int64_t     edit_duration; ///< presented duration, in movie ticks, or 0
+    int64_t     priming;       ///< leading samples to skip, cut by the edit list
+    MOVGap      *gaps;         ///< audio gaps to write as empty edits
+    int         nb_gaps;
+    int64_t     gaps_duration; ///< sum of the gaps so far
+    int         frag_gap;      ///< a gap precedes the current fragment
+    int         gaps_removed;  ///< the sample timestamps no longer have the gaps
     int         end_shortened; ///< ticks removed from the last run, or 1 if it was stored short
     int64_t     retained_duration_hint; ///< Retained duration for a nonterminal run, or 0.
     int         end_reliable;
     int         end_trimmed; ///< trailing discard fixes the end independently of the next DTS
     int64_t     dts_shift;
-    int64_t     start_delay; ///< presentation delay kept in the composition offsets
     int         dts_shift_final; ///< dts_shift covers the leading pictures
     int         has_editlist; ///< track carries an edit list in the moov
+    int64_t     movie_origin; ///< presentation time the edit list puts at movie time zero
 
     int         hint_track;   ///< the track that hints this track, -1 if no hint track is set
     int         nb_src_track;
@@ -246,6 +259,7 @@ typedef struct MOVMuxContext {
     int iods_video_profile;
     int iods_audio_profile;
 
+    int64_t movie_start; ///< start shared by the tracks of the sample tables, not written
     int moov_written;
     int flush_error;
     int writing_trailer;
@@ -329,6 +343,10 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt);
 /* The caller owns bounds and keeps it alive until the child is finalized. */
 void ff_mov_set_audio_fragment_bounds(AVFormatContext *s, int stream_index,
                                        MOVFragmentBounds *bounds);
+
+/* Whether a packet with this dts, in the stream time base, follows an audio
+ * gap: the muxer then writes the fragment in progress before the packet. */
+int ff_mov_gap_starts_fragment(AVFormatContext *s, int stream_index, int64_t dts);
 
 int ff_mov_set_fragment_end_hint(AVFormatContext *s, int stream_index,
                                  const AVPacket *pkt, AVRational src_time_base,

@@ -1,4 +1,4 @@
-packet|pts=16384|duration=4096|flags=K__
-packet|pts=20480|duration=4096|flags=___
-packet|pts=24576|duration=4096|flags=___
-packet|pts=28672|duration=4096|flags=___
+packet|pts=4000|duration=1024|flags=K__
+packet|pts=5024|duration=1024|flags=K__
+packet|pts=6048|duration=1024|flags=K__
+packet|pts=7072|duration=928|flags=K__

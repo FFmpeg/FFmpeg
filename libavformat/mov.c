@@ -4790,6 +4790,9 @@ static int64_t mov_media_sample_duration(const AVStream *st, int sample, int64_t
         return tts->duration;
     end = sample + 1 < sti->nb_index_entries ?
           sti->index_entries[sample + 1].timestamp : media_end;
+    /* The first fragment can start after a gap. */
+    if (sample + 1 == sc->stbl_index_entries && sample + 1 < sti->nb_index_entries)
+        end = FFMIN(end, sc->stbl_end);
     return FFMAX(0, av_sat_sub64(end, sti->index_entries[sample].timestamp));
 }
 
