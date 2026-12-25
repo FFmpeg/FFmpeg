@@ -1,4 +1,4 @@
-e7cdde74a8fd99998f4e1b350de70bcf *tests/data/fate/mov-av1-multitile-cbcs.mp4
+9bab37491a1c3561a605dfd639ecb7e7 *tests/data/fate/mov-av1-multitile-cbcs.mp4
 160230 tests/data/fate/mov-av1-multitile-cbcs.mp4
 #extradata 0:       19, 0x29c00681
 #tb 0: 1/15360
@@ -13,4 +13,4 @@ e7cdde74a8fd99998f4e1b350de70bcf *tests/data/fate/mov-av1-multitile-cbcs.mp4
 0,       2048,       2048,      512,    14678, 0x7cdd640b, F=0x0
 0,       2560,       2560,      512,    12719, 0x3ffc957c, F=0x0
 0,       3072,       3072,      512,    14346, 0xa56be117, F=0x0
-0,       3584,       3584,      512,    14082, 0xe74b7738, F=0x0
+0,       3584,       3584,      502,    14082, 0xe74b7738, F=0x0

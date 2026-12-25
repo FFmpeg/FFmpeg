@@ -5452,6 +5452,8 @@ static int mov_build_index(MOVContext *mov, AVStream *st)
     unsigned int stps_index = 0;
     unsigned int i, j;
     uint64_t stream_size = 0;
+    int64_t first_pts = INT64_MAX, last_pts = INT64_MIN;
+    int reordered = 0;
 
     int ret = build_open_gop_key_points(st);
 
@@ -5588,6 +5590,12 @@ static int mov_build_index(MOVContext *mov, AVStream *st)
                             current_offset, current_dts, sample_size, distance, keyframe);
                     if (st->codecpar->codec_type == AVMEDIA_TYPE_VIDEO && sti->nb_index_entries < 100)
                         ff_rfps_add_frame(mov->fc, st, current_dts);
+                    if (sc->sample_offsets_count) {
+                        int64_t pts = mov_sample_pts(sc, sti, sti->nb_index_entries - 1);
+                        reordered |= pts < last_pts;
+                        first_pts = FFMIN(first_pts, pts);
+                        last_pts  = FFMAX(last_pts, pts);
+                    }
                 }
 
                 current_offset += sample_size;
@@ -5719,6 +5727,19 @@ static int mov_build_index(MOVContext *mov, AVStream *st)
         if (sc->tts_data) {
             st->start_time = av_sat_add64(st->start_time, sc->tts_data[0].offset);
         }
+    }
+
+    /* The deltas of reordered video need not add up to its presented duration.
+     * QuickTime can extend the last one to the end of the last frame. */
+    if (reordered && st->codecpar->codec_type == AVMEDIA_TYPE_VIDEO &&
+        sc->stts_count && sc->tts_count == sti->nb_index_entries) {
+        /* Not with pictures before the first decode time: the deltas then
+         * end after the last frame. */
+        if (sc->track_end > last_pts && first_pts >= 0)
+            last_pts = sc->track_end;
+        else
+            last_pts = av_sat_add64(last_pts, sc->tts_data[sc->tts_count - 1].duration);
+        st->duration = sc->media_duration = av_sat_sub64(last_pts, first_pts);
     }
 
     mov_estimate_video_delay(mov, st);

@@ -455,6 +455,8 @@ int ff_mov_add_hinted_packet(AVFormatContext *s, AVPacket *pkt,
     hint_pkt->data = buf;
     hint_pkt->pts  = hint_pkt->dts;
     hint_pkt->stream_index = track_index;
+    hint_pkt->duration = av_rescale_q(pkt->duration, s->streams[pkt->stream_index]->time_base,
+                                      (AVRational){ 1, trk->timescale });
     if (pkt->flags & AV_PKT_FLAG_KEY)
         hint_pkt->flags |= AV_PKT_FLAG_KEY;
     if (count > 0)

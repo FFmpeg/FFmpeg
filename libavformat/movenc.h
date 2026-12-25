@@ -105,6 +105,7 @@ typedef struct MOVTrack {
     unsigned    timescale;
     uint64_t    time;
     int64_t     track_duration;
+    int64_t     last_duration; ///< last known sample duration, for packets without one
     MOVFragmentBounds *fragment_bounds;
     int         last_sample_is_subtitle_end;
 
@@ -149,7 +150,7 @@ typedef struct MOVTrack {
     int64_t     end_pts;
     int64_t     elst_end_pts;
     int64_t     edit_start;    ///< presentation start of the first sample
-    int64_t     edit_duration; ///< edit known to be finite, in movie ticks, or 0
+    int64_t     edit_duration; ///< presented duration, in movie ticks, or 0
     int         end_shortened; ///< ticks removed from the last run, or 1 if it was stored short
     int64_t     retained_duration_hint; ///< Retained duration for a nonterminal run, or 0.
     int         end_reliable;
@@ -273,7 +274,6 @@ typedef struct MOVMuxContext {
     float gamma;
 
     int frag_interleave;
-    int missing_duration_warned;
 
     char *encryption_scheme_str;
     MOVEncryptionScheme encryption_scheme;

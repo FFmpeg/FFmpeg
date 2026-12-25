@@ -1,4 +1,4 @@
-f9432fb83c6adb7d5f2799b686c8850a *tests/data/fate/mov-ima4-rounded-end.mov
+329089222df50cd5cfec10aadc6c26ed *tests/data/fate/mov-ima4-rounded-end.mov
 907 tests/data/fate/mov-ima4-rounded-end.mov
 #tb 0: 1/48000
 #media_type 0: audio
@@ -11,4 +11,4 @@ f9432fb83c6adb7d5f2799b686c8850a *tests/data/fate/mov-ima4-rounded-end.mov
 0,        192,        192,       64,      128, 0x4a8a3858
 0,        256,        256,       64,      128, 0x560f48b2
 0,        320,        320,       64,      128, 0xf74a3d0a
-0,        384,        384,       64,      128, 0x82fc3e8e
+0,        384,        384,       16,       32, 0xa6320b56

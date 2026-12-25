@@ -4068,46 +4068,10 @@ static int mov_write_minf_tag(AVFormatContext *s, AVIOContext *pb, MOVMuxContext
     return update_size(pb, pos);
 }
 
-static void get_pts_range(MOVMuxContext *mov, MOVTrack *track,
-                          int64_t *start, int64_t *end, int elst, int mdhd)
-{
-    if (track->tag == MKTAG('t','m','c','d') && mov->nb_meta_tmcd && track->nb_src_track) {
-        // tmcd tracks gets track_duration set in mov_write_moov_tag from
-        // another track's duration, while the end_pts may be left at zero.
-        // Calculate the pts duration for that track instead.
-        get_pts_range(mov, &mov->tracks[*track->src_track], start, end, elst, mdhd);
-        *start = av_rescale(*start, track->timescale,
-                            mov->tracks[*track->src_track].timescale);
-        *end   = av_rescale(*end, track->timescale,
-                            mov->tracks[*track->src_track].timescale);
-        return;
-    }
-    if (!mdhd && track->end_pts != AV_NOPTS_VALUE &&
-        track->start_dts != AV_NOPTS_VALUE &&
-        track->start_cts != AV_NOPTS_VALUE) {
-        *start = track->start_dts + track->start_cts - track->start_delay;
-        *end   = elst ? track->elst_end_pts : track->end_pts;
-        return;
-    }
-    *start = 0;
-    *end   = track->track_duration;
-    /* The composition offsets delay the samples by start_delay. */
-    if (*end)
-        *end += track->start_delay;
-}
-
-static int64_t calc_samples_pts_duration(MOVMuxContext *mov, MOVTrack *track)
-{
-    int64_t start, end;
-    get_pts_range(mov, track, &start, &end, 0, 1);
-    return end - start;
-}
-
 static int mov_finishes_in_initial_table(const MOVMuxContext *mov)
 {
-    return (mov->mode == MODE_MOV || mov->mode == MODE_MP4) &&
-           mov->use_editlist && mov->writing_trailer && !mov->moov_written && mov->mdat_size &&
-           !(mov->flags & (FF_MOV_FLAG_EMPTY_MOOV | FF_MOV_FLAG_DELAY_MOOV));
+    return mov->writing_trailer && !mov->moov_written && mov->mdat_size &&
+           !(mov->flags & FF_MOV_FLAG_EMPTY_MOOV);
 }
 
 /* No fragments follow the moov being written, so its edits are finite. */
@@ -4117,23 +4081,33 @@ static int mov_moov_is_final(const MOVMuxContext *mov)
            (mov->flags & FF_MOV_FLAG_HYBRID_FRAGMENTED && mov->moov_written);
 }
 
-// Calculate the actual duration of the track, after edits.
-// If it starts with a pts < 0, that is removed by the edit list.
-// If it starts with a pts > 0, the edit list adds a delay before that.
-// Thus, with edit lists enabled, the post-edit output of the file is
-// starting with pts=0.
-static int64_t mov_track_movie_duration(MOVMuxContext *mov, MOVTrack *track)
+/* Like QuickTime, round up only if the movie timescale is finer. */
+static int64_t mov_to_movie_time(const MOVMuxContext *mov, const MOVTrack *track, int64_t time)
 {
-    int64_t start, end, duration;
-    int finite_edit = mov->use_editlist && mov_moov_is_final(mov);
+    return av_rescale_rnd(time, mov->movie_timescale, track->timescale,
+                          mov->movie_timescale > track->timescale ? AV_ROUND_INF : AV_ROUND_ZERO);
+}
 
-    if (finite_edit && track->entry && track->edit_duration > 0)
-        return av_rescale_rnd(FFMAX(track->edit_start, 0), mov->movie_timescale,
-                              track->timescale, AV_ROUND_DOWN) + track->edit_duration;
+/* The duration of the media timeline: the sum of the stts deltas. */
+static int64_t mov_media_duration(const MOVTrack *track)
+{
+    if (track->par->codec_type == AVMEDIA_TYPE_AUDIO && !track->audio_vbr &&
+        track->timescale == track->par->sample_rate)
+        return (uint32_t)track->sample_count;
+    if (!track->entry)
+        return 0;
+    return av_sat_sub64(av_sat_add64(track->start_dts, track->track_duration),
+                        track->cluster[0].dts);
+}
 
-    get_pts_range(mov, track, &start, &end, finite_edit && track->end_trimmed, 0);
-    duration = mov->use_editlist ? FFMAX(end, 0) : end - start;
-    return av_rescale_rnd(duration, mov->movie_timescale, track->timescale, AV_ROUND_UP);
+/* The duration of the track after edits, with an empty edit before them. */
+static int64_t mov_track_movie_duration(const MOVMuxContext *mov, const MOVTrack *track)
+{
+    if (!track->entry)
+        return 0;
+    if (mov->use_editlist)
+        return mov_to_movie_time(mov, track, FFMAX(track->edit_start, 0)) + track->edit_duration;
+    return mov_to_movie_time(mov, track, mov_media_duration(track));
 }
 
 static int mov_mdhd_mvhd_tkhd_version(MOVMuxContext *mov, MOVTrack *track, int64_t duration)
@@ -4148,9 +4122,7 @@ static int mov_mdhd_mvhd_tkhd_version(MOVMuxContext *mov, MOVTrack *track, int64
 static int mov_write_mdhd_tag(AVIOContext *pb, MOVMuxContext *mov,
                               MOVTrack *track)
 {
-    /* The stts counts every sample of the blocks, even those an edit hides. */
-    int64_t duration = mov_has_audio_blocks(track) && !track->audio_vbr ? track->sample_count :
-                       calc_samples_pts_duration(mov, track);
+    int64_t duration = mov_media_duration(track);
     int version = mov_mdhd_mvhd_tkhd_version(mov, track, duration);
 
     (version == 1) ? avio_wb32(pb, 44) : avio_wb32(pb, 32); /* size */
@@ -4166,11 +4138,8 @@ static int mov_write_mdhd_tag(AVIOContext *pb, MOVMuxContext *mov,
     }
     avio_wb32(pb, track->timescale); /* time scale (sample rate for audio) */
     if (!track->entry && mov->mode == MODE_ISM)
-        (version == 1) ? avio_wb64(pb, UINT64_C(0xffffffffffffffff)) : avio_wb32(pb, 0xffffffff);
-    else if (!track->entry)
-        (version == 1) ? avio_wb64(pb, 0) : avio_wb32(pb, 0);
-    else
-        (version == 1) ? avio_wb64(pb, duration) : avio_wb32(pb, duration); /* duration */
+        duration = -1; /* unknown duration */
+    (version == 1) ? avio_wb64(pb, duration) : avio_wb32(pb, duration); /* duration */
     avio_wb16(pb, track->language); /* language */
     avio_wb16(pb, 0); /* reserved (quality) */
 
@@ -4371,14 +4340,17 @@ static int mov_write_tapt_tag(AVIOContext *pb, MOVTrack *track)
 static int mov_write_edts_tag(AVIOContext *pb, MOVMuxContext *mov,
                               MOVTrack *track)
 {
-    int64_t start, end, duration;
-    int version;
+    /* For fragmented files, we don't know the full length yet. Setting
+     * duration to 0 allows us to only specify the offset, including
+     * the rest of the content (from all future fragments) without specifying
+     * an explicit duration. */
+    int64_t duration = mov_moov_is_final(mov) ? track->edit_duration : 0;
+    int version = duration < INT32_MAX ? 0 : 1;
     int entry_size, entry_count, size;
     int64_t delay, start_ct = track->start_cts;
     int64_t start_dts = track->start_dts;
     int flags = 0;
 
-    get_pts_range(mov, track, &start, &end, 1, 0);
     if (track->entry) {
         if (start_dts != track->cluster[0].dts || (start_ct != track->cluster[0].cts && track->cluster[0].dts >= 0)) {
 
@@ -4389,12 +4361,9 @@ static int mov_write_edts_tag(AVIOContext *pb, MOVMuxContext *mov,
             start_dts = track->cluster[0].dts;
             start_ct  = track->cluster[0].cts;
         }
-        if (track->start_dts_explicit)
-            start = track->edit_start;
     }
 
-    delay = av_rescale_rnd(start_dts + start_ct, mov->movie_timescale,
-                           track->timescale, AV_ROUND_DOWN);
+    delay = mov_to_movie_time(mov, track, start_dts + start_ct);
 
 #if CONFIG_AVIF_MUXER
     if (mov->mode == MODE_AVIF) {
@@ -4408,12 +4377,7 @@ static int mov_write_edts_tag(AVIOContext *pb, MOVMuxContext *mov,
     }
 #endif
 
-    /* The delay is calculated from the pts of the first sample, ensuring that
-     * we don't reduce the duration for cases with dts<0 pts=0. */
-    duration = track->edit_duration > 0 ? track->edit_duration :
-               av_rescale_rnd(end - start, mov->movie_timescale,
-                              track->timescale, AV_ROUND_UP) + FFMIN(delay, 0);
-    version = duration >= INT32_MAX || delay >= INT32_MAX || start_dts < -INT32_MAX;
+    version |= delay >= INT32_MAX || start_dts < -INT32_MAX;
 
     entry_size = (version == 1) ? 20 : 12;
     entry_count = 1 + (delay > 0);
@@ -4456,23 +4420,6 @@ static int mov_write_edts_tag(AVIOContext *pb, MOVMuxContext *mov,
                                   track->par->sample_rate);
 #endif
     }
-
-    /* For fragmented files, we don't know the full length yet. Setting
-     * duration to 0 allows us to only specify the offset, including
-     * the rest of the content (from all future fragments) without specifying
-     * an explicit duration.
-     *
-     * For hybrid_fragmented during mov_write_trailer (mov->moov_written != 0),
-     * don't reset duration to zero.
-     */
-    if (mov->flags & FF_MOV_FLAG_FRAGMENT &&
-        !(mov->flags & FF_MOV_FLAG_HYBRID_FRAGMENTED && mov->moov_written)) {
-        // Keep a finite edit if all samples are in the final moov.
-        if (!track->entry || !mov_finishes_in_initial_table(mov) || duration < 0)
-            duration = 0;
-    }
-    if (track->end_trimmed)
-        duration = FFMAX(duration, 0);
 
     /* duration */
     if (version == 1) {
@@ -7247,6 +7194,7 @@ static int mov_finish_fragment(MOVMuxContext *mov, MOVTrack *track,
             track->fragment_bounds->end   = FFMAX(track->fragment_bounds->end, end);
         }
     }
+    track->last_duration = get_cluster_duration(track, track->entry - 1);
     track->entry = 0;
     track->entries_flushed = 0;
     track->end_reliable = 0;
@@ -7341,22 +7289,6 @@ static void mov_shorten_last_audio_run(MOVTrack *track)
     }
 }
 
-static void mov_limit_rounded_audio_edit(MOVMuxContext *mov, MOVTrack *track)
-{
-    int64_t duration;
-
-    if (!mov->use_editlist || track->par->codec_type != AVMEDIA_TYPE_AUDIO ||
-        !track->audio_vbr || track->retained_duration_hint <= 0)
-        return;
-
-    duration = track->elst_end_pts - FFMAX(track->edit_start, 0);
-    /* A rounded-up edit can otherwise expose the tail of the last sample. */
-    if (duration > 0 &&
-        av_compare_ts(track->edit_duration, (AVRational){1, mov->movie_timescale},
-                      duration, (AVRational){1, track->timescale}) > 0)
-        mov_shorten_last_audio_run(track);
-}
-
 static int mov_flush_fragment_internal(AVFormatContext *s, int force,
                                        int is_trailer)
 {
@@ -7421,44 +7353,11 @@ static int mov_flush_fragment_internal(AVFormatContext *s, int force,
         }
         if (initial_table) {
             /* The next DTS overrides a rounded packet duration, but not a discard. */
-            if (mov_finishes_in_initial_table(mov))
-                mov_limit_rounded_audio_edit(mov, track);
-            else if (!end_known || track->end_trimmed)
+            if (!mov_finishes_in_initial_table(mov) && (!end_known || track->end_trimmed))
                 mov_shorten_last_audio_run(track);
         } else if (hybrid && !end_known && !is_trailer) {
             /* Let a contiguous packet keep its DTS in the final stts. */
             mov_shorten_last_audio_run(track);
-        }
-    }
-
-    for (i = 0; i < mov->nb_tracks; i++) {
-        MOVTrack *track = &mov->tracks[i];
-        if (track->entry <= 1)
-            continue;
-        // Sample durations are calculated as the diff of dts values,
-        // but for the last sample in a fragment, we don't know the dts
-        // of the first sample in the next fragment, so we have to rely
-        // on what was set as duration in the AVPacket. Not all callers
-        // set this though, so we might want to replace it with an
-        // estimate if it currently is zero.
-        if (get_cluster_duration(track, track->entry - 1) != 0)
-            continue;
-        // Do not extend an end sample across the next cue.
-        if (!is_trailer && track->par->codec_id == AV_CODEC_ID_MOV_TEXT &&
-            track->last_sample_is_subtitle_end)
-            continue;
-        // Use the duration (i.e. dts diff) of the second last sample for
-        // the last one. This is a wild guess (and fatal if it turns out
-        // to be too long), but probably the best we can do - having a zero
-        // duration is bad as well.
-        track->track_duration += get_cluster_duration(track, track->entry - 2);
-        track->end_pts        += get_cluster_duration(track, track->entry - 2);
-        if (!mov->missing_duration_warned) {
-            av_log(s, AV_LOG_WARNING,
-                   "Estimating the duration of the last packet in a "
-                   "fragment, consider setting the duration field in "
-                   "AVPacket instead.\n");
-            mov->missing_duration_warned = 1;
         }
     }
 
@@ -7836,7 +7735,7 @@ static int mov_packet_uses_stbl(const MOVMuxContext *mov)
 }
 
 static int mov_audio_frame_samples(MOVTrack *track, const AVPacket *pkt,
-                                   int *rate, int discard)
+                                   int *rate)
 {
     AVCodecParameters par = *track->par;
     int index = track->last_stsd_index;
@@ -7849,8 +7748,7 @@ static int mov_audio_frame_samples(MOVTrack *track, const AVPacket *pkt,
         par.extradata      = track->extradata[index];
         par.extradata_size = size;
     }
-    if (size && par.codec_id == AV_CODEC_ID_AAC &&
-        (index || !par.frame_size || pkt->duration > par.frame_size || discard)) {
+    if (size && par.codec_id == AV_CODEC_ID_AAC) {
         MPEG4AudioConfig cfg = { 0 };
 
         if (avpriv_mpeg4audio_get_config2(&cfg, par.extradata, size, 1, NULL) >= 0 &&
@@ -8292,7 +8190,11 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
                    pkt->stream_index, pkt->dts);
     }
 
-    duration = sample_duration = pkt->duration;
+    duration = pkt->duration;
+    /* Use the last known duration if the packet has none. */
+    if (!duration && par->codec_type != AVMEDIA_TYPE_SUBTITLE)
+        duration = trk->entry ? pkt->dts - trk->cluster[trk->entry - 1].dts : trk->last_duration;
+    sample_duration = duration;
     if (fixed_block) {
         const AVPacketSideData *skip = mov_skip_samples(pkt);
         AVRational sample_tb = { 1, par->sample_rate };
@@ -8347,7 +8249,7 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
         else if (trk->sample_size && !trk->audio_vbr)
             coded_samples = samples_in_chunk;
         else
-            coded_samples = mov_audio_frame_samples(trk, pkt, &sample_rate, discard != 0);
+            coded_samples = mov_audio_frame_samples(trk, pkt, &sample_rate);
 
         coded_duration = av_rescale(coded_samples, trk->timescale, sample_rate);
         if (coded_duration > 0) {
@@ -8357,7 +8259,7 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
                 discard = 0;
             if (discard)
                 duration = av_rescale(coded_samples - discard, trk->timescale, sample_rate);
-            else if (!duration)
+            else if (!pkt->duration)
                 duration = coded_duration;
 
             if (discard && !duration) {
@@ -8408,24 +8310,14 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
     }
     if (fixed_block)
         trk->end_trimmed = block_trimmed;
-    trk->edit_start    = trk->start_dts + trk->start_cts;
-    trk->edit_duration = 0;
+    trk->edit_start = trk->start_dts + trk->start_cts;
     if (trk->start_dts_explicit) {
         const MOVIentry *first = trk->entry_written ? trk->cluster_written : trk->cluster;
         trk->edit_start = first->dts + first->cts;
     }
-    if (trk->end_trimmed || trk->retained_duration_hint > 0 ||
-        (mov->flags & FF_MOV_FLAG_FRAGMENT && !(mov->flags & FF_MOV_FLAG_EMPTY_MOOV))) {
-        /* Subtract priming before rounding to movie ticks. */
-        int64_t retained = trk->elst_end_pts - FFMAX(trk->edit_start, 0);
-
-        /* Round down only if a longer edit would expose discarded samples.
-         * Zero would signal an open-ended edit. */
-        if (retained > 0)
-            trk->edit_duration = FFMAX(av_rescale_rnd(retained, mov->movie_timescale, trk->timescale,
-                                                      mov->mode == MODE_MP4 && trk->end_trimmed ?
-                                                      AV_ROUND_DOWN : AV_ROUND_UP), 1);
-    }
+    /* Subtract priming before rounding. Zero would signal an open-ended edit. */
+    duration = trk->elst_end_pts - FFMAX(trk->edit_start, 0);
+    trk->edit_duration = duration > 0 ? FFMAX(mov_to_movie_time(mov, trk, duration), 1) : 0;
 
     if (par->codec_id == AV_CODEC_ID_VC1) {
         mov_parse_vc1_frame(pkt, trk);
@@ -9071,12 +8963,10 @@ static int mov_create_chapter_track(AVFormatContext *s, int tracknum)
         ((mov->flags & FF_MOV_FLAG_GLOBAL_SIDX && !(mov->flags & FF_MOV_FLAG_HYBRID_FRAGMENTED)) ||
          mov_has_local_sidx(mov))) {
         /* All chapter samples are in the first fragment. Account for the
-         * final duration estimate and the index's clipping at PTS zero. */
+         * index's clipping at PTS zero. */
         int64_t end = track->end_pts;
         int64_t start = FFMAX(track->cluster[0].dts, 0);
 
-        if (track->entry > 1 && !get_cluster_duration(track, track->entry - 1))
-            end = av_sat_add64(end, get_cluster_duration(track, track->entry - 2));
         if (end > start && (uint64_t)end - start > UINT32_MAX) {
             av_log(s, AV_LOG_ERROR, "Chapter segment index duration is too large\n");
             return AVERROR(EINVAL);
@@ -10534,8 +10424,6 @@ static int mov_write_trailer(AVFormatContext *s)
         }
 
         moov_pos = avio_tell(pb);
-        for (i = 0; i < mov->nb_tracks; i++)
-            mov_limit_rounded_audio_edit(mov, &mov->tracks[i]);
 
         if (!(mov->flags & FF_MOV_FLAG_HYBRID_FRAGMENTED))
             mov_write_mdat_size(s);
