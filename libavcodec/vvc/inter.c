@@ -1131,9 +1131,10 @@ static void pred_affine_plane(VVCLocalContext *lc, VVCRefPic *const refp[2],
     const int last_lx               = is_bi ? L1 : first_lx;
     const ptrdiff_t dst_stride      = fc->frame->linesize[c_idx];
     uint8_t *const dst_base         = fc->frame->data[c_idx];
-    const int mv_stride             = mi->num_sb_x;
+    const int mv_step               = pu->affine_mv_step;
+    const int mv_stride             = mi->num_sb_x * mv_step;
     const MvField *base             = ff_vvc_get_mvf(fc, cu->x0, cu->y0);
-    const int mv_delta              = vs * mv_stride + hs;
+    const int mv_delta              = vs * mv_stride + hs * mv_step;
     int16_t *const tmp[]            = { lc->pred.tmp, lc->pred.tmp1 };
     int16_t *const prof_tmp         = (is_bi ? lc->pred.prof_tmp : tmp[0]) +
         PROF_TEMP_OFFSET * HIGHBD_MULTIPLIER(sps->bit_depth);
@@ -1167,7 +1168,7 @@ static void pred_affine_plane(VVCLocalContext *lc, VVCRefPic *const refp[2],
         for (int sbx = 0; sbx < mi->num_sb_x; sbx += 1 << hs) {
             const int x0       = cu->x0 + sbx * sbw;
             const int x        = x0 >> hs;
-            const MvField *mvf = row + sbx;
+            const MvField *mvf = row + sbx * mv_step;
             uint8_t *dst       = dst_base + y * dst_stride + x * pixel_size;
 
             if (!is_chroma) {
@@ -1224,7 +1225,8 @@ static void pred_affine_blk(VVCLocalContext *lc)
     const MotionInfo *mi      = &pu->mi;
     const int sbw             = AFFINE_MIN_BLOCK_SIZE;
     const int sbh             = AFFINE_MIN_BLOCK_SIZE;
-    const int mv_stride       = mi->num_sb_x;
+    const int mv_step         = pu->affine_mv_step;
+    const int mv_stride       = mi->num_sb_x * mv_step;
     const MvField *base       = ff_vvc_get_mvf(fc, cu->x0, cu->y0);
     MvField first             = *base;
     VVCRefPic *refp[2]        = { NULL };
@@ -1245,13 +1247,13 @@ static void pred_affine_blk(VVCLocalContext *lc)
         ((first.pred_flag & PF_L1) && refp[L1]->is_scaled)) {
         const int hs       = sps->hshift[CB];
         const int vs       = sps->vshift[CB];
-        const int mv_delta = vs * mv_stride + hs;
+        const int mv_delta = vs * mv_stride + hs * mv_step;
 
         for (int sby = 0; sby < mi->num_sb_y; sby += 1 << vs) {
             for (int sbx = 0; sbx < mi->num_sb_x; sbx += 1 << hs) {
                 const int x       = cu->x0 + sbx * sbw;
                 const int y       = cu->y0 + sby * sbh;
-                const MvField *mv = base + sby * mv_stride + sbx;
+                const MvField *mv = base + sby * mv_stride + sbx * mv_step;
                 MvField mvc;
 
                 derive_affine_mvc(&mvc, mv, mv + mv_delta);

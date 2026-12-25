@@ -294,26 +294,6 @@ void ff_vvc_set_intra_mvf(const VVCLocalContext *lc, const bool dmvr, const Pred
     ff_vvc_set_mvf(lc, cu->x0, cu->y0, cu->cb_width, cu->cb_height, &mv);
 }
 
-//cbProfFlagLX from 8.5.5.9 Derivation process for motion vector arrays from affine control point motion vectors
-static int derive_cb_prof_flag_lx(const VVCLocalContext *lc, const PredictionUnit* pu, int lx, int is_fallback)
-{
-    const MotionInfo* mi    = &pu->mi;
-    const Mv* cp_mv         = &mi->mv[lx][0];
-    if (lc->fc->ps.ph.r->ph_prof_disabled_flag || is_fallback)
-        return 0;
-    if (mi->motion_model_idc == MOTION_4_PARAMS_AFFINE) {
-        if (IS_SAME_MV(cp_mv, cp_mv + 1))
-            return 0;
-    }
-    if (mi->motion_model_idc == MOTION_6_PARAMS_AFFINE) {
-        if (IS_SAME_MV(cp_mv, cp_mv + 1) && IS_SAME_MV(cp_mv, cp_mv + 2))
-            return 0;
-    }
-    if (lc->sc->rpl[lx].refs[mi->ref_idx[lx]].is_scaled)
-        return 0;
-    return 1;
-}
-
 typedef struct SubblockParams {
     int d_hor_x;
     int d_ver_x;
@@ -321,10 +301,7 @@ typedef struct SubblockParams {
     int d_ver_y;
     int mv_scale_hor;
     int mv_scale_ver;
-    int is_fallback;
-
-    int cb_width;
-    int cb_height;
+    bool varying;
 } SubblockParams;
 
 static int is_fallback_mode(const SubblockParams *sp, const PredFlag pred_flag)
@@ -352,12 +329,12 @@ static int is_fallback_mode(const SubblockParams *sp, const PredFlag pred_flag)
     return 1;
 }
 
-static void init_subblock_params(SubblockParams *sp, const MotionInfo* mi,
-    const int cb_width, const int cb_height, const int lx)
+static void init_subblock_params(SubblockParams *sp, const MotionInfo *mi,
+                                 const int cb_width, const int cb_height, const int lx)
 {
     const int log2_cbw  = av_log2(cb_width);
     const int log2_cbh  = av_log2(cb_height);
-    const Mv* cp_mv     = mi->mv[lx];
+    const Mv *cp_mv     = mi->mv[lx];
     const int num_cp_mv = mi->motion_model_idc + 1;
     sp->d_hor_x = (cp_mv[1].x - cp_mv[0].x) * (1 << (MAX_CU_DEPTH - log2_cbw));
     sp->d_ver_x = (cp_mv[1].y - cp_mv[0].y) * (1 << (MAX_CU_DEPTH - log2_cbw));
@@ -370,27 +347,34 @@ static void init_subblock_params(SubblockParams *sp, const MotionInfo* mi,
     }
     sp->mv_scale_hor = (cp_mv[0].x) * (1 << MAX_CU_DEPTH);
     sp->mv_scale_ver = (cp_mv[0].y) * (1 << MAX_CU_DEPTH);
-    sp->cb_width  = cb_width;
-    sp->cb_height = cb_height;
-    sp->is_fallback = is_fallback_mode(sp, mi->pred_flag);
+    sp->varying      = (sp->d_hor_x || sp->d_ver_x || sp->d_hor_y || sp->d_ver_y) &&
+                       !is_fallback_mode(sp, mi->pred_flag);
 }
 
-static void derive_subblock_diff_mvs(const VVCLocalContext *lc, PredictionUnit* pu, const SubblockParams* sp, const int lx)
+static inline Mv derive_subblock_mv(const SubblockParams *sp, int x, int y)
 {
-    pu->cb_prof_flag[lx] = derive_cb_prof_flag_lx(lc, pu, lx, sp->is_fallback);
-    if (pu->cb_prof_flag[lx]) {
-        const int dmv_limit = 1 << 5;
-        const int pos_offset_x = 6 * (sp->d_hor_x + sp->d_hor_y);
-        const int pos_offset_y = 6 * (sp->d_ver_x + sp->d_ver_y);
+    Mv mv;
+    mv.x = sp->mv_scale_hor + sp->d_hor_x * x + sp->d_hor_y * y;
+    mv.y = sp->mv_scale_ver + sp->d_ver_x * x + sp->d_ver_y * y;
+    ff_vvc_round_mv(&mv, 0, MAX_CU_DEPTH);
+    ff_vvc_clip_mv(&mv);
+    return mv;
+}
+
+static void derive_subblock_diff_mvs(PredictionUnit *pu, const SubblockParams *sp, int lx)
+{
+    const int dmv_limit = (1 << 5) - 1;
+
+    for (int y = 0; y < AFFINE_MIN_BLOCK_SIZE; y++) {
         for (int x = 0; x < AFFINE_MIN_BLOCK_SIZE; x++) {
-            for (int y = 0; y < AFFINE_MIN_BLOCK_SIZE; y++) {
-                LOCAL_ALIGNED_8(Mv, diff, [1]);
-                diff->x = x * (sp->d_hor_x * (1 << 2)) + y * (sp->d_hor_y * (1 << 2)) - pos_offset_x;
-                diff->y = x * (sp->d_ver_x * (1 << 2)) + y * (sp->d_ver_y * (1 << 2)) - pos_offset_y;
-                ff_vvc_round_mv(diff, 0, 8);
-                pu->diff_mv_x[lx][AFFINE_MIN_BLOCK_SIZE * y + x] = av_clip(diff->x, -dmv_limit + 1, dmv_limit - 1);
-                pu->diff_mv_y[lx][AFFINE_MIN_BLOCK_SIZE * y + x] = av_clip(diff->y, -dmv_limit + 1, dmv_limit - 1);
-            }
+            const int idx = y * AFFINE_MIN_BLOCK_SIZE + x;
+            Mv diff;
+
+            diff.x = (4 * x - 6) * sp->d_hor_x + (4 * y - 6) * sp->d_hor_y;
+            diff.y = (4 * x - 6) * sp->d_ver_x + (4 * y - 6) * sp->d_ver_y;
+            ff_vvc_round_mv(&diff, 0, 8);
+            pu->diff_mv_x[lx][idx] = av_clip(diff.x, -dmv_limit, dmv_limit);
+            pu->diff_mv_y[lx][idx] = av_clip(diff.y, -dmv_limit, dmv_limit);
         }
     }
 }
@@ -424,9 +408,11 @@ void ff_vvc_store_sb_mvs(VVCLocalContext *lc, PredictionUnit *pu)
     CTU *ctu                  = lc->parse.ctu;
     const int start           = ctu->nb_mvf;
     const int ctu_mask        = fc->ps.sps->ctb_size_y - 1;
+    const int step            = AFFINE_MIN_BLOCK_SIZE;
     VVCAffineCP *cp           = affine_edge_cp(fc, cu->x0, cu->y0, cu->cb_width);
-    SubblockParams params[2];
-    MvField mvf = {0};
+    SubblockParams params[2]  = { 0 };
+    MvField mvf               = { 0 };
+    int slot                  = start;
 
     if (!cp)
         cp = &lc->affine_cp[affine_cu_idx(cu->x0, cu->y0)];
@@ -438,37 +424,43 @@ void ff_vvc_store_sb_mvs(VVCLocalContext *lc, PredictionUnit *pu)
     mvf.bcw_idx     = mi->bcw_idx;
     mvf.hpel_if_idx = mi->hpel_if_idx;
     for (int i = 0; i < 2; i++) {
-        const PredFlag mask = i + 1;
-        if (mi->pred_flag & mask) {
-            init_subblock_params(params + i, mi, cu->cb_width, cu->cb_height, i);
-            derive_subblock_diff_mvs(lc, pu, params + i, i);
-            mvf.ref_idx[i] = mi->ref_idx[i];
+        if (mi->pred_flag & (1 << i)) {
+            SubblockParams *sp = &params[i];
+
+            init_subblock_params(sp, mi, cu->cb_width, cu->cb_height, i);
+            mvf.ref_idx[i]      = mi->ref_idx[i];
+            pu->cb_prof_flag[i] = sp->varying && !fc->ps.ph.r->ph_prof_disabled_flag &&
+                                  !lc->sc->rpl[i].refs[mi->ref_idx[i]].is_scaled;
+            if (pu->cb_prof_flag[i])
+                derive_subblock_diff_mvs(pu, sp, i);
+            if (!sp->varying)
+                mvf.mv[i] = derive_subblock_mv(sp, cu->cb_width / 2, cu->cb_height / 2);
         }
+    }
+
+    pu->affine_mv_step = params[L0].varying || params[L1].varying;
+    if (!pu->affine_mv_step) {
+        ff_vvc_set_mvf(lc, cu->x0, cu->y0, cu->cb_width, cu->cb_height, &mvf);
+        return;
     }
 
     ctu->nb_mvf += mi->num_sb_x * mi->num_sb_y;
     av_assert2(ctu->nb_mvf <= MAX_PARTS_IN_CTU);
     for (int sby = 0, row = first; sby < mi->num_sb_y; sby++, row += stride) {
-        for (int sbx = 0; sbx < mi->num_sb_x; sbx++) {
-            const int index = row + sbx;
-            const int slot  = start + sby * mi->num_sb_x + sbx;
+        for (int sbx = 0; sbx < mi->num_sb_x; sbx++, slot++) {
+            ctu->mvf[slot]             = mvf;
+            fc->tab.mvf_idx[row + sbx] = slot;
+        }
+    }
 
-            for (int i = 0; i < 2; i++) {
-                const PredFlag mask = i + 1;
-                if (mi->pred_flag & mask) {
-                    const SubblockParams* sp = params + i;
-                    const int x_pos_cb = sp->is_fallback ? (cu->cb_width >> 1) : (2 + (sbx << MIN_CU_LOG2));
-                    const int y_pos_cb = sp->is_fallback ? (cu->cb_height >> 1) : (2 + (sby << MIN_CU_LOG2));
-                    Mv *mv = mvf.mv + i;
+    for (int i = 0; i < 2; i++) {
+        if (params[i].varying) {
+            MvField *dst = ctu->mvf + start;
 
-                    mv->x = sp->mv_scale_hor + sp->d_hor_x * x_pos_cb + sp->d_hor_y * y_pos_cb;
-                    mv->y = sp->mv_scale_ver + sp->d_ver_x * x_pos_cb + sp->d_ver_y * y_pos_cb;
-                    ff_vvc_round_mv(mv, 0, MAX_CU_DEPTH);
-                    ff_vvc_clip_mv(mv);
-                }
+            for (int y = step / 2; y < cu->cb_height; y += step) {
+                for (int x = step / 2; x < cu->cb_width; x += step, dst++)
+                    dst->mv[i] = derive_subblock_mv(&params[i], x, y);
             }
-            ctu->mvf[slot]         = mvf;
-            fc->tab.mvf_idx[index] = slot;
         }
     }
 }
