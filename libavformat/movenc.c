@@ -3488,18 +3488,51 @@ static int mov_write_dref_tag(AVIOContext *pb)
     return 28;
 }
 
-static int mov_preroll_write_stbl_atoms(AVIOContext *pb, MOVTrack *track)
-{
-    struct sgpd_entry {
-        int count;
-        int16_t roll_distance;
-        int group_description_index;
-    };
+typedef struct MOVRollGroup {
+    int count;    ///< consecutive samples in the group
+    int distance; ///< samples to decode before them, or 0 without a description
+} MOVRollGroup;
 
-    struct sgpd_entry *sgpd_entries = NULL;
-    int entries = -1;
-    int group = 0;
-    int i, j;
+static void mov_write_roll_sgpd_tag(AVIOContext *pb, const MOVRollGroup *groups, int nb_groups)
+{
+    int nb_descriptions = 0;
+
+    for (int i = 0; i < nb_groups; i++)
+        nb_descriptions += groups[i].distance > 0;
+
+    avio_wb32(pb, 24 + (nb_descriptions * 2)); /* size */
+    ffio_wfourcc(pb, "sgpd");
+    avio_wb32(pb, 1 << 24); /* fullbox */
+    ffio_wfourcc(pb, "roll");
+    avio_wb32(pb, 2); /* default_length */
+    avio_wb32(pb, nb_descriptions); /* entry_count */
+    for (int i = 0; i < nb_groups; i++)
+        if (groups[i].distance)
+            avio_wb16(pb, -groups[i].distance); /* roll_distance */
+}
+
+/* The descriptions follow index, 0 in the moov or 0x10000 in the fragment. */
+static void mov_write_roll_sbgp_tag(AVIOContext *pb, const MOVRollGroup *groups,
+                                    int nb_groups, int index)
+{
+    avio_wb32(pb, 20 + (nb_groups * 8)); /* size */
+    ffio_wfourcc(pb, "sbgp");
+    avio_wb32(pb, 0); /* fullbox */
+    ffio_wfourcc(pb, "roll");
+    avio_wb32(pb, nb_groups); /* entry_count */
+    for (int i = 0; i < nb_groups; i++) {
+        avio_wb32(pb, groups[i].count); /* sample_count */
+        avio_wb32(pb, groups[i].distance ? ++index : 0); /* group_description_index */
+    }
+}
+
+/* A fragment has its own descriptions: the packet duration is not known when
+ * an empty moov is written. */
+static int mov_write_opus_roll_groups(AVIOContext *pb, MOVTrack *track, int fragment)
+{
+    const int history = fragment ? FF_ARRAY_ELEMS(track->roll_history) : 0;
+    MOVRollGroup *groups;
+    int nb_groups = 0;
 
     const int OPUS_SEEK_PREROLL_MS = 80;
     int roll_samples = av_rescale_q(OPUS_SEEK_PREROLL_MS,
@@ -3509,79 +3542,41 @@ static int mov_preroll_write_stbl_atoms(AVIOContext *pb, MOVTrack *track)
     if (!track->entry)
         return 0;
 
-    sgpd_entries = av_malloc_array(track->entry, sizeof(*sgpd_entries));
-    if (!sgpd_entries)
+    groups = av_malloc_array(track->entry, sizeof(*groups));
+    if (!groups)
         return AVERROR(ENOMEM);
 
-    av_assert0(track->par->codec_id == AV_CODEC_ID_OPUS || track->par->codec_id == AV_CODEC_ID_AAC);
-
-    if (track->par->codec_id == AV_CODEC_ID_OPUS) {
-        for (i = 0; i < track->entry; i++) {
-            int roll_samples_remaining = roll_samples;
-            int distance = 0;
-            for (j = i - 1; j >= 0; j--) {
-                roll_samples_remaining -= get_cluster_duration(track, j);
-                distance++;
-                if (roll_samples_remaining <= 0)
-                    break;
-            }
-            /* We don't have enough preceding samples to compute a valid
-               roll_distance here, so this sample can't be independently
-               decoded. */
-            if (roll_samples_remaining > 0)
-                distance = 0;
-            /* Verify distance is a maximum of 32 (2.5ms) packets. */
-            if (distance > 32) {
-                av_freep(&sgpd_entries);
-                return AVERROR_INVALIDDATA;
-            }
-            if (i && distance == sgpd_entries[entries].roll_distance) {
-                sgpd_entries[entries].count++;
-            } else {
-                entries++;
-                sgpd_entries[entries].count = 1;
-                sgpd_entries[entries].roll_distance = distance;
-                sgpd_entries[entries].group_description_index = distance ? ++group : 0;
-            }
+    for (int i = 0; i < track->entry; i++) {
+        int roll_samples_remaining = roll_samples;
+        int distance = 0;
+        for (int j = i - 1; j >= -history; j--) {
+            int duration = j >= 0 ? get_cluster_duration(track, j) : track->roll_history[history + j];
+            roll_samples_remaining -= duration;
+            distance++;
+            if (roll_samples_remaining <= 0)
+                break;
         }
-    } else {
-        entries++;
-        sgpd_entries[entries].count = track->sample_count;
-        sgpd_entries[entries].roll_distance = 1;
-        sgpd_entries[entries].group_description_index = ++group;
-    }
-    entries++;
-
-    if (!group) {
-        av_free(sgpd_entries);
-        return 0;
-    }
-
-    /* Write sgpd tag */
-    avio_wb32(pb, 24 + (group * 2)); /* size */
-    ffio_wfourcc(pb, "sgpd");
-    avio_wb32(pb, 1 << 24); /* fullbox */
-    ffio_wfourcc(pb, "roll");
-    avio_wb32(pb, 2); /* default_length */
-    avio_wb32(pb, group); /* entry_count */
-    for (i = 0; i < entries; i++) {
-        if (sgpd_entries[i].group_description_index) {
-            avio_wb16(pb, -sgpd_entries[i].roll_distance); /* roll_distance */
+        /* We don't have enough preceding samples to compute a valid
+           roll_distance here, so this sample can't be independently
+           decoded. */
+        if (roll_samples_remaining > 0)
+            distance = 0;
+        /* Verify distance is a maximum of 32 (2.5ms) packets. */
+        if (distance > 32) {
+            nb_groups = 0;
+            break;
         }
+        if (i && distance == groups[nb_groups - 1].distance)
+            groups[nb_groups - 1].count++;
+        else
+            groups[nb_groups++] = (MOVRollGroup){ 1, distance };
     }
 
-    /* Write sbgp tag */
-    avio_wb32(pb, 20 + (entries * 8)); /* size */
-    ffio_wfourcc(pb, "sbgp");
-    avio_wb32(pb, 0); /* fullbox */
-    ffio_wfourcc(pb, "roll");
-    avio_wb32(pb, entries); /* entry_count */
-    for (i = 0; i < entries; i++) {
-        avio_wb32(pb, sgpd_entries[i].count); /* sample_count */
-        avio_wb32(pb, sgpd_entries[i].group_description_index); /* group_description_index */
+    if (nb_groups > 1 || (nb_groups && groups[0].distance)) {
+        mov_write_roll_sgpd_tag(pb, groups, nb_groups);
+        mov_write_roll_sbgp_tag(pb, groups, nb_groups, fragment ? 0x10000 : 0);
     }
-
-    av_free(sgpd_entries);
+    av_free(groups);
     return 0;
 }
 
@@ -3621,10 +3616,17 @@ static int mov_write_stbl_tag(AVFormatContext *s, AVIOContext *pb, MOVMuxContext
             track->cenc.total_info_needed = 0;
         }
     }
-    if (track->par->codec_id == AV_CODEC_ID_OPUS || track->par->codec_id == AV_CODEC_ID_AAC) {
-        ret = mov_preroll_write_stbl_atoms(pb, track);
-        /* Preserve the omission of unrepresentable roll groups. */
-        if (ret < 0 && ret != AVERROR_INVALIDDATA)
+    if (track->par->codec_id == AV_CODEC_ID_AAC) {
+        /* Each frame needs the one before it. */
+        MOVRollGroup group = { track->sample_count, 1 };
+
+        /* The fragments use the same description. */
+        if (track->entry || mov->flags & FF_MOV_FLAG_FRAGMENT)
+            mov_write_roll_sgpd_tag(pb, &group, 1);
+        if (track->entry)
+            mov_write_roll_sbgp_tag(pb, &group, 1, 0);
+    } else if (track->par->codec_id == AV_CODEC_ID_OPUS) {
+        if ((ret = mov_write_opus_roll_groups(pb, track, 0)) < 0)
             return ret;
     }
     return update_size(pb, pos);
@@ -6454,6 +6456,15 @@ static int mov_write_traf_tag(AVIOContext *pb, MOVMuxContext *mov,
         }
     }
     mov_write_trun_tag(pb, mov, track, moof_size, start, track->entry);
+    /* Without it QuickTime adds its own priming to the one in the edit list. */
+    if (track->par->codec_id == AV_CODEC_ID_AAC) {
+        MOVRollGroup group = { track->entry, 1 };
+        mov_write_roll_sbgp_tag(pb, &group, 1, 0);
+    } else if (track->par->codec_id == AV_CODEC_ID_OPUS) {
+        int ret = mov_write_opus_roll_groups(pb, track, 1);
+        if (ret < 0)
+            return ret;
+    }
     if (mov->mode == MODE_ISM) {
         mov_write_tfxd_tag(pb, track);
 
@@ -7291,6 +7302,15 @@ static int mov_finish_fragment(MOVMuxContext *mov, MOVTrack *track,
             track->fragment_bounds->start = FFMIN(track->fragment_bounds->start, start);
             track->fragment_bounds->end   = FFMAX(track->fragment_bounds->end, end);
         }
+    }
+    if (track->par->codec_id == AV_CODEC_ID_OPUS) {
+        const int size = FF_ARRAY_ELEMS(track->roll_history);
+        const int n = FFMIN(track->entry, size);
+
+        memmove(track->roll_history, track->roll_history + n,
+                (size - n) * sizeof(*track->roll_history));
+        for (i = 0; i < n; i++)
+            track->roll_history[size - n + i] = get_cluster_duration(track, track->entry - n + i);
     }
     track->last_duration = get_cluster_duration(track, track->entry - 1);
     track->entry = 0;

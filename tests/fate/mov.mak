@@ -275,6 +275,11 @@ fate-mov-flac-fragmented: CMD = transcode lavfi "aevalsrc=0.1|0.2:s=96000:d=0.05
 FATE_MOV_FFMPEG-$(call REMUX, MP4 MOV, OPUS_ENCODER LAVFI_INDEV PCM_U8_DECODER ANULLSRC_FILTER ARESAMPLE_FILTER) += fate-mov-mp4-opus-trim
 fate-mov-mp4-opus-trim: CMD = transcode lavfi "anullsrc=r=48000:cl=stereo:d=0.021" mp4 "-auto_conversion_filters -c:a opus -strict -2 -use_editlist 0" "-c copy"
 
+# Each fragment has a roll group, that counts the packets of the one before.
+FATE_MOV_FFMPEG_SAMPLES-$(call REMUX, MP4 MOV, MPEGTS_DEMUXER OPUS_PARSER) += fate-mov-mp4-opus-frag-roll
+fate-mov-mp4-opus-frag-roll: CMD = transcode mpegts $(TARGET_SAMPLES)/opus/test-8-7.1.opus-small.ts mp4 \
+    "-map 0:a -c copy -frames:a 10 -frag_duration 100000 -movflags +delay_moov" "-c copy"
+
 # MOV uses a Core Audio cookie in wave instead of the MP4 dOps box.
 FATE_MOV_FFMPEG_FFPROBE-$(call REMUX, MOV MOV, OPUS_ENCODER LAVFI_INDEV PCM_U8_DECODER ANULLSRC_FILTER ARESAMPLE_FILTER) += fate-mov-opus-wave
 fate-mov-opus-wave: CMD = transcode lavfi "anullsrc=r=48000:cl=stereo:d=0.021" mov "-auto_conversion_filters -c:a opus -strict -2 -use_editlist 0" "-c copy" \
@@ -1703,8 +1708,8 @@ tests/data/mov-aac-frag-sparse.mp4: ffmpeg$(PROGSSUF)$(EXESUF) | tests/data
 	    -movie_timescale 48000 -movflags +delay_moov+frag_every_frame+default_base_moof+global_sidx+skip_trailer \
 	    -use_editlist 1 -flags +bitexact -fflags +bitexact -y $(TARGET_PATH)/$@ && $(call MOV_ADD_EDIT,$@) && \
 	    printf '\000\001\167\377\000\000\000\000\000\001\000\000\000\004\150\000\000\001\170\000' | dd of=$@ bs=1 seek=264 conv=notrunc 2>/dev/null && \
-	    printf '\000\000\004\000' | dd of=$@ bs=1 seek=780 conv=notrunc 2>/dev/null && \
-	    printf '\000\000\003\377' | dd of=$@ bs=1 seek=1896 conv=notrunc 2>/dev/null
+	    printf '\000\000\004\000' | dd of=$@ bs=1 seek=806 conv=notrunc 2>/dev/null && \
+	    printf '\000\000\003\377' | dd of=$@ bs=1 seek=1922 conv=notrunc 2>/dev/null
 fate-mov-aac-frag-sparse-seek: tests/data/mov-aac-frag-sparse.mp4
 fate-mov-aac-frag-sparse-seek: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -v error -nofind_stream_info -read_intervals 0%+\#1,5%+\#1,0.2%+\#1,1%+\#1 \
   -show_entries packet=pts -of csv=p=0 $(TARGET_PATH)/$(filter %.mp4,$^)

@@ -111,6 +111,7 @@ typedef struct MOVTrack {
     uint64_t    time;
     int64_t     track_duration;
     int64_t     last_duration; ///< last known sample duration, for packets without one
+    int         roll_history[32]; ///< durations of the Opus samples before the fragment, 0 if none
     int64_t     end_duration;  ///< duration of the last sample in track_duration, or 0 if unknown
     MOVFragmentBounds *fragment_bounds;
     int         last_sample_is_subtitle_end;

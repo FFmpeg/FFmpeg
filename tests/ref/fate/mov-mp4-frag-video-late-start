@@ -1,5 +1,5 @@
-9b7680a4a858fa9a10d354456b7f1dd5 *tests/data/fate/mov-mp4-frag-video-late-start.mp4
-82164 tests/data/fate/mov-mp4-frag-video-late-start.mp4
+7443b2b48832a0a10a4bffca1dd24c4f *tests/data/fate/mov-mp4-frag-video-late-start.mp4
+82330 tests/data/fate/mov-mp4-frag-video-late-start.mp4
 #extradata 0:       41, 0x102e0d78
 #extradata 1:        2, 0x00b200a1
 #tb 0: 1/11988

@@ -1,0 +1,18 @@
+b020daf42deb789bf310414ba37143c5 *tests/data/fate/mov-mp4-opus-frag-roll.mp4
+8674 tests/data/fate/mov-mp4-opus-frag-roll.mp4
+#extradata 0:       29, 0x64a70482
+#tb 0: 1/48000
+#media_type 0: audio
+#codec_id 0: opus
+#sample_rate 0: 48000
+#channel_layout_name 0: 7.1
+0,          0,          0,      960,      744, 0x172b615b
+0,        960,        960,      960,      743, 0x3f5b673d
+0,       1920,       1920,      960,      747, 0xe54e735d
+0,       2880,       2880,      960,      742, 0x5d0d8393
+0,       3840,       3840,      960,      752, 0x39267814
+0,       4800,       4800,      960,      753, 0x2131765e
+0,       5760,       5760,      960,      756, 0x5132827f
+0,       6720,       6720,      960,      761, 0x4857760b
+0,       7680,       7680,      960,      755, 0x87ab75d6
+0,       8640,       8640,      960,      760, 0xb8137907

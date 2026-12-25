@@ -1,5 +1,5 @@
-06360c685175632181e0dcaff8a57b6e *tests/data/fate/mov-mp4-hybrid-frag-every-frame.mp4
-29154 tests/data/fate/mov-mp4-hybrid-frag-every-frame.mp4
+908a88e8f1a4b6cdba2abd7421faad39 *tests/data/fate/mov-mp4-hybrid-frag-every-frame.mp4
+29658 tests/data/fate/mov-mp4-hybrid-frag-every-frame.mp4
 #extradata 0:       49, 0x7f8d1145
 #extradata 1:        5, 0x03460155
 #tb 0: 1/15360
