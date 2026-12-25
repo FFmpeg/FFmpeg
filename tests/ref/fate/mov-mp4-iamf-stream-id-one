@@ -1,0 +1,2 @@
+stream|codec_name=mpeg4|id=0x1|nb_read_packets=1
+stream|codec_name=flac|id=0x2|nb_read_packets=4

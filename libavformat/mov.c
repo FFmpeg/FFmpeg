@@ -13529,11 +13529,11 @@ static void fix_stream_ids(AVFormatContext *s)
         }
     }
 
-    if (highest_id < lowest_iamf_id)
+    if (!highest_id || highest_id < lowest_iamf_id)
         return;
 
     highest_id += !lowest_iamf_id;
-    for (int i = 0; highest_id > 1 && i < s->nb_stream_groups; i++) {
+    for (int i = 0; i < s->nb_stream_groups; i++) {
         AVStreamGroup *stg = s->stream_groups[i];
         if (stg->type != AV_STREAM_GROUP_PARAMS_IAMF_AUDIO_ELEMENT)
             continue;
