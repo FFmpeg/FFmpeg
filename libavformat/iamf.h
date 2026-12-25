@@ -125,6 +125,11 @@ typedef struct IAMFParamDefinition {
     size_t param_size;
 } IAMFParamDefinition;
 
+typedef struct IAMFIgnoredSubStream {
+    unsigned int audio_element_id;
+    unsigned int audio_substream_id;
+} IAMFIgnoredSubStream;
+
 typedef struct IAMFContext {
     IAMFCodecConfig **codec_configs;
     int nb_codec_configs;
@@ -134,6 +139,10 @@ typedef struct IAMFContext {
     int nb_mix_presentations;
     IAMFParamDefinition **param_definitions;
     int nb_param_definitions;
+
+    // Demux only: IDs from Audio Elements we cannot decode.
+    IAMFIgnoredSubStream *ignored_substreams;
+    int nb_ignored_substreams;
 } IAMFContext;
 
 enum IAMF_Anchor_Element {

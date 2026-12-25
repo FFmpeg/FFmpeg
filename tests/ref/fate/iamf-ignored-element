@@ -1,0 +1,6 @@
+packet|stream_index=0|size=8|data_hash=CRC32:2ea122d3
+packet|stream_index=0|size=8|data_hash=CRC32:f225241d
+stream_group|id=0x1|type=IAMF Audio Element
+stream|index=0
+stream_group|id=0x1|type=IAMF Mix Presentation
+stream|index=0

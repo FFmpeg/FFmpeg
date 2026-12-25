@@ -106,10 +106,21 @@ fate-iamf-ambisonic_3-copy: CMD = stream_remux iamf $(TARGET_SAMPLES)/iamf/test_
   "" "-c:a copy -frames:a 0 -map 0:g:i:300" \
   "-show_entries stream_group=index,id,nb_streams,type:stream_group_components:stream_group_stream=index,id"
 
+# Two LPCM temporal units. Mix 2 references stereo element 1 and an element
+# of reserved type 7. Mix 1 follows it and only uses the stereo substream.
+IAMF_IGNORED_1 = +AZpYW1mAgQADgBpcGNtAgAAARAAALuACAoBAAABAAAgEAEBCAcC4AABAQAAECgCAAECAQAB
+IAMF_IGNORED_2 = AAyA9wKAAAACAAEADYD3AoAAAA6A9wKAAAABgADsAPQAEB0BAAEBAQABAAqA9wKAAAALgPcC
+IAMF_IGNORED_3 = gAAAAYAA7AD0ACAAMAgBAQEBAQEBATgEAwMDAyAAMAgCAgICAgICAjgEBAQEBA==
+FATE_IAMF_FFPROBE-$(call ALLYES, IAMF_DEMUXER PCM_S16LE_DECODER DATA_PROTOCOL) += fate-iamf-ignored-element
+fate-iamf-ignored-element: CMD = probe -of compact -show_data_hash CRC32 \
+    -show_entries packet=stream_index,size,data_hash:stream_group=id,type:stream_group_stream=index \
+    "data:application/octet-stream;base64,$(IAMF_IGNORED_1)$(IAMF_IGNORED_2)$(IAMF_IGNORED_3)"
+
 FATE_IAMF += $(FATE_IAMF-yes)
 FATE_IAMF_SAMPLES += $(FATE_IAMF_SAMPLES-yes)
 
+FATE_FFPROBE += $(FATE_IAMF_FFPROBE-yes)
 FATE_FFMPEG_FFPROBE += $(FATE_IAMF)
 FATE_SAMPLES_FFMPEG_FFPROBE += $(FATE_IAMF_SAMPLES)
 
-fate-iamf: $(FATE_IAMF) $(FATE_IAMF_SAMPLES)
+fate-iamf: $(FATE_IAMF) $(FATE_IAMF_SAMPLES) $(FATE_IAMF_FFPROBE-yes)

@@ -169,7 +169,7 @@ static int iamf_read_packet(AVFormatContext *s, AVPacket *pkt)
     if (ret < 0)
         return ret;
 
-    return 0;
+    return pkt->flags & AV_PKT_FLAG_DISCARD ? FFERROR_REDO : 0;
 }
 
 static int iamf_read_close(AVFormatContext *s)
