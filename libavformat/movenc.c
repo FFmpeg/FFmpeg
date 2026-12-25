@@ -8283,7 +8283,7 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
         } else {
             if (trk->cenc.aes_ctr || trk->cenc.aes_cbc) {
                 av_assert0(size == pkt->size);
-                size = ff_mov_cenc_avc_parse_nal_units(&trk->cenc, pb, pkt, 0);
+                size = ff_mov_cenc_parse_nal_units(&trk->cenc, pb, pkt, 0);
                 if (size < 0) {
                     ret = size;
                     goto err;
@@ -8305,7 +8305,7 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
         } else {
             if (trk->cenc.aes_ctr || trk->cenc.aes_cbc) {
                 av_assert0(size == pkt->size);
-                size = ff_mov_cenc_avc_parse_nal_units(&trk->cenc, pb, pkt, filter_ps);
+                size = ff_mov_cenc_parse_nal_units(&trk->cenc, pb, pkt, filter_ps);
                 if (size < 0) {
                     ret = size;
                     goto err;
@@ -8337,7 +8337,7 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
         } else {
             if (trk->cenc.aes_ctr) {
                 av_assert0(size == pkt->size);
-                size = ff_mov_cenc_avc_parse_nal_units(&trk->cenc, pb, pkt, 0);
+                size = ff_mov_cenc_parse_nal_units(&trk->cenc, pb, pkt, 0);
                 if (size < 0) {
                     ret = size;
                     goto err;

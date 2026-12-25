@@ -154,15 +154,23 @@ void ff_mov_cenc_free(MOVMuxCencContext* ctx);
 int ff_mov_cenc_write_packet(MOVMuxCencContext* ctx, AVIOContext *pb, const uint8_t *buf_in, int size);
 
 /**
- * Parse AVC NAL units from annex B format, the nal size and type are written in the clear while the body is encrypted
+ * Parse AVC/HEVC NAL units from annex B format.
+ * For H.264 and HEVC and cenc-v1 as encryption_version, the length prefix and type are written in the clear while the body is encrypted.
+ * For H.264 and HEVC and cenc-v3 as encryption_version, the length prefix, the NAL headers, the non VCL units, and the slice headers are written in the clear while the rest of the slices are encrypted.
+ * @return A negative AVERROR on failure, or the
+ *         number of bytes written on success.
  */
-int ff_mov_cenc_avc_parse_nal_units(MOVMuxCencContext* ctx, AVIOContext *pb, AVPacket *avpkt, int filter_ps);
+int ff_mov_cenc_parse_nal_units(MOVMuxCencContext* ctx, AVIOContext *pb, AVPacket *avpkt, int filter_ps);
 
 /**
  * Write units that are in MP4 format.
- * For h264 and hevc, the nal size and type are written in the clear while the body is encrypted.
+ * For H.264 and HEVC and cenc-v1 as encryption_version, the nal size and type are written in the clear while the body is encrypted.
+ * For H.264 and HEVC and cenc-v3 as encryption_version, the nal size, the NAL headers, the non VCL units and the slice headers are written in the clear too while the rest of the slices are encrypted.
  * For AV1, only the decode_tile should be encrypted while everything else is in the clear.
- * For VP9, the uncompressed header are written in the clear while the remaining data is encrypted.
+ * For VP9, the uncompressed header are written in the clear in addition to necessary frame data to ensure block alignment while the remaining data is encrypted.
+ * @return A negative AVERROR on failure. On success, the cenc-v1 version returns
+ *         zero after writing the entire packet. The cenc-v3 version returns the
+ *         number of bytes written, or zero if no sample was emitted.
  */
 int ff_mov_cenc_write_units(MOVMuxCencContext* ctx, int nal_length_size,
     AVIOContext *pb, AVPacket *avpkt);

@@ -813,7 +813,7 @@ static int mov_cenc_write_units(MOVMuxCencContext* ctx, AVIOContext *pb,
     return written;
 }
 
-int ff_mov_cenc_avc_parse_nal_units(MOVMuxCencContext* ctx, AVIOContext *pb,
+int ff_mov_cenc_parse_nal_units(MOVMuxCencContext* ctx, AVIOContext *pb,
                                  AVPacket *avpkt, int filter_ps)
 {
     const uint8_t *p = avpkt->data;
