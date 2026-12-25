@@ -4081,6 +4081,17 @@ static int is_prev_tid0_pic(const HEVCContext *s)
            s->nal_unit_type != HEVC_NAL_RASL_R;
 }
 
+static int skip_invalid_nal(const HEVCContext *s, enum HEVCNALUnitType type, int ret)
+{
+    if (ret == AVERROR_INVALIDDATA &&
+        !(s->avctx->err_recognition & AV_EF_EXPLODE)) {
+        av_log(s->avctx, AV_LOG_WARNING,
+               "Skipping invalid undecodable NALU: %d\n", type);
+        return 0;
+    }
+    return ret;
+}
+
 static int hevc_frame_start(HEVCContext *s, HEVCLayerContext *l,
                             unsigned nal_idx)
 {
@@ -4578,13 +4589,7 @@ static int decode_nal_unit(HEVCContext *s, unsigned nal_idx)
 
     return 0;
 fail:
-    if (ret == AVERROR_INVALIDDATA &&
-        !(s->avctx->err_recognition & AV_EF_EXPLODE)) {
-        av_log(s->avctx, AV_LOG_WARNING,
-               "Skipping invalid undecodable NALU: %d\n", s->nal_unit_type);
-        return 0;
-    }
-    return ret;
+    return skip_invalid_nal(s, s->nal_unit_type, ret);
 }
 
 static void decode_reset_recovery_point(HEVCContext *s)
