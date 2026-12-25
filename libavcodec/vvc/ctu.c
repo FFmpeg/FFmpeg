@@ -276,6 +276,31 @@ static av_always_inline VVCUnitPage *alloc_unit_page(VVCUnitPage **pages, AVRefS
     return page;
 }
 
+static av_always_inline void free_unit_pages(VVCUnitPage **pages, int is_cu)
+{
+    while (*pages) {
+        VVCUnitPage *page = *pages;
+        *pages = page->next;
+
+        if (is_cu) {
+            VVCCodingUnitPage *cu_page = (VVCCodingUnitPage *)page;
+            for (int i = 0; i < page->used; i++) {
+                if (cu_page->entries[i].plt)
+                    av_free(cu_page->entries[i].plt);
+            }
+        }
+
+        av_refstruct_unref(&page);
+    }
+}
+
+void ff_vvc_ctu_free_units(VVCCTUUnits *units)
+{
+    free_unit_pages(&units->tu_pages, 0);
+    free_unit_pages(&units->cu_pages, 1);
+    units->head = NULL;
+}
+
 static TransformUnit *alloc_tu(VVCLocalContext *lc, CodingUnit *cu)
 {
     VVCUnitPage *page = alloc_unit_page(&lc->parse.units->tu_pages, lc->fc->tu_pool);
@@ -3056,31 +3081,6 @@ void ff_vvc_set_neighbour_available(VVCLocalContext *lc,
     lc->na.cand_up_right_sap =
             (x0b + w == 1 << log2_ctb_size) ? lc->ctb_up_right_flag && !y0b : lc->na.cand_up;
     lc->na.cand_up_right = lc->na.cand_up_right_sap && (x0 + w) < lc->end_of_tiles_x;
-}
-
-static av_always_inline void free_unit_pages(VVCUnitPage **pages, int is_cu)
-{
-    while (*pages) {
-        VVCUnitPage *page = *pages;
-
-        *pages = page->next;
-        if (is_cu) {
-            VVCCodingUnitPage *cu_page = (VVCCodingUnitPage *)page;
-
-            for (unsigned i = 0; i < page->used; i++) {
-                if (cu_page->entries[i].plt)
-                    av_free(cu_page->entries[i].plt);
-            }
-        }
-        av_refstruct_unref(&page);
-    }
-}
-
-void ff_vvc_ctu_free_units(VVCCTUUnits *units)
-{
-    free_unit_pages(&units->tu_pages, 0);
-    free_unit_pages(&units->cu_pages, 1);
-    units->head = NULL;
 }
 
 int ff_vvc_get_qPy(const VVCFrameContext *fc, const int xc, const int yc)

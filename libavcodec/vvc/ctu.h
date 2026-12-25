@@ -354,7 +354,7 @@ typedef struct CodingUnit {
 
 typedef struct VVCUnitPage {
     struct VVCUnitPage *next;                    ///< RefStruct reference
-    unsigned used;
+    int used;
 } VVCUnitPage;
 
 typedef struct VVCCodingUnitPage {
