@@ -563,6 +563,29 @@ static void test_push(void)
     get_frame(AV_BUFFERSINK_FLAG_NO_REQUEST);
 }
 
+static void test_ebur128_push_eof(void)
+{
+    int ret;
+
+    open_graph("abuffer@in=sample_fmt=dbl:sample_rate=8000:channel_layout=mono,"
+               "ebur128=metadata=1,abuffersink@out");
+    in->format      = AV_SAMPLE_FMT_DBL;
+    in->sample_rate = 8000;
+    in->ch_layout   = (AVChannelLayout)AV_CHANNEL_LAYOUT_MONO;
+    in->nb_samples  = 800;
+    in->pts         = 0;
+    check(av_frame_get_buffer(in, 0));
+    memset(in->data[0], 0, in->nb_samples * sizeof(double));
+    add_frame(0);
+    check(av_buffersrc_close(src, 800, AV_BUFFERSRC_FLAG_PUSH));
+
+    check(av_buffersink_get_frame_flags(sink, out, AV_BUFFERSINK_FLAG_NO_REQUEST));
+    printf("get: pts %s samples %d\n", av_ts2str(out->pts), out->nb_samples);
+    av_frame_unref(out);
+    ret = av_buffersink_get_frame_flags(sink, out, AV_BUFFERSINK_FLAG_NO_REQUEST);
+    printf("get: %s\n", result(ret));
+}
+
 static void test_requests(void)
 {
     open_graph(VIDEO ",buffersink@out");
@@ -630,6 +653,7 @@ static const struct {
     { "samples",        test_samples        },
     { "frame-size",     test_frame_size     },
     { "push",           test_push           },
+    { "ebur128-push-eof", test_ebur128_push_eof },
     { "requests",       test_requests       },
     { "sink-video",     test_sink_video     },
     { "sink-audio",     test_sink_audio     },

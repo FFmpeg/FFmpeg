@@ -167,6 +167,7 @@ FATE_API_BUFFERS-yes                        += frame-props frame-size full-queue
                                                params-invalid params-video refs requests \
                                                samples unknown-layout
 FATE_API_BUFFERS-$(CONFIG_ARESAMPLE_FILTER) += sink-audio
+FATE_API_BUFFERS-$(CONFIG_EBUR128_FILTER)   += ebur128-push-eof
 FATE_API_BUFFERS-$(CONFIG_FPS_FILTER)       += eof-pts
 FATE_API_BUFFERS-$(CONFIG_NULL_FILTER)      += push
 FATE_API_BUFFERS-$(CONFIG_SCALE_FILTER)     += sink-video
