@@ -557,6 +557,18 @@ static const AVPacketSideData *mov_skip_samples(const AVPacket *pkt)
     return sd && sd->size >= 10 ? sd : NULL;
 }
 
+/* The samples that an audio packet skips at its start and trims at its end. */
+static const uint8_t *mov_audio_skip(const MOVTrack *trk, const AVPacket *pkt)
+{
+    const AVCodecParameters *par = trk->par;
+    const AVPacketSideData *sd = NULL;
+
+    if (pkt->size && par->codec_type == AVMEDIA_TYPE_AUDIO && par->sample_rate > 0 &&
+        (!trk->iamf || par->frame_size))
+        sd = mov_skip_samples(pkt);
+    return sd ? sd->data : NULL;
+}
+
 static int mov_write_eac3_tag(AVFormatContext *s, AVIOContext *pb, MOVTrack *track)
 {
     PutBitContext pbc;
@@ -4094,17 +4106,13 @@ static int mov_write_minf_tag(AVFormatContext *s, AVIOContext *pb, MOVMuxContext
     return update_size(pb, pos);
 }
 
-static int mov_finishes_in_initial_table(const MOVMuxContext *mov)
-{
-    return mov->writing_trailer && !mov->moov_written && mov->mdat_size &&
-           !(mov->flags & FF_MOV_FLAG_EMPTY_MOOV);
-}
-
 /* No fragments follow the moov being written, so its edits are finite. */
 static int mov_moov_is_final(const MOVMuxContext *mov)
 {
-    return !(mov->flags & FF_MOV_FLAG_FRAGMENT) || mov_finishes_in_initial_table(mov) ||
-           (mov->flags & FF_MOV_FLAG_HYBRID_FRAGMENTED && mov->moov_written);
+    return !(mov->flags & FF_MOV_FLAG_FRAGMENT) ||
+           (mov->flags & FF_MOV_FLAG_HYBRID_FRAGMENTED && mov->moov_written) ||
+           (mov->writing_trailer && !mov->moov_written && mov->mdat_size &&
+            !(mov->flags & FF_MOV_FLAG_EMPTY_MOOV));
 }
 
 /* The sample tables of the moov have the packets written now. */
@@ -7466,7 +7474,7 @@ static int mov_set_initial_moov_offsets(AVFormatContext *s, int64_t pos)
  * lasts until the next one. */
 static int mov_has_gap(const MOVTrack *track, int64_t dts)
 {
-    int64_t min = track->end_shortened ? 1 : track->end_duration;
+    int64_t min = track->end_trimmed ? 1 : track->end_duration;
 
     if (track->par->codec_type == AVMEDIA_TYPE_VIDEO)
         return 0;
@@ -7490,22 +7498,7 @@ static void mov_set_fragment_end(const MOVMuxContext *mov, MOVTrack *track,
     track->end_reliable = 1;
 }
 
-static void mov_shorten_last_audio_run(MOVTrack *track)
-{
-    int duration;
-
-    if (!track->entry || track->retained_duration_hint <= 0)
-        return;
-
-    duration = get_cluster_duration(track, track->entry - 1);
-    if (track->retained_duration_hint < duration) {
-        track->end_shortened   = duration - track->retained_duration_hint;
-        track->track_duration -= track->end_shortened;
-    }
-}
-
-static int mov_flush_fragment_internal(AVFormatContext *s, int force,
-                                       int is_trailer)
+static int mov_flush_fragment_internal(AVFormatContext *s, int force)
 {
     MOVMuxContext *mov = s->priv_data;
     int i, first_track = -1;
@@ -7537,12 +7530,8 @@ static int mov_flush_fragment_internal(AVFormatContext *s, int force,
     // tracks may need to be filled in.
     for (i = 0; i < mov->nb_streams; i++) {
         MOVTrack *track = &mov->tracks[i];
-        int hybrid = mov->flags & FF_MOV_FLAG_HYBRID_FRAGMENTED;
-        int initial_table = !mov->moov_written && !hybrid &&
-                            !(mov->flags & FF_MOV_FLAG_EMPTY_MOOV);
-        int end_known = track->end_reliable;
 
-        if (track->entry && !track->end_reliable && !track->end_trimmed && !track->end_shortened) {
+        if (track->entry && !track->end_reliable && !track->end_trimmed) {
             const AVPacket *pkt = ff_interleaved_peek(s, i);
             if (pkt) {
                 int64_t offset, dts, pts;
@@ -7555,19 +7544,9 @@ static int mov_flush_fragment_internal(AVFormatContext *s, int force,
                     pts = dts = mov_audio_blocks_end(track);
                 /* check_pkt() may have moved the written samples past this
                  * packet; it cannot end the track before them. */
-                if (dts >= track->cluster[track->entry - 1].dts) {
+                if (dts >= track->cluster[track->entry - 1].dts)
                     mov_set_fragment_end(mov, track, dts, pts);
-                    end_known = 1;
-                }
             }
-        }
-        if (initial_table) {
-            /* The next DTS overrides a rounded packet duration, but not a discard. */
-            if (!mov_finishes_in_initial_table(mov) && (!end_known || track->end_trimmed))
-                mov_shorten_last_audio_run(track);
-        } else if (hybrid && !end_known && !is_trailer) {
-            /* Let a contiguous packet keep its DTS in the final stts. */
-            mov_shorten_last_audio_run(track);
         }
     }
 
@@ -7732,27 +7711,27 @@ static int mov_flush_fragment_internal(AVFormatContext *s, int force,
 
 /* A failed flush may have written part of a box or consumed samples, so the
  * file cannot be finished; return the same error from then on. */
-static int mov_flush_fragment(AVFormatContext *s, int force, int is_trailer)
+static int mov_flush_fragment(AVFormatContext *s, int force)
 {
     MOVMuxContext *mov = s->priv_data;
     int ret = mov->flush_error;
 
-    if (!ret && (ret = mov_flush_fragment_internal(s, force, is_trailer)) < 0)
+    if (!ret && (ret = mov_flush_fragment_internal(s, force)) < 0)
         mov->flush_error = ret;
     return ret;
 }
 
-static int mov_auto_flush_fragment(AVFormatContext *s, int force, int is_trailer)
+static int mov_auto_flush_fragment(AVFormatContext *s, int force)
 {
     MOVMuxContext *mov = s->priv_data;
     int had_moov = mov->moov_written;
-    int ret = mov_flush_fragment(s, force, is_trailer);
+    int ret = mov_flush_fragment(s, force);
     if (ret < 0)
         return ret;
     // If using delay_moov, the first flush only wrote the moov,
     // not the actual moof+mdat pair, thus flush once again.
     if (!had_moov && mov->flags & FF_MOV_FLAG_DELAY_MOOV)
-        ret = mov_flush_fragment(s, force, is_trailer);
+        ret = mov_flush_fragment(s, force);
     return ret;
 }
 
@@ -7958,6 +7937,137 @@ static int mov_audio_frame_samples(MOVTrack *track, const AVPacket *pkt,
     return ff_mov_packet_samples(&par, pkt, &track->vorbis_parse);
 }
 
+/**
+ * Set where the track starts from its first packet, and the priming that
+ * its edit list cuts from the leading ones.
+ */
+static void mov_set_track_start(AVFormatContext *s, MOVTrack *trk, const AVPacket *pkt)
+{
+    MOVMuxContext *mov = s->priv_data;
+    const uint8_t *skip = mov_audio_skip(trk, pkt);
+    int64_t leading_skip = skip ? av_rescale(AV_RL32(skip), trk->timescale,
+                                             trk->par->sample_rate) : 0;
+    int uses_stbl = mov_packet_uses_stbl(mov);
+
+    if (trk->start_dts == AV_NOPTS_VALUE) {
+        trk->start_dts = pkt->dts;
+        trk->start_pts = (pkt->pts == AV_NOPTS_VALUE ? pkt->dts : pkt->pts) + leading_skip;
+        if (trk->frag_discont) {
+            trk->start_dts_explicit = 1;
+            trk->start_pts = AV_NOPTS_VALUE;
+            if (mov->use_editlist) {
+                /* Pretend the whole stream started at pts=0, with earlier fragments
+                 * already written. If the stream started at pts=0, the duration sum
+                 * of earlier fragments would have been pkt->pts. */
+                trk->start_dts  = pkt->dts - pkt->pts;
+            } else {
+                /* Pretend the whole stream started at dts=0, with earlier fragments
+                 * already written, with a duration summing up to pkt->dts. */
+                trk->start_dts  = 0;
+            }
+            trk->frag_discont = 0;
+        } else if (!uses_stbl) {
+            /* The tfdt of the first fragment has a late start, and the
+             * whole start time without an edit list; with decode times
+             * moved to the presentation times, only a late start. The
+             * start the sample tables left out is not in it either. */
+            if (trk->dts_shift == AV_NOPTS_VALUE || pkt->dts > trk->dts_shift)
+                trk->start_dts = FFMIN(pkt->dts, av_rescale(mov->movie_start, trk->timescale,
+                                                            mov->movie_timescale));
+            if (trk->start_dts < 0 && mov->moov_written)
+                av_log(s, AV_LOG_WARNING,
+                       "Track %d starts with a negative dts %"PRId64", while the moov "
+                       "already has been written. Set the delay_moov flag to handle "
+                       "this case.\n",
+                       pkt->stream_index, pkt->dts);
+        } else if (!mov->use_editlist) {
+            /* A sample table without an edit list has no start time. */
+            if (trk->par->codec_type == AVMEDIA_TYPE_VIDEO &&
+                pkt->pts != AV_NOPTS_VALUE && pkt->pts > pkt->dts)
+                av_log(s, AV_LOG_WARNING, "Stream %d has a reorder delay and there is no edit "
+                       "list to remove it, it starts late.\n", pkt->stream_index);
+            if (s->avoid_negative_ts == AVFMT_AVOID_NEG_TS_MAKE_ZERO) {
+                /* Shifting the first track to start from zero. If the other
+                 * streams start from a later timestamp, we won't be able
+                 * to signal the difference in starting time without an edit list.
+                 * Thus move the timestamp for this first sample to 0, increasing
+                 * its duration instead. Not for audio: players ignore that, so the
+                 * delay is dropped. */
+                int audio = trk->par->codec_type == AVMEDIA_TYPE_AUDIO;
+
+                if (!audio)
+                    trk->cluster[0].dts = trk->start_dts = 0;
+                if (pkt->dts > 0)
+                    av_log(s, AV_LOG_WARNING, "Stream %d starts late and there is no edit list "
+                           "to write it, %s.\n", pkt->stream_index,
+                           audio ? "the delay is lost" : "its first sample is lengthened");
+            }
+        }
+    }
+    if (leading_skip && mov->use_editlist && !mov->moov_written && !trk->start_dts_explicit &&
+        pkt->dts <= trk->cluster[0].dts + trk->priming) {
+        /* The edit list cuts the priming, a late start counts from its end. */
+        trk->priming = pkt->dts - trk->cluster[0].dts + leading_skip;
+        if (!uses_stbl)
+            trk->start_dts = FFMIN(trk->start_dts, -trk->priming);
+    }
+}
+
+/**
+ * Durations of an audio packet: how long it is presented, and how long its
+ * sample is. An edit list with an end cuts a trailing trim, so the sample
+ * keeps what it decodes to; in fragmented files and without an edit list the
+ * sample is as long as what is presented.
+ *
+ * @param stored the packet duration or the last known one, replaced by the
+ *               duration of the sample
+ * @return the presented duration
+ */
+static int64_t mov_audio_durations(MOVMuxContext *mov, MOVTrack *trk, const AVPacket *pkt,
+                                   int64_t *stored)
+{
+    const AVCodecParameters *par = trk->par;
+    const uint8_t *skip = mov_audio_skip(trk, pkt);
+    int64_t discard = skip ? AV_RL32(skip + 4) : 0, trim = discard, duration = *stored, coded;
+    int blocks = mov_has_audio_blocks(trk);
+    int fixed  = !blocks && !trk->audio_vbr && mov_packet_uses_stbl(mov);
+    int sample_rate = par->sample_rate, samples;
+
+    /* An IAMF sample holds one frame of each substream. */
+    samples = blocks    ? ff_mov_packet_samples(trk->par, pkt, NULL) :
+              trk->iamf ? par->frame_size :
+              trk->sample_size && !trk->audio_vbr ? trk->cluster[trk->entry].entries :
+              mov_audio_frame_samples(trk, pkt, &sample_rate);
+    coded = av_rescale(samples, trk->timescale, sample_rate);
+    if (coded > 0) {
+        /* A later DTS within the packet is not a gap. */
+        trk->end_duration = coded;
+        /* A last packet of whole blocks may be shorter than its blocks. */
+        if (blocks && !trim && pkt->duration > 0)
+            trim = FFMAX(samples - av_rescale(pkt->duration, sample_rate, trk->timescale), 0);
+        /* Decoders ignore a trim longer than the packet. */
+        if (trim && trim <= samples)
+            duration = av_rescale(samples - trim, trk->timescale, sample_rate);
+        else if (!pkt->duration)
+            duration = coded;
+
+        /* An edit list with an end cuts the trim. A fixed sample size cannot
+         * be shortened, and a fully discarded packet stays on the timeline. */
+        *stored = fixed || !duration || mov_has_finite_edit(mov) ? FFMAX(duration, coded) : duration;
+        /* Without an edit list, what is presented is the sample. */
+        if (!mov->use_editlist && duration)
+            duration = *stored;
+        /* Blocks of different durations are indexed one by one. */
+        if (blocks && *stored < coded)
+            trk->audio_vbr = 1;
+    }
+    /* The next DTS can correct an estimated end, never an explicit discard.
+     * A discarded packet does not change how the track ends. */
+    if (!(pkt->flags & AV_PKT_FLAG_DISCARD))
+        trk->end_trimmed = discard && *stored < coded;
+    return duration;
+}
+
 int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
 {
     MOVMuxContext *mov = s->priv_data;
@@ -7969,9 +8079,6 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
     unsigned int samples_in_chunk = 0;
     int64_t duration, sample_duration, end_pts;
     int size = pkt->size, ret = 0, offset = 0, coded_samples = 0;
-    int64_t discard = 0, leading_skip = 0; /* in samples and in track ticks */
-    int shortened = 0, block_trimmed = 0;
-    int sample_rate;
     size_t prft_size;
     uint8_t *reformatted_data = NULL;
 
@@ -7980,7 +8087,6 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
     else // Timecode or chapter
         trk = &mov->tracks[pkt->stream_index];
     par = trk->par;
-    sample_rate = par->sample_rate;
 
     ret = check_pkt(s, trk, pkt, 1);
     if (ret < 0)
@@ -8022,20 +8128,9 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
         return AVERROR_PATCHWELCOME;
     }
 
-    if (pkt->size && pkt->side_data_elems) {
+    if (pkt->size && pkt->side_data_elems)
         sd = av_packet_side_data_get(pkt->side_data, pkt->side_data_elems,
                                      AV_PKT_DATA_NEW_EXTRADATA);
-        if (par->codec_type == AVMEDIA_TYPE_AUDIO && par->sample_rate > 0 &&
-            (!trk->iamf || par->frame_size)) {
-            size_t skip_size;
-            const uint8_t *skip = av_packet_get_side_data(pkt, AV_PKT_DATA_SKIP_SAMPLES, &skip_size);
-
-            if (skip && skip_size >= 10) {
-                leading_skip = av_rescale(AV_RL32(skip), trk->timescale, par->sample_rate);
-                discard = AV_RL32(skip + 4);
-            }
-        }
-    }
 
     /* copy extradata if it exists */
     if (trk->extradata_size[0] == 0 && par->extradata_size > 0 &&
@@ -8103,7 +8198,7 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
         !(mov->flags & FF_MOV_FLAG_HYBRID_FRAGMENTED)) {
         /* The tfdt of a new fragment has the gap. */
         mov_set_fragment_end(mov, trk, pkt->dts, pkt->pts);
-        if ((ret = mov_auto_flush_fragment(s, -1, 0)) < 0)
+        if ((ret = mov_auto_flush_fragment(s, -1)) < 0)
             return ret;
         uses_stbl = mov_packet_uses_stbl(mov);
     }
@@ -8122,7 +8217,7 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
                 return AVERROR(ENOMEM);
             trk->gaps_duration += new_gap.duration;
         }
-    } else if (pkt->dts == end && trk->entry && trk->end_shortened) {
+    } else if (pkt->dts == end && trk->entry && trk->end_trimmed) {
         /* A contiguous trim ends the audio run without cutting the video GOP. */
         trk->cluster[trk->entry - 1].flags |= MOV_END_TRUN;
     }
@@ -8363,76 +8458,7 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
         }
     }
 
-    if (trk->start_dts == AV_NOPTS_VALUE) {
-        trk->start_pts = (pkt->pts == AV_NOPTS_VALUE ? pkt->dts : pkt->pts) + leading_skip;
-    }
-    if (trk->start_dts == AV_NOPTS_VALUE && !mov->use_editlist && mov_packet_uses_stbl(mov) &&
-        par->codec_type == AVMEDIA_TYPE_VIDEO &&
-        pkt->pts != AV_NOPTS_VALUE && pkt->pts > pkt->dts)
-        av_log(s, AV_LOG_WARNING, "Stream %d has a reorder delay and there is no edit list to "
-               "remove it, it starts late.\n", pkt->stream_index);
-    if (!trk->entry && trk->start_dts == AV_NOPTS_VALUE && !mov->use_editlist &&
-        s->avoid_negative_ts == AVFMT_AVOID_NEG_TS_MAKE_ZERO && mov_packet_uses_stbl(mov)) {
-        /* Not using edit lists and shifting the first track to start from zero.
-         * If the other streams start from a later timestamp, we won't be able
-         * to signal the difference in starting time without an edit list.
-         * Thus move the timestamp for this first sample to 0, increasing
-         * its duration instead. Not for audio: players ignore that, so the
-         * delay is dropped. */
-        int audio = par->codec_type == AVMEDIA_TYPE_AUDIO;
-
-        trk->start_dts = audio ? pkt->dts : 0;
-        trk->cluster[trk->entry].dts = trk->start_dts;
-        if (pkt->dts > 0)
-            av_log(s, AV_LOG_WARNING, "Stream %d starts late and there is no edit list to "
-                   "write it, %s.\n", pkt->stream_index,
-                   audio ? "the delay is lost" : "its first sample is lengthened");
-    }
-    if (trk->start_dts == AV_NOPTS_VALUE) {
-        trk->start_dts = pkt->dts;
-        if (trk->frag_discont) {
-            trk->start_dts_explicit = 1;
-            trk->start_pts = AV_NOPTS_VALUE;
-            if (mov->use_editlist) {
-                /* Pretend the whole stream started at pts=0, with earlier fragments
-                 * already written. If the stream started at pts=0, the duration sum
-                 * of earlier fragments would have been pkt->pts. */
-                trk->start_dts  = pkt->dts - pkt->pts;
-            } else {
-                /* Pretend the whole stream started at dts=0, with earlier fragments
-                 * already written, with a duration summing up to pkt->dts. */
-                trk->start_dts  = 0;
-            }
-            trk->frag_discont = 0;
-        } else {
-            int64_t unwritten = pkt->dts;
-
-            if (!mov_packet_uses_stbl(mov) &&
-                (pkt->dts <= 0 || trk->dts_shift == AV_NOPTS_VALUE ||
-                 pkt->dts > trk->dts_shift)) {
-                /* The tfdt of the first fragment has a late start, and the
-                 * whole start time without an edit list; with decode times
-                 * moved to the presentation times, only a late start. The
-                 * start the sample tables left out is not in it either. */
-                trk->start_dts = FFMIN(pkt->dts, av_rescale(mov->movie_start, trk->timescale,
-                                                            mov->movie_timescale));
-                unwritten = mov->use_editlist ? FFMIN(trk->start_dts, 0) : 0;
-            }
-            if (unwritten && mov->moov_written)
-                av_log(s, AV_LOG_WARNING,
-                       "Track %d starts with a nonzero dts %"PRId64", while the moov "
-                       "already has been written. Set the delay_moov flag to handle "
-                       "this case.\n",
-                       pkt->stream_index, pkt->dts);
-        }
-    }
-    if (leading_skip && mov->use_editlist && !mov->moov_written && !trk->start_dts_explicit &&
-        pkt->dts <= trk->cluster[0].dts + trk->priming) {
-        /* The edit list cuts the priming, a late start counts from its end. */
-        trk->priming = pkt->dts - trk->cluster[0].dts + leading_skip;
-        if (!uses_stbl)
-            trk->start_dts = FFMIN(trk->start_dts, -trk->priming);
-    }
+    mov_set_track_start(s, trk, pkt);
 
     duration = pkt->duration;
     /* Use the last known duration if the packet has none. */
@@ -8440,92 +8466,8 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
         duration = trk->entry ? pkt->dts - trk->cluster[trk->entry - 1].dts : trk->last_duration;
     sample_duration = duration;
     trk->end_duration = pkt->duration;
-    if (fixed_block) {
-        const AVPacketSideData *skip = mov_skip_samples(pkt);
-        AVRational sample_tb = { 1, par->sample_rate };
-        /* An edit list rounds to the movie clock, which can be coarser than
-         * the track's, so IMA4 keeps its trim in the sample duration. The
-         * open-ended edit list of a fragment needs it for all ADPCM. */
-        int short_sample = par->codec_id == AV_CODEC_ID_ADPCM_IMA_QT ||
-                           ((par->codec_id == AV_CODEC_ID_ADPCM_MS ||
-                             par->codec_id == AV_CODEC_ID_ADPCM_IMA_WAV) &&
-                            !uses_stbl);
-        int trimmed = 0;
-
-        /* A later DTS within the blocks is not a gap. */
-        trk->end_duration = av_rescale_q(coded_samples, sample_tb, trk->st->time_base);
-        discard = skip ? AV_RL32(skip->data + 4) : 0;
-        if (!skip && pkt->duration == coded_samples && !av_cmp_q(trk->st->time_base, sample_tb))
-            coded_samples = 0; /* full packet, nothing to trim */
-        else if (!discard && pkt->duration > 0)
-            /* a last packet of whole blocks may be shorter than its blocks */
-            discard = FFMAX(coded_samples - av_rescale_q(pkt->duration, trk->st->time_base,
-                                                         sample_tb), 0);
-        if (coded_samples > 0) {
-            duration = FFMAX(av_rescale_q(coded_samples, sample_tb, trk->st->time_base), pkt->duration);
-            if (mov->use_editlist && !short_sample)
-                sample_duration = duration;
-            /* Decoders ignore a trim longer than the packet. */
-            if (discard && discard <= coded_samples) {
-                duration = av_rescale_q(coded_samples - discard, sample_tb, trk->st->time_base);
-                trimmed = duration > 0;
-            }
-            /* Without an edit list, and in fragments, the shorter sample
-             * carries the trim. */
-            if (short_sample ||
-                (trimmed && (!mov->use_editlist || !uses_stbl)))
-                sample_duration = duration;
-            /* The last sample carries a trim that no edit can, and a cut inside a
-             * block, which must be exact even on a coarse movie clock. */
-            if (trimmed && (discard < par->frame_size || !mov_has_finite_edit(mov))) {
-                trk->audio_vbr = 1;
-                sample_duration = duration;
-            }
-        }
-        /* The next DTS can correct an estimated end, never an explicit discard. */
-        block_trimmed = trimmed && !uses_stbl && skip && AV_RL32(skip->data + 4);
-    } else if (par->codec_type == AVMEDIA_TYPE_AUDIO && sample_rate > 0) {
-        int fixed_stbl = uses_stbl && !trk->audio_vbr;
-        int infer_edit = !leading_skip && (mov->mode == MODE_MOV || mov->mode == MODE_MP4);
-        int64_t coded_duration;
-
-        if (trk->iamf)
-            /* An IAMF sample holds one frame of each substream. */
-            coded_samples = par->frame_size;
-        else if (trk->sample_size && !trk->audio_vbr)
-            coded_samples = samples_in_chunk;
-        else
-            coded_samples = mov_audio_frame_samples(trk, pkt, &sample_rate);
-
-        coded_duration = av_rescale(coded_samples, trk->timescale, sample_rate);
-        if (coded_duration > 0) {
-            int keep_coded;
-
-            trk->end_duration = coded_duration;
-            if (discard > coded_samples)
-                discard = 0;
-            if (discard)
-                duration = av_rescale(coded_samples - discard, trk->timescale, sample_rate);
-            else if (!pkt->duration)
-                duration = coded_duration;
-
-            if (discard && !duration) {
-                /* Keep a fully discarded packet on the stored timeline. */
-                keep_coded = mov->use_editlist;
-                discard = 0;
-            } else {
-                sample_duration = duration;
-                keep_coded = fixed_stbl || (uses_stbl && mov->use_editlist && (discard || infer_edit));
-            }
-            if (keep_coded)
-                sample_duration = FFMAX(sample_duration, coded_duration);
-            else if (discard && duration < coded_duration)
-                shortened = !!(mov->flags & FF_MOV_FLAG_FRAGMENT);
-
-            if (duration && fixed_stbl && !mov->use_editlist)
-                duration = sample_duration;
-        }
-    }
+    if (par->codec_type == AVMEDIA_TYPE_AUDIO && par->sample_rate > 0)
+        duration = mov_audio_durations(mov, trk, pkt, &sample_duration);
     trk->track_duration = pkt->dts - trk->start_dts + sample_duration;
     trk->last_sample_is_subtitle_end = 0;
 
@@ -8546,16 +8488,8 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
         trk->elst_end_pts = end_pts;
     end_pts += duration;
     trk->end_pts = FFMAX(trk->end_pts, end_pts);
-    trk->retained_duration_hint = 0;
-    if (!(pkt->flags & AV_PKT_FLAG_DISCARD)) {
+    if (!(pkt->flags & AV_PKT_FLAG_DISCARD))
         trk->elst_end_pts = FFMAX(trk->elst_end_pts, end_pts);
-        trk->end_trimmed = coded_samples > 0 && discard;
-        trk->end_shortened = shortened;
-        if (duration > 0 && duration < sample_duration && !fixed_block)
-            trk->retained_duration_hint = duration;
-    }
-    if (fixed_block)
-        trk->end_trimmed = block_trimmed;
     mov_update_edit(mov, trk);
 
     if (par->codec_id == AV_CODEC_ID_VC1) {
@@ -8678,11 +8612,6 @@ static int mov_write_single_packet(AVFormatContext *s, AVPacket *pkt)
             (mov->flags & FF_MOV_FLAG_FRAG_EVERY_FRAME)) {
         if (frag_duration >= mov->min_fragment_duration) {
             int64_t dts_shift = trk->dts_shift;
-            if (mov->flags & FF_MOV_FLAG_HYBRID_FRAGMENTED && trk->entry &&
-                mov->use_editlist && trk->retained_duration_hint > 0 &&
-                pkt->dts == av_sat_add64(trk->cluster[trk->entry - 1].dts,
-                                        trk->retained_duration_hint))
-                mov_shorten_last_audio_run(trk);
             if (trk->entry && !trk->end_trimmed &&
                 !(trk->frag_discont && mov_has_audio_blocks(trk))) {
                 // Set the duration of this track to line up with the next
@@ -8694,7 +8623,7 @@ static int mov_write_single_packet(AVFormatContext *s, AVPacket *pkt)
                 // for this track, and we can't adjust the track end here.
                 mov_set_fragment_end(mov, trk, pkt->dts, pkt->pts);
             }
-            if ((ret = mov_auto_flush_fragment(s, 0, 0)) < 0)
+            if ((ret = mov_auto_flush_fragment(s, 0)) < 0)
                 return ret;
             /* The flush may have lowered the shift for leading pictures. */
             if (dts_shift != AV_NOPTS_VALUE)
@@ -8811,7 +8740,7 @@ static int mov_write_packet(AVFormatContext *s, AVPacket *pkt)
         return mov->flush_error;
 
     if (!pkt) {
-        int ret = mov_flush_fragment(s, 1, 0);
+        int ret = mov_flush_fragment(s, 1);
 
         if (ret < 0)
             return ret;
@@ -10564,7 +10493,7 @@ static int mov_write_trailer(AVFormatContext *s)
     if (!(mov->flags & FF_MOV_FLAG_FRAGMENT) ||
         mov->flags & FF_MOV_FLAG_HYBRID_FRAGMENTED) {
         if (mov->flags & FF_MOV_FLAG_HYBRID_FRAGMENTED) {
-            if ((res = mov_auto_flush_fragment(s, 1, 1)) < 0)
+            if ((res = mov_auto_flush_fragment(s, 1)) < 0)
                 return res;
             mov->mdat_size = avio_tell(pb) - mov->mdat_pos - 8;
             for (i = 0; i < mov->nb_tracks; i++) {
@@ -10575,9 +10504,6 @@ static int mov_write_trailer(AVFormatContext *s)
                 track->entry   = track->entry_written;
                 track->cluster_written = NULL;
                 track->entry_written   = 0;
-                /* The edit carries the trim if no packet followed the last flush. */
-                if (track->retained_duration_hint > 0)
-                    track->track_duration += track->end_shortened;
                 track->chunkCount = 0; // Force build_chunks to rebuild the list of chunks
             }
             // Clear the empty_moov flag, as we do want the moov to include
@@ -10631,7 +10557,7 @@ static int mov_write_trailer(AVFormatContext *s)
         res = 0;
     } else {
         mov->writing_trailer = 1;
-        if ((res = mov_auto_flush_fragment(s, 1, 1)) < 0)
+        if ((res = mov_auto_flush_fragment(s, 1)) < 0)
             return res;
         for (i = 0; i < mov->nb_tracks; i++)
            mov->tracks[i].data_offset = 0;

@@ -165,8 +165,6 @@ typedef struct MOVTrack {
     int64_t     gaps_duration; ///< sum of the gaps so far
     int         frag_gap;      ///< a gap precedes the current fragment
     int         gaps_removed;  ///< the sample timestamps no longer have the gaps
-    int         end_shortened; ///< ticks removed from the last run, or 1 if it was stored short
-    int64_t     retained_duration_hint; ///< Retained duration for a nonterminal run, or 0.
     int         end_reliable;
     int         end_trimmed; ///< trailing discard fixes the end independently of the next DTS
     int64_t     dts_shift;
