@@ -2718,6 +2718,8 @@ static const struct {
     {{ 0x06,0x0E,0x2B,0x34,0x04,0x01,0x01,0x0a,0x04,0x01,0x02,0x02,0x01,0x32,0x31,0x04 }, 568832, 122, 0,  1 }, // AVC High 422 Intra RP2027 Class 100 1080/25p
     {{ 0x06,0x0E,0x2B,0x34,0x04,0x01,0x01,0x0a,0x04,0x01,0x02,0x02,0x01,0x32,0x31,0x08 }, 236544, 122, 0,  1 }, // AVC High 422 Intra RP2027 Class 100 720/59.94p
     {{ 0x06,0x0E,0x2B,0x34,0x04,0x01,0x01,0x0a,0x04,0x01,0x02,0x02,0x01,0x32,0x31,0x09 }, 284672, 122, 0,  1 }, // AVC High 422 Intra RP2027 Class 100 720/50p
+    {{ 0x06,0x0E,0x2B,0x34,0x04,0x01,0x01,0x0d,0x04,0x01,0x02,0x02,0x01,0x32,0x32,0x01 }, 952832, 122, 1,  1 }, // AVC High 422 Intra RP2027 Class 200 1080/59.94i
+    {{ 0x06,0x0E,0x2B,0x34,0x04,0x01,0x01,0x0d,0x04,0x01,0x02,0x02,0x01,0x32,0x32,0x03 }, 952832, 122, 0,  1 }, // AVC High 422 Intra RP2027 Class 200 1080/29.97p
     {{ 0x06,0x0E,0x2B,0x34,0x04,0x01,0x01,0x0d,0x04,0x01,0x02,0x02,0x01,0x32,0x40,0x01 },      0, 244, 0,  1 }, // AVC High 444 Intra
     {{ 0x06,0x0E,0x2B,0x34,0x04,0x01,0x01,0x0d,0x04,0x01,0x02,0x02,0x01,0x32,0x50,0x01 },      0,  44, 0, -1 }, // AVC CAVLC 444
 };
@@ -2747,6 +2749,21 @@ static enum AVFieldOrder mxf_h264_field_order(const AVPacket *pkt)
     av_parser_close(parser);
     avcodec_free_context(&avctx);
     return order;
+}
+
+// The frame size alone also matches other streams, so check the Class 200
+// parameters and stream structure of RP 2027.
+static int mxf_is_h264_class_200(const MXFContext *mxf, const AVCodecParameters *par,
+                                 const H264SPS *sps, int64_t slice_offset)
+{
+    return par->width == 1920 && par->height == 1080 &&
+           sps->chroma_format_idc == 2 && sps->bit_depth_luma == 10 &&
+           // access unit delimiter, SPS and PPS, then the space for SEI messages
+           slice_offset == 512 + 18 * 512 &&
+           (!av_cmp_q(mxf->time_base, (AVRational){ 1001, 30000 }) ||
+            (sps->frame_mbs_only_flag &&
+             (!av_cmp_q(mxf->time_base, (AVRational){ 1001, 24000 }) ||
+              !av_cmp_q(mxf->time_base, (AVRational){ 1001, 60000 }))));
 }
 
 // RP 2027 allows SPS and PPS in the first frame only, the later frames are then
@@ -2782,6 +2799,7 @@ static int mxf_parse_h264_frame(AVFormatContext *s, AVStream *st,
     const UID *codec_ul = NULL;
     uint32_t state = -1;
     int extra_size = 512; // support AVC Intra files without SPS/PPS header
+    int64_t slice_offset = -1;
     int i, frame_size, slice_type, has_sps = 0, has_pps = 0, intra_only = 0, avc_intra = 0, ret;
 
     for (;;) {
@@ -2831,6 +2849,7 @@ static int mxf_parse_h264_frame(AVFormatContext *s, AVStream *st,
             break;
         case H264_NAL_IDR_SLICE:
             e->flags |= 0x04; // IDR Picture
+            slice_offset = buf - pkt->data - 5; // 4-byte start code and NAL header
             buf = buf_end;
             break;
         case H264_NAL_SLICE:
@@ -2862,7 +2881,10 @@ static int mxf_parse_h264_frame(AVFormatContext *s, AVStream *st,
     frame_size = pkt->size + extra_size;
 
     for (i = 0; i < FF_ARRAY_ELEMS(mxf_h264_codec_uls); i++) {
-        if (frame_size == mxf_h264_codec_uls[i].frame_size && sc->interlaced == mxf_h264_codec_uls[i].interlaced) {
+        if (frame_size == mxf_h264_codec_uls[i].frame_size && sc->interlaced == mxf_h264_codec_uls[i].interlaced &&
+            (!has_sps || (sps->profile_idc == mxf_h264_codec_uls[i].profile && intra_only)) &&
+            (frame_size != 952832 ||
+             (has_sps && mxf_is_h264_class_200(mxf, st->codecpar, sps, slice_offset)))) {
             codec_ul = &mxf_h264_codec_uls[i].uid;
             sc->aspect_ratio = (AVRational){ 16, 9 }; // 16:9 is mandatory for broadcast HD
             st->codecpar->profile = mxf_h264_codec_uls[i].profile;
