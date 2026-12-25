@@ -216,6 +216,7 @@ typedef struct MvField {
     uint8_t bcw_idx;                ///< bcwIdx
     uint8_t pred_flag;
     uint8_t ciip_flag;              ///< ciip_flag
+    uint8_t affine_x, affine_y;     ///< affine CU origin within the CTU
 } MvField;
 
 typedef struct DMVRInfo {

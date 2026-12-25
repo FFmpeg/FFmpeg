@@ -1365,29 +1365,6 @@ static void set_cb_size(const VVCFrameContext *fc, const CodingUnit *cu)
     fill_tabs(dst, values, FF_ARRAY_ELEMS(dst), stride, width, height);
 }
 
-static void set_cb_pos(const VVCFrameContext *fc, const CodingUnit *cu)
-{
-    const int log2_min_cb_size = fc->ps.sps->min_cb_log2_size_y;
-    const int stride          = fc->ps.pps->min_cb_width;
-    const int width           = cu->cb_width  >> log2_min_cb_size;
-    const int height          = cu->cb_height >> log2_min_cb_size;
-    const int off             = (cu->y0 >> log2_min_cb_size) * stride +
-                                (cu->x0 >> log2_min_cb_size);
-    const int ch_type         = cu->ch_type;
-
-    int *dst_x = fc->tab.cb_pos_x[ch_type] + off;
-    int *dst_y = fc->tab.cb_pos_y[ch_type] + off;
-
-    for (int y = 0; y < height; y++) {
-        for (int x = 0; x < width; x++) {
-            dst_x[x] = cu->x0;
-            dst_y[x] = cu->y0;
-        }
-        dst_x += stride;
-        dst_y += stride;
-    }
-}
-
 static CodingUnit *alloc_cu(VVCLocalContext *lc)
 {
     VVCUnitPage *page = alloc_unit_page(&lc->parse.units->cu_pages, lc->fc->cu_pool);
@@ -1451,9 +1428,6 @@ static void set_cu_tabs(const VVCLocalContext *lc, const CodingUnit *cu)
     const VVCFrameContext *fc = lc->fc;
     const PredictionUnit *pu  = &cu->pu;
     const TransformUnit *tu   = cu->tus.head;
-
-    if (pu->mi.motion_model_idc)
-        set_cb_pos(fc, cu);
 
     set_cb_tab(lc, fc->tab.mmi, pu->mi.motion_model_idc);
     set_cb_tab(lc, fc->tab.msf, pu->merge_subblock_flag);

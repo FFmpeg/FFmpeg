@@ -422,15 +422,18 @@ static void store_cp_mv(const VVCLocalContext *lc, const MotionInfo *mi, const i
 //8.5.5.9 Derivation process for motion vector arrays from affine control point motion vectors
 void ff_vvc_store_sb_mvs(const VVCLocalContext *lc, PredictionUnit *pu)
 {
-    const CodingUnit *cu = lc->cu;
-    const MotionInfo *mi = &pu->mi;
-    const int sbw = cu->cb_width / mi->num_sb_x;
-    const int sbh = cu->cb_height / mi->num_sb_y;
+    const CodingUnit *cu  = lc->cu;
+    const MotionInfo *mi  = &pu->mi;
+    const int sbw         = cu->cb_width / mi->num_sb_x;
+    const int sbh         = cu->cb_height / mi->num_sb_y;
+    const int ctu_mask    = lc->fc->ps.sps->ctb_size_y - 1;
     SubblockParams params[2];
     MvField mvf = {0};
 
-    mvf.pred_flag = mi->pred_flag;
-    mvf.bcw_idx = mi->bcw_idx;
+    mvf.affine_x    = cu->x0 & ctu_mask;
+    mvf.affine_y    = cu->y0 & ctu_mask;
+    mvf.pred_flag   = mi->pred_flag;
+    mvf.bcw_idx     = mi->bcw_idx;
     mvf.hpel_if_idx = mi->hpel_if_idx;
     for (int i = 0; i < 2; i++) {
         const PredFlag mask = i + 1;
@@ -940,8 +943,11 @@ static int affine_neighbour_cb(const VVCFrameContext *fc, const int x_nb, const 
     const int y                 = y_nb >> log2_min_cb_size;
     const int motion_model_idc  = SAMPLE_CTB(fc->tab.mmi, x, y);
     if (motion_model_idc) {
-        *x_cb = SAMPLE_CTB(fc->tab.cb_pos_x[0],  x, y);
-        *y_cb = SAMPLE_CTB(fc->tab.cb_pos_y[0],  x, y);
+        const MvField *mvf = &TAB_MVF(x_nb, y_nb);
+        const int mask     = fc->ps.sps->ctb_size_y - 1;
+
+        *x_cb = (x_nb & ~mask) + mvf->affine_x;
+        *y_cb = (y_nb & ~mask) + mvf->affine_y;
         *cbw  = SAMPLE_CTB(fc->tab.cb_width[0],  x, y);
         *cbh  = SAMPLE_CTB(fc->tab.cb_height[0], x, y);
     }
@@ -956,7 +962,7 @@ static int affine_merge_candidate(const VVCLocalContext *lc, const int x_cand, c
 
     motion_model_idc = affine_neighbour_cb(fc, x_cand, y_cand, &x, &y, &w, &h);
     if (motion_model_idc) {
-        const MvField *mvf = &TAB_MVF(x, y);
+        const MvField *mvf = &TAB_MVF(x_cand, y_cand);
 
         mi->bcw_idx   = mvf->bcw_idx;
         mi->pred_flag = mvf->pred_flag;
@@ -1470,7 +1476,7 @@ static int affine_mvp_candidate(const VVCLocalContext *lc,
 
     motion_model_idc = affine_neighbour_cb(fc, x_cand, y_cand, &x_nb, &y_nb, &nbw, &nbh);
     if (motion_model_idc) {
-        const MvField *mvf = &TAB_MVF(x_nb, y_nb);
+        const MvField *mvf = &TAB_MVF(x_cand, y_cand);
         RefPicList* rpl = lc->sc->rpl;
         const PredFlag maskx = lx + 1;
         const int poc = rpl[lx].refs[ref_idx[lx]].poc;

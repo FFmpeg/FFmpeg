@@ -164,8 +164,6 @@ typedef struct VVCFrameContext {
         struct SAOParams *sao;
         struct ALFParams *alf;
 
-        int     *cb_pos_x[2];                           ///< CbPosX[][][]
-        int     *cb_pos_y[2];                           ///< CbPosY[][][]
         uint8_t *cb_width[2];                           ///< CbWidth[][][]
         uint8_t *cb_height[2];                          ///< CbHeight[][][]
         uint8_t *cqt_depth[2];                          ///< CqtDepth[][][]
