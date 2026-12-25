@@ -355,6 +355,11 @@ FATE_HEVC-$(call FRAMECRC, HEVC, HEVC, SCALE_FILTER CONCAT_PROTOCOL) += fate-hev
 fate-hevc-mv-position: CMD = framecrc -i $(TARGET_SAMPLES)/hevc/multiview.mov -map 0:v:vpos:left -map 0:v:vpos:right
 FATE_HEVC-$(call FRAMECRC, MOV, HEVC) += fate-hevc-mv-position
 
+# The first packet has a prefix SEI after the slice of the base layer, it
+# belongs to the next frame in decoding order.
+fate-hevc-late-prefix-sei-frame-threads: CMD = threads=2 probeframes -of compact -show_entries frame=pts:frame_side_data=side_data_type $(TARGET_SAMPLES)/hevc/multiview.mov
+FATE_HEVC_FFPROBE-$(call DEMDEC, MOV, HEVC) += fate-hevc-late-prefix-sei-frame-threads
+
 # The sample is from PICO VR. It use long term ref.
 # Check long term ref being reset in IDR frame.
 fate-hevc-mv-ltr: CMD = framecrc -i $(TARGET_SAMPLES)/hevc/pico-mv-hevc.mp4 -map 0:vidx:1
