@@ -4964,7 +4964,7 @@ static int64_t mov_fragment_presentation_end(const MOVStreamContext *sc, const F
 static void mov_build_edit_timeline(MOVContext *mov, AVStream *st, int has_more)
 {
     MOVStreamContext *sc = st->priv_data;
-    const int64_t media_end = mov_media_end(sc);
+    int64_t media_end = mov_media_end(sc), track_end;
     FFStream *sti = ffstream(st);
     const AVIndexEntry *entries = sti->index_entries;
     int audio = st->codecpar->codec_type == AVMEDIA_TYPE_AUDIO;
@@ -4980,6 +4980,14 @@ static void mov_build_edit_timeline(MOVContext *mov, AVStream *st, int has_more)
     const int fragmented = sc->stbl_index_entries < sti->nb_index_entries;
     int can_open = has_more && fragmented;
     int mapped_samples = 0;
+
+    /* A seek can read an earlier fragment after the last one indexed. */
+    if (fragmented) {
+        const int last = sti->nb_index_entries - 1;
+        media_end = FFMAX(media_end, av_sat_add64(entries[last].timestamp,
+                                                  mov_media_sample_duration(st, last, media_end)));
+    }
+    track_end = av_sat_add64(media_end, sc->dts_shift);
 
     sc->open_edit = NULL;
     sc->edit_read_end = INT64_MIN;
@@ -5010,14 +5018,14 @@ static void mov_build_edit_timeline(MOVContext *mov, AVStream *st, int has_more)
         // accumulated duration of all samples (ISO/IEC 14496-12:2026 8.6.6.1).
         // Specified for fragmented movies, but files flattened from them keep it.
         if (!authored_duration && start >= 0 && last)
-            duration = av_clip64(sc->track_end, 0, INT64_MAX - start);
+            duration = av_clip64(track_end, 0, INT64_MAX - start);
         /* Like QuickTime, the last media edit extends over the fragments. */
         if (extend) {
             /* Before the first fragment, the table's reordered tail counts. */
             int from = fragmented ? sc->stbl_index_entries : 0;
             int64_t end = video ? mov_fragment_presentation_end(sc, sti, from, sti->nb_index_entries,
-                                                                sc->track_end)
-                                : sc->track_end;
+                                                                track_end)
+                                : track_end;
             int64_t available = av_sat_sub64(end, start);
 
             if (fragment_media || available > duration) {

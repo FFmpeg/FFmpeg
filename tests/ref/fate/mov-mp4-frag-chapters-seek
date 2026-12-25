@@ -1,5 +1,5 @@
-5b2aebec9593da9ef2d15954c7cdc726 *tests/data/fate/mov-mp4-frag-chapters-seek.mp4
-1363303 tests/data/fate/mov-mp4-frag-chapters-seek.mp4
+fedf7cfb021fb5100f541a9e4331c95d *tests/data/fate/mov-mp4-frag-chapters-seek.mp4
+1363411 tests/data/fate/mov-mp4-frag-chapters-seek.mp4
 #extradata 0:       31, 0x64c405ed
 #tb 0: 1/12800
 #media_type 0: video
@@ -11,51 +11,52 @@
 #codec_id 1: pcm_s16le
 #sample_rate 1: 44100
 #channel_layout_name 1: mono
-0,          0,        512,      512,     2863, 0x2d06080c
+0,       -512,          0,      512,     2863, 0x2d06080c
+0,          0,       1536,      512,     1808, 0x88473439, F=0x0
 1,          0,          0,     1024,     2048, 0x2096f45b
 1,       1024,       1024,     1024,     2048, 0x2262f6ec
-0,        512,       2048,      512,     1808, 0x88473439, F=0x0
+0,        512,        512,      512,      829, 0x46b18019, F=0x0
 1,       2048,       2048,     1024,     2048, 0xaa83fe05
 1,       3072,       3072,     1024,     2048, 0x487e06b5
-0,       1024,       1024,      512,      829, 0x46b18019, F=0x0
+0,       1024,       1024,      512,      949, 0xaf51c6f8, F=0x0
 1,       4096,       4096,     1024,     2048, 0xb0abfcca
-packet|stream_index=1|pts=313060|dts=313060|pos=812468
-packet|stream_index=0|pts=92672|dts=91136|pos=814920
-packet|stream_index=0|pts=91648|dts=91648|pos=817387
-packet|stream_index=0|pts=92160|dts=92160|pos=818621
-packet|stream_index=0|pts=94208|dts=92672|pos=819771
-packet|stream_index=0|pts=93184|dts=93184|pos=821113
-packet|stream_index=0|pts=93696|dts=93696|pos=821708
-packet|stream_index=0|pts=95744|dts=94208|pos=822434
-packet|stream_index=0|pts=94720|dts=94720|pos=823800
-packet|stream_index=0|pts=95232|dts=95232|pos=824674
-packet|stream_index=0|pts=97280|dts=95744|pos=825469
-packet|stream_index=0|pts=96256|dts=96256|pos=826649
-packet|stream_index=0|pts=96768|dts=96768|pos=827376
-packet|stream_index=0|pts=98816|dts=97280|pos=828106
-packet|stream_index=0|pts=97792|dts=97792|pos=829733
-packet|stream_index=0|pts=98304|dts=98304|pos=830385
-packet|stream_index=0|pts=100352|dts=98816|pos=831077
-packet|stream_index=0|pts=99328|dts=99328|pos=832570
-packet|stream_index=0|pts=99840|dts=99840|pos=833090
-packet|stream_index=0|pts=101888|dts=100352|pos=833645
-packet|stream_index=0|pts=100864|dts=100864|pos=835372
-packet|stream_index=0|pts=101376|dts=101376|pos=836222
-packet|stream_index=0|pts=103424|dts=101888|pos=837066
-packet|stream_index=0|pts=102400|dts=102400|pos=838452
-packet|stream_index=0|pts=102912|dts=102912|pos=838979
-packet|stream_index=0|pts=104960|dts=103424|pos=839752
-packet|stream_index=1|pts=314084|dts=314084|pos=841267
-packet|stream_index=1|pts=315108|dts=315108|pos=843315
-packet|stream_index=1|pts=316132|dts=316132|pos=845363
-packet|stream_index=1|pts=317156|dts=317156|pos=847411
-packet|stream_index=1|pts=318180|dts=318180|pos=849459
-packet|stream_index=1|pts=319204|dts=319204|pos=851507
-packet|stream_index=1|pts=320228|dts=320228|pos=853555
-packet|stream_index=1|pts=321252|dts=321252|pos=855603
-packet|stream_index=1|pts=322276|dts=322276|pos=857651
-packet|stream_index=1|pts=323300|dts=323300|pos=859699
-packet|stream_index=1|pts=324324|dts=324324|pos=861747
-packet|stream_index=1|pts=325348|dts=325348|pos=863795
-packet|stream_index=1|pts=326372|dts=326372|pos=865843
-packet|stream_index=1|pts=327396|dts=327396|pos=867891
+packet|stream_index=1|pts=311296|dts=311296|pos=812576
+packet|stream_index=0|pts=92160|dts=90624|pos=815028
+packet|stream_index=0|pts=91136|dts=91136|pos=817495
+packet|stream_index=0|pts=91648|dts=91648|pos=818729
+packet|stream_index=0|pts=93696|dts=92160|pos=819879
+packet|stream_index=0|pts=92672|dts=92672|pos=821221
+packet|stream_index=0|pts=93184|dts=93184|pos=821816
+packet|stream_index=0|pts=95232|dts=93696|pos=822542
+packet|stream_index=0|pts=94208|dts=94208|pos=823908
+packet|stream_index=0|pts=94720|dts=94720|pos=824782
+packet|stream_index=0|pts=96768|dts=95232|pos=825577
+packet|stream_index=0|pts=95744|dts=95744|pos=826757
+packet|stream_index=0|pts=96256|dts=96256|pos=827484
+packet|stream_index=0|pts=98304|dts=96768|pos=828214
+packet|stream_index=0|pts=97280|dts=97280|pos=829841
+packet|stream_index=0|pts=97792|dts=97792|pos=830493
+packet|stream_index=0|pts=99840|dts=98304|pos=831185
+packet|stream_index=0|pts=98816|dts=98816|pos=832678
+packet|stream_index=0|pts=99328|dts=99328|pos=833198
+packet|stream_index=0|pts=101376|dts=99840|pos=833753
+packet|stream_index=0|pts=100352|dts=100352|pos=835480
+packet|stream_index=0|pts=100864|dts=100864|pos=836330
+packet|stream_index=0|pts=102912|dts=101376|pos=837174
+packet|stream_index=0|pts=101888|dts=101888|pos=838560
+packet|stream_index=0|pts=102400|dts=102400|pos=839087
+packet|stream_index=0|pts=104448|dts=102912|pos=839860
+packet|stream_index=1|pts=312320|dts=312320|pos=841375
+packet|stream_index=1|pts=313344|dts=313344|pos=843423
+packet|stream_index=1|pts=314368|dts=314368|pos=845471
+packet|stream_index=1|pts=315392|dts=315392|pos=847519
+packet|stream_index=1|pts=316416|dts=316416|pos=849567
+packet|stream_index=1|pts=317440|dts=317440|pos=851615
+packet|stream_index=1|pts=318464|dts=318464|pos=853663
+packet|stream_index=1|pts=319488|dts=319488|pos=855711
+packet|stream_index=1|pts=320512|dts=320512|pos=857759
+packet|stream_index=1|pts=321536|dts=321536|pos=859807
+packet|stream_index=1|pts=322560|dts=322560|pos=861855
+packet|stream_index=1|pts=323584|dts=323584|pos=863903
+packet|stream_index=1|pts=324608|dts=324608|pos=865951
+packet|stream_index=1|pts=325632|dts=325632|pos=867999

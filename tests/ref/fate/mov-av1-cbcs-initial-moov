@@ -1,5 +1,5 @@
-2e46711bfcdd1211ca4aadc74af924ee *tests/data/fate/mov-av1-cbcs-initial-moov.mp4
-41469 tests/data/fate/mov-av1-cbcs-initial-moov.mp4
+ba51ac94f7217c5e860c673966140b76 *tests/data/fate/mov-av1-cbcs-initial-moov.mp4
+41505 tests/data/fate/mov-av1-cbcs-initial-moov.mp4
 #extradata 0:       17, 0x197103ea
 #tb 0: 1/12288
 #media_type 0: video

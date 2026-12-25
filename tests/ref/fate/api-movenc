@@ -3,10 +3,10 @@ write_data len 1123, time nopts, type header atom -
 write_data len 24, time nopts, type trailer atom -
 7d64806e314171fc7392dd7d9b9bd76d 1183 non-empty-moov-no-mdat
 write_data len 36, time nopts, type header atom ftyp
-write_data len 2429, time nopts, type header atom -
+write_data len 2501, time nopts, type header atom -
 write_data len 788, time 1000000, type sync atom moof
 write_data len 110, time nopts, type trailer atom -
-9f0bbcfa9bb920a9a3a80eab91746169 3363 non-empty-moov
+08cf49414a2769054c45b21fd6f79640 3435 non-empty-moov
 write_data len 36, time nopts, type header atom ftyp
 write_data len 2761, time nopts, type header atom -
 write_data len 908, time 966667, type sync atom moof

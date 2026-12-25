@@ -1,5 +1,5 @@
-2a29dd6f04cb1eed7a0465297283b215 *tests/data/fate/mov-flac-fragmented.mov
-1162 tests/data/fate/mov-flac-fragmented.mov
+4273fb73ec2337c307be9513d3e34d55 *tests/data/fate/mov-flac-fragmented.mov
+1198 tests/data/fate/mov-flac-fragmented.mov
 #tb 0: 1/96000
 #media_type 0: audio
 #codec_id 0: pcm_s16le

@@ -7345,8 +7345,6 @@ static int mov_flush_fragment_internal(AVFormatContext *s, int force,
                         track->end_pts = pts;
                     else
                         track->end_pts = dts;
-                    if (!(pkt->flags & AV_PKT_FLAG_DISCARD))
-                        track->elst_end_pts = track->end_pts;
                     end_known = 1;
                 }
             }
@@ -7671,8 +7669,6 @@ int ff_mov_set_fragment_end_hint(AVFormatContext *s, int stream_index,
 
     track->track_duration = candidate_duration;
     track->end_pts = end_pts;
-    if (!(pkt->flags & AV_PKT_FLAG_DISCARD))
-        track->elst_end_pts = track->end_pts;
     track->end_reliable = 1;
 
     return 1;
@@ -7778,7 +7774,7 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
     AVProducerReferenceTime *prft;
     const AVPacketSideData *sd = NULL;
     unsigned int samples_in_chunk = 0;
-    int64_t duration, sample_duration;
+    int64_t duration, sample_duration, end_pts;
     int size = pkt->size, ret = 0, offset = 0, coded_samples = 0;
     int64_t discard = 0;
     int shortened = 0, leading_skip = 0, block_trimmed = 0;
@@ -8292,17 +8288,14 @@ int ff_mov_write_packet(AVFormatContext *s, AVPacket *pkt)
     trk->cluster[trk->entry].flags = 0;
     if (trk->start_cts == AV_NOPTS_VALUE || (pkt->dts <= 0 && trk->start_cts > pkt->pts - pkt->dts))
         trk->start_cts = pkt->pts - pkt->dts;
-    if (trk->end_pts == AV_NOPTS_VALUE) {
-        trk->end_pts = trk->cluster[trk->entry].dts + trk->cluster[trk->entry].cts;
-        trk->elst_end_pts = trk->end_pts;
-        trk->end_pts += duration;
-    } else
-        trk->end_pts = FFMAX(trk->end_pts, trk->cluster[trk->entry].dts +
-                                           trk->cluster[trk->entry].cts +
-                                           duration);
+    end_pts = trk->cluster[trk->entry].dts + mov_sample_cts(mov, &trk->cluster[trk->entry]);
+    if (trk->end_pts == AV_NOPTS_VALUE)
+        trk->elst_end_pts = end_pts;
+    end_pts += duration;
+    trk->end_pts = FFMAX(trk->end_pts, end_pts);
     trk->retained_duration_hint = 0;
     if (!(pkt->flags & AV_PKT_FLAG_DISCARD)) {
-        trk->elst_end_pts = trk->end_pts;
+        trk->elst_end_pts = FFMAX(trk->elst_end_pts, end_pts);
         trk->end_trimmed = coded_samples > 0 && discard;
         trk->end_shortened = shortened;
         if (duration > 0 && duration < sample_duration && !fixed_block)
@@ -8529,8 +8522,6 @@ static int mov_write_single_packet(AVFormatContext *s, AVPacket *pkt)
                     trk->end_pts = pkt->pts;
                 else
                     trk->end_pts = pkt->dts;
-                if (!(pkt->flags & AV_PKT_FLAG_DISCARD))
-                    trk->elst_end_pts = trk->end_pts;
                 trk->end_reliable = 1;
             }
             if ((ret = mov_auto_flush_fragment(s, 0, 0)) < 0)
@@ -9652,11 +9643,10 @@ static int mov_init(AVFormatContext *s)
 
     if (mov->use_editlist < 0) {
         mov->use_editlist = 1;
-        if (mov->flags & FF_MOV_FLAG_FRAGMENT &&
+        if (mov->flags & FF_MOV_FLAG_EMPTY_MOOV &&
             !(mov->flags & FF_MOV_FLAG_DELAY_MOOV)) {
-            // If we can avoid needing an edit list by shifting the
-            // tracks, prefer that over (trying to) write edit lists
-            // in fragmented output.
+            // An empty moov has no samples to calculate an edit list
+            // from, so shift the tracks instead.
             if (s->avoid_negative_ts == AVFMT_AVOID_NEG_TS_AUTO ||
                 s->avoid_negative_ts == AVFMT_AVOID_NEG_TS_MAKE_ZERO)
                 mov->use_editlist = 0;

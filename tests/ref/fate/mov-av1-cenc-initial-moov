@@ -1,5 +1,5 @@
-be0a7689f133e4fb6767ffcfe6d224ce *tests/data/fate/mov-av1-cenc-initial-moov.mp4
-41482 tests/data/fate/mov-av1-cenc-initial-moov.mp4
+7201d7f48396761184b4f88671e1b3fe *tests/data/fate/mov-av1-cenc-initial-moov.mp4
+41518 tests/data/fate/mov-av1-cenc-initial-moov.mp4
 #extradata 0:       17, 0x197103ea
 #tb 0: 1/12288
 #media_type 0: video
