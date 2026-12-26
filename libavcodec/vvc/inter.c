@@ -1132,7 +1132,7 @@ static void pred_affine_plane(VVCLocalContext *lc, VVCRefPic *const refp[2],
     const ptrdiff_t dst_stride      = fc->frame->linesize[c_idx];
     uint8_t *const dst_base         = fc->frame->data[c_idx];
     const int mv_step               = pu->affine_mv_step;
-    const int mv_stride             = mi->num_sb_x * mv_step;
+    const int mv_stride             = pu->affine_mv_stride;
     const MvField *base             = ff_vvc_get_mvf(fc, cu->x0, cu->y0);
     const int mv_delta              = vs * mv_stride + hs * mv_step;
     int16_t *const tmp[]            = { lc->pred.tmp, lc->pred.tmp1 };
@@ -1226,7 +1226,7 @@ static void pred_affine_blk(VVCLocalContext *lc)
     const int sbw             = AFFINE_MIN_BLOCK_SIZE;
     const int sbh             = AFFINE_MIN_BLOCK_SIZE;
     const int mv_step         = pu->affine_mv_step;
-    const int mv_stride       = mi->num_sb_x * mv_step;
+    const int mv_stride       = pu->affine_mv_stride;
     const MvField *base       = ff_vvc_get_mvf(fc, cu->x0, cu->y0);
     MvField first             = *base;
     VVCRefPic *refp[2]        = { NULL };

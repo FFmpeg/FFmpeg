@@ -2981,7 +2981,7 @@ static int affine_max_y(const CodingUnit *cu, int max_y[2][VVC_MAX_REF_ENTRIES],
     const RefPicList *rpl    = lc->sc->rpl;
     const MvField *first     = ff_vvc_get_mvf(lc->fc, cu->x0, cu->y0);
     const int stride         = pu->affine_mv_step ? pu->mi.num_sb_x : 1;
-    const int height         = pu->affine_mv_step ? AFFINE_MIN_BLOCK_SIZE : cu->cb_height;
+    const int height         = pu->affine_mv_stride ? AFFINE_MIN_BLOCK_SIZE : cu->cb_height;
 
     for (int lx = L0; lx <= L1; lx++) {
         if ((first->pred_flag & (1 << lx)) && rpl[lx].refs[first->ref_idx[lx]].is_scaled)

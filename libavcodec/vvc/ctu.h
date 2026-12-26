@@ -276,6 +276,7 @@ typedef struct PredictionUnit {
     //InterPredIdc inter_pred_idc;
     uint8_t inter_affine_flag;
     uint8_t affine_mv_step;
+    uint8_t affine_mv_stride;
 
     //subblock predict
     uint8_t merge_subblock_flag;

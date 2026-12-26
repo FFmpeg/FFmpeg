@@ -347,7 +347,7 @@ static void init_subblock_params(SubblockParams *sp, const MotionInfo *mi,
     }
     sp->mv_scale_hor = (cp_mv[0].x) * (1 << MAX_CU_DEPTH);
     sp->mv_scale_ver = (cp_mv[0].y) * (1 << MAX_CU_DEPTH);
-    sp->varying      = (sp->d_hor_x || sp->d_ver_x || sp->d_hor_y || sp->d_ver_y) &&
+    sp->varying      = (sp->d_hor_x | sp->d_ver_x | sp->d_hor_y | sp->d_ver_y) &&
                        !is_fallback_mode(sp, mi->pred_flag);
 }
 
@@ -412,7 +412,8 @@ void ff_vvc_store_sb_mvs(VVCLocalContext *lc, PredictionUnit *pu)
     VVCAffineCP *cp           = affine_edge_cp(fc, cu->x0, cu->y0, cu->cb_width);
     SubblockParams params[2]  = { 0 };
     MvField mvf               = { 0 };
-    int slot                  = start;
+    uint16_t *idx             = fc->tab.mvf_idx + first;
+    int dx = 0, dy = 0;
 
     if (!cp)
         cp = &lc->affine_cp[affine_cu_idx(cu->x0, cu->y0)];
@@ -433,32 +434,42 @@ void ff_vvc_store_sb_mvs(VVCLocalContext *lc, PredictionUnit *pu)
                                   !lc->sc->rpl[i].refs[mi->ref_idx[i]].is_scaled;
             if (pu->cb_prof_flag[i])
                 derive_subblock_diff_mvs(pu, sp, i);
-            if (!sp->varying)
+            if (sp->varying) {
+                dx |= sp->d_hor_x | sp->d_ver_x;
+                dy |= sp->d_hor_y | sp->d_ver_y;
+            } else {
                 mvf.mv[i] = derive_subblock_mv(sp, cu->cb_width / 2, cu->cb_height / 2);
+            }
         }
     }
 
-    pu->affine_mv_step = params[L0].varying || params[L1].varying;
-    if (!pu->affine_mv_step) {
-        ff_vvc_set_mvf(lc, cu->x0, cu->y0, cu->cb_width, cu->cb_height, &mvf);
-        return;
-    }
+    const int width  = dx ? mi->num_sb_x : 1;
+    const int height = dy ? mi->num_sb_y : 1;
 
-    ctu->nb_mvf += mi->num_sb_x * mi->num_sb_y;
+    pu->affine_mv_step   = !!dx;
+    pu->affine_mv_stride = dy ? width : 0;
+
+    ctu->nb_mvf += width * height;
     av_assert2(ctu->nb_mvf <= MAX_PARTS_IN_CTU);
-    for (int sby = 0, row = first; sby < mi->num_sb_y; sby++, row += stride) {
-        for (int sbx = 0; sbx < mi->num_sb_x; sbx++, slot++) {
-            ctu->mvf[slot]             = mvf;
-            fc->tab.mvf_idx[row + sbx] = slot;
-        }
+
+    ctu->mvf[start] = mvf;
+    for (int i = start + 1; i < ctu->nb_mvf; i++)
+        ctu->mvf[i] = ctu->mvf[start];
+
+    for (int y = 0; y < mi->num_sb_y; y++) {
+        uint16_t *row  = idx + y * stride;
+        const int slot = start + y * pu->affine_mv_stride;
+
+        for (int x = 0; x < mi->num_sb_x; x++)
+            row[x] = slot + x * pu->affine_mv_step;
     }
 
     for (int i = 0; i < 2; i++) {
         if (params[i].varying) {
             MvField *dst = ctu->mvf + start;
 
-            for (int y = step / 2; y < cu->cb_height; y += step) {
-                for (int x = step / 2; x < cu->cb_width; x += step, dst++)
+            for (int y = step / 2; y < height * step; y += step) {
+                for (int x = step / 2; x < width * step; x += step, dst++)
                     dst->mv[i] = derive_subblock_mv(&params[i], x, y);
             }
         }
