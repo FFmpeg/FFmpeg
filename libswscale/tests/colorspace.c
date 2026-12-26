@@ -23,7 +23,9 @@
 #include <stdlib.h>
 #include <inttypes.h>
 
+#include "libavutil/common.h"
 #include "libavutil/mem.h"
+#include "libavutil/pixdesc.h"
 
 #include "libswscale/swscale.h"
 #include "libswscale/rgb2rgb.h"
@@ -33,6 +35,155 @@
 #define dstByte 0xBB
 
 #define FUNC(s, d, sa, da, n) { s, d, sa, da, #n, n }
+
+static int run_alt32_case(SwsContext *ctx,
+                          enum AVPixelFormat src_fmt, enum AVPixelFormat dst_fmt,
+                          int w, int h, int sh, int src_flip, int dst_flip,
+                          int bottom_up, const uint8_t *full_src,
+                          const uint8_t *ref_dst)
+{
+    const int src_bpp  = av_pix_fmt_desc_get(src_fmt)->comp[0].step;
+    const int dst_bpp  = av_pix_fmt_desc_get(dst_fmt)->comp[0].step;
+    const int src_line = w * src_bpp;
+    const int dst_line = w * dst_bpp;
+    const int dst_str  = dst_flip ? -dst_line : dst_line;
+    uint8_t *dst_buf   = av_malloc(h * dst_line);
+    uint8_t *dst[4]    = { NULL };
+    int dst_strides[4] = { dst_str, 0, 0, 0 };
+    int ret            = 1;
+
+    if (!dst_buf)
+        return 1;
+
+    memset(dst_buf, dstByte, h * dst_line);
+    dst[0] = dst_flip ? dst_buf + (h - 1) * dst_line : dst_buf;
+
+    if (sws_scale(ctx, (const uint8_t *const[]){ full_src, NULL, NULL, NULL },
+                  (const int[]){ src_line, 0, 0, 0 },
+                  bottom_up ? h : 0, 0, dst, dst_strides) != 0)
+        goto end;
+
+    for (int step = 0; step < h; step += sh) {
+        const int cur_h       = FFMIN(sh, h - step);
+        const int y           = bottom_up ? h - step - cur_h : step;
+        const int src_str     = src_flip ? -src_line : src_line;
+        uint8_t *slice_buf    = av_malloc(cur_h * src_line);
+        const uint8_t *src[4] = { NULL };
+        int src_strides[4]    = { src_str, 0, 0, 0 };
+        int scaled;
+
+        if (!slice_buf)
+            goto end;
+
+        for (int r = 0; r < cur_h; r++) {
+            uint8_t *dst_row = src_flip ? slice_buf + (cur_h - 1 - r) * src_line
+                                        : slice_buf + r * src_line;
+            memcpy(dst_row, full_src + (y + r) * src_line, src_line);
+        }
+        src[0] = src_flip ? slice_buf + (cur_h - 1) * src_line : slice_buf;
+        scaled = sws_scale(ctx, src, src_strides, y, cur_h, dst, dst_strides);
+        av_free(slice_buf);
+        if (scaled != cur_h)
+            goto end;
+    }
+
+    for (int r = 0; r < h; r++) {
+        const uint8_t *got = dst_flip ? dst_buf + (h - 1 - r) * dst_line
+                                      : dst_buf + r * dst_line;
+        if (memcmp(got, ref_dst + r * dst_line, dst_line)) {
+            av_log(NULL, AV_LOG_ERROR,
+                   "alt32 slice mismatch %s->%s w:%d sh:%d sf:%d df:%d bu:%d row:%d\n",
+                   av_get_pix_fmt_name(src_fmt), av_get_pix_fmt_name(dst_fmt),
+                   w, sh, src_flip, dst_flip, bottom_up, r);
+            goto end;
+        }
+    }
+    ret = 0;
+
+end:
+    av_free(dst_buf);
+    return ret;
+}
+
+static int test_alt32_pair(enum AVPixelFormat src_fmt, enum AVPixelFormat dst_fmt)
+{
+    static const int widths[]   = { 1, 2, 7, 16, 19 };
+    static const int slice_hs[] = { 1, 2, 4 };
+    const int h                 = 4;
+    const int src_bpp           = av_pix_fmt_desc_get(src_fmt)->comp[0].step;
+    const int dst_bpp           = av_pix_fmt_desc_get(dst_fmt)->comp[0].step;
+
+    for (size_t wi = 0; wi < FF_ARRAY_ELEMS(widths); wi++) {
+        const int w             = widths[wi];
+        const int src_line      = w * src_bpp;
+        const int dst_line      = w * dst_bpp;
+        uint8_t *full_src       = av_malloc(h * src_line);
+        uint8_t *ref_dst        = av_malloc(h * dst_line);
+        SwsContext *ctx         = sws_getContext(w, h, src_fmt, w, h, dst_fmt,
+                                                 SWS_POINT, NULL, NULL, NULL);
+        const uint8_t *src_p[4] = { full_src, NULL, NULL, NULL };
+        uint8_t *ref_p[4]       = { ref_dst,  NULL, NULL, NULL };
+        int src_s[4]            = { src_line, 0, 0, 0 };
+        int dst_s[4]            = { dst_line, 0, 0, 0 };
+        int failed              = 1;
+
+        if (!full_src || !ref_dst || !ctx)
+            goto next;
+
+        for (int i = 0; i < h * src_line; i++)
+            full_src[i] = (i * 37 + 13) & 0xFF;
+        memset(ref_dst, dstByte, h * dst_line);
+
+        if (sws_scale(ctx, src_p, src_s, 0, h, ref_p, dst_s) != h)
+            goto next;
+
+        failed = 0;
+        for (size_t si = 0; si < FF_ARRAY_ELEMS(slice_hs) && !failed; si++)
+            for (int sf = 0; sf < 2 && !failed; sf++)
+                for (int df = 0; df < 2 && !failed; df++)
+                    for (int bu = 0; bu < 2 && !failed; bu++)
+                        failed |= run_alt32_case(ctx, src_fmt, dst_fmt, w, h,
+                                                 slice_hs[si], sf, df, bu,
+                                                 full_src, ref_dst);
+
+next:
+        sws_freeContext(ctx);
+        av_free(ref_dst);
+        av_free(full_src);
+        if (failed)
+            return 1;
+    }
+    return 0;
+}
+
+static int test_alt32_slices(void)
+{
+    static const enum AVPixelFormat alt32_fmts[] = {
+        AV_PIX_FMT_RGB32_1, AV_PIX_FMT_BGR32_1,
+    };
+    static const enum AVPixelFormat rgb_fmts[] = {
+        AV_PIX_FMT_RGB24,    AV_PIX_FMT_BGR24,
+        AV_PIX_FMT_RGB565LE, AV_PIX_FMT_BGR565LE,
+        AV_PIX_FMT_RGB555LE, AV_PIX_FMT_BGR555LE,
+        AV_PIX_FMT_RGB565BE, AV_PIX_FMT_BGR565BE,
+        AV_PIX_FMT_RGB555BE, AV_PIX_FMT_BGR555BE,
+    };
+
+    const int orig_log_level = av_log_get_level();
+    int failed = 0;
+
+    av_log_set_level(AV_LOG_ERROR);
+    for (size_t a = 0; a < FF_ARRAY_ELEMS(alt32_fmts) && !failed; a++) {
+        for (size_t r = 0; r < FF_ARRAY_ELEMS(rgb_fmts) && !failed; r++) {
+            failed |= test_alt32_pair(alt32_fmts[a], rgb_fmts[r]);
+#if !AV_HAVE_BIGENDIAN
+            failed |= test_alt32_pair(rgb_fmts[r], alt32_fmts[a]);
+#endif
+        }
+    }
+    av_log_set_level(orig_log_level);
+    return failed;
+}
 
 int main(int argc, char **argv)
 {
@@ -174,5 +325,7 @@ int main(int argc, char **argv)
            passedNum, failedNum);
     av_free(srcBuffer);
     av_free(dstBuffer);
-    return failedNum;
+    if (failedNum)
+        return failedNum;
+    return test_alt32_slices();
 }

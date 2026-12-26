@@ -2005,6 +2005,12 @@ static inline void rgb_pixel_to_alt32(rgbConvFn conv, const uint8_t *src, uint8_
     AV_WL32(dst, AV_RL32(&pixel) << 8 | 0xFF);
 }
 
+static inline void alt32_pixel_to_rgb(rgbConvFn conv, const uint8_t *src, uint8_t *dst)
+{
+    uint32_t pixel = AV_RN32(src) >> 8;
+    conv((const uint8_t *)&pixel, dst, 4);
+}
+
 /* {RGB,BGR}{15,16,24,32,32_1} -> {RGB,BGR}{15,16,24,32} */
 static int rgbToRgbWrapper(SwsInternal *c, const uint8_t *const src[], const int srcStride[],
                            int srcSliceY, int srcSliceH, uint8_t *const dst[],
@@ -2022,53 +2028,82 @@ static int rgbToRgbWrapper(SwsInternal *c, const uint8_t *const src[], const int
     if (!conv) {
         av_log(c, AV_LOG_ERROR, "internal error %s -> %s converter\n",
                av_get_pix_fmt_name(srcFormat), av_get_pix_fmt_name(dstFormat));
-    } else {
+    } else if (srcSliceH > 0) {
         const uint8_t *srcPtr = src[0];
               uint8_t *dstPtr = dst[0];
         int src_bswap = IS_NOT_NE(srcBpp, desc_src);
         int dst_bswap = IS_NOT_NE(dstBpp, desc_dst);
-        int row_ending_plane = -1;
+        int src_alt32 = (srcFormat == AV_PIX_FMT_RGB32_1 || srcFormat == AV_PIX_FMT_BGR32_1) &&
+                        !isRGBA32(dstFormat);
+        int dst_alt32 = (dstFormat == AV_PIX_FMT_RGB32_1 || dstFormat == AV_PIX_FMT_BGR32_1) &&
+                        !isRGBA32(srcFormat);
+        const int last_row = srcSliceY + srcSliceH - 1;
+        int row_starting_slice = -1;
+        int row_ending_slice   = -1;
 
-        if ((srcFormat == AV_PIX_FMT_RGB32_1 || srcFormat == AV_PIX_FMT_BGR32_1) &&
-            !isRGBA32(dstFormat))
+        if (src_alt32) {
             srcPtr += ALT32_CORR;
+            if (ALT32_CORR > 0)
+                row_ending_slice   = srcStride[0] > 0 ? last_row  : srcSliceY;
+            else
+                row_starting_slice = srcStride[0] > 0 ? srcSliceY : last_row;
+        }
 
-        if ((dstFormat == AV_PIX_FMT_RGB32_1 || dstFormat == AV_PIX_FMT_BGR32_1) &&
-            !isRGBA32(srcFormat)) {
+        if (dst_alt32) {
             int i;
             av_assert0(ALT32_CORR == 1);
             for (i = 0; i < srcSliceH; i++)
                 dstPtr[dstStride[0] * (srcSliceY + i)] = 255;
             dstPtr += ALT32_CORR;
-            row_ending_plane = dstStride[0] > 0 ? c->opts.src_h - 1 : 0;
+            row_ending_slice = dstStride[0] > 0 ? last_row : srcSliceY;
         }
 
         if (dstStride[0] * srcBpp == srcStride[0] * dstBpp && srcStride[0] > 0 &&
             !(srcStride[0] % srcBpp) && !dst_bswap && !src_bswap) {
-            const int last_row = srcSliceY + srcSliceH - 1;
             const int src_size = (srcSliceH - 1) * srcStride[0] + c->opts.src_w * srcBpp;
-            const int cut      = last_row == row_ending_plane ? srcBpp : 0;
+            const int lead     = srcSliceY == row_starting_slice ? srcBpp : 0;
+            const int cut      = last_row  == row_ending_slice   ? srcBpp : 0;
 
-            conv(srcPtr, dstPtr + dstStride[0] * srcSliceY, src_size - cut);
-            if (cut)
-                rgb_pixel_to_alt32(conv, srcPtr + src_size - cut,
-                                   dstPtr + dstStride[0] * last_row + (c->opts.src_w - 1) * 4 - ALT32_CORR, srcBpp);
+            if (lead)
+                alt32_pixel_to_rgb(conv, srcPtr - ALT32_CORR, dstPtr + dstStride[0] * srcSliceY);
+            if (src_size > lead + cut)
+                conv(srcPtr + lead, dstPtr + dstStride[0] * srcSliceY + (lead ? dstBpp : 0),
+                     src_size - lead - cut);
+            if (cut) {
+                const uint8_t *last_src = srcPtr + src_size - cut;
+                uint8_t *last_dst = dstPtr + dstStride[0] * last_row + (c->opts.src_w - 1) * dstBpp;
+                if (dst_alt32)
+                    rgb_pixel_to_alt32(conv, last_src, last_dst - ALT32_CORR, srcBpp);
+                else
+                    alt32_pixel_to_rgb(conv, last_src - ALT32_CORR, last_dst);
+            }
         } else {
             int i, j;
             dstPtr += dstStride[0] * srcSliceY;
 
             for (i = 0; i < srcSliceH; i++) {
                 const uint8_t *row = srcPtr;
-                const int conv_w   = c->opts.src_w - (srcSliceY + i == row_ending_plane);
+                const int lead_px  = srcSliceY + i == row_starting_slice;
+                const int trail_px = srcSliceY + i == row_ending_slice;
+                const int conv_w   = c->opts.src_w - lead_px - trail_px;
 
                 if(src_bswap) {
                     for(j=0; j<c->opts.src_w; j++)
                         ((uint16_t*)c->formatConvBuffer)[j] = av_bswap16(((uint16_t*)srcPtr)[j]);
                     row = c->formatConvBuffer;
                 }
-                conv(row, dstPtr, conv_w * srcBpp);
-                if (conv_w < c->opts.src_w)
-                    rgb_pixel_to_alt32(conv, row + conv_w * srcBpp, dstPtr + conv_w * 4 - ALT32_CORR, srcBpp);
+                if (lead_px)
+                    alt32_pixel_to_rgb(conv, row - ALT32_CORR, dstPtr);
+                if (conv_w > 0)
+                    conv(row + lead_px * srcBpp, dstPtr + lead_px * dstBpp, conv_w * srcBpp);
+                if (trail_px) {
+                    const uint8_t *last_src = row + (lead_px + conv_w) * srcBpp;
+                    uint8_t *last_dst = dstPtr + (lead_px + conv_w) * dstBpp;
+                    if (dst_alt32)
+                        rgb_pixel_to_alt32(conv, last_src, last_dst - ALT32_CORR, srcBpp);
+                    else
+                        alt32_pixel_to_rgb(conv, last_src - ALT32_CORR, last_dst);
+                }
                 if(dst_bswap)
                     for(j=0; j<c->opts.src_w; j++)
                         ((uint16_t*)dstPtr)[j] = av_bswap16(((uint16_t*)dstPtr)[j]);
