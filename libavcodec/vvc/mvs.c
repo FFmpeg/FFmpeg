@@ -483,10 +483,16 @@ void ff_vvc_store_gpm_mvf(const VVCLocalContext *lc, const PredictionUnit *pu)
     const int distance_idx   = ff_vvc_gpm_distance_idx[pu->gpm_partition_idx];
     const int displacement_x = ff_vvc_gpm_distance_lut[angle_idx];
     const int displacement_y = ff_vvc_gpm_distance_lut[(angle_idx + 8) % 32];
-    const int is_flip        = angle_idx >= 13 &&angle_idx <= 27;
+    const int is_flip        = angle_idx >= 13 && angle_idx <= 27;
     const int shift_hor      = (angle_idx % 16 == 8 || (angle_idx % 16 && cu->cb_height >= cu->cb_width)) ? 0 : 1;
     const int sign           = angle_idx < 16 ? 1 : -1;
-    const int block_size     = 4;
+    const int block_size     = 1 << MIN_PU_LOG2;
+    const int stride         = lc->fc->ps.pps->min_pu_width;
+    const int first          = (cu->y0 >> MIN_PU_LOG2) * stride + (cu->x0 >> MIN_PU_LOG2);
+    const int is_bi          = pu->gpm_mv[0].pred_flag != pu->gpm_mv[1].pred_flag;
+    CTU *ctu                 = lc->parse.ctu;
+    const int start          = ctu->nb_mvf;
+    MvField *mvf             = ctu->mvf + start;
     int offset_x = (-cu->cb_width) >> 1;
     int offset_y = (-cu->cb_height) >> 1;
 
@@ -495,28 +501,23 @@ void ff_vvc_store_gpm_mvf(const VVCLocalContext *lc, const PredictionUnit *pu)
     else
         offset_x += sign * ((distance_idx * cu->cb_width) >> 3);
 
-    for (int y = 0; y < cu->cb_height; y += block_size) {
+    ctu->nb_mvf += 2 + is_bi;
+    av_assert2(ctu->nb_mvf <= MAX_PARTS_IN_CTU);
+    memcpy(mvf, pu->gpm_mv, sizeof(pu->gpm_mv));
+    if (is_bi) {
+        const int lx = mvf[1].pred_flag - PF_L0;
+        mvf[2]             = mvf[0];
+        mvf[2].pred_flag   = PF_BI;
+        mvf[2].ref_idx[lx] = mvf[1].ref_idx[lx];
+        mvf[2].mv[lx]      = mvf[1].mv[lx];
+    }
+
+    for (int y = 0, row = first; y < cu->cb_height; y += block_size, row += stride) {
         for (int x = 0; x < cu->cb_width; x += block_size) {
             const int motion_idx = (((x + offset_x) * (1 << 1)) + 5) * displacement_x +
-                (((y + offset_y) * (1 << 1)) + 5) * displacement_y;
-            const int s_type = FFABS(motion_idx) < 32 ? 2 : (motion_idx <= 0 ? (1 - is_flip) : is_flip);
-            const int pred_flag = pu->gpm_mv[0].pred_flag | pu->gpm_mv[1].pred_flag;
-            const int x0 = cu->x0 + x;
-            const int y0 = cu->y0 + y;
-
-            if (!s_type)
-                ff_vvc_set_mvf(lc, x0, y0, block_size, block_size, pu->gpm_mv + 0);
-            else if (s_type == 1 || (s_type == 2 && pred_flag != PF_BI))
-                ff_vvc_set_mvf(lc, x0, y0, block_size, block_size, pu->gpm_mv + 1);
-            else {
-                MvField mvf  = pu->gpm_mv[0];
-                const MvField *mv1 = &pu->gpm_mv[1];
-                const int lx =  mv1->pred_flag - PF_L0;
-                mvf.pred_flag = PF_BI;
-                mvf.ref_idx[lx] = mv1->ref_idx[lx];
-                mvf.mv[lx] = mv1->mv[lx];
-                ff_vvc_set_mvf(lc, x0, y0, block_size, block_size, &mvf);
-            }
+                                   (((y + offset_y) * (1 << 1)) + 5) * displacement_y;
+            const int s_type = FFABS(motion_idx) < 32 ? 1 + is_bi : (motion_idx <= 0 ? 1 - is_flip : is_flip);
+            lc->fc->tab.mvf_idx[row + (x >> MIN_PU_LOG2)] = start + s_type;
         }
     }
 }
