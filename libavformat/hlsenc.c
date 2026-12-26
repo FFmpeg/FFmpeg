@@ -499,6 +499,9 @@ static int flush_dynbuf(VariantStream *vs, int *range_length, int final)
     if (!ctx->pb) {
         return AVERROR(EINVAL);
     }
+    /* the output was closed and not opened again */
+    if (!vs->out)
+        return AVERROR(EIO);
 
     if (!final) {
         int ret = av_write_frame(ctx, NULL);
@@ -3203,7 +3206,7 @@ static int hls_write_trailer(struct AVFormatContext *s)
         }
         ret = flush_dynbuf(vs, &range_length, 1);
         if (ret < 0)
-            goto failed;
+            goto child_failed;
 
         vs->size = range_length;
         if (hls->max_seg_size > 0 && !(hls->flags & HLS_SINGLE_FILE) &&
