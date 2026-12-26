@@ -31,6 +31,7 @@
 #include "libavutil/x86/cpu.h"
 #include "libavutil/cpu.h"
 #include "libavutil/bswap.h"
+#include "libavutil/intreadwrite.h"
 #include "libavutil/mem_internal.h"
 
 #include "libswscale/rgb2rgb.h"
@@ -242,14 +243,14 @@ static inline void rgb15to16_mmxext(const uint8_t *src, uint8_t *dst, int src_si
     __asm__ volatile(EMMS:::"memory");
     mm_end = end - 3;
     while (s < mm_end) {
-        register unsigned x= *((const uint32_t *)s);
-        *((uint32_t *)d) = (x&0x7FFF7FFF) + (x&0x7FE07FE0);
-        d+=4;
-        s+=4;
+        uint32_t x = AV_RN32(s);
+        AV_WN32(d, (x & 0x7FFF7FFF) + (x & 0x7FE07FE0));
+        d += 4;
+        s += 4;
     }
     if (s < end) {
-        register unsigned short x= *((const uint16_t *)s);
-        *((uint16_t *)d) = (x&0x7FFF) + (x&0x7FE0);
+        uint16_t x = AV_RN16(s);
+        AV_WN16(d, (x & 0x7FFF) + (x & 0x7FE0));
     }
 }
 
@@ -290,14 +291,14 @@ static inline void rgb16to15_mmxext(const uint8_t *src, uint8_t *dst, int src_si
     __asm__ volatile(EMMS:::"memory");
     mm_end = end - 3;
     while (s < mm_end) {
-        register uint32_t x= *((const uint32_t*)s);
-        *((uint32_t *)d) = ((x>>1)&0x7FE07FE0) | (x&0x001F001F);
-        s+=4;
-        d+=4;
+        uint32_t x = AV_RN32(s);
+        AV_WN32(d, ((x >> 1) & 0x7FE07FE0) | (x & 0x001F001F));
+        s += 4;
+        d += 4;
     }
     if (s < end) {
-        register uint16_t x= *((const uint16_t*)s);
-        *((uint16_t *)d) = ((x>>1)&0x7FE0) | (x&0x001F);
+        uint16_t x = AV_RN16(s);
+        AV_WN16(d, ((x >> 1) & 0x7FE0) | (x & 0x001F));
     }
 }
 
@@ -346,7 +347,7 @@ static inline void rgb32to16_mmxext(const uint8_t *src, uint8_t *dst, int src_si
     __asm__ volatile(SFENCE:::"memory");
     __asm__ volatile(EMMS:::"memory");
     while (s < end) {
-        register int rgb = *(const uint32_t*)s; s += 4;
+        uint32_t rgb = AV_RN32(s); s += 4;
         *d++ = ((rgb&0xFF)>>3) + ((rgb&0xFC00)>>5) + ((rgb&0xF80000)>>8);
     }
 }
@@ -401,7 +402,7 @@ static inline void rgb32tobgr16_mmxext(const uint8_t *src, uint8_t *dst, int src
     __asm__ volatile(SFENCE:::"memory");
     __asm__ volatile(EMMS:::"memory");
     while (s < end) {
-        register int rgb = *(const uint32_t*)s; s += 4;
+        uint32_t rgb = AV_RN32(s); s += 4;
         *d++ = ((rgb&0xF8)<<8) + ((rgb&0xFC00)>>5) + ((rgb&0xF80000)>>19);
     }
 }
@@ -451,7 +452,7 @@ static inline void rgb32to15_mmxext(const uint8_t *src, uint8_t *dst, int src_si
     __asm__ volatile(SFENCE:::"memory");
     __asm__ volatile(EMMS:::"memory");
     while (s < end) {
-        register int rgb = *(const uint32_t*)s; s += 4;
+        uint32_t rgb = AV_RN32(s); s += 4;
         *d++ = ((rgb&0xFF)>>3) + ((rgb&0xF800)>>6) + ((rgb&0xF80000)>>9);
     }
 }
@@ -506,7 +507,7 @@ static inline void rgb32tobgr15_mmxext(const uint8_t *src, uint8_t *dst, int src
     __asm__ volatile(SFENCE:::"memory");
     __asm__ volatile(EMMS:::"memory");
     while (s < end) {
-        register int rgb = *(const uint32_t*)s; s += 4;
+        uint32_t rgb = AV_RN32(s); s += 4;
         *d++ = ((rgb&0xF8)<<7) + ((rgb&0xF800)>>6) + ((rgb&0xF80000)>>19);
     }
 }

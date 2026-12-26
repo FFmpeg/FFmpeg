@@ -32,7 +32,7 @@
 #define srcByte 0x55
 #define dstByte 0xBB
 
-#define FUNC(s, d, n) { s, d, #n, n }
+#define FUNC(s, d, sa, da, n) { s, d, sa, da, #n, n }
 
 int main(int argc, char **argv)
 {
@@ -55,46 +55,48 @@ int main(int argc, char **argv)
         struct func_info_s {
             int src_bpp;
             int dst_bpp;
+            int src_step;
+            int dst_step;
             const char *name;
             void (*func)(const uint8_t *src, uint8_t *dst, int src_size);
         } func_info[] = {
-            FUNC(2, 2, rgb12to15),
-            FUNC(2, 2, rgb15to16),
-            FUNC(2, 3, rgb15to24),
-            FUNC(2, 4, rgb15to32),
-            FUNC(2, 3, rgb16to24),
-            FUNC(2, 4, rgb16to32),
-            FUNC(3, 2, rgb24to15),
-            FUNC(3, 2, rgb24to16),
-            FUNC(3, 4, rgb24to32),
-            FUNC(4, 2, rgb32to15),
-            FUNC(4, 2, rgb32to16),
-            FUNC(4, 3, rgb32to24),
-            FUNC(2, 2, rgb16to15),
-            FUNC(2, 2, rgb12tobgr12),
-            FUNC(2, 2, rgb15tobgr15),
-            FUNC(2, 2, rgb15tobgr16),
-            FUNC(2, 3, rgb15tobgr24),
-            FUNC(2, 4, rgb15tobgr32),
-            FUNC(2, 2, rgb16tobgr15),
-            FUNC(2, 2, rgb16tobgr16),
-            FUNC(2, 3, rgb16tobgr24),
-            FUNC(2, 4, rgb16tobgr32),
-            FUNC(3, 2, rgb24tobgr15),
-            FUNC(3, 2, rgb24tobgr16),
-            FUNC(3, 3, rgb24tobgr24),
-            FUNC(3, 4, rgb24tobgr32),
-            FUNC(4, 2, rgb32tobgr15),
-            FUNC(4, 2, rgb32tobgr16),
-            FUNC(4, 3, rgb32tobgr24),
-            FUNC(4, 4, shuffle_bytes_2103), /* rgb32tobgr32 */
-            FUNC(6, 6, rgb48tobgr48_nobswap),
-            FUNC(6, 6, rgb48tobgr48_bswap),
-            FUNC(8, 6, rgb64to48_nobswap),
-            FUNC(8, 6, rgb64to48_bswap),
-            FUNC(8, 6, rgb64tobgr48_nobswap),
-            FUNC(8, 6, rgb64tobgr48_bswap),
-            FUNC(0, 0, NULL)
+            FUNC(2, 2, 4, 4, rgb12to15),
+            FUNC(2, 2, 2, 2, rgb15to16),
+            FUNC(2, 3, 4, 4, rgb15to24),
+            FUNC(2, 4, 4, 1, rgb15to32),
+            FUNC(2, 3, 4, 4, rgb16to24),
+            FUNC(2, 4, 4, 1, rgb16to32),
+            FUNC(3, 2, 4, 4, rgb24to15),
+            FUNC(3, 2, 4, 4, rgb24to16),
+            FUNC(3, 4, 4, 1, rgb24to32),
+            FUNC(4, 2, 1, 4, rgb32to15),
+            FUNC(4, 2, 1, 4, rgb32to16),
+            FUNC(4, 3, 1, 4, rgb32to24),
+            FUNC(2, 2, 2, 2, rgb16to15),
+            FUNC(2, 2, 4, 4, rgb12tobgr12),
+            FUNC(2, 2, 4, 4, rgb15tobgr15),
+            FUNC(2, 2, 4, 4, rgb15tobgr16),
+            FUNC(2, 3, 4, 4, rgb15tobgr24),
+            FUNC(2, 4, 4, 1, rgb15tobgr32),
+            FUNC(2, 2, 4, 4, rgb16tobgr15),
+            FUNC(2, 2, 4, 4, rgb16tobgr16),
+            FUNC(2, 3, 4, 4, rgb16tobgr24),
+            FUNC(2, 4, 4, 1, rgb16tobgr32),
+            FUNC(3, 2, 4, 4, rgb24tobgr15),
+            FUNC(3, 2, 4, 4, rgb24tobgr16),
+            FUNC(3, 3, 4, 4, rgb24tobgr24),
+            FUNC(3, 4, 4, 1, rgb24tobgr32),
+            FUNC(4, 2, 1, 4, rgb32tobgr15),
+            FUNC(4, 2, 1, 4, rgb32tobgr16),
+            FUNC(4, 3, 1, 4, rgb32tobgr24),
+            FUNC(4, 4, 4, 4, shuffle_bytes_2103), /* rgb32tobgr32 */
+            FUNC(6, 6, 4, 4, rgb48tobgr48_nobswap),
+            FUNC(6, 6, 4, 4, rgb48tobgr48_bswap),
+            FUNC(8, 6, 4, 4, rgb64to48_nobswap),
+            FUNC(8, 6, 4, 4, rgb64to48_bswap),
+            FUNC(8, 6, 4, 4, rgb64tobgr48_nobswap),
+            FUNC(8, 6, 4, 4, rgb64tobgr48_bswap),
+            FUNC(0, 0, 0, 0, NULL)
         };
         int width;
         int failed = 0;
@@ -109,11 +111,11 @@ int main(int argc, char **argv)
 
         for (width = 63; width > 0; width--) {
             int dstOffset;
-            for (dstOffset = 128; dstOffset < 196; dstOffset += 4) {
+            for (dstOffset = 128; dstOffset < 196; dstOffset += func_info[funcNum].dst_step) {
                 int srcOffset;
                 memset(dstBuffer, dstByte, SIZE);
 
-                for (srcOffset = 128; srcOffset < 196; srcOffset += 4) {
+                for (srcOffset = 128; srcOffset < 196; srcOffset += func_info[funcNum].src_step) {
                     uint8_t *src     = srcBuffer + srcOffset;
                     uint8_t *dst     = dstBuffer + dstOffset;
                     const char *name = NULL;

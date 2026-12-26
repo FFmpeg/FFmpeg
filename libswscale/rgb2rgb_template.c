@@ -27,6 +27,7 @@
 #include <stddef.h>
 
 #include "libavutil/attributes.h"
+#include "libavutil/intreadwrite.h"
 
 static inline void rgb24tobgr32_c(const uint8_t *src, uint8_t *dst,
                                   int src_size)
@@ -84,101 +85,105 @@ static inline void rgb32tobgr24_c(const uint8_t *src, uint8_t *dst,
  */
 static inline void rgb15to16_c(const uint8_t *src, uint8_t *dst, int src_size)
 {
-    register uint8_t *d         = dst;
-    register const uint8_t *s   = src;
-    register const uint8_t *end = s + src_size;
-    const uint8_t *mm_end       = end - 3;
+    uint8_t *d            = dst;
+    const uint8_t *s      = src;
+    const uint8_t *end    = s + src_size;
+    const uint8_t *mm_end = end - 3;
 
     while (s < mm_end) {
-        register unsigned x = *((const uint32_t *)s);
-        *((uint32_t *)d)    = (x & 0x7FFF7FFF) + (x & 0x7FE07FE0);
+        uint32_t x = AV_RN32(s);
+        AV_WN32(d, (x & 0x7FFF7FFF) + (x & 0x7FE07FE0));
         d += 4;
         s += 4;
     }
     if (s < end) {
-        register unsigned short x = *((const uint16_t *)s);
-        *((uint16_t *)d)          = (x & 0x7FFF) + (x & 0x7FE0);
+        uint16_t x = AV_RN16(s);
+        AV_WN16(d, (x & 0x7FFF) + (x & 0x7FE0));
     }
 }
 
 static inline void rgb16to15_c(const uint8_t *src, uint8_t *dst, int src_size)
 {
-    register uint8_t *d         = dst;
-    register const uint8_t *s   = src;
-    register const uint8_t *end = s + src_size;
-    const uint8_t *mm_end       = end - 3;
+    uint8_t *d            = dst;
+    const uint8_t *s      = src;
+    const uint8_t *end    = s + src_size;
+    const uint8_t *mm_end = end - 3;
 
     while (s < mm_end) {
-        register uint32_t x  = *((const uint32_t *)s);
-        *((uint32_t *)d)     = ((x >> 1) & 0x7FE07FE0) | (x & 0x001F001F);
-        s                   += 4;
-        d                   += 4;
+        uint32_t x = AV_RN32(s);
+        AV_WN32(d, ((x >> 1) & 0x7FE07FE0) | (x & 0x001F001F));
+        s += 4;
+        d += 4;
     }
     if (s < end) {
-        register uint16_t x = *((const uint16_t *)s);
-        *((uint16_t *)d)    = ((x >> 1) & 0x7FE0) | (x & 0x001F);
+        uint16_t x = AV_RN16(s);
+        AV_WN16(d, ((x >> 1) & 0x7FE0) | (x & 0x001F));
     }
 }
 
 static inline void rgb32to16_c(const uint8_t *src, uint8_t *dst, int src_size)
 {
-    uint16_t *d        = (uint16_t *)dst;
+    uint8_t *d         = dst;
     const uint8_t *s   = src;
     const uint8_t *end = s + src_size;
 
     while (s < end) {
-        register int rgb  = *(const uint32_t *)s;
-        s                += 4;
-        *d++              = ((rgb & 0xFF)     >> 3) +
-                            ((rgb & 0xFC00)   >> 5) +
-                            ((rgb & 0xF80000) >> 8);
+        uint32_t rgb = AV_RN32(s);
+        s           += 4;
+        AV_WN16(d, ((rgb & 0xFF)     >> 3) +
+                   ((rgb & 0xFC00)   >> 5) +
+                   ((rgb & 0xF80000) >> 8));
+        d           += 2;
     }
 }
 
 static inline void rgb32tobgr16_c(const uint8_t *src, uint8_t *dst,
                                   int src_size)
 {
-    uint16_t *d        = (uint16_t *)dst;
+    uint8_t *d         = dst;
     const uint8_t *s   = src;
     const uint8_t *end = s + src_size;
 
     while (s < end) {
-        register int rgb  = *(const uint32_t *)s;
-        s                += 4;
-        *d++              = ((rgb & 0xF8)     << 8) +
-                            ((rgb & 0xFC00)   >> 5) +
-                            ((rgb & 0xF80000) >> 19);
+        uint32_t rgb = AV_RN32(s);
+        s           += 4;
+        AV_WN16(d, ((rgb & 0xF8)     << 8) +
+                   ((rgb & 0xFC00)   >> 5) +
+                   ((rgb & 0xF80000) >> 19));
+        d           += 2;
     }
 }
 
 static inline void rgb32to15_c(const uint8_t *src, uint8_t *dst, int src_size)
 {
-    uint16_t *d        = (uint16_t *)dst;
+    uint8_t *d         = dst;
     const uint8_t *s   = src;
     const uint8_t *end = s + src_size;
 
     while (s < end) {
-        register int rgb  = *(const uint32_t *)s;
-        s                += 4;
-        *d++              = ((rgb & 0xFF)     >> 3) +
-                            ((rgb & 0xF800)   >> 6) +
-                            ((rgb & 0xF80000) >> 9);
+        uint32_t rgb = AV_RN32(s);
+        s           += 4;
+        AV_WN16(d, ((rgb & 0xFF)     >> 3) +
+                   ((rgb & 0xF800)   >> 6) +
+                   ((rgb & 0xF80000) >> 9));
+        d           += 2;
     }
 }
 
 static inline void rgb32tobgr15_c(const uint8_t *src, uint8_t *dst,
                                   int src_size)
 {
-    uint16_t *d        = (uint16_t *)dst;
+    uint8_t *d         = dst;
     const uint8_t *s   = src;
     const uint8_t *end = s + src_size;
 
     while (s < end) {
-        register int rgb  = *(const uint32_t *)s;
-        s                += 4;
-        *d++              = ((rgb & 0xF8)     <<  7) +
-                            ((rgb & 0xF800)   >>  6) +
-                            ((rgb & 0xF80000) >> 19);
+        uint32_t rgb = AV_RN32(s);
+        s           += 4;
+        AV_WN16(d, ((rgb & 0xF8)     <<  7) +
+                   ((rgb & 0xF800)   >>  6) +
+                   ((rgb & 0xF80000) >> 19));
+        d           += 2;
     }
 }
 
@@ -322,9 +327,9 @@ static inline void shuffle_bytes_2103_c(const uint8_t *src, uint8_t *dst,
     uint8_t *d       = dst - idx;
 
     for (; idx < 15; idx += 4) {
-        register unsigned v   = *(const uint32_t *)&s[idx], g = v & 0xff00ff00;
-        v                    &= 0xff00ff;
-        *(uint32_t *)&d[idx]  = (v >> 16) + g + (v << 16);
+        uint32_t v = AV_RN32(&s[idx]), g = v & 0xff00ff00;
+        v         &= 0xff00ff;
+        AV_WN32(&d[idx], (v >> 16) + g + (v << 16));
     }
 }
 
@@ -336,9 +341,9 @@ static inline void shuffle_bytes_0321_c(const uint8_t *src, uint8_t *dst,
     uint8_t *d       = dst - idx;
 
     for (; idx < 15; idx += 4) {
-        register unsigned v   = *(const uint32_t *)&s[idx], g = v & 0x00ff00ff;
-        v                    &= 0xff00ff00;
-        *(uint32_t *)&d[idx]  = (v >> 16) + g + (v << 16);
+        uint32_t v = AV_RN32(&s[idx]), g = v & 0x00ff00ff;
+        v         &= 0xff00ff00;
+        AV_WN32(&d[idx], (v >> 16) + g + (v << 16));
     }
 }
 
