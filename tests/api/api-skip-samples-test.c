@@ -699,7 +699,8 @@ static int test_blocks(const char *name)
         /* Two full blocks and a half block, trimmed in the half block. */
         { AV_CODEC_ID_ADPCM_MS,      64, 2, 4, 160,  0,  16, 1 },
         { AV_CODEC_ID_ADPCM_IMA_WAV, 64, 1, 4, 160,  0,  40, 1 },
-        { AV_CODEC_ID_ADPCM_IMA_QT,  68, 2, 4, 136, 40,  16 },
+        /* Three blocks, the end discard is longer than the last one. */
+        { AV_CODEC_ID_ADPCM_IMA_QT,  68, 2, 4, 204, 40,  80 },
     };
     const AVCodec *codec = avcodec_find_decoder_by_name(name);
     AVCodecContext *ctx = avcodec_alloc_context3(codec);

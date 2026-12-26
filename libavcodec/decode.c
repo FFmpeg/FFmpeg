@@ -501,8 +501,22 @@ static inline int decode_simple_internal(AVCodecContext *avctx, AVFrame *frame, 
             if (skip && size >= 10)
                 AV_WL32(skip, 0);
             /* A delayed frame may belong to an earlier packet. */
-            if (!(codec->p.capabilities & AV_CODEC_CAP_DELAY))
+            if (!(codec->p.capabilities & AV_CODEC_CAP_DELAY)) {
+                uint32_t discard = AV_RL32(sd->data + 4);
+                /* The samples of the packet after this frame, if the codec
+                 * has a duration for a number of bytes. */
+                int left = av_get_audio_frame_duration(avctx, pkt->size - consumed);
+
                 AV_WL32(sd->data + 4, 0);
+                /* This frame loses the end discard that the next ones cannot hold. */
+                if (skip && size >= 10 && left > 0 && discard > left &&
+                    discard - left <= frame->nb_samples &&
+                    frame->sample_rate == avctx->sample_rate &&
+                    av_get_audio_frame_duration(avctx, pkt->size) == left + frame->nb_samples) {
+                    AV_WL32(sd->data + 4, discard - left);
+                    AV_WL32(skip + 4, left);
+                }
+            }
         }
         ret =  !got_frame ? AVERROR(EAGAIN)
                           : discard_samples(avctx, frame, discarded_samples);
