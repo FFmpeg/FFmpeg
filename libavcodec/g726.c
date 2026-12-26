@@ -292,7 +292,7 @@ static int16_t g726_encode(G726Context* c, int16_t sig)
 {
     uint8_t i;
 
-    i = av_zero_extend(quant(c, sig/4 - c->se), c->code_size);
+    i = av_zero_extend(quant(c, (sig >> 2) - c->se), c->code_size);
     g726_decode(c, i);
     return i;
 }

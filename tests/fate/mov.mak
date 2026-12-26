@@ -2054,7 +2054,7 @@ fate-mov-g726-remux: CMD = cleanfiles="$$cleanfiles $$outfile.wav" && \
     patch_bytes "$$outfile.wav" 28 "\000\000\000\000" && \
     ffmpeg -i pipe:0 -c:a copy -movflags empty_moov -f mov - < "$$outfile.wav" | crc -i pipe:0 -c:a pcm_s16le
 fate-mov-g726-remux: CMP = oneline
-fate-mov-g726-remux: REF = CRC=0x80c18464
+fate-mov-g726-remux: REF = CRC=0x3d8a5138
 
 # The decoder needs the code size from the WAVE header, the muxer the block length.
 FATE_MOV_FFMPEG_SAMPLES-$(call ALLYES, WAV_DEMUXER MOV_MUXER MOV_DEMUXER ADPCM_SANYO_DECODER PCM_S16LE_ENCODER ARESAMPLE_FILTER CRC_MUXER FILE_PROTOCOL PIPE_PROTOCOL) += fate-mov-adpcm-sanyo-remux
