@@ -9737,6 +9737,7 @@ static int cenc_decrypt(MOVContext *c, MOVStreamContext *sc, AVEncryptionInfo *s
     }
 }
 
+/* Return 1 if the packet data is left encrypted. */
 static int cenc_filter(MOVContext *mov, MOVStreamContext *sc, AVPacket *pkt,
                        int sample_index)
 {
@@ -9786,8 +9787,17 @@ static int cenc_filter(MOVContext *mov, MOVStreamContext *sc, AVPacket *pkt,
         if (!sc->cenc.default_is_protected)
             return 0;
         if (sc->cenc.per_sample_iv_size) {
-            av_log(mov->fc, AV_LOG_ERROR, "Missing per-sample encryption IV\n");
-            return AVERROR_INVALIDDATA;
+            if (mov->decryption_keys || mov->decryption_default_key) {
+                av_log(mov->fc, AV_LOG_ERROR, "Missing per-sample encryption IV\n");
+                return AVERROR_INVALIDDATA;
+            }
+            if (!sc->cenc.missing_iv_warned) {
+                av_log(mov->fc, AV_LOG_WARNING,
+                       "Missing per-sample encryption IV, samples are returned as stored\n");
+                sc->cenc.missing_iv_warned = 1;
+            }
+            /* No encryption info: there is no IV to give. */
+            return 1;
         }
         encrypted_sample = sc->cenc.default_encrypted_sample;
     }
@@ -9799,9 +9809,11 @@ static int cenc_filter(MOVContext *mov, MOVStreamContext *sc, AVPacket *pkt,
     if (!side_data)
         return AVERROR(ENOMEM);
     ret = av_packet_add_side_data(pkt, AV_PKT_DATA_ENCRYPTION_INFO, side_data, size);
-    if (ret < 0)
+    if (ret < 0) {
         av_free(side_data);
-    return ret;
+        return ret;
+    }
+    return 1;
 }
 
 static int mov_read_dops(MOVContext *c, AVIOContext *pb, MOVAtom atom)
@@ -14068,7 +14080,8 @@ static int get_eia608_packet(AVIOContext *pb, AVPacket *pkt, int src_size)
 /* Set the leading skip and return the discard in the same sample clock. */
 static int mov_audio_trim(MOVContext *mov, AVStream *st, AVPacket *pkt,
                           const MOVIndexRange *edit, int sample_index,
-                          MOVSampleDescription *desc, int64_t leading_skip, int *skip)
+                          MOVSampleDescription *desc, int64_t leading_skip,
+                          int encrypted, int *skip)
 {
     MOVStreamContext *sc = st->priv_data;
     const MOVTimeToSample *tts = mov_sample_timing(sc, sample_index);
@@ -14089,7 +14102,7 @@ static int mov_audio_trim(MOVContext *mov, AVStream *st, AVPacket *pkt,
     /* Vorbis needs the preceding block size even for a discarded packet. */
     if (!ends && !(desc && desc->vorbis_parse))
         return 0;
-    if (!av_packet_get_side_data(pkt, AV_PKT_DATA_ENCRYPTION_INFO, NULL)) {
+    if (!encrypted) {
         AVCodecParameters selected;
 
         if (use_desc) {
@@ -14243,7 +14256,7 @@ static int mov_read_packet(AVFormatContext *s, AVPacket *pkt)
     MOVSampleCursor current;
     int64_t leading_skip, pts = 0, end = 0;
     MOVSampleDescription *desc;
-    int skip = 0, discard = 0, buffer_preroll, continue_gop;
+    int skip = 0, discard = 0, buffer_preroll, continue_gop, encrypted;
     const MOVIndexRange *edit, *decode_edit, *trim;
     int ret;
     int i;
@@ -14551,10 +14564,9 @@ have_packet:
     if (mov->aax_mode)
         aax_filter(pkt->data, pkt->size, mov);
 
-    ret = cenc_filter(mov, sc, pkt, current.index);
-    if (ret < 0) {
-        return ret;
-    }
+    encrypted = cenc_filter(mov, sc, pkt, current.index);
+    if (encrypted < 0)
+        return encrypted;
 
     desc = mov_sample_desc(sc, current.index);
     if ((pkt->flags & AV_PKT_FLAG_DISCARD) && continue_gop &&
@@ -14574,7 +14586,8 @@ have_packet:
         return ret;
 
     if (st->codecpar->codec_type == AVMEDIA_TYPE_AUDIO)
-        discard = mov_audio_trim(mov, st, pkt, trim, current.index, desc, leading_skip, &skip);
+        discard = mov_audio_trim(mov, st, pkt, trim, current.index, desc, leading_skip,
+                                 encrypted, &skip);
     else if ((leading_skip || trim) && st->codecpar->codec_type == AVMEDIA_TYPE_VIDEO &&
              !(pkt->flags & AV_PKT_FLAG_DISCARD)) {
         pkt->pts = av_sat_add64(pkt->pts, leading_skip);

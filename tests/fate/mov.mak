@@ -729,6 +729,26 @@ fate-mov-aac-cbcs-zero-pattern: CMD = run_with_patched_temp \
   od -An -v -tx1 -j 1171 -N 12 "$$tmpfile" | xargs && \
   od -An -v -tx1 -j 1344 -N 14 "$$tmpfile" | xargs
 
+# Hide the second track's senc, saio and saiz boxes at offset 2633 in one free
+# box. Without a key its samples are still returned, with a key reading stops
+# there. Check the boxes on both sides so a changed layout cannot silently
+# bypass the test.
+FATE_MOV_FFMPEG_FFPROBE_SAMPLES-$(call DEMMUX, MOV, MP4 CRC) += fate-mov-aac-cenc-missing-iv
+fate-mov-aac-cenc-missing-iv: CMD = run_with_patched_temp \
+  "ffmpeg$(PROGSSUF)$(EXESUF) -nostdin -v error -i $(TARGET_SAMPLES)/aac/al04_44.mp4 \
+  -map 0:a -map 0:a -map_metadata -1 -c:a copy -frames:a 3 -fflags +bitexact \
+  -encryption_scheme cenc-aes-ctr -encryption_key 00112233445566778899aabbccddeeff \
+  -encryption_kid 00112233445566778899aabbccddeeff \
+  -f mp4 -y" \
+  "ffprobe$(PROGSSUF)$(EXESUF) -v error -nofind_stream_info -show_packets \
+  -show_data_hash CRC32 -show_entries packet=stream_index,size,data_hash -of csv=p=0" mp4 \
+  2633 "\\0000\\0000\\0000\\0115free" && \
+  od -An -v -tx1 -j 2625 -N 16 "$$tmpfile" | xargs && \
+  od -An -v -tx1 -j 2710 -N 8 "$$tmpfile" | xargs && \
+  run ffmpeg$(PROGSSUF)$(EXESUF) -nostdin -v error \
+  -decryption_key 00112233445566778899aabbccddeeff -i "$$target_tmpfile" \
+  -map 0 -c copy -f crc -
+
 # Interleave two encrypted tracks in each moof after normalizing omit_tfhd_offset.
 FATE_MOV_FFMPEG_SAMPLES-$(call REMUX, MP4 MOV, AAC_DECODER) += fate-mov-aac-cenc-frag-2tracks
 fate-mov-aac-cenc-frag-2tracks: CMD = transcode mp4 $(TARGET_SAMPLES)/aac/al04_44.mp4 mp4 \

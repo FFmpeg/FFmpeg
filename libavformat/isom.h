@@ -391,6 +391,7 @@ typedef struct MOVStreamContext {
         unsigned int sample_frags_allocated_size;
         int sample_frags_count;
         int default_is_protected;
+        int missing_iv_warned;
         unsigned int per_sample_iv_size;  // Either 0, 8, or 16.
         AVEncryptionInfo *default_encrypted_sample;
         MOVEncryptionIndex *encryption_index;
