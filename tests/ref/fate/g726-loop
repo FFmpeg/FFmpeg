@@ -1,0 +1,15 @@
+5a99286cec5d836261cd62ed07eec9a9 *tests/data/fate/g726-loop.wav
+858 tests/data/fate/g726-loop.wav
+#tb 0: 1/8000
+#media_type 0: audio
+#codec_id 0: pcm_s16le
+#sample_rate 0: 8000
+#channel_layout_name 0: mono
+0,          0,          0,      512,     1024, 0x0729f9f9
+0,        512,        512,      512,     1024, 0xb0a5f077
+0,       1024,       1024,      512,     1024, 0xb5faf713
+0,       1536,       1536,       64,      128, 0x21d54595
+0,       1600,       1600,      512,     1024, 0x0729f9f9
+0,       2112,       2112,      512,     1024, 0xb0a5f077
+0,       2624,       2624,      512,     1024, 0xb5faf713
+0,       3136,       3136,       64,      128, 0x21d54595

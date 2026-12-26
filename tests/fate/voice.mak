@@ -95,6 +95,13 @@ $(FATE_G726): SRC = tests/data/asynth-8000-1.wav
 FATE_VOICE-$(call FRAMEMD5, WAV, ADPCM_G726, WAV_MUXER ADPCM_G726_ENCODER PCM_S16LE_DECODER) += $(FATE_G726)
 fate-g726: $(FATE_G726)
 
+FATE_G726_LOOP-$(call ENCDEC, ADPCM_G726, WAV, PCM_S16LE_DECODER PCM_S16LE_ENCODER FRAMECRC_MUXER PIPE_PROTOCOL) += fate-g726-loop
+fate-g726-loop: tests/data/asynth-8000-1.wav
+fate-g726-loop: CMD = transcode wav tests/data/asynth-8000-1.wav wav "-c:a g726 -b:a 32k -t 0.2" "-c:a pcm_s16le" "" "" "-stream_loop 1"
+
+FATE_FFMPEG += $(FATE_G726_LOOP-yes)
+fate-g726 fate-voice: $(FATE_G726_LOOP-yes)
+
 FATE_G726LE += fate-g726le-encode
 fate-g726le-encode: tests/data/asynth-8000-1.wav
 fate-g726le-encode: CMD = transcode wav $(TARGET_PATH)/tests/data/asynth-8000-1.wav g726le "-c:a g726le -b:a 32k" "-c:a pcm_s16le" "" "" "-f g726le -code_size 4"

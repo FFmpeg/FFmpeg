@@ -273,6 +273,11 @@ static av_cold void g726_reset(G726Context *c)
 {
     int i;
 
+    *c = (G726Context) {
+        .class         = c->class,
+        .code_size     = c->code_size,
+        .little_endian = c->little_endian,
+    };
     c->tbls = G726Tables_pool[c->code_size - 2];
     for (i=0; i<2; i++) {
         c->sr[i].mant = 1<<5;
