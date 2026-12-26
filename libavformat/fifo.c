@@ -196,9 +196,6 @@ static int fifo_thread_write_packet(FifoThreadContext *ctx, AVPacket *pkt)
     int64_t orig_pts, orig_dts, orig_duration;
     enum AVMediaType stream_codec_type = avf->streams[pkt->stream_index]->codecpar->codec_type;
 
-    if (fifo->timeshift && pkt->dts != AV_NOPTS_VALUE)
-        atomic_fetch_sub_explicit(&fifo->queue_duration, next_duration(avf, pkt, &ctx->last_received_dts), memory_order_relaxed);
-
     if (ctx->drop_until_keyframe) {
         if (pkt->flags & AV_PKT_FLAG_KEY) {
             if (!ctx->has_video_stream) {
@@ -508,6 +505,13 @@ static void *fifo_consumer_thread(void *data)
             av_thread_message_queue_set_err_send(queue, ret);
             break;
         }
+
+        /* packets dropped by the recovery have left the queue too */
+        if (fifo->timeshift && msg.type == FIFO_WRITE_PACKET &&
+            msg.pkt.dts != AV_NOPTS_VALUE)
+            atomic_fetch_sub_explicit(&fifo->queue_duration,
+                                      next_duration(avf, &msg.pkt, &fifo_thread_ctx.last_received_dts),
+                                      memory_order_relaxed);
     }
 
     fifo->write_trailer_ret = fifo_thread_write_trailer(&fifo_thread_ctx);
