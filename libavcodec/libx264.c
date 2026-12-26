@@ -639,7 +639,7 @@ static int setup_frame(AVCodecContext *ctx, const AVFrame *frame,
     }
 
     mbinfo_sd = av_frame_get_side_data(frame, AV_FRAME_DATA_VIDEO_HINT);
-    if (mbinfo_sd) {
+    if (mbinfo_sd && x4->mb_info) {
         int err = setup_mb_info(ctx, pic, frame, (const AVVideoHint *)mbinfo_sd->data);
         if (err < 0) {
             /* No need to fail here, this is not fatal. We just proceed with no
