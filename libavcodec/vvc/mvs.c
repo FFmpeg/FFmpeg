@@ -1888,30 +1888,8 @@ void ff_vvc_affine_mvp(VVCLocalContext *lc, const int *mvp_lx_flag, const int am
         affine_mvp(lc, mvp_lx_flag[L1], L1, mi->ref_idx, amvr_shift, mi->motion_model_idc, &mi->mv[L1][0]);
 }
 
-//8.5.2.14 Rounding process for motion vectors
-void ff_vvc_round_mv(Mv *mv, const int lshift, const int rshift)
-{
-    if (rshift) {
-        const int offset = 1 << (rshift - 1);
-        mv->x = ((mv->x + offset - (mv->x >= 0)) >> rshift) * (1 << lshift);
-        mv->y = ((mv->y + offset - (mv->y >= 0)) >> rshift) * (1 << lshift);
-    } else {
-        mv->x = mv->x * (1 << lshift);
-        mv->y = mv->y * (1 << lshift);
-    }
-}
-
-#define MV_BITS 18
-#define MV_MIN  (-(1 << (MV_BITS - 1)))
-#define MV_MAX  ((1 << (MV_BITS - 1)) - 1)
-
-void ff_vvc_clip_mv(Mv *mv)
-{
-    mv->x = av_clip(mv->x, MV_MIN, MV_MAX);
-    mv->y = av_clip(mv->y, MV_MIN, MV_MAX);
-}
-
-#define MV_WRAP(v) ((((v) & ((1 << MV_BITS) - 1)) ^ (1 << (MV_BITS - 1))) + MV_MIN)
+#define MV_MIN     (-(1 << (VVC_MV_BITS - 1)))
+#define MV_WRAP(v) ((((v) & ((1 << VVC_MV_BITS) - 1)) ^ (1 << (VVC_MV_BITS - 1))) + MV_MIN)
 
 void ff_vvc_wrap_mv(Mv *mv)
 {

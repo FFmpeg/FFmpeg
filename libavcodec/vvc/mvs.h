@@ -25,8 +25,8 @@
 
 #include "ctu.h"
 
-void ff_vvc_round_mv(Mv *mv, int lshift, int rshift);
-void ff_vvc_clip_mv(Mv *mv);
+#define VVC_MV_BITS 18
+
 void ff_vvc_wrap_mv(Mv *mv);
 void ff_vvc_mv_scale(Mv *dst, const Mv *src, int td, int tb);
 void ff_vvc_luma_mv_merge_mode(VVCLocalContext *lc, int merge_idx, int ciip_flag, MvField *mv);
@@ -44,6 +44,25 @@ void ff_vvc_update_hmvp(VVCLocalContext *lc, const MotionInfo *mi);
 int ff_vvc_no_backward_pred_flag(const VVCLocalContext *lc);
 void ff_vvc_set_mvf(const VVCLocalContext *lc, const int x0, const int y0, const int w, const int h, const MvField *mvf);
 void ff_vvc_set_intra_mvf(const VVCLocalContext *lc, bool dmvr, PredFlag pf, bool ciip_flag);
+
+//8.5.2.14 Rounding process for motion vectors
+static inline void ff_vvc_round_mv(Mv *mv, const int lshift, const int rshift)
+{
+    if (rshift) {
+        const int offset = (1 << (rshift - 1)) - 1;
+        mv->x = ((mv->x + offset + (mv->x < 0)) >> rshift) * (1 << lshift);
+        mv->y = ((mv->y + offset + (mv->y < 0)) >> rshift) * (1 << lshift);
+    } else {
+        mv->x = mv->x * (1 << lshift);
+        mv->y = mv->y * (1 << lshift);
+    }
+}
+
+static inline void ff_vvc_clip_mv(Mv *mv)
+{
+    mv->x = av_clip_intp2(mv->x, VVC_MV_BITS - 1);
+    mv->y = av_clip_intp2(mv->y, VVC_MV_BITS - 1);
+}
 
 static inline const MvField *ff_vvc_ctu_mvf(const VVCFrameContext *fc, int x, int y)
 {
