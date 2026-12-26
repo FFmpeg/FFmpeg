@@ -952,6 +952,7 @@ static av_cold void mestimate_d3d12_uninit(AVFilterContext *ctx)
     D3D12_OBJECT_RELEASE(s->command_allocator);
     D3D12_OBJECT_RELEASE(s->command_queue);
     D3D12_OBJECT_RELEASE(s->fence);
+    D3D12_OBJECT_RELEASE(s->video_device);
 
     if (s->fence_event)
         CloseHandle(s->fence_event);
