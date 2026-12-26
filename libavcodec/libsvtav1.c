@@ -38,6 +38,7 @@
 #include "libavutil/pixdesc.h"
 #include "libavutil/avassert.h"
 
+#include "av1_parse.h"
 #include "codec_internal.h"
 #include "dovi_rpu.h"
 #include "encode.h"
@@ -991,6 +992,38 @@ static AVBufferRef *get_output_ref(AVCodecContext *avctx, SvtContext *svt_enc, i
     return av_buffer_pool_get(svt_enc->pool);
 }
 
+/* Check whether a temporal unit marked EB_AV1_NON_REF_PICTURE contains at most
+ * one frame (and no sequence header). SVT-AV1 packs hidden reference frames
+ * ahead of the shown frame into the same temporal unit while keeping only the
+ * shown frame's pic_type, so multi-frame packets are not disposable.
+ */
+static int svt_pkt_is_disposable(const uint8_t *buf, int size)
+{
+    int nb_frames = 0;
+
+    while (size > 0) {
+        int64_t obu_size;
+        int start_pos, type, temporal_id, spatial_id;
+        int len = parse_obu_header(buf, size, &obu_size, &start_pos,
+                                   &type, &temporal_id, &spatial_id);
+        if (len <= 0)
+            return 0;
+
+        if (type == AV1_OBU_SEQUENCE_HEADER)
+            return 0;
+
+        if (type == AV1_OBU_FRAME || type == AV1_OBU_FRAME_HEADER) {
+            if (++nb_frames > 1)
+                return 0;
+        }
+
+        buf  += len;
+        size -= len;
+    }
+
+    return 1;
+}
+
 static int eb_receive_packet(AVCodecContext *avctx, AVPacket *pkt)
 {
     SvtContext  *svt_enc = avctx->priv_data;
@@ -1096,7 +1129,9 @@ static int eb_receive_packet(AVCodecContext *avctx, AVPacket *pkt)
         break;
     }
 
-    if (headerPtr->pic_type == EB_AV1_NON_REF_PICTURE)
+    if (headerPtr->pic_type == EB_AV1_NON_REF_PICTURE &&
+        !(headerPtr->flags & EB_BUFFERFLAG_IS_ALT_REF) &&
+        svt_pkt_is_disposable(pkt->data, pkt->size))
         pkt->flags |= AV_PKT_FLAG_DISPOSABLE;
 
 #if !(SVT_AV1_CHECK_VERSION(2, 0, 0))
