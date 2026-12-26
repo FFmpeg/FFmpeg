@@ -747,6 +747,7 @@ static int64_t mov_codec_packet_samples(const AVCodecParameters *par, const AVPa
 int ff_mov_packet_samples(AVCodecParameters *par, const AVPacket *pkt,
                           AVVorbisParseContext **vorbis)
 {
+    const uint8_t *info;
     int duration;
 
     if (pkt) {
@@ -756,6 +757,13 @@ int ff_mov_packet_samples(AVCodecParameters *par, const AVPacket *pkt,
     } else if (par->codec_id == AV_CODEC_ID_EAC3) {
         /* MOV assembles six audio blocks per packet. */
         return AC3_FRAME_SIZE;
+    } else if (par->codec_id == AV_CODEC_ID_ALAC && par->extradata_size >= 16) {
+        uint32_t samples = AV_RB32(par->extradata + 12);
+        return samples <= INT_MAX ? samples : 0;
+    } else if (par->codec_id == AV_CODEC_ID_FLAC &&
+               (info = ff_isom_flac_streaminfo(par->extradata, par->extradata_size))) {
+        /* The block size is fixed when the minimum equals the maximum. */
+        return AV_RB16(info) == AV_RB16(info + 2) ? AV_RB16(info) : 0;
     }
 
     /* A bitrate estimate is not a coded sample count for trimming. */
