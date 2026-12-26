@@ -1,5 +1,5 @@
-23cdb127d4a7ab912611c2eb20909840 *tests/data/fate/caf-mace6-remux.caf
-11483 tests/data/fate/caf-mace6-remux.caf
+f6037d75ac04691b11e3b67cce0fb165 *tests/data/fate/caf-mace6-remux.caf
+11519 tests/data/fate/caf-mace6-remux.caf
 #tb 0: 1/22050
 #media_type 0: audio
 #codec_id 0: mace6

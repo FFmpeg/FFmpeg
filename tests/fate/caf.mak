@@ -1,6 +1,13 @@
 FATE_CAF_FFMPEG-$(call CRC, CAF) += fate-caf-demux
 fate-caf-demux: CMD = crc -i $(TARGET_SAMPLES)/caf/caf-pcm16.caf -c copy
 
+FATE_CAF_FFMPEG_FFPROBE-$(call ALLYES, CAF_MUXER CAF_DEMUXER MP3_DEMUXER MPEGAUDIO_PARSER FILE_PROTOCOL) += fate-caf-mp3-gapless
+fate-caf-mp3-gapless: CLEANFILES = tests/data/fate/caf-mp3-gapless.caf
+fate-caf-mp3-gapless: CMD = ffmpeg -i $(TARGET_SAMPLES)/gapless/gapless-itunes.mp3 \
+    -c copy -y $(TARGET_PATH)/tests/data/fate/caf-mp3-gapless.caf \
+    && probe -count_packets -show_entries stream=duration_ts,nb_read_packets -of compact \
+       $(TARGET_PATH)/tests/data/fate/caf-mp3-gapless.caf
+
 FATE_CAF_FFMPEG-$(call DEMMUX, CAF, FRAMECRC, PIPE_PROTOCOL) += fate-caf-ima4-demux
 fate-caf-ima4-demux: CMD = framecrc -i $(TARGET_SAMPLES)/caf/ima4.caf -c copy
 
@@ -65,6 +72,10 @@ FATE_CAF_FFMPEG_FFPROBE-$(call REMUX, CAF, MOV_DEMUXER TRIM_BSF) += fate-caf-amr
 fate-caf-amr_wb-skip-samples-remux: CMD = transcode mov $(TARGET_SAMPLES)/amrwb/seed-23k85.awb caf \
     "-c copy -bsf:a trim=start=7:end=629" "-c copy" "-show_entries stream=initial_padding,duration_ts -of compact"
 
+# The last block is short.
+FATE_CAF_FFMPEG-$(call REMUX, CAF, WAV_DEMUXER) += fate-caf-adpcm_ms-remux
+fate-caf-adpcm_ms-remux: CMD = transcode wav $(TARGET_SAMPLES)/wav/msadpcm-stereo-22050.wav caf "-c copy" "-c copy" "" "" "" "-ss 4.9"
+
 FATE_CAF_FFMPEG-$(call REMUX, CAF, MOV_DEMUXER) += fate-caf-qdm2-remux
 fate-caf-qdm2-remux: CMD = transcode mov $(TARGET_SAMPLES)/qt-surge-suite/surge-2-16-B-QDM2.mov caf "-c copy" "-c copy -t 0.2"
 
@@ -75,6 +86,11 @@ FATE_CAF_FFMPEG-$(call REMUX, CAF, WAV_DEMUXER PCM_S24LE_DECODER \
                                    PCM_S24BE_ENCODER)            \
                               += fate-caf-pcm_s24-remux
 fate-caf-pcm_s24-remux: CMD = transcode wav $(TARGET_SAMPLES)/audio-reference/divertimenti_2ch_96kHz_s24.wav caf "-c pcm_s24be" "-c copy -t 0.05"
+
+# Only the part of the first packet before the cut is skipped, 1 second after
+# the MP3 stream start at 0.025057.
+FATE_CAF_FFMPEG_FFPROBE-$(call REMUX, CAF, MP3_DEMUXER MPEGAUDIO_PARSER) += fate-caf-mp3-seek-remux
+fate-caf-mp3-seek-remux: CMD = transcode mp3 $(TARGET_SAMPLES)/gapless/gapless.mp3 caf "-c copy" "-c copy -frames:a 1" "-show_entries stream=initial_padding,duration_ts" "" "" "-seek_timestamp 1 -ss 1.025057"
 
 FATE_CAF_FFMPEG-$(call REMUX, CAF, MOV_DEMUXER) += fate-caf-mace6-remux
 fate-caf-mace6-remux: CMD = transcode mov $(TARGET_SAMPLES)/qtrle/Animation-16Greys.mov caf "-map 0:a -c copy" "-c copy -t 0.003"

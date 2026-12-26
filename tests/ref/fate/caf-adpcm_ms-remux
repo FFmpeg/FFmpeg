@@ -1,0 +1,11 @@
+db01a615147f16d055f42ab713619636 *tests/data/fate/caf-adpcm_ms-remux.caf
+3290 tests/data/fate/caf-adpcm_ms-remux.caf
+#extradata 0:       32, 0x5f77078c
+#tb 0: 1/22050
+#media_type 0: audio
+#codec_id 0: adpcm_ms
+#sample_rate 0: 22050
+#channel_layout_name 0: stereo
+0,       -771,       -771,     1012,     1024, 0xb089ed17, S=1, Skip Samples,       10, 0x00390006
+0,        241,        241,     1012,     1024, 0x5b36f4bf
+0,       1253,       1253,     1012,     1024, 0x7a86c263, S=1, Skip Samples,       10, 0x015c003a

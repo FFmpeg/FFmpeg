@@ -1,0 +1,12 @@
+7e27c164dc11bde4cd651cc9e8394b01 *tests/data/fate/caf-mp3-seek-remux.caf
+233652 tests/data/fate/caf-mp3-seek-remux.caf
+#tb 0: 1/44100
+#media_type 0: audio
+#codec_id 0: mp3
+#sample_rate 0: 44100
+#channel_layout_name 0: stereo
+0,       -277,       -277,     1152,      418, 0x245acd09, S=1, Skip Samples,       10, 0x00db0016
+[STREAM]
+initial_padding=277
+duration_ts=638780
+[/STREAM]
