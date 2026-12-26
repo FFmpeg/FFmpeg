@@ -216,7 +216,7 @@ typedef struct AV1RawFrameHeader {
     uint8_t tile_cols_log2;
     uint8_t tile_rows_log2;
     uint8_t width_in_sbs_minus_1[AV1_MAX_TILE_COLS];
-    uint8_t height_in_sbs_minus_1[AV1_MAX_TILE_ROWS];
+    uint16_t height_in_sbs_minus_1[AV1_MAX_TILE_ROWS];
     uint16_t context_update_tile_id;
     uint8_t tile_size_bytes_minus1;
 
