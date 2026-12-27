@@ -235,7 +235,7 @@ mxf_field_order(){
         { cat "$probe_file" >&2; return 1; }
     if [ -n "${mxf_expected_layout-}" ]; then
         awk -v expected="$mxf_expected_layout" '
-            /] FrameLayout:/ { actual = $NF }
+            /] FrameLayout:/ { actual = $NF; sub(/\r$/, "", actual) }
             END {
                 if (actual == expected)
                     exit 0
