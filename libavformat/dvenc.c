@@ -222,10 +222,10 @@ static void dv_inject_audio(DVMuxContext *c, int channel, int difchan, uint8_t* 
                                       size / 4, i >= c->sys->difseg_size / 2);
             else
                 dv_write_pack(packs[i & 1][j], c, frame_ptr + 3, 0);
-            for (int d = 8; d < 80 && offset < size; d += 2, offset += stride) {
+            for (int pos = 8; pos < 80 && offset < size; pos += 2, offset += stride) {
                 unsigned sample = AV_RL16(c->pcm + offset);
 
-                AV_WB16(frame_ptr + d, sample == 0x8000 ? 0x8001 : sample);
+                AV_WB16(frame_ptr + pos, sample == 0x8000 ? 0x8001 : sample);
             }
         }
     }
