@@ -572,9 +572,10 @@ static int epic_handle_edges(ePICContext *dc, int x, int y,
 
     if (!x && !y) { /* special case: top-left pixel */
         /* the top-left pixel is coded independently with 3 unsigned numbers */
-        *pPix = (ff_els_decode_unsigned(&dc->els_ctx, &dc->unsigned_rung) << R_shift) |
-                (ff_els_decode_unsigned(&dc->els_ctx, &dc->unsigned_rung) << G_shift) |
-                (ff_els_decode_unsigned(&dc->els_ctx, &dc->unsigned_rung) << B_shift);
+        pix   = ff_els_decode_unsigned(&dc->els_ctx, &dc->unsigned_rung) << R_shift;
+        pix  |= ff_els_decode_unsigned(&dc->els_ctx, &dc->unsigned_rung) << G_shift;
+        pix  |= ff_els_decode_unsigned(&dc->els_ctx, &dc->unsigned_rung) << B_shift;
+        *pPix = pix;
         return 1;
     }
 
