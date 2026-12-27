@@ -2590,8 +2590,9 @@ int ff_sws_thread_exec(void *priv,
 {
     AVSliceThread *slicethread;
     int ret = avpriv_slicethread_create2(&slicethread, priv, func, NULL, nb_threads);
-    if (ret == AVERROR(ENOSYS)) {
-        /* Fallback for build configurations without threading */
+    if (ret == AVERROR(ENOSYS) || ret == AVERROR(EAGAIN)) {
+        /* Fallback for build configurations without threading, or if worker
+         * threads could not be spawned due to resource limits */
         for (int i = 0; i < nb_jobs; i++) {
             int ret = func(priv, i, 0, nb_jobs, 1);
             if (ret)
