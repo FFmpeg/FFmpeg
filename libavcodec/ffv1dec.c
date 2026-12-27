@@ -126,10 +126,7 @@ static int decode_plane(FFV1Context *f, FFV1SliceContext *sc,
     memset(sc->sample_buffer, 0, 2 * (w + 6) * sizeof(*sc->sample_buffer));
 
     for (y = 0; y < h; y++) {
-        int16_t *temp = sample[0]; // FIXME: try a normal buffer
-
-        sample[0] = sample[1];
-        sample[1] = temp;
+        FFSWAP(int16_t *, sample[0], sample[1]);
 
         sample[1][-1] = sample[0][0];
         sample[0][w]  = sample[0][w - 1];
@@ -403,10 +400,8 @@ static int decode_bayer_frame(FFV1Context *f, FFV1SliceContext *sc,
     for (y = 0; y < h; y += 2) {
         for (p = 0; p < 4; p++) {
             int ret;
-            TYPE *temp = sample[p][0]; // FIXME: try a normal buffer
 
-            sample[p][0] = sample[p][1];
-            sample[p][1] = temp;
+            FFSWAP(TYPE *, sample[p][0], sample[p][1]);
 
             sample[p][1][-1]= sample[p][0][0  ];
             sample[p][0][ w]= sample[p][0][w-1];

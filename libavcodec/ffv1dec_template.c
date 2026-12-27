@@ -174,10 +174,8 @@ static int RENAME(decode_rgb_frame)(FFV1Context *f, FFV1SliceContext *sc,
     for (y = 0; y < h; y++) {
         for (p = 0; p < 3 + transparency; p++) {
             int ret;
-            TYPE *temp = sample[p][0]; // FIXME: try a normal buffer
 
-            sample[p][0] = sample[p][1];
-            sample[p][1] = temp;
+            FFSWAP(TYPE *, sample[p][0], sample[p][1]);
 
             sample[p][1][-1]= sample[p][0][0  ];
             sample[p][0][ w]= sample[p][0][w-1];
