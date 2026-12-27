@@ -35,6 +35,7 @@
 #include "libavutil/pixdesc.h"
 #include "libavutil/thread.h"
 
+#include "aandcttab.h"
 #include "avcodec.h"
 #include "codec_internal.h"
 #include "dv.h"
@@ -62,10 +63,13 @@ typedef struct DVEncContext {
     DVwork_chunk work_chunks[4 * 12 * 27];
 
     int quant_deadzone;
+    /* SD: 8x8 and 2-4-8 DCT, HD: luma and chroma */
+    int weight[2][64];
 
     PixblockDSPContext pdsp;
 } DVEncContext;
 
+static void dv_init_weights(DVEncContext *s, int aan_scaled);
 
 static av_cold int dvvideo_encode_init(AVCodecContext *avctx)
 {
@@ -111,6 +115,7 @@ static av_cold int dvvideo_encode_init(AVCodecContext *avctx)
     ff_fdctdsp_init(&fdsp, avctx);
     s->fdct[0]    = fdsp.fdct;
     s->fdct[1]    = fdsp.fdct248;
+    dv_init_weights(s, fdsp.fdct == ff_fdct_ifast);
     ff_pixblockdsp_init(&s->pdsp, 8);
 
 #if !CONFIG_HARDCODED_TABLES
@@ -393,6 +398,25 @@ static const int dv_weight_720[2][64] = {
       2661, 2583, 2509, 2394, 2509, 2260, 2260, 2131, }
 };
 
+static av_cold void dv_init_weights(DVEncContext *s, int aan_scaled)
+{
+    const int hd = DV_PROFILE_IS_HD(s->sys);
+
+    for (int j = 0; j < 2; j++) {
+        const int dct248    = !hd && j;
+        const int *weight   = !hd ? dct248 ? dv_weight_248 : dv_weight_88 :
+                              s->sys->height == 1080 ? dv_weight_1080[j] : dv_weight_720[j];
+        const uint8_t *scan = dct248 ? ff_dv_zigzag248_direct : ff_zigzag_direct;
+
+        for (int i = 0; i < 64; i++) {
+            /* ff_fdct_ifast() and ff_fdct_ifast248() leave the AAN scale in
+             * their output; 2-4-8 rows 2n and 2n+1 have the scale of 8x8 row 2n */
+            int scale = aan_scaled ? ff_aanscales[scan[i] & (dct248 ? ~8 : ~0)] : 1 << 14;
+            s->weight[j][i] = (((int64_t)weight[i] << 14) + scale / 2) / scale;
+        }
+    }
+}
+
 static av_always_inline int dv_set_class_number_sd(DVEncContext *s,
                                                    int16_t *blk, EncBlockInfo *bi,
                                                    const uint8_t *zigzag_scan,
@@ -561,20 +585,14 @@ static av_always_inline int dv_init_enc_block(EncBlockInfo* bi, const uint8_t *d
     }
 
     if (DV_PROFILE_IS_HD(s->sys)) {
-        const int *weights;
-        if (s->sys->height == 1080) {
-            weights = dv_weight_1080[chroma];
-        } else { /* 720p */
-            weights = dv_weight_720[chroma];
-        }
         dv_set_class_number_hd(s, blk, bi,
                                ff_zigzag_direct,
-                               weights,
+                               s->weight[chroma],
                                dv100_min_bias+chroma*dv100_chroma_bias);
     } else {
         dv_set_class_number_sd(s, blk, bi,
                                bi->dct_mode ? ff_dv_zigzag248_direct : ff_zigzag_direct,
-                               bi->dct_mode ? dv_weight_248 : dv_weight_88,
+                               s->weight[bi->dct_mode],
                                chroma);
     }
 

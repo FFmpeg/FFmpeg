@@ -25,6 +25,10 @@ fate-dvvideo-720p50-frame-threads: RATE = 50
 fate-dvvideo-720p60-frame-threads: RATE = 60000/1001
 fate-dvvideo-720p50-frame-threads fate-dvvideo-720p60-frame-threads: CMD = framecrc -f lavfi -i testsrc2=size=960x720:rate=$(RATE),format=yuv422p -frames:v 7 -c:v dvvideo -dct int -threads 3 -thread_type frame
 
+# AAN scaled 8x8 and 2-4-8 DCT.
+FATE_DVVIDEO_SYNTH-$(call ALLYES, LAVFI_INDEV TESTSRC2_FILTER WEAVE_FILTER FORMAT_FILTER WRAPPED_AVFRAME_DECODER DVVIDEO_ENCODER FRAMECRC_MUXER PIPE_PROTOCOL) += fate-dvvideo-fastint-ildct
+fate-dvvideo-fastint-ildct: CMD = framecrc -f lavfi -i testsrc2=size=720x288:rate=50,weave,format=yuv420p -frames:v 2 -c:v dvvideo -dct fastint -flags +ildct -threads 1
+
 # 720p50 coded profile selection, audio shuffling and a cleared second picture.
 FATE_DVVIDEO_SYNTH-$(call ALLYES, FFMPEG TESTSRC2_FILTER SINE_FILTER ARESAMPLE_FILTER FORMAT_FILTER \
                                   DVVIDEO_ENCODER DVVIDEO_DECODER PCM_S16LE_ENCODER DV_MUXER DV_DEMUXER FRAMECRC_MUXER \
