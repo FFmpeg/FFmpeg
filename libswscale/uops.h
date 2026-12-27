@@ -219,6 +219,18 @@ typedef enum SwsUOpType {
     SWS_UOP_TYPE_NB,
 } SwsUOpType;
 
+static inline bool ff_sws_uop_is_type_invariant(SwsUOpType uop)
+{
+    switch (uop) {
+    case SWS_UOP_READ_PLANAR:
+    case SWS_UOP_WRITE_PLANAR:
+    case SWS_UOP_CLEAR:
+        return true;
+    default:
+        return false;
+    }
+}
+
 typedef struct SwsShuffleUOp {
     uint8_t clear_value; /* value to clear elements with negative indices to */
     uint8_t read_size;   /* input bytes per iteration */
