@@ -125,18 +125,17 @@ int ff_need_new_slices(int width, int num_h_slices, int chroma_shift) {
 }
 
 int ff_slice_coord(const FFV1Context *f, int size, int pos, int num_slices, int chroma_shift) {
-    int mps = 1<<chroma_shift;
-    if (f->bayer)
-        mps = FFMAX(mps, 2);
-    int asize = FFALIGN(size, mps);
+    int size_mp, pos_mp; // size and position expressed in MacroPixel units
 
     if (f->combined_version <= 0x40002)
         return size * pos / num_slices;
 
-    pos = (2LL * asize * pos + num_slices * mps) / (2 * num_slices * mps) * mps;
-    if (pos == asize)
-        pos = size;
-    return pos;
+    if (f->bayer)
+        chroma_shift = FFMAX(chroma_shift, 1);
+
+    size_mp = AV_CEIL_RSHIFT(size, chroma_shift);
+    pos_mp  = ROUNDED_DIV((int64_t)size_mp * pos, num_slices);
+    return FFMIN(pos_mp << chroma_shift, size);
 }
 
 av_cold int ff_ffv1_init_slice_contexts(FFV1Context *f)
