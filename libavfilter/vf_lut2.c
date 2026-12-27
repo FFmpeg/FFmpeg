@@ -563,28 +563,6 @@ static int process_command(AVFilterContext *ctx, const char *cmd, const char *ar
     return config_output(ctx->outputs[0]);
 }
 
-#define lut2_options options
-
-FRAMESYNC_DEFINE_CLASS(lut2, LUT2Context, fs);
-
-const FFFilter ff_vf_lut2 = {
-    .p.name        = "lut2",
-    .p.description = NULL_IF_CONFIG_SMALL("Compute and apply a lookup table from two video inputs."),
-    .p.priv_class  = &lut2_class,
-    .p.flags       = AVFILTER_FLAG_SUPPORT_TIMELINE_INTERNAL |
-                     AVFILTER_FLAG_SLICE_THREADS,
-    .preinit       = lut2_framesync_preinit,
-    .priv_size     = sizeof(LUT2Context),
-    .uninit        = uninit,
-    .activate      = activate,
-    FILTER_INPUTS(inputs),
-    FILTER_OUTPUTS(outputs),
-    FILTER_QUERY_FUNC2(query_formats),
-    .process_command = process_command,
-};
-
-#if CONFIG_TLUT2_FILTER
-
 static av_cold int init(AVFilterContext *ctx)
 {
     LUT2Context *s = ctx->priv;
@@ -599,6 +577,29 @@ static av_cold int init(AVFilterContext *ctx)
 
     return 0;
 }
+
+#define lut2_options options
+
+FRAMESYNC_DEFINE_CLASS(lut2, LUT2Context, fs);
+
+const FFFilter ff_vf_lut2 = {
+    .p.name        = "lut2",
+    .p.description = NULL_IF_CONFIG_SMALL("Compute and apply a lookup table from two video inputs."),
+    .p.priv_class  = &lut2_class,
+    .p.flags       = AVFILTER_FLAG_SUPPORT_TIMELINE_INTERNAL |
+                     AVFILTER_FLAG_SLICE_THREADS,
+    .preinit       = lut2_framesync_preinit,
+    .init          = init,
+    .priv_size     = sizeof(LUT2Context),
+    .uninit        = uninit,
+    .activate      = activate,
+    FILTER_INPUTS(inputs),
+    FILTER_OUTPUTS(outputs),
+    FILTER_QUERY_FUNC2(query_formats),
+    .process_command = process_command,
+};
+
+#if CONFIG_TLUT2_FILTER
 
 static int tlut2_filter_frame(AVFilterLink *inlink, AVFrame *frame)
 {
