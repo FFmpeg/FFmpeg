@@ -218,7 +218,7 @@ int ff_sws_dither_height(const SwsDitherUOp *dither)
 /* Conditionally promotes a pixel type to integer only if allowed by the flags */
 static SwsPixelType pixel_type_to_int(SwsUOpFlags flags, const SwsPixelType type)
 {
-    if (!(flags & SWS_UOP_FLAG_PUNNING))
+    if (!(flags & SWS_UOP_FLAG_PUN_FLOAT))
         return type;
 
     switch (ff_sws_pixel_type_size(type)) {

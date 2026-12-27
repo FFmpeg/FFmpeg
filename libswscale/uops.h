@@ -161,8 +161,9 @@ typedef enum SwsUOpFlagBits {
     SWS_UOP_FLAG_PSHUFB       = (1 << 1), /* platform supports pshufb equivalent */
     SWS_UOP_FLAG_EXPAND_BIT   = (1 << 2), /* backend implements SWS_UOP_EXPAND_BIT */
     SWS_UOP_FLAG_READ_PALETTE = (1 << 3), /* backend implements SWS_UOP_READ_PALETTE */
-    SWS_UOP_FLAG_PUNNING      = (1 << 5), /* allow type punning float data as int */
-    SWS_UOP_FLAG_NO_DATA      = (1 << 6), /* skip generation of op data (where beneficial) */
+    SWS_UOP_FLAG_PUN_FLOAT    = (1 << 5), /* treat float data as same-width integers */
+    SWS_UOP_FLAG_PUN_BYTE     = (1 << 6), /* treat type-invariant ops as U8 */
+    SWS_UOP_FLAG_NO_DATA      = (1 << 7), /* skip generation of op data (where beneficial) */
 } SwsUOpFlagBits;
 
 typedef enum SwsUOpType {

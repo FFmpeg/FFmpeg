@@ -750,7 +750,8 @@ static int compile_ops_x86(SwsContext *ctx, const SwsOpList *ops, SwsCompiledOp 
     SwsUOpFlags flags = SWS_UOP_FLAG_PSHUFB
                       | SWS_UOP_FLAG_EXPAND_BIT
                       | SWS_UOP_FLAG_READ_PALETTE
-                      | SWS_UOP_FLAG_PUNNING;
+                      | SWS_UOP_FLAG_PUN_FLOAT
+                      | SWS_UOP_FLAG_PUN_BYTE;
 
     SwsUOpList *uops = ff_sws_uop_list_alloc();
     if (!uops)
