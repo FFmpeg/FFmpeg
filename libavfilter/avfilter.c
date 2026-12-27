@@ -1342,7 +1342,8 @@ static int filter_activate_default(AVFilterContext *filter)
         if (li->frame_wanted_out)
             return request_frame_to_filter(filter->outputs[i]);
     }
-    if (!filter->nb_outputs) {
+    if (!filter->nb_outputs &&
+        !ff_link_internal(filter->inputs[0])->status_out) {
         ff_inlink_request_frame(filter->inputs[0]);
         return 0;
     }
