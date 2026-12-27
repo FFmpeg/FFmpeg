@@ -31,6 +31,7 @@
 #include "libavutil/error.h"
 #include "libavutil/macros.h"
 #include "libavutil/mem.h"
+#include "libavutil/pixdesc.h"
 #include "libavutil/pixfmt.h"
 #include "libavutil/tree.h"
 #include "ops.h"
@@ -316,11 +317,85 @@ static int merge_uop(void *opaque, void *key)
     return 0;
 }
 
+/* Returns representative 4:4:4 planar pixel formats */
+static bool is_representative(enum AVPixelFormat fmt, const AVPixFmtDescriptor *desc)
+{
+    if (!desc->nb_components || (desc->flags & AV_PIX_FMT_FLAG_PAL))
+        return false; /* pseudo-formats */
+    if (av_pix_fmt_count_planes(fmt) != desc->nb_components)
+        return false; /* packed formats */
+
+    const int depth  = desc->comp[0].depth;
+    const bool be    = desc->flags & AV_PIX_FMT_FLAG_BE;
+    const bool alpha = desc->flags & AV_PIX_FMT_FLAG_ALPHA;
+    if (be && alpha)
+        return false; /* redundant, already enumerated individually */
+    if (desc->log2_chroma_w || desc->log2_chroma_h)
+        return false; /* doesn't affect the color encoding */
+    if (desc->flags & AV_PIX_FMT_FLAG_FLOAT)
+        return depth == 32; /* all float formats are equivalent; pick one */
+    if (depth % 8 == 0)
+        return true; /* standard, full range formats */
+
+    /* Include exactly one reduced bit depth format */
+    return depth == 10 && !be && !alpha && !desc->comp[0].shift;
+}
+
+/* Enumerate a representative subset of all possible conversion paths */
+static int enum_subset(SwsContext *ctx, struct EnumPriv *threads)
+{
+#define REGISTER(SRC, DST, FLAGS)                                               \
+    do {                                                                        \
+        int ret = ff_sws_enum_op_lists(ctx, threads, SRC, DST, FLAGS,           \
+                                       register_all_uops);                      \
+        if (ret < 0)                                                            \
+            return ret;                                                         \
+    } while (0)
+
+    /* Representative subset of formats: covers one planar pixel format of
+     * each value range, bit depth, and color system */
+    enum AVPixelFormat subset[AV_PIX_FMT_NB + 1];
+    const AVPixFmtDescriptor *desc = NULL;
+    int nb_sub = 0;
+
+    while ((desc = av_pix_fmt_desc_next(desc))) {
+        enum AVPixelFormat fmt = av_pix_fmt_desc_get_id(desc);
+        if (is_representative(fmt, desc))
+            subset[nb_sub++] = fmt;
+    }
+    subset[nb_sub] = AV_PIX_FMT_NONE;
+
+    /**
+     * All direct unscaled format conversions. We (separately) enumerate the
+     * possible color ranges/spaces, as some of these collapse into shifts.
+     */
+    REGISTER(  NULL,   NULL, ENUM_COLOR_RANGE | ENUM_ROUNDING);
+    REGISTER(  NULL,   NULL, ENUM_COLOR_SPACE);
+
+    /**
+     * All scaling + matrix configurations. The exact choice of scaler doesn't
+     * affect the generated uops, so long as we hit all special/fast paths.
+     */
+    REGISTER(  NULL,   NULL, ENUM_SCALE_VERT | ENUM_COLOR_SPACE);
+    REGISTER(  NULL, subset, ENUM_SCALE_HORZ | ENUM_SCALER);
+
+    /**
+     * All colorspace conversion chains; limited to the representative formats
+     * only. This results in the same op list since color processing only
+     * depends on the bit depth; not the exact layout.
+     */
+    REGISTER(subset, subset, ENUM_COLOR_ALL);
+    REGISTER(subset, subset, ENUM_LUT3D);
+
+    return 0;
+#undef REGISTER
+}
+
 /**
  * Collect all unique SwsUOps used by `backend` into a newly allocated tree.
  *
- * This function can be quite slow as it iterates over every possible
- * combination of pixel formats and flags.
+ * This function can be quite slow as it iterates over many combinations of
+ * pixel formats and options.
  *
  * Returns 0 or a negative error code. On success, the tree is returned via
  * `root`, and must be freed with free_uops() by the caller.
@@ -362,10 +437,7 @@ static int collect_uops(struct AVTreeNode **root, const Backend *backend)
     ctx->scaler  = SWS_SCALE_BILINEAR; /* cheaper to generate filter kernels */
     ctx->threads = nb_threads;
 
-    /* Register all unique uops over every relevant combination of flags */
-    ret = ff_sws_enum_op_lists(ctx, threads, NULL, NULL,
-                               ENUM_SCALE_ALL | ENUM_ROUNDING |
-                               ENUM_LUT3D, register_all_uops);
+    ret = enum_subset(ctx, threads);
     if (ret < 0)
         goto fail;
 
