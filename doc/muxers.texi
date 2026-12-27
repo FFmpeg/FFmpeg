@@ -2221,9 +2221,12 @@ supplying an existing key and @option{hls_enc_key_url} for setting the URL.
 Specify a 16-octet key to encrypt the segments, by default it is randomly
 generated.
 
+@item hls_enc_key_uri @var{keyuri}
+Write the value of @var{keyuri} as key URI in the playlist.
+
 @item hls_enc_key_url @var{keyurl}
 Write the generated key to @var{keyurl} and use the same value as the
-key URI in the playlist.
+key URI in the playlist if @option{hls_enc_key_uri} is not supplied.
 
 @item hls_enc_iv @var{iv}
 Specify the 16-octet initialization vector for every segment instead of the

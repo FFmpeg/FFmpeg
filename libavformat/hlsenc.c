@@ -231,6 +231,7 @@ typedef struct HLSContext {
 
     int encrypt;
     char *key;
+    char *key_uri_string;
     char *key_url;
     char *iv;
     char *key_basename;
@@ -735,9 +736,13 @@ static int do_encrypt(AVFormatContext *s, VariantStream *vs)
     int ret;
     uint8_t key[KEYSIZE];
 
-    if (hls->key_url) {
-        av_strlcpy(hls->key_file, hls->key_url, sizeof(hls->key_file));
-        av_strlcpy(hls->key_uri, hls->key_url, sizeof(hls->key_uri));
+    if (hls->key_url || hls->key_uri_string) {
+        if (hls->key_url)
+            av_strlcpy(hls->key_file, hls->key_url, sizeof(hls->key_file));
+        if (hls->key_uri_string)
+            av_strlcpy(hls->key_uri, hls->key_uri_string, sizeof(hls->key_uri));
+        else if (hls->key_url) // Maintain the old behavior or key_url being used for both key_file and key_uri
+            av_strlcpy(hls->key_uri, hls->key_url, sizeof(hls->key_uri));
     } else {
         const char *playlist = hls->master_m3u8_url ? hls->master_m3u8_url : s->url;
         const char *end = playlist + strlen(playlist);
@@ -3608,6 +3613,7 @@ static const AVOption options[] = {
     {"hls_key_info_file",    "file with key URI and key file path", OFFSET(key_info_file),      AV_OPT_TYPE_STRING, {.str = NULL},            0,       0,         E},
     {"hls_enc",    "enable AES-128 for MPEG-TS or SAMPLE-AES for fMP4", OFFSET(encrypt),      AV_OPT_TYPE_BOOL, {.i64 = 0},            0,       1,         E},
     {"hls_enc_key",    "hex-coded 16 byte key to encrypt the segments", OFFSET(key),      AV_OPT_TYPE_STRING, .flags = E},
+    {"hls_enc_key_uri",    "URI to print in the playlist", OFFSET(key_uri_string),      AV_OPT_TYPE_STRING, {.str = NULL},            0,       0,         E},
     {"hls_enc_key_url",    "url to access the key to decrypt the segments", OFFSET(key_url),      AV_OPT_TYPE_STRING, {.str = NULL},            0,       0,         E},
     {"hls_enc_iv",    "hex-coded 16 byte initialization vector", OFFSET(iv),      AV_OPT_TYPE_STRING, .flags = E},
     {"encryption_key",    "the media encryption key (hex)", OFFSET(encryption_key),      AV_OPT_TYPE_BINARY, .flags = E},
