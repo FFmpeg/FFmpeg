@@ -19,6 +19,7 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#include <limits.h>
 #include <stddef.h>
 #include "libavutil/log.h"
 #include "libavutil/macros.h"
@@ -1096,13 +1097,15 @@ int ff_dnxhd_get_frame_size(int cid)
 int ff_dnxhd_get_hr_frame_size(int cid, int w, int h)
 {
     const CIDEntry *entry = ff_dnxhd_get_cid_table(cid);
-    int result;
+    int64_t result;
 
     if (!entry)
         return -1;
 
     result = ((h + 15) / 16) * ((w + 15) / 16) * (int64_t)entry->packet_scale.num / entry->packet_scale.den;
     result = (result + 2048) / 4096 * 4096;
+    if (result > INT_MAX)
+        return -1;
 
     return FFMAX(result, 8192);
 }
