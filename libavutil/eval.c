@@ -200,7 +200,11 @@ static double eval_expr(Parser *p, AVExpr *e)
         case e_const:  return e->value * p->const_values[e->const_index];
         case e_func0:  return e->value * e->func0(eval_expr(p, e->param[0]));
         case e_func1:  return e->value * e->func1(p->opaque, eval_expr(p, e->param[0]));
-        case e_func2:  return e->value * e->func2(p->opaque, eval_expr(p, e->param[0]), eval_expr(p, e->param[1]));
+        case e_func2: {
+            double d  = eval_expr(p, e->param[0]);
+            double d2 = eval_expr(p, e->param[1]);
+            return e->value * e->func2(p->opaque, d, d2);
+        }
         case e_squish: return e->value/(1+exp(4*eval_expr(p, e->param[0])));
         case e_gauss: { double d = eval_expr(p, e->param[0]); return e->value * exp(-d*d/2)/sqrt(2*M_PI); }
         case e_ld:     return e->value * p->var[av_clip(eval_expr(p, e->param[0]), 0, VARS-1)];
