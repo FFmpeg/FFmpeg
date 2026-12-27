@@ -25,3 +25,6 @@ X86ASM-OBJS                     += x86/ops_common.o                     \
                                    x86/ops_float.o                      \
                                    x86/ops.o
 endif
+
+$(SUBDIR)x86/ops_common.o $(SUBDIR)x86/ops_int.o $(SUBDIR)x86/ops_float.o: \
+    $(SUBDIR)x86/uops_macros.asm
