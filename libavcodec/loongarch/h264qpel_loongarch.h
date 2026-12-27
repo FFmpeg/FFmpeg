@@ -38,10 +38,10 @@ void put_pixels16_l2_8_lsx(uint8_t *dst, const uint8_t *src, uint8_t *half,
 void put_pixels8_l2_8_lsx(uint8_t *dst, const uint8_t *src, const uint8_t *half,
                           ptrdiff_t dstStride, ptrdiff_t srcStride);
 
-void avg_h264_qpel8_h_lowpass_lsx(uint8_t *dst, const uint8_t *src, int dstStride,
-                                  int srcStride);
-void avg_h264_qpel8_v_lowpass_lsx(uint8_t *dst, uint8_t *src, int dstStride,
-                                  int srcStride);
+void avg_h264_qpel8_h_lowpass_lsx(uint8_t *dst, const uint8_t *src, ptrdiff_t dstStride,
+                                  ptrdiff_t srcStride);
+void avg_h264_qpel8_v_lowpass_lsx(uint8_t *dst, uint8_t *src, ptrdiff_t dstStride,
+                                  ptrdiff_t srcStride);
 void avg_pixels16_l2_8_lsx(uint8_t *dst, const uint8_t *src, uint8_t *half,
                            ptrdiff_t dstStride, ptrdiff_t srcStride);
 void avg_h264_qpel8_hv_lowpass_lsx(uint8_t *dst, const uint8_t *src,
@@ -178,9 +178,9 @@ void ff_avg_h264_qpel8_mc33_lsx(uint8_t *dst, const uint8_t *src,
                                 ptrdiff_t stride);
 
 #if HAVE_LASX
-void ff_h264_h_lpf_luma_inter_lasx(uint8_t *src, int stride,
+void ff_h264_h_lpf_luma_inter_lasx(uint8_t *src, ptrdiff_t stride,
                                    int alpha, int beta, int8_t *tc0);
-void ff_h264_v_lpf_luma_inter_lasx(uint8_t *src, int stride,
+void ff_h264_v_lpf_luma_inter_lasx(uint8_t *src, ptrdiff_t stride,
                                    int alpha, int beta, int8_t *tc0);
 void ff_put_h264_qpel16_mc00_lasx(uint8_t *dst, const uint8_t *src,
                                   ptrdiff_t dst_stride);

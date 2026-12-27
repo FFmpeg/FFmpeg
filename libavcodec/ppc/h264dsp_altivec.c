@@ -395,7 +395,7 @@ static void h264_idct_add8_altivec(uint8_t **dest, const int *block_offset,
     r3 = vec_mergel(r5, r7);  /*all set 3*/  \
 }
 
-static inline void write16x4(uint8_t *dst, int dst_stride,
+static inline void write16x4(uint8_t *dst, ptrdiff_t dst_stride,
                              register vec_u8 r0, register vec_u8 r1,
                              register vec_u8 r2, register vec_u8 r3) {
     DECLARE_ALIGNED(16, unsigned char, result)[64];

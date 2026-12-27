@@ -36,7 +36,7 @@
 
 static void mc_part(const H264Context *h, H264SliceContext *sl,
                     int n, int square,
-                    int height, int delta,
+                    int height, ptrdiff_t delta,
                     uint8_t *dest_y, uint8_t *dest_cb,
                     uint8_t *dest_cr,
                     int x_offset, int y_offset,

@@ -599,10 +599,10 @@ avg_pixels16_8_lsx(uint8_t *dst, const uint8_t *src, ptrdiff_t stride)
     out_v = __lasx_xvssrani_bu_h(src02, src02, 5);                           \
 
 static av_always_inline void
-put_h264_qpel8_h_lowpass_lasx(uint8_t *dst, const uint8_t *src, int dstStride,
-                              int srcStride)
+put_h264_qpel8_h_lowpass_lasx(uint8_t *dst, const uint8_t *src, ptrdiff_t dstStride,
+                              ptrdiff_t srcStride)
 {
-    int dstStride_2x = dstStride << 1;
+    ptrdiff_t dstStride_2x = dstStride << 1;
     __m256i src00, src01, src02, src03, src04, src05, src10;
     __m256i out0, out1, out2, out3;
     __m256i h_20 = __lasx_xvldi(0x414);
@@ -651,13 +651,13 @@ put_h264_qpel8_h_lowpass_lasx(uint8_t *dst, const uint8_t *src, int dstStride,
 }
 
 static av_always_inline void
-put_h264_qpel8_v_lowpass_lasx(uint8_t *dst, uint8_t *src, int dstStride,
-                              int srcStride)
+put_h264_qpel8_v_lowpass_lasx(uint8_t *dst, uint8_t *src, ptrdiff_t dstStride,
+                              ptrdiff_t srcStride)
 {
-    int srcStride_2x = srcStride << 1;
-    int dstStride_2x = dstStride << 1;
-    int srcStride_4x = srcStride << 2;
-    int srcStride_3x = srcStride_2x + srcStride;
+    ptrdiff_t srcStride_2x = srcStride << 1;
+    ptrdiff_t dstStride_2x = dstStride << 1;
+    ptrdiff_t srcStride_4x = srcStride << 2;
+    ptrdiff_t srcStride_3x = srcStride_2x + srcStride;
     __m256i src00, src01, src02, src03, src04, src05, src06;
     __m256i src07, src08, src09, src10, src11, src12;
     __m256i tmp00, tmp01, tmp02, tmp03, tmp04, tmp05;
@@ -698,15 +698,15 @@ put_h264_qpel8_v_lowpass_lasx(uint8_t *dst, uint8_t *src, int dstStride,
 }
 
 static av_always_inline void
-avg_h264_qpel8_v_lowpass_lasx(uint8_t *dst, uint8_t *src, int dstStride,
-                              int srcStride)
+avg_h264_qpel8_v_lowpass_lasx(uint8_t *dst, uint8_t *src, ptrdiff_t dstStride,
+                              ptrdiff_t srcStride)
 {
-    int srcStride_2x = srcStride << 1;
-    int srcStride_4x = srcStride << 2;
-    int dstStride_2x = dstStride << 1;
-    int dstStride_4x = dstStride << 2;
-    int srcStride_3x = srcStride_2x + srcStride;
-    int dstStride_3x = dstStride_2x + dstStride;
+    ptrdiff_t srcStride_2x = srcStride << 1;
+    ptrdiff_t srcStride_4x = srcStride << 2;
+    ptrdiff_t dstStride_2x = dstStride << 1;
+    ptrdiff_t dstStride_4x = dstStride << 2;
+    ptrdiff_t srcStride_3x = srcStride_2x + srcStride;
+    ptrdiff_t dstStride_3x = dstStride_2x + dstStride;
     __m256i src00, src01, src02, src03, src04, src05, src06;
     __m256i src07, src08, src09, src10, src11, src12, tmp00;
     __m256i tmp01, tmp02, tmp03, tmp04, tmp05, tmp06, tmp07, tmp08, tmp09;
@@ -872,12 +872,12 @@ put_h264_qpel8_hv_lowpass_lasx(uint8_t *dst, const uint8_t *src,
 }
 
 static av_always_inline void
-avg_h264_qpel8_h_lowpass_lasx(uint8_t *dst, const uint8_t *src, int dstStride,
-                              int srcStride)
+avg_h264_qpel8_h_lowpass_lasx(uint8_t *dst, const uint8_t *src, ptrdiff_t dstStride,
+                              ptrdiff_t srcStride)
 {
-    int dstStride_2x = dstStride << 1;
-    int dstStride_4x = dstStride << 2;
-    int dstStride_3x = dstStride_2x + dstStride;
+    ptrdiff_t dstStride_2x = dstStride << 1;
+    ptrdiff_t dstStride_4x = dstStride << 2;
+    ptrdiff_t dstStride_3x = dstStride_2x + dstStride;
     __m256i src00, src01, src02, src03, src04, src05, src10;
     __m256i dst00, dst01, dst0, dst1, dst2, dst3;
     __m256i out0, out1, out2, out3;
@@ -1001,7 +1001,7 @@ avg_h264_qpel8_hv_lowpass_lasx(uint8_t *dst, const uint8_t *src,
 
 static av_always_inline void
 put_h264_qpel16_h_lowpass_lasx(uint8_t *dst, const uint8_t *src,
-                               int dstStride, int srcStride)
+                               ptrdiff_t dstStride, ptrdiff_t srcStride)
 {
     put_h264_qpel8_h_lowpass_lasx(dst, src, dstStride, srcStride);
     put_h264_qpel8_h_lowpass_lasx(dst+8, src+8, dstStride, srcStride);
@@ -1013,7 +1013,7 @@ put_h264_qpel16_h_lowpass_lasx(uint8_t *dst, const uint8_t *src,
 
 static av_always_inline void
 avg_h264_qpel16_h_lowpass_lasx(uint8_t *dst, const uint8_t *src,
-                               int dstStride, int srcStride)
+                               ptrdiff_t dstStride, ptrdiff_t srcStride)
 {
     avg_h264_qpel8_h_lowpass_lasx(dst, src, dstStride, srcStride);
     avg_h264_qpel8_h_lowpass_lasx(dst+8, src+8, dstStride, srcStride);
@@ -1024,7 +1024,7 @@ avg_h264_qpel16_h_lowpass_lasx(uint8_t *dst, const uint8_t *src,
 }
 
 static void put_h264_qpel16_v_lowpass_lasx(uint8_t *dst, const uint8_t *src,
-                                           int dstStride, int srcStride)
+                                           ptrdiff_t dstStride, ptrdiff_t srcStride)
 {
     put_h264_qpel8_v_lowpass_lasx(dst, (uint8_t*)src, dstStride, srcStride);
     put_h264_qpel8_v_lowpass_lasx(dst+8, (uint8_t*)src+8, dstStride, srcStride);
@@ -1035,7 +1035,7 @@ static void put_h264_qpel16_v_lowpass_lasx(uint8_t *dst, const uint8_t *src,
 }
 
 static void avg_h264_qpel16_v_lowpass_lasx(uint8_t *dst, const uint8_t *src,
-                                           int dstStride, int srcStride)
+                                           ptrdiff_t dstStride, ptrdiff_t srcStride)
 {
     avg_h264_qpel8_v_lowpass_lasx(dst, (uint8_t*)src, dstStride, srcStride);
     avg_h264_qpel8_v_lowpass_lasx(dst+8, (uint8_t*)src+8, dstStride, srcStride);

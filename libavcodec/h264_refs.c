@@ -49,8 +49,9 @@ static void pic_as_field(H264Ref *pic, const int parity)
 
 static void ref_from_h264pic(H264Ref *dst, const H264Picture *src)
 {
-    memcpy(dst->data,     src->f->data,     sizeof(dst->data));
-    memcpy(dst->linesize, src->f->linesize, sizeof(dst->linesize));
+    memcpy(dst->data, src->f->data, sizeof(dst->data));
+    for (int i = 0; i < FF_ARRAY_ELEMS(dst->linesize); i++)
+        dst->linesize[i] = src->f->linesize[i];
     dst->reference = src->reference;
     dst->poc       = src->poc;
     dst->pic_id    = src->pic_id;

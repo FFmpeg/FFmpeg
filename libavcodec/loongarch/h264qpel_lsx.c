@@ -43,7 +43,7 @@ void ff_put_h264_qpel16_mc22_lsx(uint8_t *dst, const uint8_t *src,
 }
 
 static void put_h264_qpel16_h_lowpass_lsx(uint8_t *dst, const uint8_t *src,
-                                          int dstStride, int srcStride)
+                                          ptrdiff_t dstStride, ptrdiff_t srcStride)
 {
     put_h264_qpel8_h_lowpass_lsx(dst, src, dstStride, srcStride);
     put_h264_qpel8_h_lowpass_lsx(dst+8, src+8, dstStride, srcStride);
@@ -54,7 +54,7 @@ static void put_h264_qpel16_h_lowpass_lsx(uint8_t *dst, const uint8_t *src,
 }
 
 static void put_h264_qpel16_v_lowpass_lsx(uint8_t *dst, const uint8_t *src,
-                                           int dstStride, int srcStride)
+                                           ptrdiff_t dstStride, ptrdiff_t srcStride)
 {
     put_h264_qpel8_v_lowpass_lsx(dst, (uint8_t*)src, dstStride, srcStride);
     put_h264_qpel8_v_lowpass_lsx(dst+8, (uint8_t*)src+8, dstStride, srcStride);
@@ -113,7 +113,7 @@ void ff_put_h264_qpel16_mc23_lsx(uint8_t *dst, const uint8_t *src,
 }
 
 static void avg_h264_qpel16_v_lowpass_lsx(uint8_t *dst, const uint8_t *src,
-                                          int dstStride, int srcStride)
+                                          ptrdiff_t dstStride, ptrdiff_t srcStride)
 {
     avg_h264_qpel8_v_lowpass_lsx(dst, (uint8_t*)src, dstStride, srcStride);
     avg_h264_qpel8_v_lowpass_lsx(dst+8, (uint8_t*)src+8, dstStride, srcStride);

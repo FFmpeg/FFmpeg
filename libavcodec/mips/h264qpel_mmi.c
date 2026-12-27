@@ -27,7 +27,7 @@
 #include "libavutil/mips/mmiutils.h"
 
 static inline void copy_block4_mmi(uint8_t *dst, const uint8_t *src,
-        int dstStride, int srcStride, int h)
+        ptrdiff_t dstStride, ptrdiff_t srcStride, int h)
 {
     double ftmp[1];
     DECLARE_VAR_LOW32;
@@ -51,7 +51,7 @@ static inline void copy_block4_mmi(uint8_t *dst, const uint8_t *src,
 }
 
 static inline void copy_block8_mmi(uint8_t *dst, const uint8_t *src,
-        int dstStride, int srcStride, int h)
+        ptrdiff_t dstStride, ptrdiff_t srcStride, int h)
 {
     double ftmp[1];
     DECLARE_VAR_ALL64;
@@ -75,7 +75,7 @@ static inline void copy_block8_mmi(uint8_t *dst, const uint8_t *src,
 }
 
 static inline void copy_block16_mmi(uint8_t *dst, const uint8_t *src,
-        int dstStride, int srcStride, int h)
+        ptrdiff_t dstStride, ptrdiff_t srcStride, int h)
 {
     double ftmp[1];
     uint64_t tmp[1];
@@ -107,7 +107,7 @@ static inline void copy_block16_mmi(uint8_t *dst, const uint8_t *src,
 #define op2_avg(a, b)  a = (((a)+CLIP(((b) + 512)>>10)+1)>>1)
 #define op2_put(a, b)  a = CLIP(((b) + 512)>>10)
 static void put_h264_qpel4_h_lowpass_mmi(uint8_t *dst, const uint8_t *src,
-        int dstStride, int srcStride)
+        ptrdiff_t dstStride, ptrdiff_t srcStride)
 {
     double ftmp[10];
     uint64_t tmp[1];
@@ -162,7 +162,7 @@ static void put_h264_qpel4_h_lowpass_mmi(uint8_t *dst, const uint8_t *src,
 }
 
 static void put_h264_qpel8_h_lowpass_mmi(uint8_t *dst, const uint8_t *src,
-        int dstStride, int srcStride)
+        ptrdiff_t dstStride, ptrdiff_t srcStride)
 {
     double ftmp[11];
     uint64_t tmp[1];
@@ -232,7 +232,7 @@ static void put_h264_qpel8_h_lowpass_mmi(uint8_t *dst, const uint8_t *src,
 }
 
 static void put_h264_qpel16_h_lowpass_mmi(uint8_t *dst, const uint8_t *src,
-        int dstStride, int srcStride)
+        ptrdiff_t dstStride, ptrdiff_t srcStride)
 {
     put_h264_qpel8_h_lowpass_mmi(dst, src, dstStride, srcStride);
     put_h264_qpel8_h_lowpass_mmi(dst+8, src+8, dstStride, srcStride);
@@ -243,7 +243,7 @@ static void put_h264_qpel16_h_lowpass_mmi(uint8_t *dst, const uint8_t *src,
 }
 
 static void avg_h264_qpel4_h_lowpass_mmi(uint8_t *dst, const uint8_t *src,
-        int dstStride, int srcStride)
+        ptrdiff_t dstStride, ptrdiff_t srcStride)
 {
     double ftmp[11];
     uint64_t tmp[1];
@@ -300,7 +300,7 @@ static void avg_h264_qpel4_h_lowpass_mmi(uint8_t *dst, const uint8_t *src,
 }
 
 static void avg_h264_qpel8_h_lowpass_mmi(uint8_t *dst, const uint8_t *src,
-        int dstStride, int srcStride)
+        ptrdiff_t dstStride, ptrdiff_t srcStride)
 {
     double ftmp[11];
     uint64_t tmp[1];
@@ -372,7 +372,7 @@ static void avg_h264_qpel8_h_lowpass_mmi(uint8_t *dst, const uint8_t *src,
 }
 
 static void avg_h264_qpel16_h_lowpass_mmi(uint8_t *dst, const uint8_t *src,
-        int dstStride, int srcStride)
+        ptrdiff_t dstStride, ptrdiff_t srcStride)
 {
     avg_h264_qpel8_h_lowpass_mmi(dst, src, dstStride, srcStride);
     avg_h264_qpel8_h_lowpass_mmi(dst+8, src+8, dstStride, srcStride);
@@ -383,7 +383,7 @@ static void avg_h264_qpel16_h_lowpass_mmi(uint8_t *dst, const uint8_t *src,
 }
 
 static void put_h264_qpel4_v_lowpass_mmi(uint8_t *dst, const uint8_t *src,
-        int dstStride, int srcStride)
+        ptrdiff_t dstStride, ptrdiff_t srcStride)
 {
     double ftmp[12];
     uint64_t tmp[1];
@@ -492,7 +492,7 @@ static void put_h264_qpel4_v_lowpass_mmi(uint8_t *dst, const uint8_t *src,
 }
 
 static void put_h264_qpel8_v_lowpass_mmi(uint8_t *dst, const uint8_t *src,
-        int dstStride, int srcStride)
+        ptrdiff_t dstStride, ptrdiff_t srcStride)
 {
     int w = 2;
     int h = 8;
@@ -790,7 +790,7 @@ static void put_h264_qpel8_v_lowpass_mmi(uint8_t *dst, const uint8_t *src,
 }
 
 static void put_h264_qpel16_v_lowpass_mmi(uint8_t *dst, const uint8_t *src,
-        int dstStride, int srcStride)
+        ptrdiff_t dstStride, ptrdiff_t srcStride)
 {
     put_h264_qpel8_v_lowpass_mmi(dst, src, dstStride, srcStride);
     put_h264_qpel8_v_lowpass_mmi(dst+8, src+8, dstStride, srcStride);
@@ -801,7 +801,7 @@ static void put_h264_qpel16_v_lowpass_mmi(uint8_t *dst, const uint8_t *src,
 }
 
 static void avg_h264_qpel4_v_lowpass_mmi(uint8_t *dst, const uint8_t *src,
-        int dstStride, int srcStride)
+        ptrdiff_t dstStride, ptrdiff_t srcStride)
 {
     double ftmp[10];
     uint64_t tmp[1];
@@ -915,7 +915,7 @@ static void avg_h264_qpel4_v_lowpass_mmi(uint8_t *dst, const uint8_t *src,
 }
 
 static void avg_h264_qpel8_v_lowpass_mmi(uint8_t *dst, const uint8_t *src,
-        int dstStride, int srcStride)
+        ptrdiff_t dstStride, ptrdiff_t srcStride)
 {
     int w = 2;
     int h = 8;
@@ -1245,7 +1245,7 @@ static void avg_h264_qpel8_v_lowpass_mmi(uint8_t *dst, const uint8_t *src,
 }
 
 static void avg_h264_qpel16_v_lowpass_mmi(uint8_t *dst, const uint8_t *src,
-        int dstStride, int srcStride)
+        ptrdiff_t dstStride, ptrdiff_t srcStride)
 {
     avg_h264_qpel8_v_lowpass_mmi(dst, src, dstStride, srcStride);
     avg_h264_qpel8_v_lowpass_mmi(dst+8, src+8, dstStride, srcStride);
@@ -1256,7 +1256,7 @@ static void avg_h264_qpel16_v_lowpass_mmi(uint8_t *dst, const uint8_t *src,
 }
 
 static void put_h264_qpel4_hv_lowpass_mmi(uint8_t *dst, const uint8_t *src,
-        int dstStride, int srcStride)
+        ptrdiff_t dstStride, ptrdiff_t srcStride)
 {
     int i;
     int16_t _tmp[36];
@@ -1819,7 +1819,7 @@ static void put_pixels16_l2_shift5_mmi(uint8_t *dst, int16_t *src16,
 }
 
 static void avg_h264_qpel4_hv_lowpass_mmi(uint8_t *dst, const uint8_t *src,
-        int dstStride, int srcStride)
+        ptrdiff_t dstStride, ptrdiff_t srcStride)
 {
     int i;
     int16_t _tmp[36];

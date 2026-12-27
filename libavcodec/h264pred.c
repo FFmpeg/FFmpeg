@@ -54,9 +54,8 @@
 #undef BIT_DEPTH
 
 static void pred4x4_127_dc_c(uint8_t *src, const uint8_t *topright,
-                             ptrdiff_t _stride)
+                             ptrdiff_t stride)
 {
-    int stride = _stride;
     const uint32_t a = 0x7F7F7F7FU;
 
     AV_WN32A(src + 0 * stride, a);
@@ -66,9 +65,8 @@ static void pred4x4_127_dc_c(uint8_t *src, const uint8_t *topright,
 }
 
 static void pred4x4_129_dc_c(uint8_t *src, const uint8_t *topright,
-                             ptrdiff_t _stride)
+                             ptrdiff_t stride)
 {
-    int stride = _stride;
     const uint32_t a = 0x81818181U;
 
     AV_WN32A(src + 0 * stride, a);

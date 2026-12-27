@@ -208,8 +208,8 @@ static void OPNAME ## h264_qpel ## SIZE ## _mc32_ ## CODETYPE(uint8_t *dst, cons
 #endif /* HAVE_BIGENDIAN */
 
 static inline void put_pixels16_l2_altivec( uint8_t * dst, const uint8_t * src1,
-                                    const uint8_t * src2, int dst_stride,
-                                    int src_stride1, int h)
+                                    const uint8_t * src2, ptrdiff_t dst_stride,
+                                    ptrdiff_t src_stride1, int h)
 {
     int i;
     vec_u8 a, b, d, mask_;
@@ -248,8 +248,8 @@ static inline void put_pixels16_l2_altivec( uint8_t * dst, const uint8_t * src1,
 #endif /* HAVE_BIGENDIAN */
 
 static inline void avg_pixels16_l2_altivec( uint8_t * dst, const uint8_t * src1,
-                                    const uint8_t * src2, int dst_stride,
-                                    int src_stride1, int h)
+                                    const uint8_t * src2, ptrdiff_t dst_stride,
+                                    ptrdiff_t src_stride1, int h)
 {
     int i;
     vec_u8 a, b, d, mask_;

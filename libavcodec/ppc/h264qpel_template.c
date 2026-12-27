@@ -103,7 +103,7 @@
 #ifdef PREFIX_h264_qpel16_h_lowpass_altivec
 static void PREFIX_h264_qpel16_h_lowpass_altivec(uint8_t *dst,
                                                  const uint8_t *src,
-                                                 int dstStride, int srcStride)
+                                                 ptrdiff_t dstStride, ptrdiff_t srcStride)
 {
     register int i;
 
@@ -194,7 +194,7 @@ static void PREFIX_h264_qpel16_h_lowpass_altivec(uint8_t *dst,
 #ifdef PREFIX_h264_qpel16_v_lowpass_altivec
 static void PREFIX_h264_qpel16_v_lowpass_altivec(uint8_t *dst,
                                                  const uint8_t *src,
-                                                 int dstStride, int srcStride)
+                                                 ptrdiff_t dstStride, ptrdiff_t srcStride)
 {
     register int i;
 
@@ -296,8 +296,8 @@ static void PREFIX_h264_qpel16_v_lowpass_altivec(uint8_t *dst,
 #ifdef PREFIX_h264_qpel16_hv_lowpass_altivec
 static void PREFIX_h264_qpel16_hv_lowpass_altivec(uint8_t *dst, int16_t *tmp,
                                                   const uint8_t *src,
-                                                  int dstStride, int tmpStride,
-                                                  int srcStride)
+                                                  ptrdiff_t dstStride, ptrdiff_t tmpStride,
+                                                  ptrdiff_t srcStride)
 {
     register int i;
     LOAD_ZERO;

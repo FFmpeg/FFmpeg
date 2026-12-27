@@ -97,7 +97,7 @@ static const uint8_t tc0_table[52*3][4] = {
 };
 
 /* intra: 0 if this loopfilter call is guaranteed to be inter (bS < 4), 1 if it might be intra (bS == 4) */
-static av_always_inline void filter_mb_edgev(uint8_t *pix, int stride,
+static av_always_inline void filter_mb_edgev(uint8_t *pix, ptrdiff_t stride,
                                              const int16_t bS[4],
                                              unsigned int qp, int a, int b,
                                              const H264Context *h, int intra)
@@ -119,7 +119,7 @@ static av_always_inline void filter_mb_edgev(uint8_t *pix, int stride,
     }
 }
 
-static av_always_inline void filter_mb_edgecv(uint8_t *pix, int stride,
+static av_always_inline void filter_mb_edgecv(uint8_t *pix, ptrdiff_t stride,
                                               const int16_t bS[4],
                                               unsigned int qp, int a, int b,
                                               const H264Context *h, int intra)
@@ -142,7 +142,7 @@ static av_always_inline void filter_mb_edgecv(uint8_t *pix, int stride,
 }
 
 static av_always_inline void filter_mb_mbaff_edgev(const H264Context *h, uint8_t *pix,
-                                                   int stride,
+                                                   ptrdiff_t stride,
                                                    const int16_t bS[ /* 1 + 2 * bsi */ ], int bsi,
                                                    int qp, int a, int b,
                                                    int intra)
@@ -165,7 +165,7 @@ static av_always_inline void filter_mb_mbaff_edgev(const H264Context *h, uint8_t
 }
 
 static av_always_inline void filter_mb_mbaff_edgecv(const H264Context *h,
-                                                    uint8_t *pix, int stride,
+                                                    uint8_t *pix, ptrdiff_t stride,
                                                     const int16_t bS[ /* 1 + 2 * bsi */ ],
                                                     int bsi, int qp, int a,
                                                     int b, int intra)
@@ -187,7 +187,7 @@ static av_always_inline void filter_mb_mbaff_edgecv(const H264Context *h,
     }
 }
 
-static av_always_inline void filter_mb_edgeh(uint8_t *pix, int stride,
+static av_always_inline void filter_mb_edgeh(uint8_t *pix, ptrdiff_t stride,
                                              const int16_t bS[4],
                                              unsigned int qp, int a, int b,
                                              const H264Context *h, int intra)
@@ -209,7 +209,7 @@ static av_always_inline void filter_mb_edgeh(uint8_t *pix, int stride,
     }
 }
 
-static av_always_inline void filter_mb_edgech(uint8_t *pix, int stride,
+static av_always_inline void filter_mb_edgech(uint8_t *pix, ptrdiff_t stride,
                                               const int16_t bS[4],
                                               unsigned int qp, int a, int b,
                                               const H264Context *h, int intra)
@@ -237,8 +237,8 @@ static av_always_inline void h264_filter_mb_fast_internal(const H264Context *h,
                                                           uint8_t *img_y,
                                                           uint8_t *img_cb,
                                                           uint8_t *img_cr,
-                                                          unsigned int linesize,
-                                                          unsigned int uvlinesize,
+                                                          ptrdiff_t linesize,
+                                                          ptrdiff_t uvlinesize,
                                                           int pixel_shift)
 {
     int chroma = CHROMA(h) && !(CONFIG_GRAY && (h->flags & AV_CODEC_FLAG_GRAY));
@@ -416,7 +416,7 @@ static av_always_inline void h264_filter_mb_fast_internal(const H264Context *h,
 void ff_h264_filter_mb_fast(const H264Context *h, H264SliceContext *sl,
                             int mb_x, int mb_y, uint8_t *img_y,
                             uint8_t *img_cb, uint8_t *img_cr,
-                            unsigned int linesize, unsigned int uvlinesize)
+                            ptrdiff_t linesize, ptrdiff_t uvlinesize)
 {
     av_assert2(!FRAME_MBAFF(h));
     if (!h->h264dsp.loop_filter_strength || h->ps.pps->chroma_qp_diff) {
@@ -468,7 +468,7 @@ static int check_mv(H264SliceContext *sl, long b_idx, long bn_idx, int mvy_limit
 static av_always_inline void filter_mb_dir(const H264Context *h, H264SliceContext *sl,
                                            int mb_x, int mb_y,
                                            uint8_t *img_y, uint8_t *img_cb, uint8_t *img_cr,
-                                           unsigned int linesize, unsigned int uvlinesize,
+                                           ptrdiff_t linesize, ptrdiff_t uvlinesize,
                                            int mb_xy, int mb_type, int mvy_limit,
                                            int first_vertical_edge_done, int a, int b,
                                            int chroma, int dir)
@@ -498,8 +498,8 @@ static av_always_inline void filter_mb_dir(const H264Context *h, H264SliceContex
             // be done twice (one each of the field) even if we are in a
             // frame macroblock.
             //
-            unsigned int tmp_linesize   = 2 *   linesize;
-            unsigned int tmp_uvlinesize = 2 * uvlinesize;
+            ptrdiff_t tmp_linesize   = 2 *   linesize;
+            ptrdiff_t tmp_uvlinesize = 2 * uvlinesize;
             int mbn_xy = mb_xy - 2 * h->mb_stride;
             int j;
 
@@ -716,7 +716,7 @@ static av_always_inline void filter_mb_dir(const H264Context *h, H264SliceContex
 void ff_h264_filter_mb(const H264Context *h, H264SliceContext *sl,
                        int mb_x, int mb_y,
                        uint8_t *img_y, uint8_t *img_cb, uint8_t *img_cr,
-                       unsigned int linesize, unsigned int uvlinesize)
+                       ptrdiff_t linesize, ptrdiff_t uvlinesize)
 {
     const int mb_xy= mb_x + mb_y*h->mb_stride;
     const int mb_type = h->cur_pic.mb_type[mb_xy];

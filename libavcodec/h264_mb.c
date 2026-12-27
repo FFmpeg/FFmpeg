@@ -206,7 +206,7 @@ static void await_references(const H264Context *h, H264SliceContext *sl)
 static av_always_inline void mc_dir_part(const H264Context *h, H264SliceContext *sl,
                                          H264Ref *pic,
                                          int n, int square, int height,
-                                         int delta, int list,
+                                         ptrdiff_t delta, int list,
                                          uint8_t *dest_y, uint8_t *dest_cb,
                                          uint8_t *dest_cr,
                                          int src_x_offset, int src_y_offset,
@@ -321,7 +321,7 @@ static av_always_inline void mc_dir_part(const H264Context *h, H264SliceContext 
 
 static av_always_inline void mc_part_std(const H264Context *h, H264SliceContext *sl,
                                          int n, int square,
-                                         int height, int delta,
+                                         int height, ptrdiff_t delta,
                                          uint8_t *dest_y, uint8_t *dest_cb,
                                          uint8_t *dest_cr,
                                          int x_offset, int y_offset,
@@ -369,7 +369,7 @@ static av_always_inline void mc_part_std(const H264Context *h, H264SliceContext 
 
 static av_always_inline void mc_part_weighted(const H264Context *h, H264SliceContext *sl,
                                               int n, int square,
-                                              int height, int delta,
+                                              int height, ptrdiff_t delta,
                                               uint8_t *dest_y, uint8_t *dest_cb,
                                               uint8_t *dest_cr,
                                               int x_offset, int y_offset,
@@ -492,7 +492,7 @@ static av_always_inline void prefetch_motion(const H264Context *h, H264SliceCont
         const int mx  = (sl->mv_cache[list][scan8[0]][0] >> 2) + 16 * sl->mb_x + 8;
         const int my  = (sl->mv_cache[list][scan8[0]][1] >> 2) + 16 * sl->mb_y;
         uint8_t **src = sl->ref_list[list][refn].data;
-        int off       =  mx * (1<< pixel_shift) +
+        ptrdiff_t off =  mx * (1<< pixel_shift) +
                         (my + (sl->mb_x & 3) * 4) * sl->mb_linesize +
                         (64 << pixel_shift);
         h->vdsp.prefetch(src[0] + off, sl->linesize, 4);
@@ -509,7 +509,7 @@ static av_always_inline void prefetch_motion(const H264Context *h, H264SliceCont
 static av_always_inline void xchg_mb_border(const H264Context *h, H264SliceContext *sl,
                                             uint8_t *src_y,
                                             uint8_t *src_cb, uint8_t *src_cr,
-                                            int linesize, int uvlinesize,
+                                            ptrdiff_t linesize, ptrdiff_t uvlinesize,
                                             int xchg, int chroma444,
                                             int simple, int pixel_shift)
 {
@@ -617,7 +617,7 @@ static av_always_inline void hl_decode_mb_predict_luma(const H264Context *h,
                                                        int transform_bypass,
                                                        int pixel_shift,
                                                        const int *block_offset,
-                                                       int linesize,
+                                                       ptrdiff_t linesize,
                                                        uint8_t *dest_y, int p)
 {
     void (*idct_add)(uint8_t *dst, int16_t *block, ptrdiff_t stride);
@@ -730,7 +730,7 @@ static av_always_inline void hl_decode_mb_idct_luma(const H264Context *h, H264Sl
                                                     int transform_bypass,
                                                     int pixel_shift,
                                                     const int *block_offset,
-                                                    int linesize,
+                                                    ptrdiff_t linesize,
                                                     uint8_t *dest_y, int p)
 {
     void (*idct_add)(uint8_t *dst, int16_t *block, ptrdiff_t stride);

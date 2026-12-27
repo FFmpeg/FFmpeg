@@ -745,7 +745,7 @@ void ff_pred8x16_horizontal_8_mmi(uint8_t *src, ptrdiff_t stride)
     );
 }
 
-static inline void pred16x16_plane_compat_mmi(uint8_t *src, int stride,
+static inline void pred16x16_plane_compat_mmi(uint8_t *src, ptrdiff_t stride,
         const int svq3, const int rv40)
 {
     double ftmp[11];
