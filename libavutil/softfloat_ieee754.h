@@ -21,6 +21,7 @@
 #ifndef AVUTIL_SOFTFLOAT_IEEE754_H
 #define AVUTIL_SOFTFLOAT_IEEE754_H
 
+#include <stdbit.h>
 #include <stdint.h>
 
 #define EXP_BIAS 127
@@ -39,9 +40,10 @@ static const SoftFloat_IEEE754 FLOAT_1 = {0, 0,    0};
  *  point specification
  */
 static inline SoftFloat_IEEE754 av_normalize_sf_ieee754(SoftFloat_IEEE754 sf) {
-    while( sf.mant >= 0x1000000UL ) {
-        sf.exp++;
-        sf.mant >>= 1;
+    if (sf.mant >= 0x1000000UL) {
+        int shift = stdc_bit_width_ull(sf.mant) - (MANT_BITS + 1);
+        sf.exp  += shift;
+        sf.mant >>= shift;
     }
     sf.mant &= 0x007fffffUL;
     return sf;
