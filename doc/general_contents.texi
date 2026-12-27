@@ -61,7 +61,7 @@ the (L)GPL, so pass @code{--enable-version3} and
 FFmpeg can use the AMD Advanced Media Framework library
 for accelerated H.264 and HEVC(only windows) encoding on hardware with Video Coding Engine (VCE).
 
-To enable support you must obtain the AMF framework header files(version 1.4.9+) from
+To enable support you must obtain the AMF framework header files (version 1.5.3+) from
 @url{https://github.com/GPUOpen-LibrariesAndSDKs/AMF.git}.
 
 Create an @code{AMF/} directory in the system include path.
