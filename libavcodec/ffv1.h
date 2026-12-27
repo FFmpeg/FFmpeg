@@ -218,7 +218,7 @@ int ff_ffv1_get_symbol(RangeCoder *c, uint8_t *state, int is_signed);
 /**
  * This is intended for both width and height
  */
-int ff_slice_coord(const FFV1Context *f, int width, int sx, int num_h_slices, int chroma_shift);
+int ff_slice_coord(const FFV1Context *f, int size, int pos, int num_slices, int chroma_shift);
 
 static av_always_inline int fold(int diff, int bits)
 {

@@ -124,19 +124,19 @@ int ff_need_new_slices(int width, int num_h_slices, int chroma_shift) {
     return width % mpw && (width - i) % mpw == 0;
 }
 
-int ff_slice_coord(const FFV1Context *f, int width, int sx, int num_h_slices, int chroma_shift) {
-    int mpw = 1<<chroma_shift;
+int ff_slice_coord(const FFV1Context *f, int size, int pos, int num_slices, int chroma_shift) {
+    int mps = 1<<chroma_shift;
     if (f->bayer)
-        mpw = FFMAX(mpw, 2);
-    int awidth = FFALIGN(width, mpw);
+        mps = FFMAX(mps, 2);
+    int asize = FFALIGN(size, mps);
 
     if (f->combined_version <= 0x40002)
-        return width * sx / num_h_slices;
+        return size * pos / num_slices;
 
-    sx = (2LL * awidth * sx + num_h_slices * mpw) / (2 * num_h_slices * mpw) * mpw;
-    if (sx == awidth)
-        sx = width;
-    return sx;
+    pos = (2LL * asize * pos + num_slices * mps) / (2 * num_slices * mps) * mps;
+    if (pos == asize)
+        pos = size;
+    return pos;
 }
 
 av_cold int ff_ffv1_init_slice_contexts(FFV1Context *f)
