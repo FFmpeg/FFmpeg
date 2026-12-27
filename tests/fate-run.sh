@@ -23,6 +23,7 @@ cmp_target=${13:-0}
 size_tolerance=${14:-0}
 cmp_unit=${15:-2}
 gen=${16:-no}
+test "$cmp" != null || gen=no # A test without a reference file has nothing to generate
 hwaccel=${17:-none}
 report_type=${18:-standard}
 keep=${19:-0}
