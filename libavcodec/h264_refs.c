@@ -276,7 +276,7 @@ static void h264_fill_mbaff_ref_list(H264SliceContext *sl)
             field[0] = *frame;
 
             for (int j = 0; j < 3; j++)
-                field[0].linesize[j] <<= 1;
+                field[0].linesize[j] *= 2;
             field[0].reference = PICT_TOP_FIELD;
             field[0].poc       = field[0].parent->field_poc[0];
 

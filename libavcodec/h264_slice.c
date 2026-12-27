@@ -128,27 +128,34 @@ static void release_unused_pictures(H264Context *h, int remove_current)
     }
 }
 
-static int alloc_scratch_buffers(H264SliceContext *sl, ptrdiff_t linesize)
+static int alloc_scratch_buffers(H264SliceContext *sl)
 {
+    enum { BIPRED_HEIGHT = 16 * 6, EMU_EDGE_HEIGHT = 2 * 21 };
     const H264Context *h = sl->h264;
-    size_t alloc_size = FFALIGN(FFABS(linesize) + 32, 32);
+    // Chroma rows are stepped by uvlinesize, which may exceed linesize.
+    size_t alloc_size = FFALIGN(FFMAX(FFABS(sl->linesize), FFABS(sl->uvlinesize)) + 32, 32);
 
-    av_fast_malloc(&sl->bipred_scratchpad, &sl->bipred_scratchpad_allocated, 16 * 6 * alloc_size);
+    av_fast_malloc(&sl->bipred_scratchpad_base, &sl->bipred_scratchpad_allocated,
+                   alloc_size * BIPRED_HEIGHT);
     // edge emu needs blocksize + filter length - 1
     // (= 21x21 for  H.264)
-    av_fast_malloc(&sl->edge_emu_buffer, &sl->edge_emu_buffer_allocated, alloc_size * 2 * 21);
+    av_fast_malloc(&sl->edge_emu_buffer_base, &sl->edge_emu_buffer_allocated,
+                   alloc_size * EMU_EDGE_HEIGHT);
 
     av_fast_mallocz(&sl->top_borders[0], &sl->top_borders_allocated[0],
                    h->mb_width * 16 * 3 * sizeof(uint8_t) * 2);
     av_fast_mallocz(&sl->top_borders[1], &sl->top_borders_allocated[1],
                    h->mb_width * 16 * 3 * sizeof(uint8_t) * 2);
 
-    if (!sl->bipred_scratchpad || !sl->edge_emu_buffer ||
+    if (!sl->bipred_scratchpad_base || !sl->edge_emu_buffer_base ||
         !sl->top_borders[0]    || !sl->top_borders[1]) {
-        av_freep(&sl->bipred_scratchpad);
-        av_freep(&sl->edge_emu_buffer);
+        av_freep(&sl->bipred_scratchpad_base);
+        av_freep(&sl->edge_emu_buffer_base);
         av_freep(&sl->top_borders[0]);
         av_freep(&sl->top_borders[1]);
+
+        sl->bipred_scratchpad = NULL;
+        sl->edge_emu_buffer   = NULL;
 
         sl->bipred_scratchpad_allocated = 0;
         sl->edge_emu_buffer_allocated   = 0;
@@ -156,6 +163,11 @@ static int alloc_scratch_buffers(H264SliceContext *sl, ptrdiff_t linesize)
         sl->top_borders_allocated[1]    = 0;
         return AVERROR(ENOMEM);
     }
+
+    // Users step rows by the signed stride, start at the last row if negative.
+    const size_t step = sl->linesize < 0 ? alloc_size : 0;
+    sl->bipred_scratchpad = sl->bipred_scratchpad_base + step * (BIPRED_HEIGHT - 1);
+    sl->edge_emu_buffer   = sl->edge_emu_buffer_base   + step * (EMU_EDGE_HEIGHT - 1);
 
     return 0;
 }
@@ -228,6 +240,13 @@ static int alloc_picture(H264Context *h, H264Picture *pic, const H264Picture *pr
                                        pic->reference ? AV_GET_BUFFER_FLAG_REF : 0);
         if (ret < 0)
             goto fail;
+
+        // Luma and chroma share the origin of the scratch buffers.
+        if ((int64_t)pic->f->linesize[0] * pic->f->linesize[1] < 0) {
+            av_log(h->avctx, AV_LOG_ERROR, "Mixed stride signs unsupported\n");
+            ret = AVERROR_PATCHWELCOME;
+            goto fail;
+        }
 
         if (pic->needs_fg) {
             pic->f_grain->format = pic->f->format;
@@ -2791,7 +2810,7 @@ static int decode_slice(struct AVCodecContext *avctx, void *arg)
     sl->linesize   = h->cur_pic_ptr->f->linesize[0];
     sl->uvlinesize = h->cur_pic_ptr->f->linesize[1];
 
-    ret = alloc_scratch_buffers(sl, sl->linesize);
+    ret = alloc_scratch_buffers(sl);
     if (ret < 0)
         return ret;
 

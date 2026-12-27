@@ -127,7 +127,7 @@ ADD4x4IDCT
 %macro ADD16_OP 2
     cmp          byte [r4+%2], 0
     jz .skipblock%1
-    mov         r5d, [r1+%1*4]
+    movsxd       r5, dword [r1+%1*4]
     call add4x4_idct %+ SUFFIX
 .skipblock%1:
 %if %1<15
@@ -239,9 +239,9 @@ IDCT8_DC_ADD
 ;-----------------------------------------------------------------------------
 %macro AC 1
 .ac%1:
-    mov  r5d, [r1+(%1+0)*4]
+    movsxd r5, dword [r1+(%1+0)*4]
     call add4x4_idct %+ SUFFIX
-    mov  r5d, [r1+(%1+1)*4]
+    movsxd r5, dword [r1+(%1+1)*4]
     add  r2, 64
     call add4x4_idct %+ SUFFIX
     add  r2, 64
@@ -255,7 +255,7 @@ IDCT8_DC_ADD
     mov      r5d, [r2+ 0]
     or       r5d, [r2+64]
     jz .skipblock%1
-    mov      r5d, [r1+(%1+0)*4]
+    movsxd    r5, dword [r1+(%1+0)*4]
     call idct_dc_add %+ SUFFIX
 .skipblock%1:
 %if %1<last_block-2
@@ -616,7 +616,7 @@ IDCT8_ADD
 %macro IDCT8_ADD4_OP 2
     cmp       byte [r4+%2], 0
     jz .skipblock%1
-    mov      r0d, [r6+%1*4]
+    movsxd    r0, dword [r6+%1*4]
     add       r0, r5
     call h264_idct8_add1_10 %+ SUFFIX
 .skipblock%1:
@@ -632,7 +632,7 @@ cglobal h264_idct8_add4_10, 0,7,16
     mov       r5, r0mp
     mov       r6, r1mp
     mov       r1, r2mp
-    mov      r2d, r3m
+    mov       r2, r3mp
     movifnidn r4, r4mp
     IDCT8_ADD4_OP  0, 4+1*8
     IDCT8_ADD4_OP  4, 6+1*8

@@ -32,7 +32,7 @@ static void FUNCC(ff_h264_add_pixels4)(uint8_t *_dst, int16_t *_src, ptrdiff_t s
     int i;
     pixel *dst = (pixel *) _dst;
     dctcoef *src = (dctcoef *) _src;
-    stride /= sizeof(pixel);
+    stride >>= sizeof(pixel)-1;
 
     for (i = 0; i < 4; i++) {
         dst[0] += (unsigned)src[0];
@@ -52,7 +52,7 @@ static void FUNCC(ff_h264_add_pixels8)(uint8_t *_dst, int16_t *_src, ptrdiff_t s
     int i;
     pixel *dst = (pixel *) _dst;
     dctcoef *src = (dctcoef *) _src;
-    stride /= sizeof(pixel);
+    stride >>= sizeof(pixel)-1;
 
     for (i = 0; i < 8; i++) {
         dst[0] += (unsigned)src[0];

@@ -173,8 +173,8 @@ void ff_h264_free_tables(H264Context *h)
     for (i = 0; i < h->nb_slice_ctx; i++) {
         H264SliceContext *sl = &h->slice_ctx[i];
 
-        av_freep(&sl->bipred_scratchpad);
-        av_freep(&sl->edge_emu_buffer);
+        av_freep(&sl->bipred_scratchpad_base);
+        av_freep(&sl->edge_emu_buffer_base);
         av_freep(&sl->top_borders[0]);
         av_freep(&sl->top_borders[1]);
 

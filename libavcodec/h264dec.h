@@ -290,8 +290,10 @@ typedef struct H264SliceContext {
 
     const uint8_t *intra_pcm_ptr;
 
-    uint8_t *bipred_scratchpad;
-    uint8_t *edge_emu_buffer;
+    uint8_t *bipred_scratchpad_base;
+    uint8_t *edge_emu_buffer_base;
+    uint8_t *bipred_scratchpad; ///< in bipred_scratchpad_base, last row if linesize < 0
+    uint8_t *edge_emu_buffer;   ///< in edge_emu_buffer_base, last row if linesize < 0
     uint8_t (*top_borders[2])[(16 * 3) * 2];
     int bipred_scratchpad_allocated;
     int edge_emu_buffer_allocated;

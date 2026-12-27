@@ -302,9 +302,8 @@ cglobal h264_idct8_add4_8, 5, 8 + npicregs, 10, dst1, block_offset, block, strid
     DC_ADD_INIT r6, r3, 8
 %if ARCH_X86_64 == 0
 %define dst2q r1
-%define dst2d r1d
 %endif
-    mov       dst2d, dword [r1+r5*4]
+    movsxd    dst2q, dword [r1+r5*4]
     add       dst2q, r0
     DC_ADD_SSE2_OP movq, dst2q, r3, r6
     lea       dst2q, [dst2q+r3*4]
@@ -318,7 +317,7 @@ cglobal h264_idct8_add4_8, 5, 8 + npicregs, 10, dst1, block_offset, block, strid
     jl .nextblock
     RET
 .no_dc:
-    mov       dst2d, dword [r1+r5*4]
+    movsxd    dst2q, dword [r1+r5*4]
     add       dst2q, r0
     IDCT8_ADD_SSE dst2q, r2, r3, r6
 %if ARCH_X86_64 == 0
@@ -369,7 +368,7 @@ h264_idct_add8_sse2_plane:
     test        r6d, r6d
     jz .skipblock
 %if ARCH_X86_64
-    mov         r0d, dword [r1+r5*4]
+    movsxd       r0, dword [r1+r5*4]
     add          r0, [dst2q]
 %else
     mov          r0, r1m ; XXX r1m here is actually r0m of the calling func
@@ -434,7 +433,7 @@ h264_add8x4_idct_sse2:
     movzx       r0, word [r4+%2]
     test        r0, r0
     jz .cycle%1end
-    mov        r0d, dword [r1+%1*8]
+    movsxd      r0, dword [r1+%1*8]
 %if ARCH_X86_64
     add         r0, r5
 %else
@@ -470,7 +469,7 @@ RET
     movzx       r0, word [r4+%2]
     test        r0, r0
     jz .try%1dc
-    mov        r0d, dword [r1+%1*8]
+    movsxd      r0, dword [r1+%1*8]
 %if ARCH_X86_64
     add         r0, r7
 %else
@@ -481,7 +480,7 @@ RET
     movsx       r0, word [r2   ]
     or         r0w, word [r2+32]
     jz .cycle%1end
-    mov        r0d, dword [r1+%1*8]
+    movsxd      r0, dword [r1+%1*8]
 %if ARCH_X86_64
     add         r0, r7
 %else
@@ -516,7 +515,7 @@ RET
     test        r0, r0
     jz .try%1dc
 %if ARCH_X86_64
-    mov        r0d, dword [r1+(%1&1)*8+64*(1+(%1>>1))]
+    movsxd      r0, dword [r1+(%1&1)*8+64*(1+(%1>>1))]
     add         r0, [r7]
 %else
     mov         r0, r0m
@@ -529,7 +528,7 @@ RET
     or         r0w, word [r2+32]
     jz .cycle%1end
 %if ARCH_X86_64
-    mov        r0d, dword [r1+(%1&1)*8+64*(1+(%1>>1))]
+    movsxd      r0, dword [r1+(%1&1)*8+64*(1+(%1>>1))]
     add         r0, [r7]
 %else
     mov         r0, r0m
