@@ -69,7 +69,7 @@ static int dnxhd_find_frame_end(DNXHDParserContext *dctx,
                 dctx->w = (state >> 32) & 0xFFFF;
             } else if (dctx->cur_byte == 42) {
                 int cid = (state >> 32) & 0xFFFFFFFF;
-                int remaining;
+                int64_t remaining;
 
                 if (cid <= 0)
                     continue;
@@ -81,15 +81,14 @@ static int dnxhd_find_frame_end(DNXHDParserContext *dctx,
                         continue;
                 }
                 remaining += i - 47;
-                dctx->remaining = remaining;
-                if (buf_size >= dctx->remaining) {
+                if (buf_size >= remaining) {
                     pc->frame_start_found = 0;
                     pc->state64 = -1;
                     dctx->cur_byte = 0;
                     dctx->remaining = 0;
                     return remaining;
                 } else {
-                    dctx->remaining -= buf_size;
+                    dctx->remaining = remaining - buf_size;
                     // Update variables for correctness, they are currently not used beyond here
                     state = -1;
                     dctx->cur_byte += buf_size - i;
