@@ -1734,6 +1734,11 @@ int dec_create(const OptionsContext *o, const char *arg, Scheduler *sch)
     decoders[nb_decoders - 1] = (Decoder *)dp;
 
     of_index = strtol(arg, &p, 0);
+    if (p == arg || *p != ':') {
+        av_log(dp, AV_LOG_ERROR, "Invalid loopback decoder specification '%s', "
+               "expected <output file>:<output stream>\n", arg);
+        return AVERROR(EINVAL);
+    }
     if (of_index < 0 || of_index >= nb_output_files) {
         av_log(dp, AV_LOG_ERROR, "Invalid output file index '%d' in %s\n", of_index, arg);
         return AVERROR(EINVAL);
