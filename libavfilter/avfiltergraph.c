@@ -1668,6 +1668,8 @@ int avfilter_graph_request_oldest(AVFilterGraph *graph)
     av_assert1(oldesti->age_index >= 0);
     frame_count = oldesti->l.frame_count_out;
     while (frame_count == oldesti->l.frame_count_out) {
+        if (oldesti->status_in && !ff_framequeue_queued_frames(&oldesti->fifo))
+            return oldesti->status_in == AVERROR_EOF ? 0 : oldesti->status_in;
         r = ff_filter_graph_run_once(graph);
         if (r == FFERROR_BUFFERSRC_EMPTY)
             r = 0;
