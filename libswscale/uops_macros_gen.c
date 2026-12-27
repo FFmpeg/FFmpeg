@@ -201,7 +201,13 @@ static int register_flags(SwsContext *ctx, const SwsOpList *ops, SwsUOpFlags fla
         goto fail;
 
     for (int i = 0; i < uops->num_ops; i++) {
-        ret = register_uop(ctx->opaque, &uops->ops[i]);
+        SwsUOp *uop = &uops->ops[i];
+        if (flags & SWS_UOP_FLAG_PUN_BYTE) {
+            if (ff_sws_uop_is_type_invariant(uop->uop))
+                uop->type = SWS_PIXEL_U8;
+        }
+
+        ret = register_uop(ctx->opaque, uop);
         if (ret < 0)
             goto fail;
     }
