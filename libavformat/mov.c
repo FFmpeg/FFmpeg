@@ -9737,7 +9737,8 @@ static int cenc_decrypt(MOVContext *c, MOVStreamContext *sc, AVEncryptionInfo *s
     }
 }
 
-/* Return 1 if the packet data is left encrypted. */
+/* Return 1 if the packet data is left encrypted, AVERROR(EAGAIN) if the
+ * sample cannot be decrypted and is skipped. */
 static int cenc_filter(MOVContext *mov, MOVStreamContext *sc, AVPacket *pkt,
                        int sample_index)
 {
@@ -9787,17 +9788,21 @@ static int cenc_filter(MOVContext *mov, MOVStreamContext *sc, AVPacket *pkt,
         if (!sc->cenc.default_is_protected)
             return 0;
         if (sc->cenc.per_sample_iv_size) {
-            if (mov->decryption_keys || mov->decryption_default_key) {
-                av_log(mov->fc, AV_LOG_ERROR, "Missing per-sample encryption IV\n");
+            const int keyed = mov->decryption_keys || mov->decryption_default_key;
+
+            if (keyed && (mov->fc->error_recognition & AV_EF_EXPLODE)) {
+                av_log(mov->fc, AV_LOG_ERROR,
+                       "Missing per-sample encryption IV in stream %d\n", sc->ffindex);
                 return AVERROR_INVALIDDATA;
             }
             if (!sc->cenc.missing_iv_warned) {
-                av_log(mov->fc, AV_LOG_WARNING,
-                       "Missing per-sample encryption IV, samples are returned as stored\n");
+                av_log(mov->fc, keyed ? AV_LOG_ERROR : AV_LOG_WARNING,
+                       "Missing per-sample encryption IV in stream %d, samples are %s\n",
+                       sc->ffindex, keyed ? "skipped" : "returned as stored");
                 sc->cenc.missing_iv_warned = 1;
             }
             /* No encryption info: there is no IV to give. */
-            return 1;
+            return keyed ? AVERROR(EAGAIN) : 1;
         }
         encrypted_sample = sc->cenc.default_encrypted_sample;
     }
@@ -14565,6 +14570,10 @@ have_packet:
         aax_filter(pkt->data, pkt->size, mov);
 
     encrypted = cenc_filter(mov, sc, pkt, current.index);
+    if (encrypted == AVERROR(EAGAIN)) {
+        av_packet_unref(pkt);
+        goto retry;
+    }
     if (encrypted < 0)
         return encrypted;
 

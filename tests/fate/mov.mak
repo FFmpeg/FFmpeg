@@ -730,8 +730,8 @@ fate-mov-aac-cbcs-zero-pattern: CMD = run_with_patched_temp \
   od -An -v -tx1 -j 1344 -N 14 "$$tmpfile" | xargs
 
 # Hide the second track's senc, saio and saiz boxes at offset 2633 in one free
-# box. Without a key its samples are still returned, with a key reading stops
-# there. Check the boxes on both sides so a changed layout cannot silently
+# box. Without a key its samples are still returned, with a key they are
+# skipped. Check the boxes on both sides so a changed layout cannot silently
 # bypass the test.
 FATE_MOV_FFMPEG_FFPROBE_SAMPLES-$(call DEMMUX, MOV, MP4 CRC) += fate-mov-aac-cenc-missing-iv
 fate-mov-aac-cenc-missing-iv: CMD = run_with_patched_temp \
@@ -745,7 +745,7 @@ fate-mov-aac-cenc-missing-iv: CMD = run_with_patched_temp \
   2633 "\\0000\\0000\\0000\\0115free" && \
   od -An -v -tx1 -j 2625 -N 16 "$$tmpfile" | xargs && \
   od -An -v -tx1 -j 2710 -N 8 "$$tmpfile" | xargs && \
-  run ffmpeg$(PROGSSUF)$(EXESUF) -nostdin -v error \
+  run ffmpeg$(PROGSSUF)$(EXESUF) -nostdin -v error -xerror \
   -decryption_key 00112233445566778899aabbccddeeff -i "$$target_tmpfile" \
   -map 0 -c copy -f crc -
 
