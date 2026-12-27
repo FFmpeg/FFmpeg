@@ -196,14 +196,14 @@ fate-hls-id3-codecs: CMD = mkdir -p tests/data/fate/hls-id3-codecs.dir && \
 FATE_SAMPLES_FFMPEG += $(FATE_HLSENC-yes)
 tests/data/hls-fmp4-cbcs.m3u8: TAG = GEN
 tests/data/hls-fmp4-cbcs.m3u8: ffmpeg$(PROGSSUF)$(EXESUF) | tests/data
-	$(Q)printf '\000\021\042\063\104\125\146\167\210\231\252\273\314\335\356\377' > tests/data/hls-fmp4-cbcs.key
-	$(Q)printf '%s\n' hls-fmp4-cbcs.key '$(TARGET_PATH)/tests/data/hls-fmp4-cbcs.key' > tests/data/hls-fmp4-cbcs.keyinfo
 	$(M)$(TARGET_EXEC) $(TARGET_PATH)/$< -nostdin \
         -stream_loop 1 -i $(TARGET_SAMPLES)/h264/dts_5frames.mkv -c:v copy \
         -hls_segment_type fmp4 -bitexact \
         -encryption_key 00112233445566778899aabbccddeeff \
         -encryption_kid 102132435465768798a9b8c7d6e5f4a3 \
-        -hls_key_info_file '$(TARGET_PATH)/tests/data/hls-fmp4-cbcs.keyinfo' \
+        -hls_enc true \
+        -hls_enc_key_uri hls-fmp4-cbcs.key \
+        -hls_enc_key_url $(TARGET_PATH)/tests/data/hls-fmp4-cbcs.key \
         -hls_fmp4_init_filename hls-fmp4-cbcs-init.mp4 \
         -hls_time 0.6 -hls_list_size 0 -f hls \
         $(TARGET_PATH)/tests/data/hls-fmp4-cbcs.m3u8 2>/dev/null
