@@ -1066,7 +1066,7 @@ int ff_vvc_sao_offset_sign_decode(VVCLocalContext *lc)
 
 int ff_vvc_sao_eo_class_decode(VVCLocalContext *lc)
 {
-    return (get_cabac_bypass(&lc->ep->cc) << 1) | get_cabac_bypass(&lc->ep->cc);
+    return fixed_length_decode(&lc->ep->cc, 2);
 }
 
 int ff_vvc_alf_ctb_flag(VVCLocalContext *lc, const int rx, const int ry, const int c_idx)
@@ -1400,7 +1400,7 @@ int ff_vvc_intra_chroma_pred_mode(VVCLocalContext *lc)
 {
     if (!GET_CABAC(INTRA_CHROMA_PRED_MODE))
         return 4;
-    return (get_cabac_bypass(&lc->ep->cc) << 1) | get_cabac_bypass(&lc->ep->cc);
+    return fixed_length_decode(&lc->ep->cc, 2);
 }
 
 int ff_vvc_palette_predictor_run(VVCLocalContext *lc, const int max)
@@ -1511,7 +1511,7 @@ static int mmvd_distance_idx_decode(VVCLocalContext *lc)
 
 static int mmvd_direction_idx_decode(VVCLocalContext *lc)
 {
-    return (get_cabac_bypass(&lc->ep->cc) << 1) | get_cabac_bypass(&lc->ep->cc);
+    return fixed_length_decode(&lc->ep->cc, 2);
 }
 
 void ff_vvc_mmvd_offset_coding(VVCLocalContext *lc, Mv *mmvd_offset, const int ph_mmvd_fullpel_only_flag)
