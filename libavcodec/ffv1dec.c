@@ -898,7 +898,7 @@ static int decode_slices(AVCodecContext *avctx, RangeCoder c,
             p->flags &= ~AV_FRAME_FLAG_INTERLACED;
         }
         if (av_image_check_sar(f->width, f->height, sar) < 0) {
-            av_log(f->avctx, AV_LOG_WARNING, "ignoring invalid SAR: %u/%u\n",
+            av_log(f->avctx, AV_LOG_WARNING, "ignoring invalid SAR: %d/%d\n",
                    sar.num, sar.den);
             sar = (AVRational){ 0, 1 };
         }

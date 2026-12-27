@@ -917,7 +917,7 @@ static int mpeg_decode_postinit(AVCodecContext *avctx)
 
     if (av_image_check_sar(s->width, s->height,
                            avctx->sample_aspect_ratio) < 0) {
-        av_log(avctx, AV_LOG_WARNING, "ignoring invalid SAR: %u/%u\n",
+        av_log(avctx, AV_LOG_WARNING, "ignoring invalid SAR: %d/%d\n",
                 avctx->sample_aspect_ratio.num,
                 avctx->sample_aspect_ratio.den);
         avctx->sample_aspect_ratio = (AVRational){ 0, 1 };
