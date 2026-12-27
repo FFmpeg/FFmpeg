@@ -186,6 +186,7 @@ typedef struct StreamGroup {
     AVStreamGroup *stg;
     AVBitStreamFilterGraph *graph;
     AVBitStreamFilterContext *sink;
+    AVPacket *pkt;
 } StreamGroup;
 
 typedef struct Stream {
@@ -1371,6 +1372,7 @@ static void uninit_bsf_graph(AVFormatContext *ic, int stream_index)
 
     stgi = sti->group;
     if (stgi) {
+        av_packet_free(&stgi->pkt);
         av_bsf_graph_free(&stgi->graph);
         stgi->sink = NULL;
 
@@ -2882,6 +2884,10 @@ static int init_lcevc_graph(AVFormatContext *ic, int stream_index)
     if (!stgi->graph)
         return AVERROR(ENOMEM);
 
+    stgi->pkt = av_packet_alloc();
+    if (!stgi->pkt)
+        return AVERROR(ENOMEM);
+
     const AVStreamGroupLayeredVideo *lcevc = stg->params.layered_video;
     AVStream *base_st = ic->streams[stream_index];
     AVStream *lcevc_st = stg->entries[lcevc->el_index]->stream;
@@ -3182,7 +3188,7 @@ static int do_bsf_graph(AVFormatContext *ic, VideoState *is,
     }
 
     while (1) {
-        ret = av_bsf_sink_get_packet(stgi->sink, pkt, 0);
+        ret = av_bsf_sink_get_packet(stgi->sink, stgi->pkt, 0);
         if (ret == AVERROR(EAGAIN))
             return 0;
         else if (ret < 0) {
@@ -3192,8 +3198,8 @@ static int do_bsf_graph(AVFormatContext *ic, VideoState *is,
                        av_err2str(ret));
             return ret;
         }
-        pkt->time_base = av_bsf_sink_get_time_base(stgi->sink);
-        packet_queue_put(&is->videoq, pkt);
+        stgi->pkt->time_base = av_bsf_sink_get_time_base(stgi->sink);
+        packet_queue_put(&is->videoq, stgi->pkt);
     }
 
     return 0;
