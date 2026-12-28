@@ -1,0 +1,7 @@
+stream|codec_name=dts|codec_tag=0x0082|id=0x1100
+stream|codec_name=dts|codec_tag=0x0082|id=0x1101
+stream|codec_name=dts|codec_tag=0x0085|id=0x1102
+stream|codec_name=dts|codec_tag=0x0086|id=0x1103
+stream|codec_name=truehd|codec_tag=0x0083|id=0x1104
+stream|codec_name=ac3|codec_tag=0x0000|id=0x1104
+stream|codec_name=hdmv_pgs_subtitle|codec_tag=0x0090|id=0x1200

@@ -1,0 +1,5 @@
+program|program_id=10|pmt_pid=4096|pcr_pid=257|tag:service_name=News|tag:service_provider=FFmpeg
+stream|id=0x100
+stream|id=0x101
+program|program_id=20|pmt_pid=4097|pcr_pid=258|tag:service_name=Music|tag:service_provider=FFmpeg
+stream|id=0x102

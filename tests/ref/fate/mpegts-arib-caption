@@ -1,0 +1,5 @@
+packet|pts=126000|size=20
+packet|pts=216000|size=74
+packet|pts=306000|size=22
+packet|pts=396000|size=20
+stream|codec_name=arib_caption|profile=0
