@@ -18,6 +18,8 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#include <float.h>
+
 #include "libavutil/mem.h"
 #include "avcodec.h"
 #include "bytestream.h"
@@ -58,6 +60,11 @@ static void float2rgbe(uint8_t *rgbe, float red, float green, float blue)
     float v;
     int e;
 
+    /* RGBE holds non-negative values below 2^127; NaN maps to 0. */
+    red   = av_clipf(red,   0.f, FLT_MAX / 2);
+    green = av_clipf(green, 0.f, FLT_MAX / 2);
+    blue  = av_clipf(blue,  0.f, FLT_MAX / 2);
+
     v = FFMAX3(red, green, blue);
 
     if (v < 1e-32f) {
@@ -65,10 +72,10 @@ static void float2rgbe(uint8_t *rgbe, float red, float green, float blue)
     } else {
         v = frexpf(v, &e) * 256.f / v;
 
-        rgbe[0] = av_clip_uint8(red * v);
-        rgbe[1] = av_clip_uint8(green * v);
-        rgbe[2] = av_clip_uint8(blue * v);
-        rgbe[3] = av_clip_uint8(e + 128);
+        rgbe[0] = red * v;
+        rgbe[1] = green * v;
+        rgbe[2] = blue * v;
+        rgbe[3] = e + 128;
     }
 }
 
