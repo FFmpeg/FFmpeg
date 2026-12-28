@@ -852,6 +852,26 @@ fate-filter-lut2-8to16bit: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p)[a];
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT TLUT2) += fate-filter-tlut2
 fate-filter-tlut2: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv420p,,0.6),tlut2=c0=(x+y)/2:c1=abs(x-y)"
 
+# inputs of different depths, the 8-bit sums get clipped
+LUT2_MIXED = nullsrc=s=64x64:r=1:d=1,format=$(1),geq=lum=$(2)[a];nullsrc=s=64x64:r=1:d=1,format=$(3),geq=lum=$(4)[b];[a][b]lut2
+FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC FORMAT GEQ LUT2) += fate-filter-lut2-10-8-8bit
+FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC FORMAT GEQ SCALE LUT2) += fate-filter-lut2-8-10-12bit
+fate-filter-lut2-10-8-8bit: CMD = framecrc -lavfi "$(call LUT2_MIXED,gray10,15*X+Y,gray,4*Y)=c0=floor(x/4)+y:d=8"
+fate-filter-lut2-8-10-12bit: CMD = framecrc -lavfi "$(call LUT2_MIXED,gray,4*X,gray10,15*Y+X)=c0=4*x+y:d=12,scale" -pix_fmt gray12le
+
+FATE_FILTER_LUT2_BAD = $(addprefix fate-filter-lut2-bad-, depth size)
+FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER NULLSRC_FILTER FORMAT_FILTER LUT2_FILTER) += $(FATE_FILTER_LUT2_BAD)
+$(FATE_FILTER_LUT2_BAD): CMP = grep
+fate-filter-lut2-bad-depth: REF = Unsupported output bit depth 11
+fate-filter-lut2-bad-depth: CMD = probe -f lavfi "nullsrc=s=16x16:r=1:d=1,format=gray[a];nullsrc=s=16x16:r=1:d=1,format=gray[b];[a][b]lut2=d=11"; test $$? -eq 1
+fate-filter-lut2-bad-size: REF = size 16x16.*size 16x8
+fate-filter-lut2-bad-size: CMD = probe -f lavfi "nullsrc=s=16x16:r=1:d=1,format=gray[a];nullsrc=s=16x8:r=1:d=1,format=gray[b];[a][b]lut2"; test $$? -eq 1
+
+# negated from the second frame on
+FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC FORMAT GEQ SENDCMD LUT, FILE_PROTOCOL) += fate-filter-lut-command
+fate-filter-lut-command: tests/data/filtergraphs/lut-command
+fate-filter-lut-command: CMD = framecrc -/filter_complex $(TARGET_PATH)/tests/data/filtergraphs/lut-command
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT DATASCOPE) += $(addprefix fate-filter-datascope-, color-yuv420p color2-yuv420p color2-yuv444p10le dec)
 fate-filter-datascope-%: CMD = framecrc -lavfi "$(call FATE_TSRC2,$(call FATE_TARGET_WORD,5)),datascope=s=256x192:x=4:y=4:mode=$(call FATE_TARGET_WORD,4):axis=1"
 fate-filter-datascope-dec: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv444p10le),datascope=s=256x192:format=dec:components=5"

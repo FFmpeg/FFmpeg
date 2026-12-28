@@ -1,0 +1,1 @@
+nullsrc=s=64x64:r=1:d=2,format=gray,geq=lum=mod(X+5*Y\,256),sendcmd=c='1 lut c0 negval',lut
