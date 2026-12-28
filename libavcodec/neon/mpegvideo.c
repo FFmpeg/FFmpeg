@@ -53,14 +53,12 @@ static void inline ff_dct_unquantize_h263_neon(int qscale, int qadd, int nCoeffs
             q3s16 = vreinterpretq_s16_u16(vcltq_s16(q0s16, qzs16));
             q8s16 = vld1q_s16(block + 8);
             q1u16 = vceqq_s16(q0s16, qzs16);
-            q2s16 = vmulq_s16(q0s16, q15s16);
             q11s16 = vreinterpretq_s16_u16(vcltq_s16(q8s16, qzs16));
-            q10s16 = vmulq_s16(q8s16, q15s16);
             q3s16 = vbslq_s16(vreinterpretq_u16_s16(q3s16), q13s16, q14s16);
             q11s16 = vbslq_s16(vreinterpretq_u16_s16(q11s16), q13s16, q14s16);
-            q2s16 = vaddq_s16(q2s16, q3s16);
+            q2s16 = vmlaq_s16(q3s16, q0s16, q15s16);
             q9u16 = vceqq_s16(q8s16, qzs16);
-            q10s16 = vaddq_s16(q10s16, q11s16);
+            q10s16 = vmlaq_s16(q11s16, q8s16, q15s16);
             q0s16 = vbslq_s16(q1u16, q0s16, q2s16);
             q8s16 = vbslq_s16(q9u16, q8s16, q10s16);
             vst1q_s16(block, q0s16);
@@ -73,9 +71,8 @@ static void inline ff_dct_unquantize_h263_neon(int qscale, int qadd, int nCoeffs
     q0s16 = vld1q_s16(block);
     q3s16 = vreinterpretq_s16_u16(vcltq_s16(q0s16, qzs16));
     q1u16 = vceqq_s16(q0s16, qzs16);
-    q2s16 = vmulq_s16(q0s16, q15s16);
     q3s16 = vbslq_s16(vreinterpretq_u16_s16(q3s16), q13s16, q14s16);
-    q2s16 = vaddq_s16(q2s16, q3s16);
+    q2s16 = vmlaq_s16(q3s16, q0s16, q15s16);
     q0s16 = vbslq_s16(q1u16, q0s16, q2s16);
     vst1q_s16(block, q0s16);
 }
