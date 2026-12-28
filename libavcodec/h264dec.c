@@ -499,9 +499,15 @@ static av_cold void h264_decode_flush(AVCodecContext *avctx)
         FF_HW_SIMPLE_CALL(avctx, flush);
 }
 
-static int get_last_needed_nal(H264Context *h)
+struct NALIndices {
+    int nals_needed; ///< last NAL index required for frame handoff, or a negative error
+    int last_intra;
+    int last_inter;
+};
+
+static struct NALIndices get_nal_indices(H264Context *h)
 {
-    int nals_needed = 0;
+    struct NALIndices indices = { .last_intra = -1, .last_inter = -1 };
     int slice_type = 0;
     int picture_intra_only = 1;
     int first_slice = 0;
@@ -518,7 +524,7 @@ static int get_last_needed_nal(H264Context *h)
         switch (nal->type) {
         case H264_NAL_SPS:
         case H264_NAL_PPS:
-            nals_needed = i;
+            indices.nals_needed = i;
             break;
         case H264_NAL_DPA:
         case H264_NAL_IDR_SLICE:
@@ -527,14 +533,14 @@ static int get_last_needed_nal(H264Context *h)
             if (ret < 0) {
                 av_log(h->avctx, AV_LOG_ERROR, "Invalid zero-sized VCL NAL unit\n");
                 if (h->avctx->err_recognition & AV_EF_EXPLODE)
-                    return ret;
+                    return (struct NALIndices){ .nals_needed = ret };
 
                 break;
             }
             if (!get_ue_golomb_long(&gb) ||  // first_mb_in_slice
                 !first_slice ||
                 first_slice != nal->type)
-                nals_needed = i;
+                indices.nals_needed = i;
             slice_type = get_ue_golomb_31(&gb);
             if (slice_type > 9)
                 slice_type = 0;
@@ -543,6 +549,10 @@ static int get_last_needed_nal(H264Context *h)
 
             slice_type = ff_h264_golomb_to_pict_type[slice_type];
             picture_intra_only &= (slice_type & 3) == AV_PICTURE_TYPE_I;
+            if ((slice_type & 3) == AV_PICTURE_TYPE_I)
+                indices.last_intra = i;
+            else
+                indices.last_inter = i;
             if (!first_slice)
                 first_slice = nal->type;
         }
@@ -550,7 +560,7 @@ static int get_last_needed_nal(H264Context *h)
 
     h->picture_intra_only = picture_intra_only;
 
-    return nals_needed;
+    return indices;
 }
 
 static void debug_green_metadata(const H264SEIGreenMetaData *gm, void *logctx)
@@ -640,7 +650,7 @@ static int decode_nal_units(H264Context *h, AVBufferRef *buf_ref,
                             const uint8_t *buf, int buf_size)
 {
     AVCodecContext *const avctx = h->avctx;
-    int nals_needed = 0; ///< number of NALs that need decoding before the next frame thread starts
+    struct NALIndices indices = { 0 };
     int idr_cleared=0;
     int dp_attached_to = -1; ///< index of the last partition B/C claimed
     int i, ret = 0;
@@ -672,9 +682,9 @@ static int decode_nal_units(H264Context *h, AVBufferRef *buf_ref,
     }
 
     if (avctx->active_thread_type & FF_THREAD_FRAME)
-        nals_needed = get_last_needed_nal(h);
-    if (nals_needed < 0)
-        return nals_needed;
+        indices = get_nal_indices(h);
+    if (indices.nals_needed < 0)
+        return indices.nals_needed;
 
     for (i = 0; i < h->pkt.nb_nals; i++) {
         H2645NAL *nal = &h->pkt.nals[i];
@@ -739,7 +749,7 @@ static int decode_nal_units(H264Context *h, AVBufferRef *buf_ref,
 
             if (h->current_slice == 1) {
                 if (avctx->active_thread_type & FF_THREAD_FRAME &&
-                    i >= nals_needed && !h->setup_finished && h->cur_pic_ptr) {
+                    i >= indices.nals_needed && !h->setup_finished && h->cur_pic_ptr) {
                     ret = h264_decode_late_sei(h, i);
                     if (ret < 0)
                         goto end;
