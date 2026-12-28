@@ -2871,8 +2871,7 @@ static int mkv_write_block(void *logctx, MatroskaMuxContext *mkv,
 {
     const AVCodecParameters *par  = st->codecpar;
     uint8_t t35_buf[6 + AV_HDR_PLUS_MAX_PAYLOAD_SIZE];
-#define SMPTE_2094_APP5_MAX_SIZE 855
-    uint8_t smpte_2094_app5_buf[5 + SMPTE_2094_APP5_MAX_SIZE];
+    uint8_t smpte_2094_app5_buf[5 + AV_SMPTE_2094_APP5_MAX_PAYLOAD_SIZE];
     uint8_t *lcevc = NULL;
     uint8_t *side_data;
     size_t side_data_size;
