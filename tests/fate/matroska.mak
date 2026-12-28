@@ -462,6 +462,11 @@ fate-matroska-stereo3d-metadata: CMD = \
   $(MATROSKA_STEREO3D_TAGGED) | ffmpeg -i pipe: -c copy -stereo3d:v:0 tb -metadata:s:v:0 stereo_mode= -f matroska - | \
   $(MATROSKA_STEREO3D_PROBE)
 
+# The keyframe before 15 s is no longer in the buffer of the pipe, so the output
+# starts at the next one, at 18 s.
+FATE_MATROSKA-$(call FRAMECRC, MATROSKA) += fate-matroska-seek-pipe
+fate-matroska-seek-pipe: CMD = framecrc -ss 15 -copyts -i pipe: -c copy -frames:v 3 < $(SAMPLES)/vp8/dash_video1.webm
+
 FATE_SAMPLES_AVCONV += $(FATE_MATROSKA-yes)
 FATE_SAMPLES_FFPROBE += $(FATE_MATROSKA_FFPROBE-yes)
 FATE_SAMPLES_FFMPEG_FFPROBE += $(FATE_MATROSKA_FFMPEG_FFPROBE-yes)
