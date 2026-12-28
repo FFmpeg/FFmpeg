@@ -720,8 +720,8 @@ static int svq1_decode_frame(AVCodecContext *avctx, AVFrame *cur,
         } else {
             if (avctx->flags & AV_CODEC_FLAG_GRAY)
                 break;
-            width    = FFALIGN(s->width  / 4, 16);
-            height   = FFALIGN(s->height / 4, 16);
+            width    = FFALIGN(AV_CEIL_RSHIFT(s->width,  2), 16);
+            height   = FFALIGN(AV_CEIL_RSHIFT(s->height, 2), 16);
         }
 
         current = cur->data[i];
