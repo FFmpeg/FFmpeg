@@ -298,7 +298,7 @@ static int fifo_overflow_drop_test(AVFormatContext *oc, AVDictionary **opts,
     }
 
     write_pkt_start = av_gettime_relative();
-    for (i = 0; i < 6; i++ ) {
+    for (i = 0; i < MAX_TST_PACKETS; i++ ) {
         ret = prepare_packet(pkt, data, i);
         if (ret < 0) {
             fprintf(stderr, "Failed to prepare test packet: %s\n",
@@ -314,7 +314,7 @@ static int fifo_overflow_drop_test(AVFormatContext *oc, AVDictionary **opts,
 
     write_pkt_end = av_gettime_relative();
     duration = write_pkt_end - write_pkt_start;
-    if (duration > (SLEEPTIME_50_MS*6)/2) {
+    if (duration > (SLEEPTIME_50_MS*MAX_TST_PACKETS)/2) {
         fprintf(stderr, "Writing packets to fifo muxer took too much time while testing"
                         "buffer overflow with drop_pkts_on_overflow was on.\n");
         ret = AVERROR_BUG;
