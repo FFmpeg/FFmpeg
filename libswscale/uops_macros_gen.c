@@ -171,8 +171,11 @@ struct EnumPriv {
     int ret;
 };
 
-static int register_uop(struct EnumPriv *s, const SwsUOp *uop)
+static int register_uop(struct EnumPriv *s, SwsUOp *uop)
 {
+    if (av_tree_find(s->root, uop, ff_sws_uop_cmp_v, NULL))
+        return 0;
+
     SwsUOp *key = av_memdup(uop, sizeof(*uop));
     if (!key)
         return AVERROR(ENOMEM);
