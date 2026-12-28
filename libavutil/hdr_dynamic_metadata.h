@@ -437,6 +437,11 @@ typedef struct AVDynamicHDRSmpte2094App5 {
     uint16_t gain_curve_control_points_theta[4][32];
 } AVDynamicHDRSmpte2094App5;
 
+/** Maximum number of bytes of a SMPTE ST 2094-50 App5 payload that the parser
+ *  reads. The syntax has 6840 bits in its largest field combination; any
+ *  remaining data is ignored as required by ST 2094-50 C.2.1. */
+#define AV_SMPTE_2094_APP5_MAX_PAYLOAD_SIZE 855
+
 /**
  * Allocate an AVDynamicHDRSmpte2094App5 structure and set its fields to
  * default values. The resulting struct can be freed using av_freep().
@@ -463,7 +468,11 @@ AVDynamicHDRSmpte2094App5* av_dynamic_hdr_smpte2094_app5_create_side_data(AVFram
  * @param data The byte array containing the raw ITU-T T.35 data.
  * @param size Size of the data array in bytes.
  *
- * @return >= 0 on success. Otherwise, returns the appropriate AVERROR.
+ * @return >= 0 on success. Returns AVERROR(ENOSYS) if the metadata requires
+ *         an unsupported minimum application version. A payload longer than
+ *         AV_SMPTE_2094_APP5_MAX_PAYLOAD_SIZE is parsed through the last
+ *         recognized syntax element; remaining data is ignored as required
+ *         by ST 2094-50 C.2.1. Otherwise, returns the appropriate AVERROR.
  */
 int av_dynamic_hdr_smpte2094_app5_from_t35(AVDynamicHDRSmpte2094App5* s, const uint8_t* data,
                                            size_t size);

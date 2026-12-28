@@ -4321,9 +4321,14 @@ static int matroska_parse_block_additional(MatroskaDemuxContext *matroska,
                 if (!hdr_smpte_2094_app5)
                     return AVERROR(ENOMEM);
 
-                if ((res = av_dynamic_hdr_smpte2094_app5_from_t35(hdr_smpte_2094_app5,
-                                                                  bc.buffer,
-                                                                  bytestream2_get_bytes_left(&bc))) < 0 ||
+                res = av_dynamic_hdr_smpte2094_app5_from_t35(hdr_smpte_2094_app5,
+                                                             bc.buffer,
+                                                             bytestream2_get_bytes_left(&bc));
+                if (res == AVERROR(ENOSYS)) {
+                    av_free(hdr_smpte_2094_app5);
+                    break;
+                }
+                if (res < 0 ||
                     (res = av_packet_add_side_data(pkt,
                                                    AV_PKT_DATA_DYNAMIC_HDR_SMPTE_2094_APP5,
                                                    (uint8_t *)hdr_smpte_2094_app5,

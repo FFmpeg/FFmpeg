@@ -472,13 +472,20 @@ int av_dynamic_hdr_smpte2094_app5_from_t35(AVDynamicHDRSmpte2094App5 *s, const u
                                            size_t size)
 {
     GetBitContext gbc, *gb = &gbc;
+    uint8_t *padded_data;
     int ret, reserved_zero;
-    size_t padded_size = size + AV_INPUT_BUFFER_PADDING_SIZE;
+    unsigned num_alternate_images;
+    size_t padded_size;
 
     if (!s)
         return AVERROR(EINVAL);
 
-    uint8_t *padded_data = av_mallocz(padded_size);
+    /* ST 2094-50 C.2.1: ignore padding after the last recognized element. */
+    if (size > AV_SMPTE_2094_APP5_MAX_PAYLOAD_SIZE)
+        size = AV_SMPTE_2094_APP5_MAX_PAYLOAD_SIZE;
+
+    padded_size = size + AV_INPUT_BUFFER_PADDING_SIZE;
+    padded_data = av_mallocz(padded_size);
     if (!padded_data)
         return AVERROR(ENOMEM);
 
@@ -493,6 +500,10 @@ int av_dynamic_hdr_smpte2094_app5_from_t35(AVDynamicHDRSmpte2094App5 *s, const u
     GET_BITS_OR_FAIL(reserved_zero, 2);
     if (reserved_zero) {
         ret = AVERROR_INVALIDDATA;
+        goto end;
+    }
+    if (s->minimum_application_version != 0) {
+        ret = AVERROR(ENOSYS);
         goto end;
     }
 
@@ -519,11 +530,8 @@ int av_dynamic_hdr_smpte2094_app5_from_t35(AVDynamicHDRSmpte2094App5 *s, const u
         ret = reserved_zero ? AVERROR_INVALIDDATA : 0;
         goto end;
     }
-    GET_BITS_OR_FAIL(s->num_alternate_images, 3);
-    if (s->num_alternate_images > 4) {
-        ret = AVERROR_INVALIDDATA;
-        goto end;
-    }
+    GET_BITS_OR_FAIL(num_alternate_images, 3);
+    s->num_alternate_images = FFMIN(num_alternate_images, 4);
     GET_BITS_OR_FAIL(s->gain_application_space_chromaticities_flag, 2);
     GET_BITS_OR_FAIL(s->has_common_component_mix_params_flag, 1);
     GET_BITS_OR_FAIL(s->has_common_curve_params_flag, 1);
@@ -614,7 +622,7 @@ int av_dynamic_hdr_smpte2094_app5_to_t35(const AVDynamicHDRSmpte2094App5 *s, uin
     if ((!data || *data) && !size)
        return AVERROR(EINVAL);
 
-    if (s->application_version >= 8 || s->minimum_application_version >= 3)
+    if (s->application_version >= 8 || s->minimum_application_version != 0)
         return AVERROR_INVALIDDATA;
     size_bits = 0;
     size_bits += 3 + 3 + 2;
@@ -632,6 +640,18 @@ int av_dynamic_hdr_smpte2094_app5_to_t35(const AVDynamicHDRSmpte2094App5 *s, uin
             if (s->num_alternate_images > 4)
                 return AVERROR_INVALIDDATA;
             for (int a = 0; a < s->num_alternate_images; a++) {
+                int num_control_points = s->gain_curve_num_control_points_minus_1[a];
+                int use_pchip_slope  = s->gain_curve_use_pchip_slope_flag[a];
+
+                if (num_control_points > 31)
+                    return AVERROR_INVALIDDATA;
+                /* Table C.5 infers the control-point count and slope flag
+                 * when common curve parameters are present. */
+                if (a && s->has_common_curve_params_flag) {
+                    num_control_points = s->gain_curve_num_control_points_minus_1[0];
+                    use_pchip_slope  = s->gain_curve_use_pchip_slope_flag[0];
+                }
+
                 size_bits += 16;
                 if (!a || !s->has_common_component_mix_params_flag) {
                     size_bits += 2;
@@ -646,19 +666,19 @@ int av_dynamic_hdr_smpte2094_app5_to_t35(const AVDynamicHDRSmpte2094App5 *s, uin
                 }
                 if (!a || !s->has_common_curve_params_flag) {
                     size_bits += 5 + 1 + 2;
-                    if (s->gain_curve_num_control_points_minus_1[a] > 31)
-                        return AVERROR_INVALIDDATA;
-                    size_bits += 16 * (s->gain_curve_num_control_points_minus_1[a] + 1);
+                    size_bits += 16 * (num_control_points + 1);
                 }
-                size_bits += 16 * (s->gain_curve_num_control_points_minus_1[a] + 1);
-                if (!s->gain_curve_use_pchip_slope_flag[a])
-                    size_bits += 16 * (s->gain_curve_num_control_points_minus_1[a] + 1);
+                size_bits += 16 * (num_control_points + 1);
+                if (!use_pchip_slope)
+                    size_bits += 16 * (num_control_points + 1);
             }
         }
     }
     if (size_bits % 8)
       return AVERROR_INVALIDDATA;
     size_bytes = size_bits >> 3;
+    if (size_bytes > AV_SMPTE_2094_APP5_MAX_PAYLOAD_SIZE)
+        return AVERROR_INVALIDDATA;
 
     if (!data) {
         *size = size_bytes;
@@ -705,7 +725,17 @@ int av_dynamic_hdr_smpte2094_app5_to_t35(const AVDynamicHDRSmpte2094App5 *s, uin
                     put_bits(pb, 16, s->gain_application_space_chromaticities[r]);
 
             for (int a = 0; a < s->num_alternate_images; a++) {
+                int num_control_points = s->gain_curve_num_control_points_minus_1[a];
+                int use_pchip_slope  = s->gain_curve_use_pchip_slope_flag[a];
+
                 put_bits(pb, 16, s->alternate_hdr_headrooms[a]);
+
+                // Table C.5 infers the control-point count and slope flag
+                // when common curve parameters are present.
+                if (a && s->has_common_curve_params_flag) {
+                    num_control_points = s->gain_curve_num_control_points_minus_1[0];
+                    use_pchip_slope  = s->gain_curve_use_pchip_slope_flag[0];
+                }
 
                 // Table C.4
                 if (!a || !s->has_common_component_mix_params_flag) {
@@ -726,13 +756,13 @@ int av_dynamic_hdr_smpte2094_app5_to_t35(const AVDynamicHDRSmpte2094App5 *s, uin
                     put_bits(pb, 5, s->gain_curve_num_control_points_minus_1[a]);
                     put_bits(pb, 1, s->gain_curve_use_pchip_slope_flag[a]);
                     put_bits(pb, 2, 0); // reserved_zero
-                    for (int c = 0; c <= s->gain_curve_num_control_points_minus_1[a]; c++)
+                    for (int c = 0; c <= num_control_points; c++)
                         put_bits(pb, 16, s->gain_curve_control_points_x[a][c]);
                 }
-                for (int c = 0; c <= s->gain_curve_num_control_points_minus_1[a]; c++)
+                for (int c = 0; c <= num_control_points; c++)
                     put_bits(pb, 16, s->gain_curve_control_points_y[a][c]);
-                if (!s->gain_curve_use_pchip_slope_flag[a]) {
-                    for (int c = 0; c <= s->gain_curve_num_control_points_minus_1[a]; c++)
+                if (!use_pchip_slope) {
+                    for (int c = 0; c <= num_control_points; c++)
                         put_bits(pb, 16, s->gain_curve_control_points_theta[a][c]);
                 }
             }

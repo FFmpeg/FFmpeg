@@ -652,7 +652,7 @@ static void test_hdr_plus(void)
 static void fill_app5_minimal(AVDynamicHDRSmpte2094App5 *s)
 {
     memset(s, 0, sizeof(*s));
-    s->application_version         = 1;
+    s->application_version         = 0;
     s->minimum_application_version = 0;
     s->has_custom_hdr_reference_white_flag = 1;
     s->hdr_reference_white         = 0x0203;
@@ -663,7 +663,7 @@ static void fill_app5_minimal(AVDynamicHDRSmpte2094App5 *s)
 static void fill_app5_reference_white(AVDynamicHDRSmpte2094App5 *s)
 {
     memset(s, 0, sizeof(*s));
-    s->application_version        = 2;
+    s->application_version        = 0;
     s->has_adaptive_tone_map_flag = 1;
     s->baseline_hdr_headroom      = 0x0abc;
     s->use_reference_white_tone_mapping_flag = 1;
@@ -675,7 +675,7 @@ static void fill_app5_reference_white(AVDynamicHDRSmpte2094App5 *s)
 static void fill_app5_per_image(AVDynamicHDRSmpte2094App5 *s)
 {
     memset(s, 0, sizeof(*s));
-    s->application_version        = 1;
+    s->application_version        = 0;
     s->has_adaptive_tone_map_flag = 1;
     s->baseline_hdr_headroom      = 0x0abc;
     s->num_alternate_images       = 2;
@@ -711,7 +711,7 @@ static void fill_app5_per_image(AVDynamicHDRSmpte2094App5 *s)
 static void fill_app5_common(AVDynamicHDRSmpte2094App5 *s)
 {
     memset(s, 0, sizeof(*s));
-    s->application_version        = 1;
+    s->application_version        = 0;
     s->has_adaptive_tone_map_flag = 1;
     s->baseline_hdr_headroom      = 0x0def;
     s->num_alternate_images       = 3;
@@ -726,6 +726,40 @@ static void fill_app5_common(AVDynamicHDRSmpte2094App5 *s)
         for (int c = 0; c < 3; c++) {
             s->gain_curve_control_points_x[a][c] = 0x5000 + c;
             s->gain_curve_control_points_y[a][c] = 0x6000 + 0x10 * a + c;
+        }
+    }
+}
+
+/* Every optional field present and every per-image array at its maximum
+ * length; this is the largest payload the syntax can produce. */
+static void fill_app5_max(AVDynamicHDRSmpte2094App5 *s)
+{
+    memset(s, 0, sizeof(*s));
+    s->application_version                = 0;
+    s->has_custom_hdr_reference_white_flag = 1;
+    s->hdr_reference_white                = 0xffff;
+    s->has_adaptive_tone_map_flag         = 1;
+    s->baseline_hdr_headroom              = 0xffff;
+    s->use_reference_white_tone_mapping_flag = 0;
+    s->num_alternate_images               = 4;
+    s->gain_application_space_chromaticities_flag = 3;
+    for (int i = 0; i < 8; i++)
+        s->gain_application_space_chromaticities[i] = 0x1111 * (i + 1);
+    s->has_common_component_mix_params_flag = 0;
+    s->has_common_curve_params_flag         = 0;
+    for (int a = 0; a < 4; a++) {
+        s->alternate_hdr_headrooms[a] = 0x0100 + a;
+        s->component_mixing_type[a]   = 3;
+        for (int k = 0; k < 6; k++) {
+            s->has_component_mixing_coefficient_flag[a][k] = 1;
+            s->component_mixing_coefficient[a][k] = 0x2000 + 0x100 * a + k;
+        }
+        s->gain_curve_num_control_points_minus_1[a] = 31;
+        s->gain_curve_use_pchip_slope_flag[a]       = 0;
+        for (int c = 0; c < 32; c++) {
+            s->gain_curve_control_points_x[a][c]     = 0x3000 + c;
+            s->gain_curve_control_points_y[a][c]     = 0x4000 + 0x20 * a + c;
+            s->gain_curve_control_points_theta[a][c] = 0x5000 + c;
         }
     }
 }
@@ -773,6 +807,13 @@ static void test_app5(void)
     ret = av_dynamic_hdr_smpte2094_app5_to_t35(app5, &buf, &size);
     printf("alloc mode: ret=%d size_match=%s\n", ret,
            size == required ? "yes" : "no");
+    if (ret >= 0) {
+        static const uint8_t expected[] = { 0x00, 0x80, 0x02, 0x03 };
+        int matches = size == sizeof(expected) &&
+                      !memcmp(buf, expected, sizeof(expected));
+        printf("serialized bytes match: %s\n",
+               matches ? "yes" : "no");
+    }
     av_freep(&buf);
 
     printf("\nTesting round trip, no adaptive tone map\n");
@@ -797,10 +838,117 @@ static void test_app5(void)
 
     printf("\nTesting round trip, common mixing and curve parameters\n");
     fill_app5_common(app5);
-    ret = app5_round_trip(app5, app5_rt);
+    ret = av_dynamic_hdr_smpte2094_app5_to_t35(app5, &buf, &size);
+    if (ret >= 0) {
+        uint8_t *modified_buf = NULL;
+        size_t modified_size = 0;
+
+        /* Table C.5 infers both fields from image 0. */
+        app5->gain_curve_num_control_points_minus_1[1] = 1;
+        app5->gain_curve_use_pchip_slope_flag[1] = 0;
+        ret = av_dynamic_hdr_smpte2094_app5_to_t35(app5, &modified_buf, &modified_size);
+        printf("common curve bytes unchanged: %s\n",
+               ret >= 0 && size == modified_size && !memcmp(buf, modified_buf, size)
+               ? "yes" : "no");
+        if (ret >= 0)
+            ret = av_dynamic_hdr_smpte2094_app5_from_t35(app5_rt, modified_buf, modified_size);
+        av_free(modified_buf);
+    }
+    av_freep(&buf);
     printf("round trip: ret=%d\n", ret);
     if (ret >= 0)
         print_app5("decoded", app5_rt);
+
+    printf("\nTesting maximum payload size\n");
+    fill_app5_max(app5);
+    required = 0;
+    ret = av_dynamic_hdr_smpte2094_app5_to_t35(app5, NULL, &required);
+    printf("max size query: ret=%d size==AV_SMPTE_2094_APP5_MAX_PAYLOAD_SIZE=%s\n",
+           ret, required == AV_SMPTE_2094_APP5_MAX_PAYLOAD_SIZE ? "yes" : "no");
+
+    buf  = NULL;
+    size = 0;
+    ret = av_dynamic_hdr_smpte2094_app5_to_t35(app5, &buf, &size);
+    printf("max serialize: ret=%d size_match=%s\n",
+           ret, size == required ? "yes" : "no");
+    if (ret >= 0) {
+        uint8_t *padded = av_malloc(size + 1);
+        if (padded) {
+            memcpy(padded, buf, size);
+            ret = av_dynamic_hdr_smpte2094_app5_from_t35(app5_rt, buf, size);
+            printf("from_t35 max size: ret=%d\n", ret);
+            if (ret >= 0) {
+                uint8_t *roundtrip_buf = NULL;
+                size_t roundtrip_size = 0;
+                int roundtrip_ret = av_dynamic_hdr_smpte2094_app5_to_t35(app5_rt,
+                                                                          &roundtrip_buf,
+                                                                          &roundtrip_size);
+                printf("max serialized bytes match after parse: %s\n",
+                       roundtrip_ret >= 0 && size == roundtrip_size &&
+                       !memcmp(buf, roundtrip_buf, size) ? "yes" : "no");
+                av_freep(&roundtrip_buf);
+            }
+
+            buf[0] |= 0x20; // application_version = 1
+            ret = av_dynamic_hdr_smpte2094_app5_from_t35(app5_rt, buf, size);
+            printf("from_t35 application_version=1 minimum_application_version=0: "
+                   "ret=0 decoded=1=%s\n",
+                   ret >= 0 && app5_rt->application_version == 1 ? "yes" : "no");
+
+            buf[0] |= 0x04; // minimum_application_version = 1
+            ret = av_dynamic_hdr_smpte2094_app5_from_t35(app5_rt, buf, size);
+            printf("from_t35 unsupported minimum_application_version: "
+                   "ret==AVERROR(ENOSYS)=%s\n",
+                   ret == AVERROR(ENOSYS) ? "yes" : "no");
+            buf[0] &= ~0x24;
+
+            /* The 3-bit count is 5; the syntax carries only the first four images. */
+            buf[6] = (buf[6] & ~0x70) | 0x50;
+            ret = av_dynamic_hdr_smpte2094_app5_from_t35(app5_rt, buf, size);
+            printf("from_t35 alternate image count clamp: %s\n",
+                   ret >= 0 && app5_rt->num_alternate_images == 4 ? "yes" : "no");
+            buf[6] = (buf[6] & ~0x70) | 0x40;
+
+            padded[size] = 0;
+            ret = av_dynamic_hdr_smpte2094_app5_from_t35(app5_rt, padded, size + 1);
+            printf("from_t35 zero-padded excess: ret=%d\n", ret);
+            padded[size] = 1;
+            ret = av_dynamic_hdr_smpte2094_app5_from_t35(app5_rt, padded, size + 1);
+            printf("from_t35 nonzero excess: ret=%d\n", ret);
+            av_free(padded);
+        }
+    }
+    av_freep(&buf);
+
+    printf("\nTesting trailing padding below the maximum size\n");
+    fill_app5_minimal(app5);
+    required = 0;
+    ret = av_dynamic_hdr_smpte2094_app5_to_t35(app5, NULL, &required);
+    printf("small size query: ret=%d required>0=%s\n",
+           ret, required > 0 ? "yes" : "no");
+
+    buf  = NULL;
+    size = 0;
+    ret = av_dynamic_hdr_smpte2094_app5_to_t35(app5, &buf, &size);
+    printf("small serialize: ret=%d size_match=%s\n",
+           ret, size == required ? "yes" : "no");
+    if (ret >= 0) {
+        uint8_t *padded = av_malloc(size + 1);
+        if (padded) {
+            memcpy(padded, buf, size);
+            padded[size] = 0;
+            ret = av_dynamic_hdr_smpte2094_app5_from_t35(app5_rt, padded, size + 1);
+            printf("from_t35 small zero-padded: ret=%d\n", ret);
+            padded[size] = 1;
+            ret = av_dynamic_hdr_smpte2094_app5_from_t35(app5_rt, padded, size + 1);
+            printf("from_t35 small nonzero-padded: ret=%d\n", ret);
+            av_free(padded);
+        }
+    }
+    av_freep(&buf);
+
+    /* Restore a fixture with adaptive tone mapping for the error-path checks. */
+    fill_app5_max(app5);
 
     printf("\nTesting error paths\n");
     buf  = NULL;
@@ -813,25 +961,39 @@ static void test_app5(void)
     printf("from_t35 NULL s: ret==AVERROR(EINVAL)=%s\n",
            ret == AVERROR(EINVAL) ? "yes" : "no");
 
-    /* application_version does not fit the 3-bit field. */
+    /* Application version 1 is valid when the minimum version is supported. */
+    app5->application_version = 1;
+    ret = av_dynamic_hdr_smpte2094_app5_to_t35(app5, &buf, &size);
+    printf("to_t35 application_version=1: ret=0 encoded=1=%s\n",
+           ret >= 0 && buf && buf[0] >> 5 == 1 ? "yes" : "no");
+    av_freep(&buf);
     app5->application_version = 8;
     ret = av_dynamic_hdr_smpte2094_app5_to_t35(app5, NULL, &size);
-    printf("to_t35 invalid application_version: ret==AVERROR_INVALIDDATA=%s\n",
+    printf("to_t35 out-of-range application_version: "
+           "ret==AVERROR_INVALIDDATA=%s\n",
            ret == AVERROR_INVALIDDATA ? "yes" : "no");
-    app5->application_version = 1;
 
-    /* minimum_application_version above the documented maximum. */
-    app5->minimum_application_version = 3;
+    /* The serializer can only write the version 0 syntax. */
+    app5->application_version = 1;
+    app5->minimum_application_version = 1;
     ret = av_dynamic_hdr_smpte2094_app5_to_t35(app5, NULL, &size);
     printf("to_t35 invalid minimum_application_version:"
            " ret==AVERROR_INVALIDDATA=%s\n",
            ret == AVERROR_INVALIDDATA ? "yes" : "no");
-    app5->minimum_application_version = 0;
+    app5->application_version = app5->minimum_application_version = 0;
 
-    /* More alternate images than the 3-bit count admits. */
+    /* The syntax carries at most four alternate images. */
     app5->num_alternate_images = 5;
     ret = av_dynamic_hdr_smpte2094_app5_to_t35(app5, NULL, &size);
     printf("to_t35 too many alternate images: ret==AVERROR_INVALIDDATA=%s\n",
+           ret == AVERROR_INVALIDDATA ? "yes" : "no");
+
+    /* Even though Table C.5 infers the count for non-first alternates, the
+     * public structure must not contain an out-of-range count. */
+    fill_app5_common(app5);
+    app5->gain_curve_num_control_points_minus_1[1] = 255;
+    ret = av_dynamic_hdr_smpte2094_app5_to_t35(app5, NULL, &size);
+    printf("to_t35 common curve invalid count: ret==AVERROR_INVALIDDATA=%s\n",
            ret == AVERROR_INVALIDDATA ? "yes" : "no");
 
     av_freep(&app5);

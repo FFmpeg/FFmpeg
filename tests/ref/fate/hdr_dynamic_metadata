@@ -112,18 +112,19 @@ create_side_data: OK
 Testing av_dynamic_hdr_smpte2094_app5_to_t35()
 size query: ret=0 required>0=yes
 alloc mode: ret=0 size_match=yes
+serialized bytes match: yes
 
 Testing round trip, no adaptive tone map
 round trip: ret=0
 decoded:
-  application_version=1 minimum_application_version=0
+  application_version=0 minimum_application_version=0
   has_custom_hdr_reference_white_flag=1 hdr_reference_white=0x0203
   has_adaptive_tone_map_flag=0
 
 Testing round trip, reference-white tone mapping
 round trip: ret=0
 decoded:
-  application_version=2 minimum_application_version=0
+  application_version=0 minimum_application_version=0
   has_custom_hdr_reference_white_flag=0
   has_adaptive_tone_map_flag=1
   baseline_hdr_headroom=0x0abc use_reference_white_tone_mapping_flag=1
@@ -131,7 +132,7 @@ decoded:
 Testing round trip, per-image mixing and curve parameters
 round trip: ret=0
 decoded:
-  application_version=1 minimum_application_version=0
+  application_version=0 minimum_application_version=0
   has_custom_hdr_reference_white_flag=0
   has_adaptive_tone_map_flag=1
   baseline_hdr_headroom=0x0abc use_reference_white_tone_mapping_flag=0
@@ -151,9 +152,10 @@ decoded:
     theta: 0x4010 0x4011
 
 Testing round trip, common mixing and curve parameters
+common curve bytes unchanged: yes
 round trip: ret=0
 decoded:
-  application_version=1 minimum_application_version=0
+  application_version=0 minimum_application_version=0
   has_custom_hdr_reference_white_flag=0
   has_adaptive_tone_map_flag=1
   baseline_hdr_headroom=0x0def use_reference_white_tone_mapping_flag=0
@@ -171,12 +173,31 @@ decoded:
     x: 0x5000 0x5001 0x5002
     y: 0x6020 0x6021 0x6022
 
+Testing maximum payload size
+max size query: ret=0 size==AV_SMPTE_2094_APP5_MAX_PAYLOAD_SIZE=yes
+max serialize: ret=0 size_match=yes
+from_t35 max size: ret=0
+max serialized bytes match after parse: yes
+from_t35 application_version=1 minimum_application_version=0: ret=0 decoded=1=yes
+from_t35 unsupported minimum_application_version: ret==AVERROR(ENOSYS)=yes
+from_t35 alternate image count clamp: yes
+from_t35 zero-padded excess: ret=0
+from_t35 nonzero excess: ret=0
+
+Testing trailing padding below the maximum size
+small size query: ret=0 required>0=yes
+small serialize: ret=0 size_match=yes
+from_t35 small zero-padded: ret=0
+from_t35 small nonzero-padded: ret=0
+
 Testing error paths
 to_t35 NULL s: ret==AVERROR(EINVAL)=yes
 from_t35 NULL s: ret==AVERROR(EINVAL)=yes
-to_t35 invalid application_version: ret==AVERROR_INVALIDDATA=yes
+to_t35 application_version=1: ret=0 encoded=1=yes
+to_t35 out-of-range application_version: ret==AVERROR_INVALIDDATA=yes
 to_t35 invalid minimum_application_version: ret==AVERROR_INVALIDDATA=yes
 to_t35 too many alternate images: ret==AVERROR_INVALIDDATA=yes
+to_t35 common curve invalid count: ret==AVERROR_INVALIDDATA=yes
 
 Testing OOM path
 alloc OOM: OK
