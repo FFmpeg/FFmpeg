@@ -29,6 +29,7 @@
 #include "libavutil/frame.h"
 #include "libavutil/framepool.h"
 #include "libavutil/hwcontext.h"
+#include "libavutil/imgutils.h"
 #include "libavutil/internal.h"
 #include "libavutil/mem.h"
 #include "libavutil/opt.h"
@@ -452,6 +453,10 @@ int ff_filter_config_links(AVFilterContext *filter)
                            "width and height\n");
                     return AVERROR(EINVAL);
                 }
+
+                if ((ret = av_image_check_size2(link->w, link->h, INT64_MAX,
+                                                link->format, 0, link->src)) < 0)
+                    return ret;
                 break;
 
             case AVMEDIA_TYPE_AUDIO:

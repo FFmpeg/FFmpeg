@@ -1583,6 +1583,15 @@ FATE_FILTER-$(call ALLYES, SCALE_FILTER COLOR_FILTER LAVFI_INDEV WRAPPED_AVFRAME
 fate-filter-scale-zero-dim: CMD = ! run $(FFMPEG) -nostdin -hide_banner -f lavfi -i "color=c=red:s=3000x2:d=1" -vf "scale=iw/2:-2,scale=iw/3:-2,scale=iw/2:-2" -f null none
 fate-filter-scale-zero-dim: CMP = null
 
+# An oversized link must be rejected before the destination filter's
+# config_props() runs: shufflepixels allocates w*h buffers there, which
+# overflowed signed int for pad=65536:65536 before graph_check_links()
+# validated it.
+FATE_FILTER-$(call ALLYES, PAD_FILTER SHUFFLEPIXELS_FILTER COLOR_FILTER LAVFI_INDEV WRAPPED_AVFRAME_ENCODER NULL_MUXER) += fate-filter-oversize-link
+fate-filter-oversize-link: CMD = ! run $(FFMPEG) -nostdin -hide_banner -f lavfi -i "color=s=16x16:d=1,pad=65536:65536,shufflepixels" -frames:v 1 -f null -
+fate-filter-oversize-link: CMP = grep
+fate-filter-oversize-link: REF = Picture size 65536x65536 is invalid
+
 # output sizes of a 160x90 input, one output stream per case
 FATE_SCALE_SIZE = $(addprefix fate-filter-scale-size-, negative aspect expr)
 FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER SPLIT_FILTER SCALE_FILTER) += $(FATE_SCALE_SIZE)
