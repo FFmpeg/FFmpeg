@@ -32,6 +32,6 @@ av_cold void ff_xvid_idct_init_x86(IDCTDSPContext *c)
         c->idct_put  = ff_xvid_idct_put_sse2;
         c->idct_add  = ff_xvid_idct_add_sse2;
         c->idct      = ff_xvid_idct_sse2;
-        c->perm_type = FF_IDCT_PERM_SSE2;
+        c->perm_type = FF_IDCT_PERM_LIBMPEG2;
     }
 }

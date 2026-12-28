@@ -67,7 +67,7 @@ static const struct algo fdct_tab_arch[] = {
 static const struct algo idct_tab_arch[] = {
 #if CONFIG_MPEG4_DECODER && HAVE_X86ASM
 #if HAVE_SSE2_EXTERNAL
-    { "XVID-SSE2",   ff_xvid_idct_sse2,   FF_IDCT_PERM_SSE2,   AV_CPU_FLAG_SSE2,   1 },
+    { "XVID-SSE2",   ff_xvid_idct_sse2,   FF_IDCT_PERM_LIBMPEG2,   AV_CPU_FLAG_SSE2,   1 },
 #endif
 #endif /* CONFIG_MPEG4_DECODER && HAVE_X86ASM */
 #if CONFIG_PRORES_DECODER && ARCH_X86_64 && HAVE_X86ASM
@@ -119,10 +119,6 @@ static int permute_x86(int16_t dst[64], const int16_t src[64],
     case FF_IDCT_PERM_SIMPLE:
         for (i = 0; i < 64; i++)
             dst[idct_simple_mmx_perm[i]] = src[i];
-        return 1;
-    case FF_IDCT_PERM_SSE2:
-        for (i = 0; i < 64; i++)
-            dst[(i & 0x38) | idct_sse2_row_perm[i & 7]] = src[i];
         return 1;
     }
 

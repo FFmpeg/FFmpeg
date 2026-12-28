@@ -60,9 +60,6 @@ static const enum idct_permutation_type permutation_types[] = {
 #if ARCH_ARM || ARCH_AARCH64
     FF_IDCT_PERM_PARTTRANS,
 #endif
-#if ARCH_X86 && HAVE_X86ASM
-    FF_IDCT_PERM_SSE2,
-#endif
 };
 // Copied here to avoid #ifs.
 static const uint8_t ff_wmv1_scantable[][64] = {

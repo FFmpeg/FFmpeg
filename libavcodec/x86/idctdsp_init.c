@@ -37,8 +37,6 @@ static const uint8_t simple_mmx_permutation[64] = {
     0x32, 0x3A, 0x36, 0x3B, 0x33, 0x3E, 0x37, 0x3F,
 };
 
-static const uint8_t idct_sse2_row_perm[8] = { 0, 4, 1, 5, 2, 6, 3, 7 };
-
 /// transposition followed by interleaving rows 0,2, then rows 1,5,
 /// then rows 4,6, then rows 7,3
 static const uint8_t transpose_shuffle_perm[64] = {
@@ -62,10 +60,6 @@ av_cold int ff_init_scantable_permutation_x86(uint8_t *idct_permutation,
             idct_permutation[i] = simple_mmx_permutation[i];
         return 1;
 #endif
-    case FF_IDCT_PERM_SSE2:
-        for (int i = 0; i < 64; i++)
-            idct_permutation[i] = (i & 0x38) | idct_sse2_row_perm[i & 7];
-        return 1;
 #if ARCH_X86_64
     case FF_IDCT_PERM_TRANSPOSE_SHUFFLE:
         for (int i = 0; i < 64; ++i)
