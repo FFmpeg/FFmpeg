@@ -587,8 +587,8 @@ static av_cold int svq1_encode_init(AVCodecContext *avctx)
 
     for (size_t plane = 0; plane < FF_ARRAY_ELEMS(s->motion_val16); ++plane) {
         const int shift = plane ? 2 : 0;
-        unsigned block_height = ((s->frame_height >> shift) + 15U) / 16;
-        unsigned block_width  = ((s->frame_width  >> shift) + 15U) / 16;
+        unsigned block_height = (AV_CEIL_RSHIFT(s->frame_height, shift) + 15U) / 16;
+        unsigned block_width  = (AV_CEIL_RSHIFT(s->frame_width,  shift) + 15U) / 16;
 
         s->motion_val8[plane]  = av_calloc((2 * block_width + 1) * block_height * 2 + 2,
                                            2 * sizeof(int16_t));
@@ -648,8 +648,8 @@ static int svq1_encode_frame(AVCodecContext *avctx, AVPacket *pkt,
                                 pict->data[i],
                                 s->last_picture->data[i],
                                 s->current_picture->data[i],
-                                s->frame_width  / (i ? 4 : 1),
-                                s->frame_height / (i ? 4 : 1),
+                                AV_CEIL_RSHIFT(s->frame_width,  i ? 2 : 0),
+                                AV_CEIL_RSHIFT(s->frame_height, i ? 2 : 0),
                                 pict->linesize[i],
                                 s->current_picture->linesize[i]);
         if (ret < 0)

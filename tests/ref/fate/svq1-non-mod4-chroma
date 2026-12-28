@@ -1,0 +1,11 @@
+bd5719eeb8692dd0261f171e90e710cb *tests/data/fate/svq1-non-mod4-chroma.mov
+4385 tests/data/fate/svq1-non-mod4-chroma.mov
+#tb 0: 1/25
+#media_type 0: video
+#codec_id 0: rawvideo
+#dimensions 0: 66x66
+#sar 0: 1/1
+0,          0,          0,        1,     4934, 0xd69bfa7e
+0,          1,          1,        1,     4934, 0xa08dfd38
+0,          2,          2,        1,     4934, 0x904efbe6
+0,          3,          3,        1,     4934, 0x20e2f64e

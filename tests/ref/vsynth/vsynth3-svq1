@@ -1,4 +1,4 @@
-9037d8e957a8f86f8a39113e8e8a6f64 *tests/data/fate/vsynth3-svq1.mov
-40777 tests/data/fate/vsynth3-svq1.mov
-a99efde992a2e3efcc085ecc6920a1e3 *tests/data/fate/vsynth3-svq1.out.rawvideo
-stddev:   14.49 PSNR: 24.91 MAXDIFF:  183 bytes:    86700/    86700
+59e253929e7473b687e69ef2e3cb7941 *tests/data/fate/vsynth3-svq1.mov
+40805 tests/data/fate/vsynth3-svq1.mov
+e32736aa5cf77c233e548ba6e9c77027 *tests/data/fate/vsynth3-svq1.out.rawvideo
+stddev:   11.63 PSNR: 26.82 MAXDIFF:  153 bytes:    86700/    86700

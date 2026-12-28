@@ -503,6 +503,10 @@ FATE_VCODEC_SCALE-$(call ENCDEC, SVQ1, MOV)   += svq1
 fate-vsynth%-svq1:               ENCOPTS = -qscale 3 -pix_fmt yuv410p
 fate-vsynth%-svq1:               FMT     = mov
 
+FATE_FFMPEG-$(call TRANSCODE, SVQ1, MOV, LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER FORMAT_FILTER SCALE_FILTER) += fate-svq1-non-mod4-chroma
+fate-svq1-non-mod4-chroma: CMD = transcode lavfi "testsrc2=size=66x66:rate=25" mov \
+    "-vf scale -pix_fmt yuv410p -c:v svq1 -qscale 3 -frames:v 4" "-c:v rawvideo"
+
 FATE_VCODEC_SCALE-$(call ENCDEC, R210, AVI)   += r210
 
 FATE_VCODEC_SCALE-$(call ENCDEC, V210, AVI)   += v210 v210-10
