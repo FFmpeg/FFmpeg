@@ -18,7 +18,7 @@ SEGOUT_DEPS = FFMPEG TESTSRC2_FILTER SINE_FILTER MPEG4_ENCODER MP2FIXED_ENCODER 
               NUT_MUXER NUT_DEMUXER FRAMECRC_MUXER FILE_PROTOCOL PIPE_PROTOCOL
 
 # The directory made by output_dir, as ffmpeg sees it
-SEGOUT_DIR = $(TARGET_PATH)/tests/data/fate/$(@:fate-%=%)$(FATE_SUFFIX).dir
+SEGOUT_DIR = $$target_dir
 SEGOUT_IN  = -i $(TARGET_PATH)/$(SEGOUT_SRC)
 # For arguments with spaces
 SEGOUT_RUN = run ffmpeg$(PROGSSUF)$(EXESUF) -nostdin -v error

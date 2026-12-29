@@ -1018,6 +1018,7 @@ null(){
 # Make an empty directory for the files of the test.
 output_dir(){
     filesdir="${outdir:?}/${test:?}.dir"
+    target_dir=${target_exec:+$target_path/}$filesdir
     rm -rf "$filesdir" && mkdir -p "$filesdir" || return
     test "$keep" -ge 1 || cleandir=$filesdir
 }
@@ -1069,7 +1070,7 @@ try_options(){
     try_input=$1
     try_output=$2
     shift 2
-    try_dir=$target_path/$filesdir/
+    try_dir=$target_dir/
     for try_opts in "$@"; do
         try_label=$try_opts
         while [ "$try_label" != "${try_label#*"$try_dir"}" ]; do
@@ -1085,7 +1086,6 @@ try_options(){
 # with one argument per frame, for the parts to encrypt.
 sample_aes(){
     output_dir || return
-    target_dir=$(target_path "$filesdir")
     segment=encrypted.${1##*.}
     dd if="$1" of="$filesdir/plain" bs="$2" count=1 2>/dev/null &&
         cp "$filesdir/plain" "$filesdir/$segment" || return
