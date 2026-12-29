@@ -583,6 +583,7 @@ typedef struct H264Context {
     } sps_history;
 
     int enable_er;
+    int disable_row_progress;
     ERContext er;
     int16_t *dc_val_base;
 

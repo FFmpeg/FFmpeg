@@ -1745,6 +1745,7 @@ static int h264_field_start(H264Context *h, const H264SliceContext *sl,
         memset(h->slice_table, -1,
             (h->mb_height * h->mb_stride - 1) * sizeof(*h->slice_table));
     }
+    h->disable_row_progress = 0;
 
     ret = ff_h264_init_poc(h->cur_pic_ptr->field_poc, &h->cur_pic_ptr->poc,
                      h->ps.sps, &h->poc, h->picture_structure, nal->ref_idc);
@@ -2740,7 +2741,7 @@ static void decode_finish_row(const H264Context *h, H264SliceContext *sl)
 
     ff_h264_draw_horiz_band(h, sl, top, height);
 
-    if (h->droppable || h->er.error_occurred)
+    if (h->droppable || h->er.error_occurred || h->disable_row_progress)
         return;
 
     ff_thread_report_progress(&h->cur_pic_ptr->tf, top + height - 1,
@@ -3044,12 +3045,28 @@ int ff_h264_execute_decode_slices(H264Context *h)
     av_assert0(context_count && h->slice_ctx[context_count - 1].mb_y < h->mb_height);
 
     if (context_count == 1) {
+        sl = &h->slice_ctx[0];
 
-        h->slice_ctx[0].next_slice_idx = h->mb_width * h->mb_height;
+        /* Do not report intermediate row progress once a slice starts after
+         * undecoded macroblocks, so frame threads cannot read rows that later
+         * out-of-order slices still write. */
+        if ((avctx->active_thread_type & FF_THREAD_FRAME) &&
+            sl->first_mb_addr && !h->disable_row_progress) {
+            const int prev_x = sl->resync_mb_x ? sl->resync_mb_x - 1 : h->mb_width - 1;
+            const int prev_y = sl->resync_mb_x ? sl->resync_mb_y
+                                               : sl->resync_mb_y - (1 + FIELD_OR_MBAFF_PICTURE(h));
+            const int prev_xy = prev_x + prev_y * h->mb_stride;
+
+            if (h->slice_table[prev_xy] == 0xFFFF ||
+                (FRAME_MBAFF(h) && h->slice_table[prev_xy + h->mb_stride] == 0xFFFF))
+                h->disable_row_progress = 1;
+        }
+
+        sl->next_slice_idx = h->mb_width * h->mb_height;
         h->postpone_filter = 0;
 
-        ret = decode_slice(avctx, &h->slice_ctx[0]);
-        h->mb_y = FFMAX(h->mb_y, h->slice_ctx[0].mb_y);
+        ret = decode_slice(avctx, sl);
+        h->mb_y = FFMAX(h->mb_y, sl->mb_y);
     } else {
         av_assert0(context_count > 0);
         for (i = 0; i < context_count; i++) {
