@@ -508,18 +508,13 @@ static double minimum_filter(cqueue *q)
 static double gaussian_filter(DynamicAudioNormalizerContext *s, cqueue *q, cqueue *tq)
 {
     const double *weights = s->weights;
-    double result = 0.0, tsum = 0.0;
+    double result = 0.0;
 
     for (int i = 0; i < s->filter_size; i++) {
-        double tq_item = cqueue_peek(tq, i);
         double q_item = cqueue_peek(q, i);
 
-        tsum   += tq_item * weights[i];
-        result += tq_item * weights[i] * q_item;
+        result += weights[i] * (cqueue_peek(tq, i) ? q_item : FFMIN(1.0, q_item));
     }
-
-    if (tsum == 0.0)
-        result = 1.0;
 
     return result;
 }
