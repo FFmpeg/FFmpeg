@@ -312,15 +312,14 @@ static void pred_spatial_direct_motion(const H264Context *const h, H264SliceCont
         if (IS_INTERLACED(*mb_type)) {                   // AFL       /FL -> AFR/FR
             mb_y           =  sl->mb_y & ~1;
             mb_xy          = (sl->mb_y & ~1) * h->mb_stride + sl->mb_x;
-            mb_type_col[0] = sl->ref_list[1][0].parent->mb_type[mb_xy];
-            mb_type_col[1] = sl->ref_list[1][0].parent->mb_type[mb_xy + h->mb_stride];
+            // The colocated type has to agree with the frame branch taken here
+            // and the enlarged strides below.
+            mb_type_col[0] = sl->ref_list[1][0].parent->mb_type[mb_xy] &
+                             ~MB_TYPE_INTERLACED;
+            mb_type_col[1] = sl->ref_list[1][0].parent->mb_type[mb_xy + h->mb_stride] &
+                             ~MB_TYPE_INTERLACED;
             b8_stride      = 2 + 4 * h->mb_stride;
             b4_stride     *= 6;
-            if (IS_INTERLACED(mb_type_col[0]) !=
-                IS_INTERLACED(mb_type_col[1])) {
-                mb_type_col[0] &= ~MB_TYPE_INTERLACED;
-                mb_type_col[1] &= ~MB_TYPE_INTERLACED;
-            }
 
             sub_mb_type |= MB_TYPE_16x16 | MB_TYPE_DIRECT2; /* B_SUB_8x8 */
             if ((mb_type_col[0] & MB_TYPE_16x16_OR_INTRA) &&
@@ -333,7 +332,8 @@ static void pred_spatial_direct_motion(const H264Context *const h, H264SliceCont
         } else {                                         //     AFR/FR    -> AFR/FR
 single_col:
             mb_type_col[0] =
-            mb_type_col[1] = sl->ref_list[1][0].parent->mb_type[mb_xy] | col_field;
+            mb_type_col[1] = (sl->ref_list[1][0].parent->mb_type[mb_xy] & ~MB_TYPE_INTERLACED) |
+                             col_field;
 
             sub_mb_type |= MB_TYPE_16x16 | MB_TYPE_DIRECT2; /* B_SUB_8x8 */
             if (!is_b8x8 && (mb_type_col[0] & MB_TYPE_16x16_OR_INTRA)) {
@@ -535,15 +535,14 @@ static void pred_temp_direct_motion(const H264Context *const h, H264SliceContext
         if (IS_INTERLACED(*mb_type)) {              // AFL       /FL -> AFR/FR
             mb_y           = sl->mb_y & ~1;
             mb_xy          = sl->mb_x + (sl->mb_y & ~1) * h->mb_stride;
-            mb_type_col[0] = sl->ref_list[1][0].parent->mb_type[mb_xy];
-            mb_type_col[1] = sl->ref_list[1][0].parent->mb_type[mb_xy + h->mb_stride];
+            // The colocated type has to agree with the frame branch taken here
+            // and the enlarged strides below.
+            mb_type_col[0] = sl->ref_list[1][0].parent->mb_type[mb_xy] &
+                             ~MB_TYPE_INTERLACED;
+            mb_type_col[1] = sl->ref_list[1][0].parent->mb_type[mb_xy + h->mb_stride] &
+                             ~MB_TYPE_INTERLACED;
             b8_stride      = 2 + 4 * h->mb_stride;
             b4_stride     *= 6;
-            if (IS_INTERLACED(mb_type_col[0]) !=
-                IS_INTERLACED(mb_type_col[1])) {
-                mb_type_col[0] &= ~MB_TYPE_INTERLACED;
-                mb_type_col[1] &= ~MB_TYPE_INTERLACED;
-            }
 
             sub_mb_type = MB_TYPE_16x16 | MB_TYPE_P0L0 | MB_TYPE_P0L1 |
                           MB_TYPE_DIRECT2;                  /* B_SUB_8x8 */
@@ -559,7 +558,8 @@ static void pred_temp_direct_motion(const H264Context *const h, H264SliceContext
         } else {                                    //     AFR/FR    -> AFR/FR
 single_col:
             mb_type_col[0]     =
-                mb_type_col[1] = sl->ref_list[1][0].parent->mb_type[mb_xy] | col_field;
+                mb_type_col[1] = (sl->ref_list[1][0].parent->mb_type[mb_xy] & ~MB_TYPE_INTERLACED) |
+                                 col_field;
 
             sub_mb_type = MB_TYPE_16x16 | MB_TYPE_P0L0 | MB_TYPE_P0L1 |
                           MB_TYPE_DIRECT2;                  /* B_SUB_8x8 */
