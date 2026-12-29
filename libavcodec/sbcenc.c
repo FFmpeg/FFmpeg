@@ -48,8 +48,6 @@ typedef struct SBCEncContext {
     DECLARE_ALIGNED(SBC_ALIGN, SBCDSPContext, dsp);
 } SBCEncContext;
 
-static const int sbc_samplerates[] = { 16000, 32000, 44100, 48000, 0 };
-
 static int sbc_analyze_audio(SBCDSPContext *s, struct sbc_frame *frame)
 {
     int ch, blk;

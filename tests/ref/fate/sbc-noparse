@@ -1,0 +1,4 @@
+85e6551af3e8ec2e7447f0cb12597853 *tests/data/fate/sbc-noparse.sbc
+7581 tests/data/fate/sbc-noparse.sbc
+5b1441b534506cea9a8954c9959d404a *tests/data/fate/sbc-noparse.out.wav
+stddev:   10.91 PSNR: 75.57 MAXDIFF:  573 bytes:   192000/    31774

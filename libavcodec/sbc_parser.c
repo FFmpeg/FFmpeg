@@ -34,7 +34,6 @@ typedef struct SBCParseContext {
 static int sbc_parse_header(AVCodecParserContext *s, AVCodecContext *avctx,
                             const uint8_t *data, size_t len)
 {
-    static const int sample_rates[4] = { 16000, 32000, 44100, 48000 };
     int sr, blocks, mode, subbands, bitpool, channels, joint;
     int length;
 
@@ -70,7 +69,7 @@ static int sbc_parse_header(AVCodecParserContext *s, AVCodecContext *avctx,
     av_channel_layout_uninit(&avctx->ch_layout);
     avctx->ch_layout.order       = AV_CHANNEL_ORDER_UNSPEC;
     avctx->ch_layout.nb_channels = channels;
-    avctx->sample_rate = sample_rates[sr];
+    avctx->sample_rate = sbc_samplerates[sr];
     avctx->frame_size = subbands * blocks;
     s->duration = avctx->frame_size;
     return length;

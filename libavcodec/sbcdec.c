@@ -304,6 +304,7 @@ static int sbc_decode_frame(AVCodecContext *avctx, AVFrame *frame,
     if (frame_length <= 0)
         return frame_length;
 
+    avctx->sample_rate = sbc_samplerates[sbc->frame.frequency];
     av_channel_layout_uninit(&avctx->ch_layout);
     avctx->ch_layout.order       = AV_CHANNEL_ORDER_UNSPEC;
     avctx->ch_layout.nb_channels = sbc->frame.channels;
