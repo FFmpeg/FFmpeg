@@ -59,12 +59,8 @@ typedef struct SvtContext {
     EbComponentType            *svt_handle;
 
     EbBufferHeaderType         *in_buf;
-    int                         raw_size;
-    int                         max_tu_size;
 
     AVFrame *frame;
-
-    AVBufferPool *pool;
 
     EOS_STATUS eos_flag;
 
@@ -150,16 +146,11 @@ static int svt_print_error(void *log_ctx, EbErrorType err,
     return ret;
 }
 
-static int alloc_buffer(EbSvtAv1EncConfiguration *config, SvtContext *svt_enc)
+static int alloc_buffer(SvtContext *svt_enc)
 {
-    const size_t luma_size = config->source_width * config->source_height *
-        (config->encoder_bit_depth > 8 ? 2 : 1);
-
     EbSvtIOFormat *in_data;
 
-    svt_enc->raw_size = luma_size * 3 / 2;
-
-    // allocate buffer for in and out
+    // allocate buffer for in
     svt_enc->in_buf           = av_mallocz(sizeof(*svt_enc->in_buf));
     if (!svt_enc->in_buf)
         return AVERROR(ENOMEM);
@@ -849,7 +840,7 @@ static av_cold int eb_enc_init(AVCodecContext *avctx)
     if (!svt_enc->frame)
         return AVERROR(ENOMEM);
 
-    return alloc_buffer(&svt_enc->enc_params, svt_enc);
+    return alloc_buffer(svt_enc);
 }
 
 static int eb_send_frame(AVCodecContext *avctx, const AVFrame *frame)
@@ -968,30 +959,6 @@ static int eb_send_frame(AVCodecContext *avctx, const AVFrame *frame)
     return 0;
 }
 
-static AVBufferRef *get_output_ref(AVCodecContext *avctx, SvtContext *svt_enc, int filled_len)
-{
-    if (filled_len > svt_enc->max_tu_size) {
-        const int max_frames = 8;
-        int max_tu_size;
-
-        if (filled_len > svt_enc->raw_size * max_frames) {
-            av_log(avctx, AV_LOG_ERROR, "TU size > %d raw frame size.\n", max_frames);
-            return NULL;
-        }
-
-        max_tu_size = 1 << av_ceil_log2(filled_len);
-        av_buffer_pool_uninit(&svt_enc->pool);
-        svt_enc->pool = av_buffer_pool_init(max_tu_size + AV_INPUT_BUFFER_PADDING_SIZE, NULL);
-        if (!svt_enc->pool)
-            return NULL;
-
-        svt_enc->max_tu_size = max_tu_size;
-    }
-    av_assert0(svt_enc->pool);
-
-    return av_buffer_pool_get(svt_enc->pool);
-}
-
 /* Check whether a temporal unit marked EB_AV1_NON_REF_PICTURE contains at most
  * one frame (and no sequence header). SVT-AV1 packs hidden reference frames
  * ahead of the shown frame into the same temporal unit while keeping only the
@@ -1030,7 +997,6 @@ static int eb_receive_packet(AVCodecContext *avctx, AVPacket *pkt)
     EbBufferHeaderType *headerPtr;
     AVFrame *frame = svt_enc->frame;
     EbErrorType svt_ret;
-    AVBufferRef *ref;
     int ret = 0;
 
     if (svt_enc->eos_flag == EOS_RECEIVED)
@@ -1097,19 +1063,15 @@ static int eb_receive_packet(AVCodecContext *avctx, AVPacket *pkt)
     }
 #endif
 
-    ref = get_output_ref(avctx, svt_enc, headerPtr->n_filled_len);
-    if (!ref) {
-        av_log(avctx, AV_LOG_ERROR, "Failed to allocate output packet.\n");
+    ret = ff_get_encode_buffer(avctx, pkt, headerPtr->n_filled_len, 0);
+    if (ret < 0) {
         svt_av1_enc_release_out_buffer(&headerPtr);
-        return AVERROR(ENOMEM);
+        return ret;
     }
-    pkt->buf = ref;
-    pkt->data = ref->data;
 
-    memcpy(pkt->data, headerPtr->p_buffer, headerPtr->n_filled_len);
-    memset(pkt->data + headerPtr->n_filled_len, 0, AV_INPUT_BUFFER_PADDING_SIZE);
+    if (pkt->size)
+        memcpy(pkt->data, headerPtr->p_buffer, pkt->size);
 
-    pkt->size = headerPtr->n_filled_len;
     pkt->pts  = headerPtr->pts;
     pkt->dts  = headerPtr->dts;
 
@@ -1160,7 +1122,6 @@ static av_cold int eb_enc_close(AVCodecContext *avctx)
         av_freep(&svt_enc->in_buf);
     }
 
-    av_buffer_pool_uninit(&svt_enc->pool);
     av_frame_free(&svt_enc->frame);
     ff_dovi_ctx_unref(&svt_enc->dovi);
     av_freep(&svt_enc->stats_buf);
@@ -1260,7 +1221,8 @@ const FFCodec ff_libsvtav1_encoder = {
     .init           = eb_enc_init,
     FF_CODEC_RECEIVE_PACKET_CB(eb_receive_packet),
     .close          = eb_enc_close,
-    .p.capabilities = AV_CODEC_CAP_DELAY | AV_CODEC_CAP_OTHER_THREADS,
+    .p.capabilities = AV_CODEC_CAP_DR1 | AV_CODEC_CAP_DELAY |
+                      AV_CODEC_CAP_OTHER_THREADS,
     .caps_internal  = FF_CODEC_CAP_NOT_INIT_THREADSAFE |
                       FF_CODEC_CAP_AUTO_THREADS | FF_CODEC_CAP_INIT_CLEANUP,
     CODEC_PIXFMTS(AV_PIX_FMT_YUV420P, AV_PIX_FMT_YUV420P10),
