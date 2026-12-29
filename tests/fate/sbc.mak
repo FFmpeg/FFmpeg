@@ -1,9 +1,11 @@
 FATE_SBC_TRANSCODE-$(call ENCDEC2, SBC, PCM_S16LE, SBC, SBC_PARSER ARESAMPLE_FILTER WAV_DEMUXER WAV_MUXER) += \
-    $(addprefix fate-sbc-, 16000-1 44100-1 48000-1 44100-2-joint-stereo 44100-2-stereo-low-delay 44100-2-stereo 44100-2-joint-stereo-four-subbands flush)
-fate-sbc-16000-1: tests/data/asynth-16000-1.wav
+    $(addprefix fate-sbc-, msbc 16000-1 44100-1 48000-1 44100-2-joint-stereo 44100-2-stereo-low-delay 44100-2-stereo 44100-2-joint-stereo-four-subbands flush)
+fate-sbc-16000-1 fate-sbc-msbc: tests/data/asynth-16000-1.wav
 fate-sbc-16000-1: CMD = enc_dec wav $(TARGET_PATH)/tests/data/asynth-16000-1.wav \
-        sbc "-c:a sbc -profile msbc" wav
-fate-sbc-16000-1: CMP_SHIFT=-146  # 73 samples
+        sbc "-c:a sbc" wav
+fate-sbc-msbc: CMD = enc_dec wav $(TARGET_PATH)/tests/data/asynth-16000-1.wav \
+        sbc "-c:a sbc -profile:a msbc" wav
+fate-sbc-16000-1 fate-sbc-msbc: CMP_SHIFT=-146  # 73 samples
 
 fate-sbc-48000-1: tests/data/asynth-48000-1.wav
 fate-sbc-48000-1: CMD = enc_dec wav $(TARGET_PATH)/tests/data/asynth-48000-1.wav \

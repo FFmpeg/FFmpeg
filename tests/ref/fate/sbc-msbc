@@ -1,0 +1,4 @@
+7dfd098c80ff2dce4c4c0c2d451eadd6 *tests/data/fate/sbc-msbc.sbc
+45600 tests/data/fate/sbc-msbc.sbc
+c0ea7d9e4bff96b62c4cd86703ec6864 *tests/data/fate/sbc-msbc.out.wav
+stddev: 1284.63 PSNR: 34.15 MAXDIFF:21416 bytes:   192000/   191854
