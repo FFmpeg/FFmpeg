@@ -71,7 +71,7 @@
 #define MSBC_SYNCWORD  0xAD
 
 /* extra bits of precision for the synthesis filter input data */
-#define SBCDEC_FIXED_EXTRA_BITS 2
+#define SBCDEC_FIXED_EXTRA_BITS 10
 
 /*
  * Enforce 16 byte alignment for the data, which is supposed to be used
