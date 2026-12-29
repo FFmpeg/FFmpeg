@@ -1591,7 +1591,7 @@ static int decode_frame_common(AVCodecContext *avctx, PNGDecContext *s,
         bytestream2_skip(&s->gb, length + 4);
 
         if (avctx->codec_id == AV_CODEC_ID_PNG &&
-            avctx->skip_frame == AVDISCARD_ALL) {
+            avctx->skip_frame >= AVDISCARD_ALL) {
             switch(tag) {
             case MKTAG('I', 'H', 'D', 'R'):
             case MKTAG('p', 'H', 'Y', 's'):
@@ -1956,7 +1956,7 @@ static int decode_frame_png(AVCodecContext *avctx, AVFrame *p,
     if ((ret = decode_frame_common(avctx, s, p, avpkt)) < 0)
         goto the_end;
 
-    if (avctx->skip_frame == AVDISCARD_ALL) {
+    if (avctx->skip_frame >= AVDISCARD_ALL) {
         *got_frame = 0;
         ret = bytestream2_tell(&s->gb);
         goto the_end;
