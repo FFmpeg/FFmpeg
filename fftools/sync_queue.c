@@ -77,6 +77,8 @@ typedef struct SyncQueueStream {
     uint64_t         samples_queued;
     /* stream head: largest timestamp seen */
     int64_t          head_ts;
+    /* progress used to finish this stream; overflow heartbeats can advance it */
+    int64_t          finish_ts;
     int              limiting;
     /* no more frames will be sent for this stream */
     int              finished;
@@ -87,6 +89,8 @@ typedef struct SyncQueueStream {
     int              frame_samples;
     /* sample rate for audio that can be cut by a frame queue, or zero */
     int              cut_sample_rate;
+    /* packets are ordered and non-overlapping, so end_ts can finish the stream */
+    int              ordered_packets;
 } SyncQueueStream;
 
 struct SyncQueue {
@@ -99,7 +103,7 @@ struct SyncQueue {
     /* sync head: the stream with the _smallest_ head timestamp
      * this stream determines which frames can be output */
     int head_stream;
-    /* the finished stream with the smallest finish timestamp or -1 */
+    /* finished limiting stream with the smallest head_ts, or -1 */
     int head_finished_stream;
 
     // maximum buffering duration in microseconds
@@ -125,9 +129,26 @@ static int64_t frame_end(const SyncQueue *sq, SyncQueueFrame frame, int nb_sampl
         return frame.f->pts + d;
     }
 
-    return (sq->type == SYNC_QUEUE_PACKETS) ?
-           frame.p->pts + frame.p->duration :
-           frame.f->pts + frame.f->duration;
+    if (sq->type == SYNC_QUEUE_PACKETS) {
+        /* Without a presentation timestamp, DTS is a lower bound on
+         * the packet end. Use it consistently for progress and release. */
+        if (frame.p->pts == AV_NOPTS_VALUE)
+            return frame.p->dts;
+        return frame.p->pts + frame.p->duration;
+    }
+
+    return frame.f->pts + frame.f->duration;
+}
+
+static int64_t frame_finish_ts(const SyncQueue *sq, const SyncQueueStream *st,
+                               SyncQueueFrame frame, int64_t end_ts)
+{
+    if (sq->type == SYNC_QUEUE_PACKETS && frame.p->dts != AV_NOPTS_VALUE &&
+        (!st->ordered_packets ||
+         (frame.p->pts != AV_NOPTS_VALUE && frame.p->dts < frame.p->pts)))
+        return FFMIN(frame.p->dts, end_ts);
+
+    return end_ts;
 }
 
 static int frame_samples(const SyncQueue *sq, SyncQueueFrame frame)
@@ -156,6 +177,8 @@ static void tb_update(const SyncQueue *sq, SyncQueueStream *st,
 
     if (st->head_ts != AV_NOPTS_VALUE)
         st->head_ts = av_rescale_q(st->head_ts, st->tb, tb);
+    if (st->finish_ts != AV_NOPTS_VALUE)
+        st->finish_ts = av_rescale_q(st->finish_ts, st->tb, tb);
 
     st->tb = tb;
 }
@@ -185,12 +208,12 @@ static void finish_stream(SyncQueue *sq, unsigned int stream_idx)
         st = &sq->streams[sq->head_finished_stream];
         for (unsigned int i = 0; i < sq->nb_streams; i++) {
             SyncQueueStream *st1 = &sq->streams[i];
-            if (st != st1 && st1->head_ts != AV_NOPTS_VALUE &&
-                av_compare_ts(st->head_ts, st->tb, st1->head_ts, st1->tb) <= 0) {
+            if (st != st1 && st1->finish_ts != AV_NOPTS_VALUE &&
+                av_compare_ts(st->head_ts, st->tb, st1->finish_ts, st1->tb) <= 0) {
                 if (!st1->finished)
                     av_log(sq->logctx, AV_LOG_DEBUG,
-                           "sq: finish secondary %u; head ts %s\n", i,
-                           av_ts2timestr(st1->head_ts, &st1->tb));
+                           "sq: finish secondary %u; finish ts %s\n", i,
+                           av_ts2timestr(st1->finish_ts, &st1->tb));
 
                 st1->finished = 1;
             }
@@ -241,29 +264,34 @@ static void queue_head_update(SyncQueue *sq)
     }
 }
 
-/* update this stream's head timestamp */
-static void stream_update_ts(SyncQueue *sq, unsigned int stream_idx, int64_t ts)
+/* update this stream's head and finish timestamps */
+static void stream_update_ts(SyncQueue *sq, unsigned int stream_idx,
+                             int64_t ts, int64_t finish_ts)
 {
     SyncQueueStream *st = &sq->streams[stream_idx];
 
-    if (ts == AV_NOPTS_VALUE ||
-        (st->head_ts != AV_NOPTS_VALUE && st->head_ts >= ts))
-        return;
+    if (ts != AV_NOPTS_VALUE &&
+        (st->head_ts == AV_NOPTS_VALUE || st->head_ts < ts)) {
+        st->head_ts = ts;
 
-    st->head_ts = ts;
+        /* update the overall head timestamp if it could have changed */
+        if (st->limiting &&
+            (sq->head_stream < 0 || sq->head_stream == stream_idx))
+            queue_head_update(sq);
+    }
 
-    /* if this stream is now ahead of some finished stream, then
-     * this stream is also finished */
-    if (sq->head_finished_stream >= 0 &&
-        av_compare_ts(sq->streams[sq->head_finished_stream].head_ts,
-                      sq->streams[sq->head_finished_stream].tb,
-                      ts, st->tb) <= 0)
-        finish_stream(sq, stream_idx);
+    if (finish_ts != AV_NOPTS_VALUE &&
+        (st->finish_ts == AV_NOPTS_VALUE || st->finish_ts < finish_ts)) {
+        st->finish_ts = finish_ts;
 
-    /* update the overall head timestamp if it could have changed */
-    if (st->limiting &&
-        (sq->head_stream < 0 || sq->head_stream == stream_idx))
-        queue_head_update(sq);
+        /* if this stream is now ahead of some finished stream, then
+         * this stream is also finished */
+        if (sq->head_finished_stream >= 0 &&
+            av_compare_ts(sq->streams[sq->head_finished_stream].head_ts,
+                          sq->streams[sq->head_finished_stream].tb,
+                          finish_ts, st->tb) <= 0)
+            finish_stream(sq, stream_idx);
+    }
 }
 
 /* If the queue for the given stream (or all streams when stream_idx=-1)
@@ -336,7 +364,7 @@ static int overflow_heartbeat(SyncQueue *sq, int stream_idx)
         av_log(sq->logctx, AV_LOG_DEBUG, "sq: %u overflow heardbeat %s -> %s\n",
                i, av_ts2timestr(st1->head_ts, &st1->tb), av_ts2timestr(ts, &st1->tb));
 
-        stream_update_ts(sq, i, ts);
+        stream_update_ts(sq, i, ts, ts);
     }
 
     return 1;
@@ -345,7 +373,7 @@ static int overflow_heartbeat(SyncQueue *sq, int stream_idx)
 int sq_send(SyncQueue *sq, unsigned int stream_idx, SyncQueueFrame frame)
 {
     SyncQueueStream *st;
-    int64_t ts;
+    int64_t ts, finish_ts;
     int ret, nb_samples;
 
     av_assert0(stream_idx < sq->nb_streams);
@@ -369,7 +397,8 @@ int sq_send(SyncQueue *sq, unsigned int stream_idx, SyncQueueFrame frame)
                                          frame.f->time_base);
     }
 
-    ts = frame_end(sq, frame, 0);
+    ts        = frame_end(sq, frame, 0);
+    finish_ts = frame_finish_ts(sq, st, frame, ts);
 
     av_log(sq->logctx, AV_LOG_DEBUG, "sq: send %u ts %s\n", stream_idx,
            av_ts2timestr(ts, &st->tb));
@@ -378,7 +407,7 @@ int sq_send(SyncQueue *sq, unsigned int stream_idx, SyncQueueFrame frame)
     if (ret < 0)
         return ret;
 
-    stream_update_ts(sq, stream_idx, ts);
+    stream_update_ts(sq, stream_idx, ts, finish_ts);
 
     st->samples_queued += nb_samples;
     st->samples_sent   += nb_samples;
@@ -653,8 +682,9 @@ int sq_add_stream(SyncQueue *sq, int limiting)
     /* we set a valid default, so that a pathological stream that never
      * receives even a real timebase (and no frames) won't stall all other
      * streams forever; cf. overflow_heartbeat() */
-    st->tb      = (AVRational){ 1, 1 };
-    st->head_ts = AV_NOPTS_VALUE;
+    st->tb        = (AVRational){ 1, 1 };
+    st->head_ts   = AV_NOPTS_VALUE;
+    st->finish_ts = AV_NOPTS_VALUE;
     st->frames_max = UINT64_MAX;
     st->limiting   = limiting;
 
@@ -681,6 +711,13 @@ void sq_cut_upstream(SyncQueue *sq, unsigned int stream_idx, int sample_rate)
     av_assert0(stream_idx < sq->nb_streams);
     av_assert0(sample_rate > 0);
     sq->streams[stream_idx].cut_sample_rate = sample_rate;
+}
+
+void sq_ordered_packets(SyncQueue *sq, unsigned int stream_idx)
+{
+    av_assert0(sq->type == SYNC_QUEUE_PACKETS);
+    av_assert0(stream_idx < sq->nb_streams);
+    sq->streams[stream_idx].ordered_packets = 1;
 }
 
 void sq_frame_samples(SyncQueue *sq, unsigned int stream_idx,

@@ -80,6 +80,13 @@ void sq_limit_frames(SyncQueue *sq, unsigned int stream_idx,
 void sq_cut_upstream(SyncQueue *sq, unsigned int stream_idx, int sample_rate);
 
 /**
+ * Mark a packet stream as having ordered, non-overlapping packets so its end
+ * timestamp can be used to finish the stream without waiting for a subsequent
+ * packet's DTS. Can only be used with SYNC_QUEUE_PACKETS queues.
+ */
+void sq_ordered_packets(SyncQueue *sq, unsigned int stream_idx);
+
+/**
  * Set a constant output audio frame size, in samples. Can only be used with
  * SYNC_QUEUE_FRAMES queues and audio streams.
  *

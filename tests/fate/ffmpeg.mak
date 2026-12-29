@@ -225,6 +225,19 @@ fate-ffmpeg-frames-cut-audio-copy: CMD = framecrc \
     -f lavfi -i "sine=r=44100:samples_per_frame=4410:d=2,aformat=u8" \
     -map "[v]" -map "[a]" -map 0:a -c:a:1 copy -frames:v 10
 
+# streamcopy of reordered packets with -frames on one stream must not drop
+# trailing reordered packets from another stream
+FATE_FFMPEG-$(call ALLYES, LAVFI_INDEV TESTSRC2_FILTER FORMAT_FILTER \
+                           WRAPPED_AVFRAME_DECODER MPEG2VIDEO_ENCODER \
+                           MPEGVIDEO_PARSER EXTRACT_EXTRADATA_BSF \
+                           MATROSKA_MUXER MATROSKA_DEMUXER \
+                           FRAMECRC_MUXER FILE_PROTOCOL PIPE_PROTOCOL) \
+                           += fate-ffmpeg-frames-copy-reordered
+fate-ffmpeg-frames-copy-reordered: CMD = transcode lavfi \
+    "testsrc2=s=32x32:r=25,format=yuv420p" matroska \
+    "-frames:v 15 -c:v mpeg2video -bf 2 -g 15 -q:v 10 -flags +bitexact -dct fastint -idct simple -threads 1" \
+    "-map 0:v -map 0:v -c copy -frames:v:0 15"
+
 # test interleaving video with a sparse subtitle stream
 FATE_SAMPLES_FFMPEG-$(call FRAMECRC, MATROSKA,, COLOR_FILTER VOBSUB_DEMUXER \
                            RAWVIDEO_ENCODER MATROSKA_MUXER) += fate-shortest-sub
