@@ -22,6 +22,7 @@
  */
 
 #include <inttypes.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -317,8 +318,8 @@ int ff_vlc_init_from_lengths(VLC *vlc, int nb_bits, int nb_codes,
         return ret;
 
     j = code = 0;
-    for (int i = 0; i < nb_codes; i++, lens += lens_wrap) {
-        int len = *lens;
+    for (int i = 0; i < nb_codes; i++) {
+        int len = lens[(ptrdiff_t)i * lens_wrap];
         if (len > 0) {
             unsigned sym;
 
@@ -532,8 +533,8 @@ int ff_vlc_init_multi_from_lengths(VLC *vlc, VLC_MULTI *multi, int nb_bits, int 
         goto fail;
 
     j = code = 0;
-    for (int i = 0; i < nb_codes; i++, lens += lens_wrap) {
-        int len = *lens;
+    for (int i = 0; i < nb_codes; i++) {
+        int len = lens[(ptrdiff_t)i * lens_wrap];
         if (len > 0) {
             unsigned sym;
 
