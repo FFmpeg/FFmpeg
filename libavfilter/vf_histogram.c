@@ -248,7 +248,10 @@ static int config_input(AVFilterLink *inlink)
         memcpy(s->bg_color[0], black_gbrp_color, 4);
         memcpy(s->fg_color[0], white_gbrp_color, 4);
         s->start[0] = s->start[1] = s->start[2] = s->start[3] = 0;
-        memcpy(s->envelope_color, s->envelope_rgba, 4);
+        s->envelope_color[0] = s->envelope_rgba[1];
+        s->envelope_color[1] = s->envelope_rgba[2];
+        s->envelope_color[2] = s->envelope_rgba[0];
+        s->envelope_color[3] = s->envelope_rgba[3];
         rgb = 1;
         break;
     default:
