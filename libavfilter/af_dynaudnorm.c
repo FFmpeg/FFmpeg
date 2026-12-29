@@ -378,7 +378,8 @@ static int config_input(AVFilterLink *inlink)
         s->gain_history_original[c] = cqueue_create(s->filter_size, MAX_FILTER_SIZE);
         s->gain_history_minimum[c]  = cqueue_create(s->filter_size, MAX_FILTER_SIZE);
         s->gain_history_smoothed[c] = cqueue_create(s->filter_size, MAX_FILTER_SIZE);
-        s->threshold_history[c]     = cqueue_create(s->filter_size, MAX_FILTER_SIZE);
+        // half a window longer than gain_history_minimum, which lags behind
+        s->threshold_history[c]     = cqueue_create(s->filter_size, MAX_FILTER_SIZE * 3 / 2);
 
         if (!s->gain_history_original[c] || !s->gain_history_minimum[c] ||
             !s->gain_history_smoothed[c] || !s->threshold_history[c])
@@ -509,7 +510,7 @@ static double gaussian_filter(DynamicAudioNormalizerContext *s, cqueue *q, cqueu
     const double *weights = s->weights;
     double result = 0.0, tsum = 0.0;
 
-    for (int i = 0; i < cqueue_size(q); i++) {
+    for (int i = 0; i < s->filter_size; i++) {
         double tq_item = cqueue_peek(tq, i);
         double q_item = cqueue_peek(q, i);
 
@@ -539,6 +540,7 @@ static void update_gain_history(DynamicAudioNormalizerContext *s, int channel,
     }
 
     cqueue_enqueue(s->gain_history_original[channel], gain.max_gain);
+    cqueue_enqueue(s->threshold_history[channel], gain.threshold);
 
     while (cqueue_size(s->gain_history_original[channel]) >= s->filter_size) {
         double minimum;
@@ -558,8 +560,6 @@ static void update_gain_history(DynamicAudioNormalizerContext *s, int channel,
         minimum = minimum_filter(s->gain_history_original[channel]);
 
         cqueue_enqueue(s->gain_history_minimum[channel], minimum);
-
-        cqueue_enqueue(s->threshold_history[channel], gain.threshold);
 
         cqueue_pop(s->gain_history_original[channel]);
     }
@@ -923,8 +923,13 @@ static int flush(AVFilterLink *outlink)
     DynamicAudioNormalizerContext *s = ctx->priv;
 
     while (s->eof && cqueue_empty(s->gain_history_smoothed[0])) {
-        for (int c = 0; c < s->channels; c++)
-            update_gain_history(s, c, (local_gain){ cqueue_peek(s->gain_history_original[c], 0), 1.0});
+        for (int c = 0; c < s->channels; c++) {
+            cqueue *q  = s->gain_history_original[c];
+            cqueue *tq = s->threshold_history[c];
+
+            update_gain_history(s, c, (local_gain){ cqueue_peek(q, 0),
+                                                    cqueue_peek(tq, cqueue_size(tq) - cqueue_size(q)) });
+        }
     }
 
     return flush_buffer(s, inlink, outlink);
