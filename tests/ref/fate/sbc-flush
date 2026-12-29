@@ -1,0 +1,4 @@
+3adc79451dc2a83858d9fd9399ce7b30 *tests/data/fate/sbc-flush.sbc
+1224 tests/data/fate/sbc-flush.sbc
+245f95c77d6b2d279c6d12e9027743cc *tests/data/fate/sbc-flush.out.wav
+stddev: 8744.12 PSNR: 17.50 MAXDIFF:17681 bytes:  1058400/    17116

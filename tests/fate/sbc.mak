@@ -1,5 +1,5 @@
 FATE_SBC_TRANSCODE-$(call ENCDEC2, SBC, PCM_S16LE, SBC, SBC_PARSER ARESAMPLE_FILTER WAV_DEMUXER WAV_MUXER) += \
-    $(addprefix fate-sbc-, 16000-1 44100-1 48000-1 44100-2-joint-stereo 44100-2-stereo-low-delay 44100-2-stereo 44100-2-joint-stereo-four-subbands)
+    $(addprefix fate-sbc-, 16000-1 44100-1 48000-1 44100-2-joint-stereo 44100-2-stereo-low-delay 44100-2-stereo 44100-2-joint-stereo-four-subbands flush)
 fate-sbc-16000-1: tests/data/asynth-16000-1.wav
 fate-sbc-16000-1: CMD = enc_dec wav $(TARGET_PATH)/tests/data/asynth-16000-1.wav \
         sbc "-c:a sbc -profile msbc" wav
@@ -31,6 +31,12 @@ fate-sbc-44100-2-stereo-low-delay: CMP_SHIFT=-148 # 37 samples
 fate-sbc-44100-2-stereo: CMD = enc_dec wav $(TARGET_PATH)/tests/data/asynth-44100-2.wav \
         sbc "-c:a sbc -b:a 200k" wav
 fate-sbc-44100-2-stereo: CMP_SHIFT=-292 # 73 samples
+
+# The second pass must decode like the first one
+fate-sbc-flush: tests/data/asynth-44100-2.wav
+fate-sbc-flush: CMD = enc_dec wav $(TARGET_PATH)/tests/data/asynth-44100-2.wav \
+        sbc "-c:a sbc -b:a 200k -t 0.05" wav "" "-stream_loop 1"
+fate-sbc-flush: CMP_SHIFT=-292 # 73 samples
 
 FATE_SBC += $(FATE_SBC_TRANSCODE-yes)
 

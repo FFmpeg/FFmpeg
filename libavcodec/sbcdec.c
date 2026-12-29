@@ -40,6 +40,7 @@
 #include "sbcdec_data.h"
 
 struct sbc_decoder_state {
+    int subbands, channels;
     int32_t V[2][170];
     int offset[2][16];
 };
@@ -303,7 +304,18 @@ static inline void sbc_synthesize_eight(struct sbc_decoder_state *state,
 static void sbc_synthesize_audio(struct sbc_decoder_state *state,
                                  struct sbc_frame *frame, AVFrame *output_frame)
 {
-    int ch, blk;
+    int i, ch, blk;
+
+    /* A new configuration starts with an empty history */
+    if (state->subbands != frame->subbands ||
+        state->channels != frame->channels) {
+        state->subbands = frame->subbands;
+        state->channels = frame->channels;
+        memset(state->V, 0, sizeof(state->V));
+        for (ch = 0; ch < 2; ch++)
+            for (i = 0; i < FF_ARRAY_ELEMS(state->offset[0]); i++)
+                state->offset[ch][i] = (10 * i + 10);
+    }
 
     switch (frame->subbands) {
     case 4:
@@ -323,16 +335,11 @@ static void sbc_synthesize_audio(struct sbc_decoder_state *state,
 static av_cold int sbc_decode_init(AVCodecContext *avctx)
 {
     SBCDecContext *sbc = avctx->priv_data;
-    int i, ch;
 
     avctx->sample_fmt = AV_SAMPLE_FMT_S16P;
 
     sbc->frame.crc_ctx = av_crc_get_table(AV_CRC_8_EBU);
 
-    memset(sbc->dsp.V, 0, sizeof(sbc->dsp.V));
-    for (ch = 0; ch < 2; ch++)
-        for (i = 0; i < FF_ARRAY_ELEMS(sbc->dsp.offset[0]); i++)
-            sbc->dsp.offset[ch][i] = (10 * i + 10);
     return 0;
 }
 
@@ -361,6 +368,14 @@ static int sbc_decode_frame(AVCodecContext *avctx, AVFrame *frame,
     return frame_length;
 }
 
+static av_cold void sbc_decode_flush(AVCodecContext *avctx)
+{
+    SBCDecContext *sbc = avctx->priv_data;
+
+    /* The next frame starts with an empty history */
+    sbc->dsp.subbands = 0;
+}
+
 const FFCodec ff_sbc_decoder = {
     .p.name                = "sbc",
     CODEC_LONG_NAME("SBC (low-complexity subband codec)"),
@@ -369,5 +384,6 @@ const FFCodec ff_sbc_decoder = {
     .priv_data_size        = sizeof(SBCDecContext),
     .init                  = sbc_decode_init,
     FF_CODEC_DECODE_CB(sbc_decode_frame),
+    .flush                 = sbc_decode_flush,
     .p.capabilities        = AV_CODEC_CAP_DR1 | AV_CODEC_CAP_CHANNEL_CONF,
 };
