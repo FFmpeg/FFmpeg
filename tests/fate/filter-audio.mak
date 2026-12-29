@@ -420,6 +420,37 @@ fate-filter-aphasemeter-eof-time: CMD = framecrc -auto_conversion_filters -filte
 FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC EBUR128 FPS ARESAMPLE) += fate-filter-ebur128-eof-time
 fate-filter-ebur128-eof-time: CMD = framecrc -auto_conversion_filters -filter_complex "aevalsrc=0|0:s=8000:d=0.35:n=1024,ebur128=video=1[v][a];[v]fps=20[b]" -map "[a]" -map "[b]"
 
+# peak level of every 100 ms of a square wave, 0.5 is -6.02 dB
+FATE_DYNAUDNORM = $(addprefix fate-filter-dynaudnorm-, maxgain targetrms threshold threshold-limit channels correctdc altboundary overlap curve compress enable resize)
+FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC DYNAUDNORM ARESAMPLE ASETNSAMPLES ASTATS AMETADATA ASENDCMD, NULL_MUXER) += $(FATE_DYNAUDNORM)
+$(FATE_DYNAUDNORM): SQUARE = (1-2*gte(mod(n\,16)\,8))
+$(FATE_DYNAUDNORM): LEVEL = $(SQUARE)*if(lt(t\,1)\,1/4\,1/16)
+$(FATE_DYNAUDNORM): STATS = Peak_level
+$(FATE_DYNAUDNORM): GRAPH = aevalsrc=$(LEVEL):s=8000:d=2:n=800$(COMMAND),dynaudnorm=f=100:g=5:p=0.5:m=100$(OPTS),aresample=osf=s16,asetnsamples=800,astats=metadata=1:reset=1:measure_perchannel=$(STATS):measure_overall=none,ametadata=print:file=-
+$(FATE_DYNAUDNORM): CMD = ffmpeg -auto_conversion_filters -filter_complex "$(GRAPH)" -c:a pcm_s16le -f null -
+fate-filter-dynaudnorm-maxgain: OPTS = :m=1.5
+fate-filter-dynaudnorm-targetrms: OPTS = :r=0.125
+# 0.6 s below the threshold, the middle of it stays at -24.08 dB
+fate-filter-dynaudnorm-threshold: LEVEL = $(SQUARE)*if(gte(t\,0.8)*lt(t\,1.4)\,1/16\,1/4)
+fate-filter-dynaudnorm-threshold: OPTS = :t=0.1
+fate-filter-dynaudnorm-threshold-limit: LEVEL = $(SQUARE)*if(gte(t\,0.8)*lt(t\,1.4)\,1/16\,3/4)
+fate-filter-dynaudnorm-threshold-limit: OPTS = :t=0.1
+fate-filter-dynaudnorm-channels: LEVEL = $(SQUARE)/4|$(SQUARE)/16
+fate-filter-dynaudnorm-channels: OPTS = :n=0:h=FR
+fate-filter-dynaudnorm-correctdc: LEVEL = $(SQUARE)/8+0.1
+fate-filter-dynaudnorm-correctdc: STATS = DC_offset+Peak_level
+fate-filter-dynaudnorm-correctdc: OPTS = :c=1
+fate-filter-dynaudnorm-altboundary: OPTS = :b=1
+fate-filter-dynaudnorm-overlap: OPTS = :o=0.5
+fate-filter-dynaudnorm-curve: OPTS = :v=p/2+0.125
+fate-filter-dynaudnorm-compress: OPTS = :s=1
+fate-filter-dynaudnorm-enable: OPTS = :enable=lt(t\,1.5)
+# a smaller window has to drop its old weights
+fate-filter-dynaudnorm-resize: LEVEL = $(SQUARE)*if(lt(t\,0.8)\,1/4\,1/16)
+fate-filter-dynaudnorm-resize: OPTS = :g=9
+fate-filter-dynaudnorm-resize: COMMAND = ,asendcmd=c=1 dynaudnorm g 3
+fate-filter-dynaudnorm-resize: CMD = run $(FFMPEG) -nostdin -auto_conversion_filters -filter_complex "$(GRAPH)" -c:a pcm_s16le -f null -
+
 FATE_AFILTER-$(call FILTERDEMDECENCMUX, JOIN ARESAMPLE, WAV, PCM_S16LE, PCM_S16LE, PCM_S16LE) += fate-filter-join
 fate-filter-join: SRC1 = $(TARGET_PATH)/tests/data/asynth-44100-2.wav
 fate-filter-join: SRC2 = $(TARGET_PATH)/tests/data/asynth-44100-3.wav

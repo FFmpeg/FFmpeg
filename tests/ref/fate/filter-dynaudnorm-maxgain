@@ -1,0 +1,40 @@
+frame:0    pts:0       pts_time:0
+lavfi.astats.1.Peak_level=-11.957573
+frame:1    pts:800     pts_time:0.1
+lavfi.astats.1.Peak_level=-11.267422
+frame:2    pts:1600    pts_time:0.2
+lavfi.astats.1.Peak_level=-10.000700
+frame:3    pts:2400    pts_time:0.3
+lavfi.astats.1.Peak_level=-9.445419
+frame:4    pts:3200    pts_time:0.4
+lavfi.astats.1.Peak_level=-9.383514
+frame:5    pts:4000    pts_time:0.5
+lavfi.astats.1.Peak_level=-9.383514
+frame:6    pts:4800    pts_time:0.6
+lavfi.astats.1.Peak_level=-9.383514
+frame:7    pts:5600    pts_time:0.7
+lavfi.astats.1.Peak_level=-9.383514
+frame:8    pts:6400    pts_time:0.8
+lavfi.astats.1.Peak_level=-9.383514
+frame:9    pts:7200    pts_time:0.9
+lavfi.astats.1.Peak_level=-9.383514
+frame:10   pts:8000    pts_time:1
+lavfi.astats.1.Peak_level=-21.399763
+frame:11   pts:8800    pts_time:1.1
+lavfi.astats.1.Peak_level=-21.190529
+frame:12   pts:9600    pts_time:1.2
+lavfi.astats.1.Peak_level=-20.777897
+frame:13   pts:10400   pts_time:1.3
+lavfi.astats.1.Peak_level=-20.582958
+frame:14   pts:11200   pts_time:1.4
+lavfi.astats.1.Peak_level=-20.560309
+frame:15   pts:12000   pts_time:1.5
+lavfi.astats.1.Peak_level=-20.560309
+frame:16   pts:12800   pts_time:1.6
+lavfi.astats.1.Peak_level=-20.560309
+frame:17   pts:13600   pts_time:1.7
+lavfi.astats.1.Peak_level=-20.656978
+frame:18   pts:14400   pts_time:1.8
+lavfi.astats.1.Peak_level=-21.525239
+frame:19   pts:15200   pts_time:1.9
+lavfi.astats.1.Peak_level=-23.639788
