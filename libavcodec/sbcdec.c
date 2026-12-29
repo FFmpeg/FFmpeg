@@ -33,6 +33,7 @@
 #include "avcodec.h"
 #include "codec_internal.h"
 #include "decode.h"
+#include "get_bits.h"
 #include "libavutil/channel_layout.h"
 #include "libavutil/mem_internal.h"
 #include "sbc.h"
@@ -51,7 +52,8 @@ typedef struct SBCDecContext {
 
 /*
  * Unpacks a SBC frame at the beginning of the stream in data,
- * which has at most len bytes into frame.
+ * which has at most len bytes into frame. The data must be followed
+ * by AV_INPUT_BUFFER_PADDING_SIZE bytes of padding.
  * Returns the length in bytes of the packed frame, or a negative
  * value on error. The error codes are:
  *
@@ -70,9 +72,9 @@ static int sbc_unpack_frame(const uint8_t *data, struct sbc_frame *frame,
     int crc_pos;
     int32_t temp;
 
+    GetBitContext gb;
     uint32_t audio_sample;
-    int ch, sb, blk, bit;   /* channel, subband, block and bit standard
-                               counters */
+    int ch, sb, blk;        /* channel, subband and block counters */
     int bits[2][8];         /* bits distribution */
     uint32_t levels[2][8];  /* levels derived from that */
 
@@ -158,6 +160,10 @@ static int sbc_unpack_frame(const uint8_t *data, struct sbc_frame *frame,
             levels[ch][sb] = (1 << bits[ch][sb]) - 1;
     }
 
+    /* No frame is longer than 524 bytes, but a packet can have many frames */
+    init_get_bits8(&gb, data, FFMIN(len, 524));
+    skip_bits(&gb, consumed);
+
     for (blk = 0; blk < frame->blocks; blk++) {
         for (ch = 0; ch < frame->channels; ch++) {
             for (sb = 0; sb < frame->subbands; sb++) {
@@ -171,16 +177,7 @@ static int sbc_unpack_frame(const uint8_t *data, struct sbc_frame *frame,
                 shift = frame->scale_factor[ch][sb] +
                         1 + SBCDEC_FIXED_EXTRA_BITS;
 
-                audio_sample = 0;
-                for (bit = 0; bit < bits[ch][sb]; bit++) {
-                    if (consumed > len * 8)
-                        return -1;
-
-                    if ((data[consumed >> 3] >> (7 - (consumed & 0x7))) & 0x01)
-                        audio_sample |= 1 << (bits[ch][sb] - bit - 1);
-
-                    consumed++;
-                }
+                audio_sample = get_bits(&gb, bits[ch][sb]);
 
                 frame->sb_sample[blk][ch][sb] = (int32_t)
                     (((((uint64_t) audio_sample << 1) | 1) << shift) /
@@ -188,6 +185,9 @@ static int sbc_unpack_frame(const uint8_t *data, struct sbc_frame *frame,
             }
         }
     }
+
+    if (get_bits_left(&gb) < 0)
+        return -1;
 
     if (frame->mode == JOINT_STEREO) {
         for (blk = 0; blk < frame->blocks; blk++) {
@@ -204,10 +204,7 @@ static int sbc_unpack_frame(const uint8_t *data, struct sbc_frame *frame,
         }
     }
 
-    if ((consumed & 0x7) != 0)
-        consumed += 8 - (consumed & 0x7);
-
-    return consumed >> 3;
+    return (get_bits_count(&gb) + 7) >> 3;
 }
 
 static av_always_inline void sbc_synthesize(struct sbc_decoder_state *state,
