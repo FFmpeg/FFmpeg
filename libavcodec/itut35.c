@@ -64,7 +64,7 @@ int ff_itut_t35_parse_buffer(FFITUTT35 *const itut_t35, const uint8_t *buf,
             provider_oriented_code = bytestream2_get_be32u(&gb);
             switch (provider_oriented_code) {
             case MKBETAG('D', 'T', 'G', '1'): // afd_data
-                if (bytestream2_get_bytes_left(&gb) < 2)
+                if (bytestream2_get_bytes_left(&gb) < 1)
                     return AVERROR_INVALIDDATA;
                 if (!(bytestream2_get_byteu(&gb) & 0x40)) // active_format_flag
                     return 0; //ignore
