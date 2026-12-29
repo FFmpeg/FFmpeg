@@ -505,16 +505,15 @@ struct NALIndices {
     int last_inter;
 };
 
-static struct NALIndices get_nal_indices(H264Context *h)
+static struct NALIndices get_nal_indices(const H264Context *h)
 {
     struct NALIndices indices = { .last_intra = -1, .last_inter = -1 };
     int slice_type = 0;
-    int picture_intra_only = 1;
     int first_slice = 0;
     int i, ret;
 
     for (i = 0; i < h->pkt.nb_nals; i++) {
-        H2645NAL *nal = &h->pkt.nals[i];
+        const H2645NAL *nal = &h->pkt.nals[i];
         GetBitContext gb;
 
         /* packets can sometimes contain multiple PPS/SPS,
@@ -548,7 +547,6 @@ static struct NALIndices get_nal_indices(H264Context *h)
                 slice_type -= 5;
 
             slice_type = ff_h264_golomb_to_pict_type[slice_type];
-            picture_intra_only &= (slice_type & 3) == AV_PICTURE_TYPE_I;
             if ((slice_type & 3) == AV_PICTURE_TYPE_I)
                 indices.last_intra = i;
             else
@@ -557,8 +555,6 @@ static struct NALIndices get_nal_indices(H264Context *h)
                 first_slice = nal->type;
         }
     }
-
-    h->picture_intra_only = picture_intra_only;
 
     return indices;
 }
@@ -681,10 +677,12 @@ static int decode_nal_units(H264Context *h, AVBufferRef *buf_ref,
         return ret;
     }
 
-    if (avctx->active_thread_type & FF_THREAD_FRAME)
+    if (avctx->active_thread_type & FF_THREAD_FRAME) {
         indices = get_nal_indices(h);
-    if (indices.nals_needed < 0)
-        return indices.nals_needed;
+        if (indices.nals_needed < 0)
+            return indices.nals_needed;
+        h->picture_intra_only = indices.last_inter < 0;
+    }
 
     for (i = 0; i < h->pkt.nb_nals; i++) {
         H2645NAL *nal = &h->pkt.nals[i];
