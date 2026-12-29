@@ -193,7 +193,7 @@ static int ljpeg_encode_yuv(AVCodecContext *avctx, PutBitContext *pb,
 
     for (mb_y = 0; mb_y < mb_height; mb_y++) {
         if (put_bytes_left(pb, 0) <
-            mb_width * 4 * 3 * s->hsample[0] * s->vsample[0]) {
+            (int64_t)mb_width * 4 * 3 * s->hsample[0] * s->vsample[0]) {
             av_log(avctx, AV_LOG_ERROR, "encoded frame too large\n");
             return -1;
         }
@@ -219,11 +219,11 @@ static int ljpeg_encode_frame(AVCodecContext *avctx, AVPacket *pkt,
 
     if(    avctx->pix_fmt == AV_PIX_FMT_BGR0
         || avctx->pix_fmt == AV_PIX_FMT_BGR24)
-        max_pkt_size += width * height * 3 * 4;
+        max_pkt_size += (size_t)width * height * 3 * 4;
     else if(avctx->pix_fmt == AV_PIX_FMT_BGRA)
-        max_pkt_size += width * height * 4 * 4;
+        max_pkt_size += (size_t)width * height * 4 * 4;
     else {
-        max_pkt_size += mb_width * mb_height * 3 * 4
+        max_pkt_size += (size_t)mb_width * mb_height * 3 * 4
                         * s->hsample[0] * s->vsample[0];
     }
 
