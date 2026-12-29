@@ -9,7 +9,7 @@ part1,0.400000,0.400000
 part2,0.400000,1.000000
 part3,1.000000,3.000000
 == part1
-#extradata 0:       30, 0x445404d7
+#extradata 0:       30, 0x448804d9
 #tb 0: 1/81920
 #media_type 0: video
 #codec_id 0: mpeg4

@@ -4,7 +4,7 @@
 ./part1
 ./second
 == part1
-#extradata 0:       30, 0x445404d7
+#extradata 0:       30, 0x448804d9
 #tb 0: 1/81920
 #media_type 0: video
 #codec_id 0: mpeg4
@@ -15,7 +15,7 @@
 #codec_id 1: mp2
 #sample_rate 1: 16000
 #channel_layout_name 1: mono
-0,     180224,     180224,     8192,     1399, 0x5e78921e
+0,     180224,     180224,     8192,     1399, 0x695e9220
 1,      35712,      35712,     1152,      288, 0x73d68b0f
 0,     188416,     188416,     8192,      135, 0x10eb4293, F=0x0
 1,      36864,      36864,     1152,      288, 0xa54e85c4

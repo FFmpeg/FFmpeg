@@ -1,19 +1,19 @@
 == first
-#extradata 0:       30, 0x445404d7
+#extradata 0:       30, 0x448804d9
 #tb 0: 1/81920
 #media_type 0: video
 #codec_id 0: mpeg4
 #dimensions 0: 64x48
 #sar 0: 1/1
-0,          0,          0,     5000,     1329, 0x6e945f36
+0,          0,          0,     5000,     1329, 0x78ee5f38
 == second
-#extradata 0:       30, 0x445404d7
+#extradata 0:       30, 0x448804d9
 #tb 0: 1/81920
 #media_type 0: video
 #codec_id 0: mpeg4
 #dimensions 0: 64x48
 #sar 0: 1/1
-0,          0,          0,     8192,     1329, 0x6e945f36
+0,          0,          0,     8192,     1329, 0x78ee5f38
 0,       8192,       8192,     8192,       65, 0xf10b1ea9, F=0x0
 0,      16384,      16384,     8192,       63, 0x0ac222d5, F=0x0
 0,      24576,      24576,     8192,       28, 0xcc801024, F=0x0
