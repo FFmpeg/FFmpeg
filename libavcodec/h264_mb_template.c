@@ -260,7 +260,7 @@ static av_noinline void FUNC(hl_decode_mb_444)(const H264Context *h, H264SliceCo
     const int mb_xy   = sl->mb_xy;
     const int mb_type = h->cur_pic.mb_type[mb_xy];
     uint8_t *dest[3];
-    ptrdiff_t linesize;
+    ptrdiff_t linesize[3] = { sl->linesize, sl->uvlinesize, sl->uvlinesize };
     int i, j, p;
     const int *block_offset = &h->block_offset[0];
     const int transform_bypass = !SIMPLE && (sl->qscale == 0 && h->ps.sps->transform_bypass);
@@ -268,19 +268,20 @@ static av_noinline void FUNC(hl_decode_mb_444)(const H264Context *h, H264SliceCo
 
     for (p = 0; p < plane_count; p++) {
         dest[p] = h->cur_pic.f->data[p] +
-                  ((mb_x << PIXEL_SHIFT) + mb_y * sl->linesize) * 16;
-        h->vdsp.prefetch(dest[p] + (sl->mb_x & 3) * 4 * sl->linesize + (64 << PIXEL_SHIFT),
-                         sl->linesize, 4);
+                  ((mb_x << PIXEL_SHIFT) + mb_y * linesize[p]) * 16;
+        h->vdsp.prefetch(dest[p] + (sl->mb_x & 3) * 4 * linesize[p] + (64 << PIXEL_SHIFT),
+                         linesize[p], 4);
     }
 
     h->list_counts[mb_xy] = sl->list_count;
 
     if (!SIMPLE && MB_FIELD(sl)) {
-        linesize     = sl->mb_linesize = sl->mb_uvlinesize = sl->linesize * 2;
         block_offset = &h->block_offset[48];
-        if (mb_y & 1) // FIXME move out of this function?
-            for (p = 0; p < 3; p++)
-                dest[p] -= sl->linesize * 15;
+        for (p = 0; p < 3; p++) {
+            if (mb_y & 1) // FIXME move out of this function?
+                dest[p] -= linesize[p] * 15;
+            linesize[p] *= 2;
+        }
         if (FRAME_MBAFF(h)) {
             int list;
             for (list = 0; list < sl->list_count; list++) {
@@ -299,9 +300,9 @@ static av_noinline void FUNC(hl_decode_mb_444)(const H264Context *h, H264SliceCo
                 }
             }
         }
-    } else {
-        linesize = sl->mb_linesize = sl->mb_uvlinesize = sl->linesize;
     }
+    sl->mb_linesize   = linesize[0];
+    sl->mb_uvlinesize = linesize[1];
 
     if (!SIMPLE && IS_INTRA_PCM(mb_type)) {
         if (PIXEL_SHIFT) {
@@ -311,30 +312,30 @@ static av_noinline void FUNC(hl_decode_mb_444)(const H264Context *h, H264SliceCo
 
             for (p = 0; p < plane_count; p++)
                 for (i = 0; i < 16; i++) {
-                    uint16_t *tmp = (uint16_t *)(dest[p] + i * linesize);
+                    uint16_t *tmp = (uint16_t *)(dest[p] + i * linesize[p]);
                     for (j = 0; j < 16; j++)
                         tmp[j] = get_bits(&gb, bit_depth);
                 }
         } else {
             for (p = 0; p < plane_count; p++)
                 for (i = 0; i < 16; i++)
-                    memcpy(dest[p] + i * linesize,
+                    memcpy(dest[p] + i * linesize[p],
                            sl->intra_pcm_ptr + p * 256 + i * 16, 16);
         }
     } else {
         if (IS_INTRA(mb_type)) {
             if (sl->deblocking_filter)
-                xchg_mb_border(h, sl, dest[0], dest[1], dest[2], linesize,
-                               linesize, 1, 1, SIMPLE, PIXEL_SHIFT);
+                xchg_mb_border(h, sl, dest[0], dest[1], dest[2], linesize[0],
+                               linesize[1], 1, 1, SIMPLE, PIXEL_SHIFT);
 
             for (p = 0; p < plane_count; p++)
                 hl_decode_mb_predict_luma(h, sl, mb_type, SIMPLE,
                                           transform_bypass, PIXEL_SHIFT,
-                                          block_offset, linesize, dest[p], p);
+                                          block_offset, linesize[p], dest[p], p);
 
             if (sl->deblocking_filter)
-                xchg_mb_border(h, sl, dest[0], dest[1], dest[2], linesize,
-                               linesize, 0, 1, SIMPLE, PIXEL_SHIFT);
+                xchg_mb_border(h, sl, dest[0], dest[1], dest[2], linesize[0],
+                               linesize[1], 0, 1, SIMPLE, PIXEL_SHIFT);
         } else {
             FUNC(hl_motion_444)(h, sl, dest[0], dest[1], dest[2],
                       h->h264qpel.put_h264_qpel_pixels_tab,
@@ -347,7 +348,7 @@ static av_noinline void FUNC(hl_decode_mb_444)(const H264Context *h, H264SliceCo
 
         for (p = 0; p < plane_count; p++)
             hl_decode_mb_idct_luma(h, sl, mb_type, SIMPLE, transform_bypass,
-                                   PIXEL_SHIFT, block_offset, linesize,
+                                   PIXEL_SHIFT, block_offset, linesize[p],
                                    dest[p], p);
     }
 }

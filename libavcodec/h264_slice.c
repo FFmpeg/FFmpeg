@@ -704,13 +704,13 @@ static av_always_inline void backup_mb_border(const H264Context *h, H264SliceCon
     if (simple || !CONFIG_GRAY || !(h->flags & AV_CODEC_FLAG_GRAY)) {
         if (chroma444) {
             if (pixel_shift) {
-                AV_COPY128(top_border + 32, src_cb + 16 * linesize);
-                AV_COPY128(top_border + 48, src_cb + 16 * linesize + 16);
-                AV_COPY128(top_border + 64, src_cr + 16 * linesize);
-                AV_COPY128(top_border + 80, src_cr + 16 * linesize + 16);
+                AV_COPY128(top_border + 32, src_cb + 16 * uvlinesize);
+                AV_COPY128(top_border + 48, src_cb + 16 * uvlinesize + 16);
+                AV_COPY128(top_border + 64, src_cr + 16 * uvlinesize);
+                AV_COPY128(top_border + 80, src_cr + 16 * uvlinesize + 16);
             } else {
-                AV_COPY128(top_border + 16, src_cb + 16 * linesize);
-                AV_COPY128(top_border + 32, src_cr + 16 * linesize);
+                AV_COPY128(top_border + 16, src_cb + 16 * uvlinesize);
+                AV_COPY128(top_border + 32, src_cr + 16 * uvlinesize);
             }
         } else if (chroma422) {
             if (pixel_shift) {
