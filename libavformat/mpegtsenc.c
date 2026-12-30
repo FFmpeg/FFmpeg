@@ -746,7 +746,7 @@ static int mpegts_write_pmt(AVFormatContext *s, MpegTSService *service)
                 len_ptr  = q++;
                 *len_ptr = 0;
 
-                for (p = next = language; next && *len_ptr < 255 / 4 * 4; p = next + 1) {
+                for (p = language; p && *len_ptr < 255 / 4 * 4; p = next ? next + 1 : NULL) {
                     if (q - data > SECTION_LENGTH - 4) {
                         err = 1;
                         break;
