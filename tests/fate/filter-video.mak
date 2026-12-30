@@ -931,6 +931,10 @@ fate-filter-chromakey-%: FMT = $(call FATE_TARGET_WORD,5)
 fate-filter-chromakey-%: SRC = $(call FATE_TSRC2,$(call FATE_NE,$(FMT)))
 fate-filter-chromakey-blend-%: CMD = framecrc -lavfi "$(SRC),chromakey=color=0x00ff00:similarity=0.2:blend=0.05,scale" -pix_fmt $(FMT)
 fate-filter-chromakey-hard-%:  CMD = framecrc -lavfi "$(SRC),chromakey=color=0x00ff00:similarity=0.4,scale" -pix_fmt $(FMT)
+# flipping the picture has to flip the result, also at the edges and with slice threads
+FATE_FILTER-$(call FILTERFRAMECRC, NULLSRC FORMAT GEQ SPLIT HFLIP VFLIP CHROMAKEY EXTRACTPLANES BLEND) += fate-filter-chromakey-flip
+fate-filter-chromakey-flip: KEY = chromakey=color=0x00ff00:similarity=0.2:blend=0.3
+fate-filter-chromakey-flip: CMD = framecrc -filter_complex_threads 3 -lavfi "nullsrc=s=32x32:r=5:d=0.4,format=yuva444p,geq=lum=0:cb=mod(37*X+91*Y+50*N\,256):cr=mod(53*X+29*Y\,256):a=0,split[a][b];[a]$(KEY),extractplanes=a[c];[b]hflip,vflip,$(KEY),hflip,vflip,extractplanes=a[d];[c][d]blend=all_expr=255*gt(abs(A-B)\,1)"
 
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT CHROMAHOLD) += $(addprefix fate-filter-chromahold-, hard-yuv444p hard-yuv444p16le blend-yuva420p yuv-yuv422p12le)
 fate-filter-chromahold-%: FMT = $(call FATE_TARGET_WORD,5)

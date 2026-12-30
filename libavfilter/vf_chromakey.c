@@ -90,11 +90,8 @@ static uint16_t do_chromakey_pixel16(ChromakeyContext *ctx, uint16_t u[9], uint1
 
 static av_always_inline void get_pixel_uv(AVFrame *frame, int hsub_log2, int vsub_log2, int x, int y, uint8_t *u, uint8_t *v)
 {
-    if (x < 0 || x >= frame->width || y < 0 || y >= frame->height)
-        return;
-
-    x >>= hsub_log2;
-    y >>= vsub_log2;
+    x = av_clip(x, 0, frame->width  - 1) >> hsub_log2;
+    y = av_clip(y, 0, frame->height - 1) >> vsub_log2;
 
     *u = frame->data[1][frame->linesize[1] * y + x];
     *v = frame->data[2][frame->linesize[2] * y + x];
@@ -102,11 +99,8 @@ static av_always_inline void get_pixel_uv(AVFrame *frame, int hsub_log2, int vsu
 
 static av_always_inline void get_pixel16_uv(AVFrame *frame, int hsub_log2, int vsub_log2, int x, int y, uint16_t *u, uint16_t *v)
 {
-    if (x < 0 || x >= frame->width || y < 0 || y >= frame->height)
-        return;
-
-    x >>= hsub_log2;
-    y >>= vsub_log2;
+    x = av_clip(x, 0, frame->width  - 1) >> hsub_log2;
+    y = av_clip(y, 0, frame->height - 1) >> vsub_log2;
 
     *u = AV_RN16(&frame->data[1][frame->linesize[1] * y + 2 * x]);
     *v = AV_RN16(&frame->data[2][frame->linesize[2] * y + 2 * x]);
@@ -123,9 +117,6 @@ static int do_chromakey_slice(AVFilterContext *avctx, void *arg, int jobnr, int 
 
     int x, y, xo, yo;
     uint8_t u[9], v[9];
-
-    memset(u, ctx->chromakey_uv[0], sizeof(u));
-    memset(v, ctx->chromakey_uv[1], sizeof(v));
 
     for (y = slice_start; y < slice_end; ++y) {
         const int interior = y > 0 && y < frame->height - 1;
@@ -171,11 +162,6 @@ static int do_chromakey16_slice(AVFilterContext *avctx, void *arg, int jobnr, in
 
     int x, y, xo, yo;
     uint16_t u[9], v[9];
-
-    for (int i = 0; i < 9; i++) {
-        u[i] = ctx->chromakey_uv[0];
-        v[i] = ctx->chromakey_uv[1];
-    }
 
     for (y = slice_start; y < slice_end; ++y) {
         for (x = 0; x < frame->width; ++x) {
