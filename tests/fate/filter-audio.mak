@@ -208,6 +208,37 @@ fate-filter-pan-channel-id-limit: CMD = run $(FFMPEG) -nostdin -hide_banner -f l
 fate-filter-pan-channel-id-limit: CMP = grep
 fate-filter-pan-channel-id-limit: REF = Input channel id 768
 
+# A 997 Hz stereo sine with amplitude A has a loudness of 20*log10(A) LUFS, so
+# loudnorm=I=X gives an amplitude of 10^(X/20). Samples within 0.1 dB of it become 0.
+LOUDNORM_SINE = aevalsrc=$(1)*sin(2*PI*997*t)|$(1)*sin(2*PI*997*t):s=192000:d=$(2)
+LOUDNORM_AMP  = pow(10\,($(1))/20)
+LOUDNORM_DIFF = aeval=not(lte(abs(val(ch)-$(LOUDNORM_AMP)*sin(2*PI*997*t))\,0.0115*$(LOUDNORM_AMP))):c=same,asetnsamples=192000:p=0
+# less than 3 s get one gain
+fate-filter-loudnorm-short:   CMD = framecrc -auto_conversion_filters -lavfi "$(call LOUDNORM_SINE,0.02,2),loudnorm=I=-23:TP=0,$(call LOUDNORM_DIFF,-23)"
+fate-filter-loudnorm-dynamic: CMD = framecrc -auto_conversion_filters -lavfi "$(call LOUDNORM_SINE,0.02,5),loudnorm=I=-23:TP=0,$(call LOUDNORM_DIFF,-23)"
+# TP is lower than I
+fate-filter-loudnorm-short-peak: CMD = framecrc -auto_conversion_filters -lavfi "$(call LOUDNORM_SINE,0.02,2),loudnorm=I=-5:TP=-9,$(call LOUDNORM_DIFF,-9)"
+# 6 dB louder after 8 s, the level ends up within LRA/2 of I
+fate-filter-loudnorm-range: CMD = framecrc -auto_conversion_filters -lavfi "$(call LOUDNORM_SINE,if(lt(t\,8)\,0.025\,0.05),16),loudnorm=I=-20:LRA=2:TP=0,atrim=start=12,aeval=0*gt(st(0\,if(mod(n\,19200)\,max(ld(0)\,abs(val(ch)))))\,0)+not(lte(abs(val(ch))\,$(call LOUDNORM_AMP,-18.9)))+eq(mod(n\,19200)\,19199)*lt(ld(0)\,$(call LOUDNORM_AMP,-21.1)):c=same,asetnsamples=192000:p=0"
+FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC AEVAL ARESAMPLE ASETNSAMPLES ATRIM LOUDNORM) += $(addprefix fate-filter-loudnorm-, short dynamic short-peak range)
+
+# one channel alone is 3.01 dB quieter
+fate-filter-loudnorm-dual-mono: CMD = framecrc -auto_conversion_filters -lavfi "$(call LOUDNORM_SINE,0.05,2),pan=mono|c0=c0,loudnorm=I=-16:TP=0:dual_mono=1,$(call LOUDNORM_DIFF,-16);$(call LOUDNORM_SINE,0.05,2),pan=mono|c0=c0,loudnorm=I=-16:TP=0,$(call LOUDNORM_DIFF,-12.99)"
+# Bursts of whole periods, each has to reach TP without going over it. The right channel
+# stays at half of the left one if both get the same gain and nothing is clipped.
+fate-filter-loudnorm-limiter: CMD = framecrc -auto_conversion_filters -lavfi "aevalsrc=(0.03+0.6*between(mod(n\,76800)\,29952\,30335))*sin(2*PI*1000*t):s=192000:d=5,pan=stereo|c0=c0|c1=0.5*c0,loudnorm=I=-16:TP=-3,aeval=0*gt(st(0\,if(mod(n\,76800)\,max(ld(0)\,abs(val(0)))))\,0)+not(lte(abs(val(0))\,$(call LOUDNORM_AMP,-3)+1e-9))+eq(mod(n\,76800)\,30336)*lt(ld(0)\,$(call LOUDNORM_AMP,-3)-1e-3)|not(lte(abs(val(0)-2*val(1))\,1e-9)):c=same,asetnsamples=192000:p=0"
+FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC AEVAL ARESAMPLE ASETNSAMPLES LOUDNORM PAN) += fate-filter-loudnorm-dual-mono fate-filter-loudnorm-limiter
+
+# with the measured values it is the same as volume
+LOUDNORM_MEASURED = loudnorm=I=-16:measured_I=-26:measured_thresh=-36
+fate-filter-loudnorm-second-pass: CMD = framecrc -auto_conversion_filters -lavfi "aevalsrc=0.05*sin(2*PI*1000*t)+0.02*sin(2*PI*313*t)|0.03*sin(2*PI*700*t):s=48000:d=4,asplit[a][b];[a]$(LOUDNORM_MEASURED):measured_TP=-20:measured_LRA=1[c];[b]volume=10dB:precision=double[d];[c][d]amerge,aeval=not(lte(abs(val(0)-val(2))\,1e-9))|not(lte(abs(val(1)-val(3))\,1e-9)):c=stereo,asetnsamples=48000:p=0"
+FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC AEVAL AMERGE ARESAMPLE ASETNSAMPLES ASPLIT LOUDNORM VOLUME) += fate-filter-loudnorm-second-pass
+
+# only the first one keeps 48 kHz, the others break TP, LRA or linear
+LOUDNORM_RATE = aevalsrc=0.05*sin(2*PI*997*t):s=48000:d=0.1,$(LOUDNORM_MEASURED):$(1),volume=0
+fate-filter-loudnorm-second-pass-rate: CMD = framecrc -auto_conversion_filters -lavfi "$(call LOUDNORM_RATE,measured_TP=-20:measured_LRA=1);$(call LOUDNORM_RATE,measured_TP=-11:measured_LRA=1);$(call LOUDNORM_RATE,measured_TP=-20:measured_LRA=9);$(call LOUDNORM_RATE,measured_TP=-20:measured_LRA=1:linear=0)"
+FATE_AFILTER-$(call FILTERFRAMECRC, AEVALSRC ARESAMPLE LOUDNORM VOLUME) += fate-filter-loudnorm-second-pass-rate
+
 FATE_AFILTER-$(call ALLYES, LAVFI_INDEV AEVALSRC_FILTER SILENCEREMOVE_FILTER ARESAMPLE_FILTER) += fate-filter-silenceremove
 fate-filter-silenceremove: CMD = framecrc -auto_conversion_filters -f lavfi -i "aevalsrc=between(t\,1\,2)+between(t\,4\,5)+between(t\,7\,9):d=10:n=8192,silenceremove=start_periods=0:start_duration=0:start_threshold=0:stop_periods=-1:stop_duration=0:stop_threshold=-90dB:window=0:detection=avg"
 
