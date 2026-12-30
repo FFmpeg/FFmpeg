@@ -271,6 +271,7 @@ typedef struct SchFilterGraph {
 
     // protected by schedule_lock
     unsigned            best_input;
+    int                 downstream_unchoked;
     int                 task_exited;
 } SchFilterGraph;
 
@@ -1347,8 +1348,9 @@ static void unchoke_downstream(Scheduler *sch, SchedulerNode *dst)
     switch (dst->type) {
     case SCH_NODE_TYPE_DEC:
         dec = &sch->dec[dst->idx];
-        for (int i = 0; i < dec->nb_outputs; i++)
-            unchoke_downstream(sch, dec->outputs[i].dst);
+        for (unsigned i = 0; i < dec->nb_outputs; i++)
+            for (unsigned j = 0; j < dec->outputs[i].nb_dst; j++)
+                unchoke_downstream(sch, &dec->outputs[i].dst[j]);
         break;
     case SCH_NODE_TYPE_ENC:
         enc = &sch->enc[dst->idx];
@@ -1360,6 +1362,9 @@ static void unchoke_downstream(Scheduler *sch, SchedulerNode *dst)
         break;
     case SCH_NODE_TYPE_FILTER_IN:
         fg = &sch->filters[dst->idx];
+        if (fg->downstream_unchoked)
+            break;
+        fg->downstream_unchoked = 1;
         if (fg->best_input == fg->nb_inputs) {
             fg->waiter.choked_next = 0;
         } else {
@@ -1367,6 +1372,8 @@ static void unchoke_downstream(Scheduler *sch, SchedulerNode *dst)
             // input from a different upstream source
             unchoke_for_stream(sch, fg->inputs[fg->best_input].src, UNCHOKE_ALL);
         }
+        for (unsigned i = 0; i < fg->nb_outputs; i++)
+            unchoke_downstream(sch, &fg->outputs[i].dst);
         break;
     default:
         av_unreachable("Invalid destination node type?");
@@ -1387,8 +1394,9 @@ static void unchoke_for_stream(Scheduler *sch, SchedulerNode src, int flags)
                 return; // prevent infinite loop
             if (flags & UNCHOKE_DEMUX) {
                 demux->waiter.choked_next = 0;
-                for (int i = 0; i < demux->nb_streams; i++)
-                    unchoke_downstream(sch, demux->streams[i].dst);
+                for (unsigned i = 0; i < demux->nb_streams; i++)
+                    for (unsigned j = 0; j < demux->streams[i].nb_dst; j++)
+                        unchoke_downstream(sch, &demux->streams[i].dst[j]);
             }
             return;
         case SCH_NODE_TYPE_DEC:
@@ -1402,8 +1410,14 @@ static void unchoke_for_stream(Scheduler *sch, SchedulerNode src, int flags)
             // the filtergraph contains internal sources and
             // requested to be scheduled directly
             if (fg->best_input == fg->nb_inputs) {
-                if (flags & UNCHOKE_FILTER)
+                if (fg->waiter.choked_next == 0)
+                    return; // prevent infinite loop
+                if (flags & UNCHOKE_FILTER) {
                     fg->waiter.choked_next = 0;
+                    fg->downstream_unchoked = 1;
+                    for (unsigned i = 0; i < fg->nb_outputs; i++)
+                        unchoke_downstream(sch, &fg->outputs[i].dst);
+                }
                 return;
             }
             src = fg->inputs[fg->best_input].src;
@@ -1471,6 +1485,8 @@ static void schedule_update_locked(Scheduler *sch)
 
     RESET_WAITER(demux);
     RESET_WAITER(filters);
+    for (unsigned i = 0; i < sch->nb_filters; i++)
+        sch->filters[i].downstream_unchoked = 0;
 
     // figure out the sources that are allowed to proceed
     for (unsigned i = 0; i < sch->nb_mux; i++) {
