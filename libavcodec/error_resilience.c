@@ -253,6 +253,17 @@ fail:
     av_freep(&dist);
 }
 
+/* For H.264, blocks without usable list-0 motion can retain stale data from
+ * buffer reuse; other codecs always report the motion as usable. */
+static int has_forward_mv(const ERContext *s, const ERPicture *pic,
+                          int mb_xy, int block)
+{
+    return s->avctx->codec_id != AV_CODEC_ID_H264 ||
+           (!IS_INTRA(pic->mb_type[mb_xy]) &&
+            (pic->mb_type[mb_xy] & MB_TYPE_L0) &&
+            pic->ref_index[0][4 * mb_xy + block] >= 0);
+}
+
 /**
  * simple horizontal deblocking filter used for error resilience
  * @param w     width in 8 pixel blocks
@@ -424,6 +435,20 @@ static void await_h264_reference(const ERContext *s, int row)
     }
 }
 
+/* Return list-0 motion and ref, or a zero vector with *ref = -1 if unusable. */
+static void get_mv_predictor(const ERContext *s, const ERPicture *pic,
+                             int mb_xy, int mot_index, int mv[2], int *ref)
+{
+    if (has_forward_mv(s, pic, mb_xy, 0)) {
+        mv[0] = pic->motion_val[0][mot_index][0];
+        mv[1] = pic->motion_val[0][mot_index][1];
+        *ref  = pic->ref_index[0][4 * mb_xy];
+    } else {
+        mv[0] = mv[1] = 0;
+        *ref = -1;
+    }
+}
+
 static void guess_mv(ERContext *s)
 {
     int (*blocklist)[2], (*next_blocklist)[2];
@@ -471,9 +496,12 @@ static void guess_mv(ERContext *s)
             const int mb_y= mb_xy / s->mb_stride;
             const int mb_x= mb_xy % s->mb_stride;
             const int mot_index= (mb_x + mb_y*mot_stride) * mot_step;
-            s->cur_pic.motion_val[0][mot_index][0]= s->last_pic.motion_val[0][mot_index][0];
-            s->cur_pic.motion_val[0][mot_index][1]= s->last_pic.motion_val[0][mot_index][1];
-            s->cur_pic.ref_index[0][4*mb_xy]      = s->last_pic.ref_index[0][4*mb_xy];
+            int mv[2], ref;
+
+            get_mv_predictor(s, &s->last_pic, mb_xy, mot_index, mv, &ref);
+            s->cur_pic.motion_val[0][mot_index][0] = mv[0];
+            s->cur_pic.motion_val[0][mot_index][1] = mv[1];
+            s->cur_pic.ref_index[0][4 * mb_xy]     = ref;
         }
     }
 
@@ -560,39 +588,27 @@ static void guess_mv(ERContext *s)
                 mot_index  = (mb_x + mb_y * mot_stride) * mot_step;
 
                 if (mb_x > 0 && fixed[mb_xy - 1] > 1) {
-                    mv_predictor[pred_count][0] =
-                        s->cur_pic.motion_val[0][mot_index - mot_step][0];
-                    mv_predictor[pred_count][1] =
-                        s->cur_pic.motion_val[0][mot_index - mot_step][1];
-                    ref[pred_count] =
-                        s->cur_pic.ref_index[0][4 * (mb_xy - 1)];
+                    get_mv_predictor(s, &s->cur_pic, mb_xy - 1,
+                                     mot_index - mot_step,
+                                     mv_predictor[pred_count], &ref[pred_count]);
                     pred_count++;
                 }
                 if (mb_x + 1 < mb_width && fixed[mb_xy + 1] > 1) {
-                    mv_predictor[pred_count][0] =
-                        s->cur_pic.motion_val[0][mot_index + mot_step][0];
-                    mv_predictor[pred_count][1] =
-                        s->cur_pic.motion_val[0][mot_index + mot_step][1];
-                    ref[pred_count] =
-                        s->cur_pic.ref_index[0][4 * (mb_xy + 1)];
+                    get_mv_predictor(s, &s->cur_pic, mb_xy + 1,
+                                     mot_index + mot_step,
+                                     mv_predictor[pred_count], &ref[pred_count]);
                     pred_count++;
                 }
                 if (mb_y > 0 && fixed[mb_xy - mb_stride] > 1) {
-                    mv_predictor[pred_count][0] =
-                        s->cur_pic.motion_val[0][mot_index - mot_stride * mot_step][0];
-                    mv_predictor[pred_count][1] =
-                        s->cur_pic.motion_val[0][mot_index - mot_stride * mot_step][1];
-                    ref[pred_count] =
-                        s->cur_pic.ref_index[0][4 * (mb_xy - s->mb_stride)];
+                    get_mv_predictor(s, &s->cur_pic, mb_xy - mb_stride,
+                                     mot_index - mot_stride * mot_step,
+                                     mv_predictor[pred_count], &ref[pred_count]);
                     pred_count++;
                 }
                 if (mb_y + 1<mb_height && fixed[mb_xy + mb_stride] > 1) {
-                    mv_predictor[pred_count][0] =
-                        s->cur_pic.motion_val[0][mot_index + mot_stride * mot_step][0];
-                    mv_predictor[pred_count][1] =
-                        s->cur_pic.motion_val[0][mot_index + mot_stride * mot_step][1];
-                    ref[pred_count] =
-                        s->cur_pic.ref_index[0][4 * (mb_xy + s->mb_stride)];
+                    get_mv_predictor(s, &s->cur_pic, mb_xy + mb_stride,
+                                     mot_index + mot_stride * mot_step,
+                                     mv_predictor[pred_count], &ref[pred_count]);
                     pred_count++;
                 }
                 if (pred_count == 0)
