@@ -123,26 +123,19 @@ fate-mpegts-dvbsub-multi-service: CMD = \
 MPEGTS_VIDEO = -f lavfi -i color=s=16x16:r=25:d=0.4,format=yuv420p -c:v rawvideo
 MPEGTS_VIDEO_DEPS = LAVFI_INDEV COLOR_FILTER FORMAT_FILTER WRAPPED_AVFRAME_DECODER RAWVIDEO_ENCODER MPEGTS_MUXER FILE_PROTOCOL PIPE_PROTOCOL
 MPEGTS_TMP = $(TARGET_PATH)/tests/data/$(@:fate-%=%).ts
-# mpegtsraw gives every TS packet the time that follows from the PCRs around it
-MPEGTS_PCRS = probe -v error -f mpegtsraw -compute_pcr 1 -show_entries stream=bit_rate:packet=pts,duration -of compact $(MPEGTS_TMP)
 MPEGTS_BYTES = probe -v error -f rawvideo -pixel_format gray -show_data -show_entries packet=data -of default=nk=1:nw=1
 
-# 188 * 8 * 27000000 / 500000 = 81216 ticks per packet
-FATE_MPEGTS_PCR = fate-mpegts-raw-m2ts fate-mpegts-pcr-negative fate-mpegts-pcr-pid
-FATE_MPEGTS_SYNTH-$(call ALLYES, $(MPEGTS_VIDEO_DEPS) MPEGTSRAW_DEMUXER) += $(FATE_MPEGTS_PCR)
-$(FATE_MPEGTS_PCR): CLEANFILES = tests/data/$(@:fate-%=%).ts
-fate-mpegts-raw-m2ts: CMD = ffmpeg $(MPEGTS_VIDEO) -frames:v 2 -muxdelay 0.5 -muxrate 500k -mpegts_m2ts_mode 1 -y $(MPEGTS_TMP) && $(MPEGTS_PCRS)
-# the PCR starts below 0 and wraps at 2^33 * 300
-fate-mpegts-pcr-negative: CMD = ffmpeg $(MPEGTS_VIDEO) -frames:v 3 -muxdelay 0.5 -muxrate 500k -mpegts_copyts 1 -avoid_negative_ts disabled \
-    -output_ts_offset -0.3 -y $(MPEGTS_TMP) && $(MPEGTS_PCRS)
-# every second frame has a PCR, 0.08 s or 2160000 ticks apart
-fate-mpegts-pcr-pid: CMD = ffmpeg $(MPEGTS_VIDEO) -frames:v 6 -pcr_period 80 -mpegts_pcr_pid 0x90 -y $(MPEGTS_TMP) && $(MPEGTS_PCRS)
+# the offset puts the PCR at -41 s, below -2^30 ticks, so it wraps
+FATE_MPEGTS_FFMPEG_FFPROBE-$(call REMUX, MPEGTS MPEGTSRAW, DTSHD_DEMUXER) += fate-mpegts-m2ts-pcr
+fate-mpegts-m2ts-pcr: CMD = stream_remux dtshd $(TARGET_SAMPLES)/dts/dcadec-suite/core_51_24_48_768_0.dtshd "" mpegts \
+    "-frames:a 4 -mpegts_m2ts_mode 1 -muxrate 1M -mpegts_copyts 1 -avoid_negative_ts disabled -output_ts_offset -41" \
+    "-copyts -f mpegtsraw -compute_pcr 1" "-map 0 -c copy" "-f mpegtsraw -show_entries stream=bit_rate -of compact"
 
-# the arrival time in the first 4 bytes is the low 30 bits of a PCR just above 2^30
-FATE_MPEGTS_SYNTH-$(call ALLYES, $(MPEGTS_VIDEO_DEPS) RAWVIDEO_DEMUXER) += fate-mpegts-m2ts-arrival-wrap
-fate-mpegts-m2ts-arrival-wrap: CLEANFILES = tests/data/mpegts-m2ts-arrival-wrap.ts
-fate-mpegts-m2ts-arrival-wrap: CMD = ffmpeg $(MPEGTS_VIDEO) -frames:v 1 -muxdelay 0.5 -muxrate 5M -mpegts_m2ts_mode 1 -output_ts_offset 39.27 -y $(MPEGTS_TMP) && \
-    $(MPEGTS_BYTES) -video_size 192x1 -read_intervals "%+\#1" $(MPEGTS_TMP)
+FATE_MPEGTS_FFMPEG_FFPROBE-$(call REMUX, MPEGTS MPEGTSRAW, MPEGTS_DEMUXER H264_PARSER) += fate-mpegts-pcr-pid
+fate-mpegts-pcr-pid: CMD = stream_remux mpegts $(TARGET_SAMPLES)/mpegts/h264small.ts "" mpegts \
+    "-frames:v 15 -pcr_period 80 -mpegts_pcr_pid 0x90 -mpegts_service_id 0x1234 -metadata service_name=News -metadata service_provider=Provider" \
+    "-copyts -f mpegtsraw -compute_pcr 1" "-map 0 -c copy -frames:d 20" \
+    "-show_entries program=program_id,pcr_pid:program_tags:program_stream=id -of compact"
 
 # SDT, PAT, PMT and NIT
 FATE_MPEGTS_FFMPEG_FFPROBE-$(call ALLYES, MP3_DEMUXER MPEGAUDIO_PARSER MPEGTS_MUXER RAWVIDEO_DEMUXER FILE_PROTOCOL PIPE_PROTOCOL) += fate-mpegts-tables

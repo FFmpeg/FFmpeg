@@ -1,27 +1,27 @@
-packet|pts=17974287|duration=308571
-packet|pts=18282858|duration=308571
-packet|pts=18591429|duration=308571
-packet|pts=18900000|duration=308571
-packet|pts=19208571|duration=308571
-packet|pts=19517142|duration=308571
-packet|pts=19825713|duration=308571
-packet|pts=20134284|duration=308571
-packet|pts=20442855|duration=308571
-packet|pts=20751426|duration=308571
-packet|pts=21060000|duration=240000
-packet|pts=21300000|duration=240000
-packet|pts=21540000|duration=240000
-packet|pts=21780000|duration=240000
-packet|pts=22020000|duration=240000
-packet|pts=22260000|duration=240000
-packet|pts=22500000|duration=240000
-packet|pts=22740000|duration=240000
-packet|pts=22980000|duration=240000
-packet|pts=23220000|duration=240000
-packet|pts=23460000|duration=240000
-packet|pts=23700000|duration=240000
-packet|pts=23940000|duration=240000
-packet|pts=24180000|duration=240000
-packet|pts=24420000|duration=240000
-packet|pts=24660000|duration=240000
-stream|bit_rate=131600
+12b7661d4328fe32a8466bf5073246ee *tests/data/fate/mpegts-pcr-pid.mpegts
+9776 tests/data/fate/mpegts-pcr-pid.mpegts
+#tb 0: 1/27000000
+#media_type 0: data
+#codec_id 0: mpegts
+0,   18000000,   18000000,   300000,      188, 0xf9f49e08
+0,   18300000,   18300000,   300000,      188, 0x26a0ab8a
+0,   18600000,   18600000,   300000,      188, 0x90e8a8fb
+0,   18900000,   18900000,   300000,      188, 0x9822b213
+0,   19200000,   19200000,   300000,      188, 0xbe273646
+0,   19500000,   19500000,   300000,      188, 0x84413b3b
+0,   19800000,   19800000,   300000,      188, 0x9cf842d2
+0,   20100000,   20100000,   300000,      188, 0x4fa13f8b
+0,   20400000,   20400000,   300000,      188, 0xd2604527
+0,   20700000,   20700000,   300000,      188, 0x268052d2
+0,   21000000,   21000000,   300000,      188, 0x236d5067
+0,   21300000,   21300000,   300000,      188, 0x5dfbaf43
+0,   21600000,   21600000,   300000,      188, 0xbc979af5
+0,   21900000,   21900000,   300000,      188, 0x2759ab8b
+0,   22200000,   22200000,   300000,      188, 0x91a1a8fc
+0,   22500000,   22500000,   900000,      188, 0xf69eb29a
+0,   23400000,   23400000,   900000,      188, 0x601a9f1f
+0,   24300000,   24300000,   450000,      188, 0xccb6b25e
+0,   24750000,   24750000,   450000,      188, 0x62529f4f
+0,   25200000,   25200000,   450000,      188, 0x2812ab8c
+program|program_id=4660|pcr_pid=144|tag:service_name=News|tag:service_provider=Provider
+stream|id=0x100
