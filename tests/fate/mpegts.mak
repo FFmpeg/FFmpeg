@@ -150,7 +150,7 @@ fate-mpegts-m2ts-types: CMD = ffmpeg $(foreach F,dts/dcadec-suite/core_51_24_48_
 # only the extradata has parameter sets, so nothing decodes if the muxer does not repeat them
 define FATE_MPEGTS_PARAMETER_SETS
 FATE_MPEGTS_FFMPEG-$$(call FRAMECRC, $(2) MPEGTS, $(2), $(2)_PARSER CBS_$(5) MPEGTS_MUXER EXTRACT_EXTRADATA_BSF FILTER_UNITS_BSF SETTS_BSF) += fate-mpegts-$(1)-parameter-sets
-fate-mpegts-$(1)-parameter-sets: CMD = ffmpeg -i $$(TARGET_SAMPLES)/$(3) -c copy -frames:v 5 -bsf:v filter_units=remove_types=$(4),setts=N/25/TB -strict strict -f mpegts - | \
+fate-mpegts-$(1)-parameter-sets: CMD = ffmpeg -i $$(TARGET_SAMPLES)/$(3) -c copy -frames:v 5 -bsf:v filter_units=remove_types=$(4),setts=N/25/TB -f mpegts - | \
     framecrc -i pipe:
 endef
 $(eval $(call FATE_MPEGTS_PARAMETER_SETS,h264,H264,h264-conformance/AUD_MW_E.264,7-8,H264))
