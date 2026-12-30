@@ -265,6 +265,15 @@ static int has_forward_mv(const ERContext *s, const ERPicture *pic,
             pic->ref_index[0][4 * mb_xy + block] >= 0);
 }
 
+/* Check usable list-0 motion for an 8x8 luma block or chroma macroblock. */
+static int has_block_mv(const ERContext *s, int x, int y, int is_luma)
+{
+    const int mb_xy = (x >> is_luma) + (y >> is_luma) * s->mb_stride;
+    const int block = is_luma ? (x & 1) + 2 * (y & 1) : 0;
+
+    return has_forward_mv(s, &s->cur_pic, mb_xy, block);
+}
+
 /**
  * simple horizontal deblocking filter used for error resilience
  * @param w     width in 8 pixel blocks
@@ -295,6 +304,8 @@ static void h_block_filter(ERContext *s, uint8_t *dst, int w,
             if (!(left_damage || right_damage))
                 continue; // both undamaged
             if ((!left_intra) && (!right_intra) &&
+                has_block_mv(s, b_x,     b_y, is_luma) &&
+                has_block_mv(s, b_x + 1, b_y, is_luma) &&
                 FFABS(left_mv[0] - right_mv[0]) +
                 FFABS(left_mv[1] + right_mv[1]) < 2)
                 continue;
@@ -367,6 +378,8 @@ static void v_block_filter(ERContext *s, uint8_t *dst, int w, int h,
                 continue; // both undamaged
 
             if ((!top_intra) && (!bottom_intra) &&
+                has_block_mv(s, b_x, b_y,     is_luma) &&
+                has_block_mv(s, b_x, b_y + 1, is_luma) &&
                 FFABS(top_mv[0] - bottom_mv[0]) +
                 FFABS(top_mv[1] + bottom_mv[1]) < 2)
                 continue;
