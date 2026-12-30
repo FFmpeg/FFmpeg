@@ -50,7 +50,7 @@ fate-mpeg4-reserved-color-tags: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -v error \
 FATE_MPEG4_LEVEL-$(call ENCDEC, MPEG4, M4V, RAWVIDEO_DEMUXER RAWVIDEO_DECODER MPEG4VIDEO_PARSER EXTRACT_EXTRADATA_BSF) += fate-mpeg4-encoder-level
 fate-mpeg4-encoder-level: tests/data/vsynth1.yuv
 MPEG4_LEVEL_PROBE = run_with_temp \
-    "$(FFMPEG) -v error -y -f rawvideo -s 352x288 -pix_fmt yuv420p -r 25 \
+    "$(FFMPEG) -nostdin -v error -y -f rawvideo -s 352x288 -pix_fmt yuv420p -r 25 \
      -i $(TARGET_PATH)/tests/data/vsynth1.yuv -frames:v 3 -c:v mpeg4 -threads:v 1 -flags +bitexact $(1) -f m4v" \
     "ffprobe$(PROGSSUF)$(EXESUF) -v error -bitexact -f m4v -count_frames \
      -show_entries stream=profile,level,nb_read_frames,extradata_hash -show_data_hash adler32 -of csv=p=0" m4v
