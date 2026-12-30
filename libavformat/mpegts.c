@@ -3593,12 +3593,12 @@ static int mpegts_read_header(AVFormatContext *s)
     ts->stream     = s;
     ts->auto_guess = 0;
 
+    seek_back(s, pb, pos);
+
     if (s->iformat == &ff_mpegts_demuxer.p) {
         /* normal demux */
 
         /* first do a scan to get all the services */
-        seek_back(s, pb, pos);
-
         mpegts_open_section_filter(ts, SDT_PID, sdt_cb, ts, 1);
         mpegts_open_section_filter(ts, PAT_PID, pat_cb, ts, 1);
         mpegts_open_section_filter(ts, EIT_PID, eit_cb, ts, 1);
@@ -3613,9 +3613,8 @@ static int mpegts_read_header(AVFormatContext *s)
         s->ctx_flags |= AVFMTCTX_NOHEADER;
     } else {
         AVStream *st;
-        int pcr_pid, pid, nb_packets, nb_pcrs, ret, pcr_l;
-        int64_t pcrs[2], pcr_h;
-        int packet_count[2], from_start = 0;
+        int nb_packets, ret, pcr_l;
+        int64_t pcr, pcr_h;
         uint8_t packet[TS_PACKET_SIZE];
         const uint8_t *data;
 
@@ -3628,59 +3627,46 @@ static int mpegts_read_header(AVFormatContext *s)
         st->codecpar->codec_type = AVMEDIA_TYPE_DATA;
         st->codecpar->codec_id   = AV_CODEC_ID_MPEG2TS;
 
-        /* we iterate until we find two PCRs to estimate the bitrate */
-        pcr_pid    = -1;
-        nb_pcrs    = 0;
-        nb_packets = -1;
-        for (;;) {
+        struct { int64_t pcr; int nb_packets; } *prev, *pcrs = av_calloc(NB_PID_MAX, sizeof(*pcrs));
+        if (!pcrs)
+            return AVERROR(ENOMEM);
+
+        /* we iterate until we find two PCRs of one PID to estimate the bitrate */
+        for (nb_packets = (avio_tell(pb) - pos) / ts->raw_packet_size + 1;; nb_packets++) {
             ret = read_packet(s, packet, ts->raw_packet_size, &data);
             if (ret < 0) {
-                if (ret != AVERROR_EOF || from_start || avio_seek(pb, pos, SEEK_SET) < 0)
-                    return ret;
-                /* the PCRs of a short file may all be in what get_packet_size() read */
-                from_start = 1;
-                pcr_pid    = -1;
-                nb_pcrs    = 0;
-                nb_packets = -1;
+                av_free(pcrs);
+                return ret;
+            }
+            prev = &pcrs[AV_RB16(data + 1) & 0x1fff];
+            ret  = parse_pcr(&pcr_h, &pcr_l, data);
+            /* the discontinuity indicator starts a new time base on the PID */
+            if (ret >= 0 && (data[5] & 0x80))
+                prev->nb_packets = 0;
+            finished_reading_packet(s, ts->raw_packet_size);
+            if (ret < 0)
                 continue;
+            pcr = pcr_h * SYSTEM_CLOCK_FREQUENCY_DIVISOR + pcr_l;
+            if (prev->nb_packets) {
+                if (pcr - prev->pcr >= nb_packets - prev->nb_packets)
+                    break;
+                av_log(ts->stream, AV_LOG_WARNING, "invalid pcr pair %"PRId64", %"PRId64"\n",
+                       prev->pcr, pcr);
             }
-            /* the packets read by get_packet_size() count too */
-            if (nb_packets < 0)
-                nb_packets = (avio_tell(pb) - TS_PACKET_SIZE - pos) / ts->raw_packet_size;
-            pid = AV_RB16(data + 1) & 0x1fff;
-            if ((pcr_pid == -1 || pcr_pid == pid) &&
-                parse_pcr(&pcr_h, &pcr_l, data) == 0) {
-                finished_reading_packet(s, ts->raw_packet_size);
-                pcr_pid = pid;
-                packet_count[nb_pcrs] = nb_packets;
-                pcrs[nb_pcrs] = pcr_h * SYSTEM_CLOCK_FREQUENCY_DIVISOR + pcr_l;
-                nb_pcrs++;
-                if (nb_pcrs >= 2) {
-                    if (pcrs[1] - pcrs[0] >= packet_count[1] - packet_count[0]) {
-                        /* the increment per packet needs to be positive to make sense for bitrate computation */
-                        break;
-                    } else {
-                        av_log(ts->stream, AV_LOG_WARNING, "invalid pcr pair %"PRId64", %"PRId64"\n", pcrs[0], pcrs[1]);
-                        pcrs[0] = pcrs[1];
-                        packet_count[0] = packet_count[1];
-                        nb_pcrs--;
-                    }
-                }
-            } else {
-                finished_reading_packet(s, ts->raw_packet_size);
-            }
-            nb_packets++;
+            prev->pcr        = pcr;
+            prev->nb_packets = nb_packets;
         }
 
         /* NOTE1: the bitrate is computed without the FEC */
         /* NOTE2: it is only the bitrate of the start of the stream */
-        ts->pcr_incr = (pcrs[1] - pcrs[0]) / (packet_count[1] - packet_count[0]);
-        ts->cur_pcr  = pcrs[0] - ts->pcr_incr * packet_count[0];
+        ts->pcr_incr = (pcr - prev->pcr) / (nb_packets - prev->nb_packets);
+        ts->cur_pcr  = prev->pcr - ts->pcr_incr * (prev->nb_packets - 1);
         s->bit_rate  = TS_PACKET_SIZE * 8 * 27000000LL / ts->pcr_incr;
         st->codecpar->bit_rate = s->bit_rate;
         st->start_time      = ts->cur_pcr;
         av_log(ts->stream, AV_LOG_TRACE, "start=%0.3f pcr=%0.3f incr=%"PRId64"\n",
-                st->start_time / 1000000.0, pcrs[0] / 27e6, ts->pcr_incr);
+                st->start_time / 1000000.0, prev->pcr / 27e6, ts->pcr_incr);
+        av_free(pcrs);
     }
 
     seek_back(s, pb, pos);
