@@ -1256,7 +1256,8 @@ $(FATE_FILTER_LUT3D_INTERP): tests/data/luts/corners.cube
 $(FATE_FILTER_LUT3D_INTERP): CMD = framecrc -lavfi "nullsrc=s=36x6:r=1:d=1,format=gbrp,geq=r=51*mod(X\,6):g=51*floor(X/6):b=51*Y,lut3d=$(LUT_DIR)/corners.cube:interp=$(@:fate-filter-lut3d-%=%)"
 
 # the channels have different sums, so swapping two of them changes the crc
-LUT_RAMP = nullsrc=s=8x32:r=1:d=1,format=$(1),geq=r=$(2)*(X+8*Y):g=$(2)*mod(3*(X+8*Y)\,200):b=$(2)*(56+mod(5*(X+8*Y)\,200)):a=$(2)*mod(7*(X+8*Y)\,240)
+# 0+ turns a -0 from mod() into 0
+LUT_RAMP = nullsrc=s=8x32:r=1:d=1,format=$(1),geq=r=$(2)*(X+8*Y):g=$(2)*(0+mod(3*(X+8*Y)\,200)):b=$(2)*(56+mod(5*(X+8*Y)\,200)):a=$(2)*(0+mod(7*(X+8*Y)\,240))
 # fps keeps a reference, so the filter after it has to copy the frame
 FATE_FILTER_LUT3D_FORMAT = $(addprefix fate-filter-lut3d-, gbrap10le gbrp14le gbrap16le gbrapf32le argb)
 FATE_FILTER_LUT_FORMAT-$(call FILTERFRAMECRC, NULLSRC FORMAT GEQ FPS SCALE LUT3D) += $(FATE_FILTER_LUT3D_FORMAT)
