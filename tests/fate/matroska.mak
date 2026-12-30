@@ -101,6 +101,12 @@ fate-matroska-lzo-decompression: CMD = framecrc -i $(TARGET_SAMPLES)/mkv/lzo.mka
 FATE_MATROSKA_FFMPEG_FFPROBE-$(call REMUX, MATROSKA, MOV_DEMUXER) += fate-matroska-alac-remux
 fate-matroska-alac-remux: CMD = transcode mov $(TARGET_SAMPLES)/lossless-audio/inside.m4a matroska "-map 0:a -c copy -metadata creation_time=2009-01-25T16:08:26.000000Z -disposition +comment" "-c copy" "-show_entries format_tags:stream_disposition"
 
+# Tests that the frames of a packet decoded in several calls stay contiguous
+# if the time base cannot hold their exact timestamps.
+FATE_MATROSKA-$(call REMUX, MATROSKA, WAV_DEMUXER ADPCM_MS_DECODER PCM_S16LE_ENCODER) += fate-matroska-adpcm-ms-coarse-ts fate-matroska-adpcm-ms-fine-ts
+fate-matroska-adpcm-ms-coarse-ts: CMD = transcode wav $(TARGET_SAMPLES)/wav/msadpcm-stereo-22050.wav matroska "-c copy -timestamp_scale 1000000" "-c:a pcm_s16le -t 1"
+fate-matroska-adpcm-ms-fine-ts: CMD = transcode wav $(TARGET_SAMPLES)/wav/msadpcm-stereo-22050.wav matroska "-c copy -timestamp_scale 10000 -output_ts_offset 0.000020" "-copyts -c:a pcm_s16le -frames:a 4"
+
 # This tests that the matroska demuxer correctly propagates
 # the channel layout contained in vorbis comments in the CodecPrivate
 # of flac tracks. It also tests header removal compression.

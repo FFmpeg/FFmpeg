@@ -96,6 +96,8 @@ typedef struct DecodeContext {
     int64_t pts_correction_last_pts;       /// PTS of the last frame
     int64_t pts_correction_last_dts;       /// DTS of the last frame
 
+    int64_t pkt_samples;                  /// Samples decoded from the current packet
+
     /**
      * Bitmask indicating for which side data types we prefer user-supplied
      * (global or attached to packets) side data over bytestream.
@@ -403,6 +405,8 @@ static int discard_samples(AVCodecContext *avctx, AVFrame *frame, int64_t *disca
                         frame->pkt_dts = av_sat_add64(frame->pkt_dts, diff_ts);
                     if (frame->duration >= diff_ts)
                         frame->duration = av_sat_sub64(frame->duration, diff_ts);
+                    else
+                        frame->duration = 0;
                 } else {
                     frame->pts = AV_NOPTS_VALUE;
                     frame->pkt_dts = AV_NOPTS_VALUE;
@@ -456,6 +460,8 @@ static inline int decode_simple_internal(AVCodecContext *avctx, AVFrame *frame, 
     DecodeContext     *dc = decode_ctx(avci);
     AVPacket     *const pkt = avci->in_pkt;
     const FFCodec *const codec = ffcodec(avctx->codec);
+    int64_t next_pts = AV_NOPTS_VALUE;
+    int partial_pkt = !!pkt->data;
     int got_frame, consumed;
     int ret;
 
@@ -464,6 +470,7 @@ static inline int decode_simple_internal(AVCodecContext *avctx, AVFrame *frame, 
         ret = ff_decode_get_packet(avctx, pkt);
         if (ret < 0 && ret != AVERROR_EOF)
             return ret;
+        dc->pkt_samples = 0;
     }
 
     // Some codecs (at least wma lossless) will crash when feeding drain packets
@@ -517,6 +524,19 @@ static inline int decode_simple_internal(AVCodecContext *avctx, AVFrame *frame, 
                     AV_WL32(skip + 4, left);
                 }
             }
+        }
+        /* Round packet-relative boundaries to avoid accumulating error. */
+        if (got_frame && (partial_pkt || consumed < pkt->size) &&
+            !(codec->p.capabilities & AV_CODEC_CAP_DELAY) &&
+            avctx->pkt_timebase.num && frame->sample_rate > 0) {
+            AVRational tb = { 1, frame->sample_rate };
+            int64_t start = av_rescale_q(dc->pkt_samples, tb, avctx->pkt_timebase);
+
+            dc->pkt_samples += frame->nb_samples;
+            frame->duration = av_sat_sub64(av_rescale_q(dc->pkt_samples, tb,
+                                                        avctx->pkt_timebase), start);
+            if (frame->pts != AV_NOPTS_VALUE && frame->duration != AV_NOPTS_VALUE)
+                next_pts = av_sat_add64(frame->pts, frame->duration);
         }
         ret =  !got_frame ? AVERROR(EAGAIN)
                           : discard_samples(avctx, frame, discarded_samples);
@@ -573,7 +593,7 @@ static inline int decode_simple_internal(AVCodecContext *avctx, AVFrame *frame, 
         pkt->pts                  = AV_NOPTS_VALUE;
         pkt->dts                  = AV_NOPTS_VALUE;
         if (!(codec->caps_internal & FF_CODEC_CAP_SETS_FRAME_PROPS)) {
-            avci->last_pkt_props->pts = AV_NOPTS_VALUE;
+            avci->last_pkt_props->pts = next_pts;
             avci->last_pkt_props->dts = AV_NOPTS_VALUE;
         }
     }

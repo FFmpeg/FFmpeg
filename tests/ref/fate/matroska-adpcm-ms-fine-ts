@@ -1,0 +1,11 @@
+4f68854f04344f1469572495afb67a4d *tests/data/fate/matroska-adpcm-ms-fine-ts.matroska
+113058 tests/data/fate/matroska-adpcm-ms-fine-ts.matroska
+#tb 0: 1/22050
+#media_type 0: audio
+#codec_id 0: pcm_s16le
+#sample_rate 0: 22050
+#channel_layout_name 0: stereo
+0,          0,          0,     1012,     4048, 0xffd0cfc8
+0,       1012,       1012,     1012,     4048, 0xe4e6e31b
+0,       2024,       2024,     1012,     4048, 0x5620f287
+0,       3036,       3036,     1012,     4048, 0x6b1de95b
