@@ -265,6 +265,16 @@ FATE_H264_FFPROBE-$(call PARSERDEMDEC, H264, H264, H264) += fate-h264-timecode-p
 FATE_H264_FFPROBE-$(call PARSERDEMDEC, H264, H264, H264) += fate-h264-skip-pred \
                                                             fate-h264-skip-pred-fields
 
+FATE_H264-$(call FRAMEMD5, H264, H264, H264_PARSER ERROR_RESILIENCE) += \
+    fate-h264-er-narrow \
+    fate-h264-er-mv-predictor40 \
+    fate-h264-er-filter-bframes \
+    fate-h264-er-list1-fallback
+fate-h264-er-narrow: CMD = thread_type=frame framemd5 -i $(TARGET_SAMPLES)/h264/er-narrow.h264
+fate-h264-er-mv-predictor40: CMD = thread_type=frame framemd5 -i $(TARGET_SAMPLES)/h264/er-mv-predictor40.h264
+fate-h264-er-filter-bframes: CMD = thread_type=frame framemd5 -i $(TARGET_SAMPLES)/h264/er-filter-bframes.h264
+fate-h264-er-list1-fallback: CMD = thread_type=frame framemd5 -i $(TARGET_SAMPLES)/h264/er-list1-fallback.h264
+
 FATE_SAMPLES_AVCONV += $(FATE_H264-yes)
 FATE_SAMPLES_FFPROBE += $(FATE_H264_FFPROBE-yes)
 FATE_H264_GENERATED-$(call ALLYES, FFPROBE H264_DEMUXER H264_PARSER H264_DECODER FILE_PROTOCOL) += fate-h264-field-order-poc
