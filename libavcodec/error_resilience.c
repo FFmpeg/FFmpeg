@@ -407,6 +407,23 @@ static av_always_inline void add_blocklist(int (*blocklist)[2], int *blocklist_l
     blocklist[(*blocklist_length)++][1] = mb_y;
 }
 
+/* Wait for pixel row of the H.264 reference, or full completion including
+ * error concealment when row == INT_MAX. */
+static void await_h264_reference(const ERContext *s, int row)
+{
+    const ThreadFrame *tf = s->last_pic.tf;
+
+    if (!s->last_pic.field_picture) {
+        ff_thread_await_progress(tf, row, 0);
+    } else if (row == INT_MAX) {
+        ff_thread_await_progress(tf, row, 0);
+        ff_thread_await_progress(tf, row, 1);
+    } else {
+        ff_thread_await_progress(tf, row >> 1, 0);
+        ff_thread_await_progress(tf, (row - 1) >> 1, 1);
+    }
+}
+
 static void guess_mv(ERContext *s)
 {
     int (*blocklist)[2], (*next_blocklist)[2];
@@ -433,7 +450,7 @@ static void guess_mv(ERContext *s)
     num_avail = 0;
     if (s->last_pic.motion_val[0]) {
         if (s->last_pic.tf)
-            ff_thread_await_progress(s->last_pic.tf, mb_height-1, 0);
+            await_h264_reference(s, INT_MAX);
         else
             ff_thread_progress_await(s->last_pic.progress, mb_height - 1);
     }
@@ -787,7 +804,8 @@ static int is_intra_more_likely(ERContext *s)
                                        mb_x * 16 + mb_y * 16 * linesize[0];
 
                 if (s->avctx->codec_id == AV_CODEC_ID_H264) {
-                    // FIXME
+                    /* The SADs also read the next MB row. */
+                    await_h264_reference(s, 16 * (mb_y + 2) - 1);
                 } else {
                     ff_thread_progress_await(s->last_pic.progress, mb_y);
                 }
