@@ -18,6 +18,7 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#include "libavutil/mem.h"
 #include "libavutil/opt.h"
 #include "libavutil/intreadwrite.h"
 #include "libavutil/pixdesc.h"
@@ -41,143 +42,91 @@ typedef struct ChromakeyContext {
     int hsub_log2;
     int vsub_log2;
 
+    double *distance; ///< chroma distances from the key color, 3 rows per job
+
     int (*do_slice)(AVFilterContext *ctx, void *arg,
                     int jobnr, int nb_jobs);
 } ChromakeyContext;
 
-static uint8_t do_chromakey_pixel(ChromakeyContext *ctx, uint8_t u[9], uint8_t v[9])
+static av_always_inline void chroma_distance(const ChromakeyContext *ctx, const AVFrame *frame,
+                                             double *dst, int y, int w, int hbd)
 {
-    double diff = 0.0;
-    int du, dv, i;
+    const uint8_t *u = frame->data[1] + frame->linesize[1] * y;
+    const uint8_t *v = frame->data[2] + frame->linesize[2] * y;
+    const double max = ctx->max;
 
-    for (i = 0; i < 9; ++i) {
-        du = (int)u[i] - ctx->chromakey_uv[0];
-        dv = (int)v[i] - ctx->chromakey_uv[1];
+    for (int x = 0; x < w; x++) {
+        double du = (hbd ? AV_RN16(u + 2 * x) : u[x]) - ctx->chromakey_uv[0];
+        double dv = (hbd ? AV_RN16(v + 2 * x) : v[x]) - ctx->chromakey_uv[1];
 
-        diff += sqrt((du * du + dv * dv) / (255.0 * 255.0 * 2));
-    }
-
-    diff /= 9.0;
-
-    if (ctx->blend > 0.0001) {
-        return av_clipd((diff - ctx->similarity) / ctx->blend, 0.0, 1.0) * 255.0;
-    } else {
-        return (diff > ctx->similarity) ? 255 : 0;
+        dst[x] = sqrt((du * du + dv * dv) / (max * max * 2));
     }
 }
 
-static uint16_t do_chromakey_pixel16(ChromakeyContext *ctx, uint16_t u[9], uint16_t v[9])
+static av_always_inline int chromakey_slice(AVFilterContext *avctx, AVFrame *frame,
+                                            int jobnr, int nb_jobs, int hbd)
 {
-    double max = ctx->max;
-    double diff = 0.0;
-    int du, dv, i;
+    const ChromakeyContext *ctx = avctx->priv;
+    const int slice_start = ff_slice_pos(frame->height, jobnr, nb_jobs);
+    const int slice_end   = ff_slice_pos(frame->height, jobnr + 1, nb_jobs);
+    const int w = frame->width;
+    const int hsub = ctx->hsub_log2;
+    const int chroma_w = AV_CEIL_RSHIFT(w, hsub);
+    const double max = ctx->max;
+    int cached[3] = { -1, -1, -1 };
 
-    for (i = 0; i < 9; ++i) {
-        du = (int)u[i] - ctx->chromakey_uv[0];
-        dv = (int)v[i] - ctx->chromakey_uv[1];
+    for (int y = slice_start; y < slice_end; y++) {
+        uint8_t *dst = frame->data[3] + frame->linesize[3] * y;
+        const double *d[3];
 
-        diff += sqrt(((double)du * du + (double)dv * dv) / (max * max * 2));
+        for (int i = 0; i < 3; i++) {
+            const int cy = av_clip(y + i - 1, 0, frame->height - 1) >> ctx->vsub_log2;
+            double *row  = ctx->distance + (3 * jobnr + cy % 3) * (size_t)chroma_w;
+
+            if (cached[cy % 3] != cy) {
+                chroma_distance(ctx, frame, row, cy, chroma_w, hbd);
+                cached[cy % 3] = cy;
+            }
+            d[i] = row;
+        }
+
+        for (int x = 0; x < w; x++) {
+            const int x0 = FFMAX(x - 1, 0) >> hsub;
+            const int x1 = x >> hsub;
+            const int x2 = FFMIN(x + 1, w - 1) >> hsub;
+            double diff = 0.0;
+            int alpha;
+
+            for (int i = 0; i < 3; i++) {
+                diff += d[i][x0];
+                diff += d[i][x1];
+                diff += d[i][x2];
+            }
+            diff /= 9.0;
+
+            if (ctx->blend > 0.0001)
+                alpha = av_clipd((diff - ctx->similarity) / ctx->blend, 0.0, 1.0) * max;
+            else
+                alpha = diff > ctx->similarity ? ctx->max : 0;
+
+            if (hbd)
+                AV_WN16(dst + 2 * x, alpha);
+            else
+                dst[x] = alpha;
+        }
     }
 
-    diff /= 9.0;
-
-    if (ctx->blend > 0.0001) {
-        return av_clipd((diff - ctx->similarity) / ctx->blend, 0.0, 1.0) * max;
-    } else {
-        return (diff > ctx->similarity) ? max : 0;
-    }
-}
-
-static av_always_inline void get_pixel_uv(AVFrame *frame, int hsub_log2, int vsub_log2, int x, int y, uint8_t *u, uint8_t *v)
-{
-    x = av_clip(x, 0, frame->width  - 1) >> hsub_log2;
-    y = av_clip(y, 0, frame->height - 1) >> vsub_log2;
-
-    *u = frame->data[1][frame->linesize[1] * y + x];
-    *v = frame->data[2][frame->linesize[2] * y + x];
-}
-
-static av_always_inline void get_pixel16_uv(AVFrame *frame, int hsub_log2, int vsub_log2, int x, int y, uint16_t *u, uint16_t *v)
-{
-    x = av_clip(x, 0, frame->width  - 1) >> hsub_log2;
-    y = av_clip(y, 0, frame->height - 1) >> vsub_log2;
-
-    *u = AV_RN16(&frame->data[1][frame->linesize[1] * y + 2 * x]);
-    *v = AV_RN16(&frame->data[2][frame->linesize[2] * y + 2 * x]);
+    return 0;
 }
 
 static int do_chromakey_slice(AVFilterContext *avctx, void *arg, int jobnr, int nb_jobs)
 {
-    AVFrame *frame = arg;
-
-    const int slice_start = ff_slice_pos(frame->height, jobnr, nb_jobs);
-    const int slice_end = ff_slice_pos(frame->height, jobnr + 1, nb_jobs);
-
-    ChromakeyContext *ctx = avctx->priv;
-
-    int x, y, xo, yo;
-    uint8_t u[9], v[9];
-
-    for (y = slice_start; y < slice_end; ++y) {
-        const int interior = y > 0 && y < frame->height - 1;
-        const uint8_t *urow[3], *vrow[3];
-
-        for (yo = 0; yo < 3 && interior; ++yo) {
-            urow[yo] = frame->data[1] + frame->linesize[1] * ((y + yo - 1) >> ctx->vsub_log2);
-            vrow[yo] = frame->data[2] + frame->linesize[2] * ((y + yo - 1) >> ctx->vsub_log2);
-        }
-
-        for (x = 0; x < frame->width; ++x) {
-            if (interior && x > 0 && x < frame->width - 1) {
-                /* all nine neighbours lie inside the frame */
-                for (yo = 0; yo < 3; ++yo) {
-                    for (xo = 0; xo < 3; ++xo) {
-                        u[yo * 3 + xo] = urow[yo][(x + xo - 1) >> ctx->hsub_log2];
-                        v[yo * 3 + xo] = vrow[yo][(x + xo - 1) >> ctx->hsub_log2];
-                    }
-                }
-            } else {
-                for (yo = 0; yo < 3; ++yo) {
-                    for (xo = 0; xo < 3; ++xo) {
-                        get_pixel_uv(frame, ctx->hsub_log2, ctx->vsub_log2, x + xo - 1, y + yo - 1, &u[yo * 3 + xo], &v[yo * 3 + xo]);
-                    }
-                }
-            }
-
-            frame->data[3][frame->linesize[3] * y + x] = do_chromakey_pixel(ctx, u, v);
-        }
-    }
-
-    return 0;
+    return chromakey_slice(avctx, arg, jobnr, nb_jobs, 0);
 }
 
 static int do_chromakey16_slice(AVFilterContext *avctx, void *arg, int jobnr, int nb_jobs)
 {
-    AVFrame *frame = arg;
-
-    const int slice_start = ff_slice_pos(frame->height, jobnr, nb_jobs);
-    const int slice_end = ff_slice_pos(frame->height, jobnr + 1, nb_jobs);
-
-    ChromakeyContext *ctx = avctx->priv;
-
-    int x, y, xo, yo;
-    uint16_t u[9], v[9];
-
-    for (y = slice_start; y < slice_end; ++y) {
-        for (x = 0; x < frame->width; ++x) {
-            uint16_t *dst = (uint16_t *)(frame->data[3] + frame->linesize[3] * y);
-
-            for (yo = 0; yo < 3; ++yo) {
-                for (xo = 0; xo < 3; ++xo) {
-                    get_pixel16_uv(frame, ctx->hsub_log2, ctx->vsub_log2, x + xo - 1, y + yo - 1, &u[yo * 3 + xo], &v[yo * 3 + xo]);
-                }
-            }
-
-            dst[x] = do_chromakey_pixel16(ctx, u, v);
-        }
-    }
-
-    return 0;
+    return chromakey_slice(avctx, arg, jobnr, nb_jobs, 1);
 }
 
 static int do_chromahold_slice(AVFilterContext *avctx, void *arg, int jobnr, int nb_jobs)
@@ -315,7 +264,22 @@ static av_cold int config_input(AVFilterLink *inlink)
     ctx->hsub_log2 = desc->log2_chroma_w;
     ctx->vsub_log2 = desc->log2_chroma_h;
 
+    if (!strcmp(avctx->filter->name, "chromakey")) {
+        av_freep(&ctx->distance);
+        ctx->distance = av_calloc(FFMIN(inlink->h, ff_filter_get_nb_threads(avctx)),
+                                  3 * sizeof(*ctx->distance) * AV_CEIL_RSHIFT(inlink->w, ctx->hsub_log2));
+        if (!ctx->distance)
+            return AVERROR(ENOMEM);
+    }
+
     return 0;
+}
+
+static av_cold void uninit(AVFilterContext *avctx)
+{
+    ChromakeyContext *ctx = avctx->priv;
+
+    av_freep(&ctx->distance);
 }
 
 static int process_command(AVFilterContext *ctx, const char *cmd, const char *args,
@@ -378,6 +342,7 @@ const FFFilter ff_vf_chromakey = {
     .p.priv_class  = &chromakey_class,
     .p.flags       = AVFILTER_FLAG_SUPPORT_TIMELINE_GENERIC | AVFILTER_FLAG_SLICE_THREADS,
     .priv_size     = sizeof(ChromakeyContext),
+    .uninit        = uninit,
     FILTER_INPUTS(inputs),
     FILTER_OUTPUTS(outputs),
     FILTER_PIXFMTS_ARRAY(chromakey_fmts),
