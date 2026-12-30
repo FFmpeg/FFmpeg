@@ -710,3 +710,13 @@ fate-ffmpeg-input-t-reinit-aresample: CMD = framecrc -auto_conversion_filters -c
 
 FATE_FFMPEG-$(call TRANSCODE, MPEG2VIDEO, MPEG1SYSTEM MPEGPS, LAVFI_INDEV TESTSRC2_FILTER SCALE_FILTER) += fate-ffmpeg-reinit-opts
 fate-ffmpeg-reinit-opts: CMD = transcode lavfi "testsrc2=s=128x128:r=25:d=2,format=yuv420p" mpeg "-c:v mpeg2video -g 50 -b:v 200k -reinit_opts:v pts=960000|b=400k" "-c:v copy"
+
+# Do not drain unrequested filtergraph inputs while fps is duplicating across a gap.
+FATE_FFMPEG-$(call FILTERFRAMECRC, TESTSRC2 SETPTS FPS SCALE FORMAT, LAVFI_INDEV WRAPPED_AVFRAME_DECODER) += fate-ffmpeg-fps-gap-buffered
+fate-ffmpeg-fps-gap-buffered: CMD = framecrc -t 2 -f lavfi -i testsrc2=s=64x64:r=15 -r 4 -filter_buffered_frames:v 16 -vf "setpts=PTS+if(gte(N\,15)\,10/TB\,0),fps=4,scale=48:48:flags=neighbor+bitexact,format=yuv420p" -sws_flags neighbor+bitexact
+
+FATE_FFMPEG-$(call FILTERFRAMECRC, TESTSRC2 COLOR SETPTS FPS SCALE FORMAT, LAVFI_INDEV WRAPPED_AVFRAME_DECODER) += fate-ffmpeg-fps-gap-choked
+fate-ffmpeg-fps-gap-choked: CMD = framecrc -f lavfi -i testsrc2=s=64x64:r=15:d=2 -f lavfi -i color=s=16x16:r=2:d=2 -filter_buffered_frames:v 16 -filter_complex "[0:v]setpts=PTS+if(gte(N\,15)\,15/TB\,0),fps=2,scale=48:48:flags=neighbor+bitexact,format=yuv420p[v0]" -map "[v0]" -map 1:v -sws_flags neighbor+bitexact
+
+FATE_FFMPEG-$(call FILTERFRAMECRC, TESTSRC2 SPLIT SETPTS FPS SCALE FORMAT, LAVFI_INDEV WRAPPED_AVFRAME_DECODER) += fate-ffmpeg-fps-gap-chained
+fate-ffmpeg-fps-gap-chained: CMD = framecrc -f lavfi -i testsrc2=s=64x64:r=15:d=2 -filter_buffered_frames:v 16 -filter_complex "[0:v]split[a][b]" -filter_complex "[b]setpts=PTS+if(gte(N\,15)\,15/TB\,0),fps=2,scale=48:48:flags=neighbor+bitexact,format=yuv420p[v0]" -map "[a]" -map "[v0]" -sws_flags neighbor+bitexact -max_interleave_delta 0
