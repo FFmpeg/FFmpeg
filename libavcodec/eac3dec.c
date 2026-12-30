@@ -527,5 +527,10 @@ static int ff_eac3_parse_header(AC3DecodeContext *s, const AC3HeaderInfo *hdr)
     }
     s->first_cpl_leak = 1;
 
+    memcpy(s->cpl_band_struct, ff_eac3_default_cpl_band_struct,
+           sizeof(s->cpl_band_struct));
+    memcpy(s->spx_band_struct, ff_eac3_default_spx_band_struct,
+           sizeof(s->spx_band_struct));
+
     return 0;
 }
