@@ -181,11 +181,8 @@ static void smc_encode_stream(SMCContext *s, const AVFrame *frame,
         while (block_counter > 0 && block_counter + intra_skip_blocks < total_blocks) {
             const int y_size = FFMIN(4, height - cur_y);
             const int x_size = FFMIN(4, width  - cur_x);
-            const ptrdiff_t offset = xpixel_ptr - src_pixels;
-            const int sy = offset / stride;
-            const int sx = offset % stride;
-            const int ny = sx < 4 ? FFMAX(sy - 4, 0) : sy;
-            const int nx = sx < 4 ? FFMAX(width - 4 + (width & 3), 0) : sx - 4;
+            const int ny = frame_x < 4 ? FFMAX(frame_y - 4, 0) : frame_y;
+            const int nx = frame_x < 4 ? FFMAX(width - 4 + (width & 3), 0) : frame_x - 4;
             const uint8_t *old_pixel_ptr = src_pixels + nx + ny * stride;
             int compare = 0;
 
