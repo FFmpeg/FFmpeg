@@ -76,7 +76,7 @@ static uint16_t do_chromakey_pixel16(ChromakeyContext *ctx, uint16_t u[9], uint1
         du = (int)u[i] - ctx->chromakey_uv[0];
         dv = (int)v[i] - ctx->chromakey_uv[1];
 
-        diff += sqrt((du * du + dv * dv) / (max * max * 2));
+        diff += sqrt(((double)du * du + (double)dv * dv) / (max * max * 2));
     }
 
     diff /= 9.0;
@@ -252,7 +252,7 @@ static int do_chromahold16_slice(AVFilterContext *avctx, void *arg, int jobnr, i
             du = u - ctx->chromakey_uv[0];
             dv = v - ctx->chromakey_uv[1];
 
-            diff = sqrt((du * du + dv * dv) / (max * max * 2.0));
+            diff = sqrt(((double)du * du + (double)dv * dv) / (max * max * 2.0));
 
             alpha = diff > ctx->similarity;
             if (ctx->blend > 0.0001) {
