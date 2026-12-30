@@ -333,6 +333,11 @@ fate-ffmpeg-bsf-remove-r: CMD = transcode "mpeg" $(TARGET_SAMPLES)/mpeg2/matrixb
 fate-ffmpeg-bsf-remove-e: CMD = transcode "mpeg" $(TARGET_SAMPLES)/mpeg2/matrixbench_mpeg2.lq1.mpg\
                           avi "-bsf:v remove_extra=e" "-codec copy"
 
+# A missing DTS must not hide a one-sample gap between audio packets, also
+# when a decoder with frame threads is drained.
+FATE_SAMPLES_FFMPEG-$(call FRAMECRC, FLAC, FLAC, SETTS_BSF) += fate-ffmpeg-audio-pts-gap
+fate-ffmpeg-audio-pts-gap: CMD = threads=4 thread_type=frame framecrc -bsf:a "setts=pts=PTS+N:dts=NOPTS" -i $(TARGET_SAMPLES)/filter/out-of-phase-1000hz.flac
+
 FATE_SAMPLES_FFMPEG-$(call DEMMUX, APNG, FRAMECRC, SETTS_BSF PIPE_PROTOCOL) += fate-ffmpeg-setts-bsf
 fate-ffmpeg-setts-bsf: CMD = framecrc -i $(TARGET_SAMPLES)/apng/clock.png -c:v copy -bsf:v "setts=duration=if(eq(NEXT_PTS\,NOPTS)\,PREV_OUTDURATION\,(NEXT_PTS-PTS)/2):ts=PTS/2" -fflags +bitexact
 

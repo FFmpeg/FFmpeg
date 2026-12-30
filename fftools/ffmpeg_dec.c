@@ -245,7 +245,7 @@ finish:
     return dp->last_frame_tb;
 }
 
-static void audio_ts_process(DecoderPriv *dp, AVFrame *frame)
+static void audio_ts_process(DecoderPriv *dp, AVFrame *frame, int same_packet)
 {
     AVRational tb_filter = (AVRational){1, frame->sample_rate};
     AVRational tb;
@@ -258,7 +258,11 @@ static void audio_ts_process(DecoderPriv *dp, AVFrame *frame)
     pts_pred = dp->last_frame_pts == AV_NOPTS_VALUE ? 0 :
                dp->last_frame_pts + dp->last_frame_duration_est;
 
-    if (frame->pts == AV_NOPTS_VALUE) {
+    // Allow for rounding on both the packet and prediction clocks.
+    if (frame->pts == AV_NOPTS_VALUE ||
+        (same_packet && frame->pkt_dts == AV_NOPTS_VALUE &&
+         FFABS64U(av_sat_sub64(frame->pts, av_rescale_q(pts_pred, tb, frame->time_base))) <=
+         av_rescale_q_rnd(1, tb, frame->time_base, AV_ROUND_UP))) {
         frame->pts = pts_pred;
         frame->time_base = tb;
     } else if (dp->last_frame_pts != AV_NOPTS_VALUE &&
@@ -693,6 +697,7 @@ static int packet_decode(DecoderPriv *dp, AVPacket *pkt, AVFrame *frame)
 {
     AVCodecContext *dec = dp->dec_ctx;
     const char *type_desc = av_get_media_type_string(dec->codec_type);
+    int same_packet = 0;
     int ret;
 
     if (dec->codec_type == AVMEDIA_TYPE_SUBTITLE)
@@ -788,7 +793,9 @@ static int packet_decode(DecoderPriv *dp, AVPacket *pkt, AVFrame *frame)
         if (dec->codec_type == AVMEDIA_TYPE_AUDIO) {
             dp->dec.samples_decoded += frame->nb_samples;
 
-            audio_ts_process(dp, frame);
+            audio_ts_process(dp, frame, same_packet);
+            // Draining frame threads returns frames of several packets.
+            same_packet = pkt && !(dec->codec->capabilities & AV_CODEC_CAP_DELAY);
         } else {
             ret = video_frame_process(dp, frame, &outputs_mask);
             if (ret < 0) {
