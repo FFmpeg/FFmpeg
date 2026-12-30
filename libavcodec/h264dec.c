@@ -96,6 +96,9 @@ static void h264_er_decode_mb(void *opaque, int ref, int mv_dir, int mv_type,
     fill_rectangle(&sl->ref_cache[0][scan8[0]], 4, 4, 8, ref, 1);
     fill_rectangle(sl->mv_cache[0][scan8[0]], 4, 4, 8,
                    pack16to32((*mv)[0][0][0], (*mv)[0][0][1]), 4);
+    fill_rectangle(&h->cur_pic.motion_val[0][4 * mb_x + 4 * mb_y * h->b_stride],
+                   4, 4, h->b_stride,
+                   pack16to32((*mv)[0][0][0], (*mv)[0][0][1]), 4);
     sl->mb_mbaff =
     sl->mb_field_decoding_flag = 0;
     ff_h264_hl_decode_mb(h, &h->slice_ctx[0]);
@@ -904,7 +907,7 @@ end:
         !ff_decode_skip_all_pixels(h->avctx)) {
 
         H264SliceContext *sl = h->slice_ctx;
-        int use_last_pic = h->last_pic_for_ec.f->buf[0] && !sl->ref_count[0];
+        int use_last_pic = (h->last_pic_for_ec.reference & 3) == 3 && !sl->ref_count[0];
         int decode_error_flags = 0;
 
         ff_h264_set_erpic(&h->er.cur_pic, h->cur_pic_ptr);
