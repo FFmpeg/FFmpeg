@@ -11867,7 +11867,7 @@ static int mov_read_timecode_track(AVFormatContext *s, AVStream *st)
     if (first >= sti->nb_index_entries)
         return -1;
 
-    if (!tc_rate.num || !tc_rate.den || !tmcd_nb_frames)
+    if (tc_rate.num <= 0 || tc_rate.den <= 0 || !tmcd_nb_frames)
         return -1;
 
     avio_seek(sc->pb, sti->index_entries[first].pos, SEEK_SET);
@@ -11893,6 +11893,15 @@ static int mov_read_timecode_track(AVFormatContext *s, AVStream *st)
         s->strict_std_compliance < FF_COMPLIANCE_STRICT)
         tmcd_nb_frames = rounded_tc_rate;
     value = av_rescale(value, rounded_tc_rate, tmcd_nb_frames);
+
+    if (sc->index_ranges && sc->time_scale > 0) {
+        int64_t skip = FFMAX(av_sat_sub64(sc->index_ranges->media_start,
+                                          mov_sample_pts(sc, sti, first)), 0);
+
+        value = av_sat_add64(value, av_rescale_rnd(skip, tc_rate.num,
+                                                   (int64_t)tc_rate.den * sc->time_scale,
+                                                   AV_ROUND_DOWN));
+    }
 
     parse_timecode_in_framenum_format(s, st, value, flags);
 
