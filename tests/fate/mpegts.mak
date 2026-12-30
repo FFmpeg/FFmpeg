@@ -131,6 +131,10 @@ fate-mpegts-pcr-pid: CMD = stream_remux mpegts $(TARGET_SAMPLES)/mpegts/h264smal
     "-copyts -f mpegtsraw -compute_pcr 1" "-map 0 -c copy -frames:d 20" \
     "-show_entries program=program_id,pcr_pid:program_tags:program_stream=id -of compact"
 
+FATE_MPEGTS_PROBE-$(call ALLYES, MPEGTSRAW_DEMUXER PIPE_PROTOCOL) += fate-mpegts-raw-pipe
+fate-mpegts-raw-pipe: CMD = cat $(SAMPLES)/mpegts/loewe.ts | probe -probesize 32 -f mpegtsraw -compute_pcr 1 -count_packets \
+    -show_entries stream=nb_read_packets -of default=nw=1:nk=1 pipe:0
+
 FATE_MPEGTS_FFMPEG_FFPROBE-$(call REMUX, MPEGTS, MP3_DEMUXER) += fate-mpegts-tables
 fate-mpegts-tables: CMD = stream_remux mp3 $(TARGET_SAMPLES)/mp3-conformance/compl.bit "" mpegts \
     "-map 0 -map 0 -map 0 -frames:a 1 -program st=0:st=1:program_num=10:title=News -program st=2:program_num=20:title=Music \
