@@ -30,6 +30,7 @@
 #include "libavutil/avassert.h"
 #include "libavutil/attributes.h"
 #include "libavutil/mem.h"
+#include "libavutil/pixdesc.h"
 #include "avcodec.h"
 #include "error_resilience.h"
 #include "mathops.h"
@@ -864,6 +865,22 @@ static int er_supported(ERContext *s)
     return 1;
 }
 
+static int can_conceal_luma(const AVPixFmtDescriptor *desc)
+{
+    return desc && desc->comp[0].depth == 8 && desc->comp[0].step == 1 &&
+           !(desc->flags & (AV_PIX_FMT_FLAG_RGB | AV_PIX_FMT_FLAG_PAL));
+}
+
+static int can_conceal_chroma(const AVPixFmtDescriptor *desc, const AVFrame *f)
+{
+    return desc && desc->nb_components >= 3 &&
+           f->data[1] && f->data[2] &&
+           (desc->flags & AV_PIX_FMT_FLAG_PLANAR) &&
+           desc->log2_chroma_w == 1 && desc->log2_chroma_h == 1 &&
+           desc->comp[1].depth == 8 && desc->comp[1].step == 1 &&
+           desc->comp[2].depth == 8 && desc->comp[2].step == 1;
+}
+
 /**
  * Add a slice.
  * @param endx   x component of the last macroblock, can be -1
@@ -951,6 +968,7 @@ void ff_er_frame_end(ERContext *s, int *decode_error_flags)
     int is_intra_likely;
     int size = s->b8_stride * 2 * s->mb_height;
     int guessed_mb_type;
+    int conceal_chroma;
 
     /* We do not support ER of field pictures yet,
      * though it should not crash if enabled. */
@@ -1271,12 +1289,19 @@ void ff_er_frame_end(ERContext *s, int *decode_error_flags)
     } else
         guess_mv(s);
 
+    {
+        const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(s->cur_pic.f->format);
+        if (!can_conceal_luma(desc))
+            goto clean_tables;
+        conceal_chroma = can_conceal_chroma(desc, s->cur_pic.f);
+    }
+
     /* fill DC for inter blocks */
     for (mb_y = 0; mb_y < s->mb_height; mb_y++) {
         for (mb_x = 0; mb_x < s->mb_width; mb_x++) {
-            int dc, dcu, dcv, y, n;
+            int dc, y, n;
             int16_t *dc_ptr;
-            uint8_t *dest_y, *dest_cb, *dest_cr;
+            uint8_t *dest_y;
             const int mb_xy   = mb_x + mb_y * s->mb_stride;
             const int mb_type = s->cur_pic.mb_type[mb_xy];
 
@@ -1287,9 +1312,7 @@ void ff_er_frame_end(ERContext *s, int *decode_error_flags)
             // if (error & ER_MV_ERROR)
             //     continue; // inter data damaged FIXME is this good?
 
-            dest_y  = s->cur_pic.f->data[0] + mb_x * 16 + mb_y * 16 * linesize[0];
-            dest_cb = s->cur_pic.f->data[1] + mb_x *  8 + mb_y *  8 * linesize[1];
-            dest_cr = s->cur_pic.f->data[2] + mb_x *  8 + mb_y *  8 * linesize[2];
+            dest_y = s->cur_pic.f->data[0] + mb_x * 16 + mb_y * 16 * linesize[0];
 
             dc_ptr = &s->dc_val[0][mb_x * 2 + mb_y * 2 * s->b8_stride];
             for (n = 0; n < 4; n++) {
@@ -1303,26 +1326,29 @@ void ff_er_frame_end(ERContext *s, int *decode_error_flags)
                 dc_ptr[(n & 1) + (n >> 1) * s->b8_stride] = (dc + 4) >> 3;
             }
 
-            if (!s->cur_pic.f->data[2])
-                continue;
+            if (conceal_chroma) {
+                const uint8_t *dest_cb = s->cur_pic.f->data[1] + mb_x * 8 + mb_y * 8 * linesize[1];
+                const uint8_t *dest_cr = s->cur_pic.f->data[2] + mb_x * 8 + mb_y * 8 * linesize[2];
+                int dcu = 0, dcv = 0;
 
-            dcu = dcv = 0;
-            for (y = 0; y < 8; y++) {
-                int x;
-                for (x = 0; x < 8; x++) {
-                    dcu += dest_cb[x + y * linesize[1]];
-                    dcv += dest_cr[x + y * linesize[2]];
+                for (y = 0; y < 8; y++) {
+                    for (int x = 0; x < 8; x++) {
+                        dcu += dest_cb[x + y * linesize[1]];
+                        dcv += dest_cr[x + y * linesize[2]];
+                    }
                 }
+                s->dc_val[1][mb_x + mb_y * s->mb_stride] = (dcu + 4) >> 3;
+                s->dc_val[2][mb_x + mb_y * s->mb_stride] = (dcv + 4) >> 3;
             }
-            s->dc_val[1][mb_x + mb_y * s->mb_stride] = (dcu + 4) >> 3;
-            s->dc_val[2][mb_x + mb_y * s->mb_stride] = (dcv + 4) >> 3;
         }
     }
 #if 1
     /* guess DC for damaged blocks */
     guess_dc(s, s->dc_val[0], s->mb_width*2, s->mb_height*2, s->b8_stride, 1);
-    guess_dc(s, s->dc_val[1], s->mb_width  , s->mb_height  , s->mb_stride, 0);
-    guess_dc(s, s->dc_val[2], s->mb_width  , s->mb_height  , s->mb_stride, 0);
+    if (conceal_chroma) {
+        guess_dc(s, s->dc_val[1], s->mb_width, s->mb_height, s->mb_stride, 0);
+        guess_dc(s, s->dc_val[2], s->mb_width, s->mb_height, s->mb_stride, 0);
+    }
 #endif
 
     /* filter luma DC */
@@ -1332,7 +1358,7 @@ void ff_er_frame_end(ERContext *s, int *decode_error_flags)
     /* render DC only intra */
     for (mb_y = 0; mb_y < s->mb_height; mb_y++) {
         for (mb_x = 0; mb_x < s->mb_width; mb_x++) {
-            uint8_t *dest_y, *dest_cb, *dest_cr;
+            uint8_t *dest_y, *dest_cb = NULL, *dest_cr = NULL;
             const int mb_xy   = mb_x + mb_y * s->mb_stride;
             const int mb_type = s->cur_pic.mb_type[mb_xy];
 
@@ -1343,11 +1369,11 @@ void ff_er_frame_end(ERContext *s, int *decode_error_flags)
             if (!(error & ER_AC_ERROR))
                 continue; // undamaged
 
-            dest_y  = s->cur_pic.f->data[0] + mb_x * 16 + mb_y * 16 * linesize[0];
-            dest_cb = s->cur_pic.f->data[1] + mb_x *  8 + mb_y *  8 * linesize[1];
-            dest_cr = s->cur_pic.f->data[2] + mb_x *  8 + mb_y *  8 * linesize[2];
-            if (!s->cur_pic.f->data[2])
-                dest_cb = dest_cr = NULL;
+            dest_y = s->cur_pic.f->data[0] + mb_x * 16 + mb_y * 16 * linesize[0];
+            if (conceal_chroma) {
+                dest_cb = s->cur_pic.f->data[1] + mb_x * 8 + mb_y * 8 * linesize[1];
+                dest_cr = s->cur_pic.f->data[2] + mb_x * 8 + mb_y * 8 * linesize[2];
+            }
 
             put_dc(s, dest_y, dest_cb, dest_cr, mb_x, mb_y);
         }
@@ -1363,7 +1389,7 @@ void ff_er_frame_end(ERContext *s, int *decode_error_flags)
         v_block_filter(s, s->cur_pic.f->data[0], s->mb_width * 2,
                        s->mb_height * 2, linesize[0], 1);
 
-        if (s->cur_pic.f->data[2]) {
+        if (conceal_chroma) {
             h_block_filter(s, s->cur_pic.f->data[1], s->mb_width,
                         s->mb_height, linesize[1], 0);
             h_block_filter(s, s->cur_pic.f->data[2], s->mb_width,
@@ -1375,6 +1401,7 @@ void ff_er_frame_end(ERContext *s, int *decode_error_flags)
         }
     }
 
+clean_tables:
     /* clean a few tables */
     for (i = 0; i < s->mb_num; i++) {
         const int mb_xy = s->mb_index2xy[i];
