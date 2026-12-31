@@ -75,6 +75,10 @@ static int der_to_pem(const char *data, size_t len, const char *header, char *bu
     }
 
     base64 = av_malloc(base64len);
+    if (!base64) {
+        ret = AVERROR(ENOMEM);
+        goto end;
+    }
 
     if (!CryptBinaryToStringA(data, len, CRYPT_STRING_BASE64 | CRYPT_STRING_NOCRLF, base64, &base64len)) {
         av_log(NULL, AV_LOG_ERROR, "CryptBinaryToString failed\n");
