@@ -36,7 +36,7 @@ fate-prores-unknown-color-tags: CMD = stream_remux mov $(TARGET_SAMPLES)/prores/
 
 # colr set to smpte170m, frame headers set to 1/1/1 then 0/0/0: the second frame must not inherit the first's tags
 FATE_PRORES_FFPROBE-$(call DEMDEC, MOV, PRORES) += fate-prores-color-tags-fallback
-fate-prores-color-tags-fallback: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -v error \
+fate-prores-color-tags-fallback: CMD = probe -v error \
     -show_entries frame=color_primaries,color_transfer,color_space -of default=nw=1 \
     $(TARGET_SAMPLES)/prores/color-tags-fallback.mov
 

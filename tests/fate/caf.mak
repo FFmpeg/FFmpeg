@@ -161,11 +161,11 @@ $(CAF_DEPTH_TESTS): CMD = \
 
 # empty audio data without a packet table, written by afconvert
 FATE_CAF_FFPROBE-$(call ALLYES, CAF_DEMUXER FILE_PROTOCOL) += fate-caf-aac-empty-nopakt
-fate-caf-aac-empty-nopakt: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -show_entries packet=pts:stream=codec_name,duration_ts $(TARGET_SAMPLES)/caf/aac-empty.caf
+fate-caf-aac-empty-nopakt: CMD = probe -show_entries packet=pts:stream=codec_name,duration_ts $(TARGET_SAMPLES)/caf/aac-empty.caf
 
 # The final four bytes of this file are the edit count of the data chunk.
 FATE_CAF_FFPROBE-$(call ALLYES, CAF_DEMUXER FILE_PROTOCOL SUBFILE_PROTOCOL) += fate-caf-aac-empty-truncated
-fate-caf-aac-empty-truncated: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -v quiet -f caf -show_error -show_entries error=string -of csv=p=0 \
+fate-caf-aac-empty-truncated: CMD = probe -v quiet -f caf -show_error -show_entries error=string -of csv=p=0 \
     "subfile,,end,4092,,:$(TARGET_SAMPLES)/caf/aac-empty.caf"; test $$? -eq 1
 fate-caf-aac-empty-truncated: CMP = oneline
 fate-caf-aac-empty-truncated: REF = Invalid data found when processing input

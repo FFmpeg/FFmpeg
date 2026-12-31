@@ -583,7 +583,7 @@ fate-binkaudio-ueba-trimming: CMD = probe \
     -of compact $(TARGET_SAMPLES)/bink/SW_Limon_01.binka
 
 FATE_SAMPLES_AUDIO_FFPROBE-$(call DEMDEC, WAV, WMAV2, FILE_PROTOCOL) += fate-flcl1905
-fate-flcl1905: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -show_frames -show_packets -print_format compact $(TARGET_SAMPLES)/wav/FLCL_Ending_My-short.wav
+fate-flcl1905: CMD = probeframes -show_packets -print_format compact $(TARGET_SAMPLES)/wav/FLCL_Ending_My-short.wav
 
 FATE_SAMPLES_AUDIO += $(FATE_SAMPLES_AUDIO-yes)
 FATE_SAMPLES_AUDIO_FFPROBE-$(CONFIG_DS2_DEMUXER) += fate-ds2-qp-hdr1-tags

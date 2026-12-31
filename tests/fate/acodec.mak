@@ -171,15 +171,15 @@ fate-acodec-s302m: ENCOPTS = -af aresample=48000:tsf=s16p -strict -2
 fate-acodec-s302m: DECOPTS = -af aresample=44100:tsf=s16p
 
 FATE_ACODEC-FFPROBE-$(call ALLYES, MPEGTS_DEMUXER S302M_DECODER DOLBY_E_DECODER) += fate-acodec-ffprobe-s302m-20-dolbye-16
-fate-acodec-ffprobe-s302m-20-dolbye-16: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -show_entries stream=codec_name,sample_fmt,sample_rate,channel_layout \
+fate-acodec-ffprobe-s302m-20-dolbye-16: CMD = probe -show_entries stream=codec_name,sample_fmt,sample_rate,channel_layout \
   -print_format compact -non_pcm_mode decode_copy -i $(TARGET_SAMPLES)/s302m/s302_20bits_DolbyE_16bits.ts
 
 FATE_ACODEC-FFPROBE-$(call ALLYES, MPEGTS_DEMUXER S302M_DECODER DOLBY_E_DECODER) += fate-acodec-ffprobe-s302m-20-dolbye-20
-fate-acodec-ffprobe-s302m-20-dolbye-20: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -show_entries stream=codec_name,sample_fmt,sample_rate,channel_layout \
+fate-acodec-ffprobe-s302m-20-dolbye-20: CMD = probe -show_entries stream=codec_name,sample_fmt,sample_rate,channel_layout \
   -print_format compact -non_pcm_mode decode_copy -i $(TARGET_SAMPLES)/s302m/s302_20bits_DolbyE_20bits.ts
 
 FATE_ACODEC-FFPROBE-$(call ALLYES, MPEGTS_DEMUXER S302M_DECODER DOLBY_E_DECODER) += fate-acodec-ffprobe-s302m-24-dolbye-20
-fate-acodec-ffprobe-s302m-24-dolbye-20: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -show_entries stream=codec_name,sample_fmt,sample_rate,channel_layout \
+fate-acodec-ffprobe-s302m-24-dolbye-20: CMD = probe -show_entries stream=codec_name,sample_fmt,sample_rate,channel_layout \
   -print_format compact -non_pcm_mode decode_copy -i $(TARGET_SAMPLES)/s302m/s302_24bits_DolbyE_20bits.ts
 
 FATE_ACODEC-$(call ENCDEC, WAVPACK, WV, ARESAMPLE_FILTER) += fate-acodec-wavpack

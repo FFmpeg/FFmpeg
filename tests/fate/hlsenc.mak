@@ -166,7 +166,7 @@ $(HLS_FMP4_EAC3_LATE).m3u8: ffmpeg$(PROGSSUF)$(EXESUF) | tests/data
 FATE_HLSENC_PROBE-$(call ALLYES, FFMPEG FFPROBE HLS_DEMUXER MOV_DEMUXER EAC3_DEMUXER AC3_PARSER HLS_MUXER MP4_MUXER FILE_PROTOCOL) += fate-hls-fmp4-eac3-late
 fate-hls-fmp4-eac3-late: $(HLS_FMP4_EAC3_LATE).m3u8
 fate-hls-fmp4-eac3-late: CLEANFILES = $(addprefix $(HLS_FMP4_EAC3_LATE).,m3u8 m4s)
-fate-hls-fmp4-eac3-late: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -v error -select_streams a -show_entries packet=pts -of csv=p=0 $(TARGET_PATH)/$(HLS_FMP4_EAC3_LATE).m3u8
+fate-hls-fmp4-eac3-late: CMD = probe -v error -select_streams a -show_entries packet=pts -of csv=p=0 $(TARGET_PATH)/$(HLS_FMP4_EAC3_LATE).m3u8
 
 # Whole-file MOV rewrites cannot run on a buffer holding just one segment.
 HLS_FMP4_REWRITES = tests/data/hls_fmp4_global_sidx.m3u8 tests/data/hls_fmp4_hybrid_fragmented.m3u8
@@ -181,9 +181,9 @@ $(HLS_FMP4_REWRITES): ffmpeg$(PROGSSUF)$(EXESUF) | tests/data
 FATE_HLSENC_PROBE-$(call ALLYES, FFMPEG FFPROBE HLS_DEMUXER MOV_DEMUXER HLS_MUXER MP4_MUXER FILE_PROTOCOL) += fate-hls-fmp4-movflags
 fate-hls-fmp4-movflags: $(HLS_FMP4_REWRITES)
 fate-hls-fmp4-movflags: CLEANFILES = $(HLS_FMP4_REWRITES) $(HLS_FMP4_REWRITES:.m3u8=.mp4) tests/data/hls_fmp4_global_sidx*.m4s
-fate-hls-fmp4-movflags: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -v error -count_packets \
+fate-hls-fmp4-movflags: CMD = probe -v error -count_packets \
     -show_entries stream=nb_read_packets -of default=nw=1 $(TARGET_PATH)/tests/data/hls_fmp4_global_sidx.m3u8 && \
-    run ffprobe$(PROGSSUF)$(EXESUF) -v error -count_packets \
+    probe -v error -count_packets \
     -show_entries stream=nb_read_packets -of default=nw=1 $(TARGET_PATH)/tests/data/hls_fmp4_hybrid_fragmented.m3u8
 
 FATE_HLSENC-$(call ALLYES, MPEGTS_DEMUXER HLS_MUXER MPEGTS_MUXER LAVFI_INDEV SINE_FILTER PCM_S16$(if $(filter yes,$(HAVE_BIGENDIAN)),BE,LE)_DECODER MP2FIXED_ENCODER FILE_PROTOCOL) += fate-hls-id3-codecs
@@ -224,7 +224,7 @@ fate-hls-fmp4-cbcs: CLEANFILES = tests/data/hls-fmp4-cbcs.m3u8 tests/data/hls-fm
 # One input loop has five packets. Probe the start of the second fragment, too.
 fate-hls-fmp4-cbcs: CMD = grep ^\#EXT-X-KEY: tests/data/hls-fmp4-cbcs.m3u8 && \
     cat tests/data/hls-fmp4-cbcs-init.mp4 tests/data/hls-fmp4-cbcs0.m4s tests/data/hls-fmp4-cbcs1.m4s | \
-    run ffprobe$(PROGSSUF)$(EXESUF) -v error -nofind_stream_info -read_intervals %+\#6 \
+    probe -v error -nofind_stream_info -read_intervals %+\#6 \
     -show_data_hash md5 -show_entries packet=data_hash:packet_side_data=side_data_type \
     -of default=nw=1:nk=1 pipe:0 && \
     framecrc -allowed_extensions ALL -i $(TARGET_PATH)/tests/data/hls-fmp4-cbcs.m3u8 -map 0:v -c:v copy
@@ -456,7 +456,7 @@ fate-hls-fmp4-aac-concat-signed-cts: SRC = $(HLS_FMP4_AAC_CONCAT)_signed_cts
 fate-hls-fmp4-aac-concat-signed-cts: REF = $(SRC_PATH)/tests/ref/fate/hls-fmp4-aac-concat-cut
 $(FATE_HLS_AAC_CONCAT): CLEANFILES = $(addprefix $(SRC).,ffconcat m3u8 mp4)
 $(FATE_HLS_AAC_CONCAT): CMD = sed -n -e /^\#EXTINF:/p $(SRC).m3u8 && \
-    run ffprobe$(PROGSSUF)$(EXESUF) -v error -fflags +noparse+nofillin \
+    probe -v error -fflags +noparse+nofillin \
         -show_entries packet=pts,dts,pos -of csv=p=0 $(TARGET_PATH)/$(SRC).mp4 | \
     awk -F"[@,]" "NR == FNR { if (/EXT-X-BYTERANGE:/) cut = \$$2 + 0; next } \
         \$$3 + 0 >= cut && ++n <= 2 { print \$$1 \",\" \$$2 }" $(SRC).m3u8 -

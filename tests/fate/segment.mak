@@ -69,7 +69,7 @@ tests/data/segment_delay_moov-00.mp4: ffmpeg$(PROGSSUF)$(EXESUF) | tests/data
 FATE_SEGMENT_PROBE-$(call ALLYES, FFMPEG FFPROBE SEGMENT_MUXER MP4_MUXER MOV_DEMUXER FILE_PROTOCOL) += fate-segment-delay-moov
 fate-segment-delay-moov: tests/data/segment_delay_moov-00.mp4
 fate-segment-delay-moov: CLEANFILES = tests/data/segment_delay_moov-*.mp4
-fate-segment-delay-moov: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -v error -count_packets \
+fate-segment-delay-moov: CMD = probe -v error -count_packets \
     -show_entries stream=nb_read_packets -of default=nw=1 $(TARGET_PATH)/tests/data/segment_delay_moov-00.mp4
 
 FATE_SAMPLES_FFMPEG += $(FATE_SEGMENT-yes)

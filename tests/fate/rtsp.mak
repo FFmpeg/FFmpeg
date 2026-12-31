@@ -10,7 +10,7 @@ FATE_RTSP_FFPROBE-$(call ALLYES, SDP_DEMUXER PIPE_PROTOCOL) \
 
 SDP_AUDIO_HEAD = v=0\no=- 0 0 IN IP4 127.0.0.1\ns=test\nc=IN IP4 127.0.0.1\nt=0 0\nm=audio 5004 RTP/AVP 97\na=rtpmap:97 L16/44100/1\n
 # custom_io keeps these probes offline.
-SDP_PROBE = run ffprobe$(PROGSSUF)$(EXESUF) -v error \
+SDP_PROBE = probe -v error \
     -f sdp -sdp_flags custom_io -protocol_whitelist pipe \
     -analyzeduration 0 -probesize 32 -print_format compact
 

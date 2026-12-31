@@ -138,11 +138,11 @@ fate-dash-mp3-copy: CMD = mkdir -p tests/data/fate/dash-mp3-copy.dir && \
 	$(TARGET_PATH)/tests/data/fate/dash-mp3-copy.dir/out.mpd && \
 	sed -n "s/.*\(codecs=[^ >]*\).*/\1/p" tests/data/fate/dash-mp3-copy.dir/out.mpd && \
 	sed -n "s/.*\(CODECS=[^,]*\).*/\1/p" tests/data/fate/dash-mp3-copy.dir/master.m3u8 && \
-	run ffprobe$(PROGSSUF)$(EXESUF) -show_entries stream=codec_name,codec_tag_string -of compact \
+	probe -show_entries stream=codec_name,codec_tag_string -of compact \
 	$(TARGET_PATH)/tests/data/fate/dash-mp3-copy.dir/init.mp4 && \
 	ffmpeg -i $(TARGET_SAMPLES)/mpegaudio/packed_maindata.mp3.mp4 -c copy -strict strict -f dash \
 	-init_seg_name strict-init.mp4 $(TARGET_PATH)/tests/data/fate/dash-mp3-copy.dir/strict.mpd && \
-	run ffprobe$(PROGSSUF)$(EXESUF) -show_entries stream=codec_tag_string -of compact \
+	probe -show_entries stream=codec_tag_string -of compact \
 	$(TARGET_PATH)/tests/data/fate/dash-mp3-copy.dir/strict-init.mp4
 
 FATE_DASHENC_FFPROBE_SAMPLES-$(call DEMMUX, AVI MOV, DASH, FFMPEG FFPROBE MPEG4_UNPACK_BFRAMES_BSF) += fate-dash-mpeg4-tag-fallback

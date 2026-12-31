@@ -43,7 +43,7 @@ fate-mpeg4-fragmented-seek: CMD = framecrc -use_mfra_for pts -ss 1.04 -copyts -n
 
 # VO colour description with primaries 0 (forbidden), trc 3 and matrix 3 (reserved)
 FATE_MPEG4_FFPROBE-$(call DEMDEC, M4V, MPEG4) += fate-mpeg4-reserved-color-tags
-fate-mpeg4-reserved-color-tags: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -v error \
+fate-mpeg4-reserved-color-tags: CMD = probe -v error \
     -show_entries frame=color_primaries,color_transfer,color_space -of default=nw=1 \
     $(TARGET_SAMPLES)/mpeg4/reserved-color-tags.m4v
 
