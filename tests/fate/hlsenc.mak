@@ -393,8 +393,7 @@ fate-hls-sched-extaudio: CLEANFILES = tests/data/hls_sched_extaudio.m3u8 tests/d
 # audio is starved during the segment's window and only sample_rate=0,
 # channels=0 are reported (the MPEG-TS PSI declares the codec but no audio
 # packets are present). With the fix, audio reaches the segment in time.
-fate-hls-sched-extaudio: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -bitexact -threads $(THREADS) \
-    -analyzeduration 10000000 -probesize 10000000 \
+fate-hls-sched-extaudio: CMD = probe -analyzeduration 10000000 -probesize 10000000 \
     -show_entries stream=codec_type,codec_name,sample_rate,channels \
     -print_format default=nw=1 \
     $(TARGET_PATH)/tests/data/hls_sched_extaudio_0.ts
