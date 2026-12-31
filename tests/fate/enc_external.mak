@@ -59,6 +59,18 @@ $(FATE_LIBX264-yes): CMD = ffmpeg -loglevel info -f lavfi \
 FATE_FFMPEG += $(FATE_LIBX264-yes)
 fate-enc-external: $(FATE_LIBX264-yes)
 
+# Changing several runtime options at once must not restart the encoder.
+FATE_LIBX264_RECONF-$(call ALLYES, FFMPEG LIBX264_ENCODER LIBX264_INTERLACED_420_8BIT LAVFI_INDEV \
+                                   WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER SCALE_FILTER \
+                                   NULL_MUXER) += fate-libx264-reconf-options
+fate-libx264-reconf-options: CMD = ffmpeg -loglevel debug -f lavfi -i testsrc2=s=64x64:r=5:d=2 \
+    -c:v libx264 -threads:v 1 -crf 20 -reinit_opts "pts=1000000|crf=23:crf_max=30" -f null - && \
+    awk "/reinitialization arguments were provided/ { reinits++ } /Restarting encoder/ { restarts++ } \
+         END { print \"reinits=\" reinits+0 \" restarts=\" restarts+0 }" "$$errfile"
+
+FATE_FFMPEG += $(FATE_LIBX264_RECONF-yes)
+fate-enc-external: $(FATE_LIBX264_RECONF-yes)
+
 FATE_LIBX264_MKV-$(call ALLYES, $(LIBX264_FIELD_DEPS) FFPROBE \
                               MATROSKA_MUXER MATROSKA_DEMUXER FILE_PROTOCOL) += fate-libx264-native-field-order \
                                                                               fate-libx264-progressive-first-field-order

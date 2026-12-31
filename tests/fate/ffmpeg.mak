@@ -545,6 +545,11 @@ fate-ffmpeg-no-overwrite: CMP = null
 fate-ffmpeg-no-overwrite: CMD = out=tests/data/fate/no-overwrite.wav; touch $$out; ffmpeg -f lavfi -i anullsrc -t 0.01 -c:a pcm_u8 -f wav -n $$out; ret=$$?; rm -f $$out; test $$ret -ne 0
 FATE_FFMPEG-$(call ALLYES, LAVFI_INDEV ANULLSRC_FILTER PCM_U8_DECODER PCM_U8_ENCODER WAV_MUXER FILE_PROTOCOL) += fate-ffmpeg-no-overwrite
 
+# all encoder-* tags must be removed from the output
+fate-ffmpeg-strip-encoder-tags: CMD = ffmetadata -f lavfi -i anullsrc -t 0.1 \
+    -metadata encoder-a=1 -metadata title=x -metadata encoder-b=2 -metadata encoder-c=3
+FATE_FFMPEG-$(call ALLYES, LAVFI_INDEV ANULLSRC_FILTER FFMETADATA_MUXER PIPE_PROTOCOL) += fate-ffmpeg-strip-encoder-tags
+
 # test input -bsf
 # use -stream_loop, because it tests flushing bsfs
 fate-ffmpeg-bsf-input: CMD = framecrc -stream_loop 2 -bsf setts=PTS*2 -i $(TARGET_SAMPLES)/hevc/extradata-reload-multi-stsd.mov -c copy
