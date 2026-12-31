@@ -26,6 +26,8 @@
 #include "libavutil/mathematics.h"
 #include "libavutil/mem.h"
 
+#include "api-parser.h"
+
 /* Regular headers for 32-byte cores with 1024 samples. */
 static const uint8_t mono[]   = { 0x7f, 0xff, 0x01, 0x1a, 0x84, 0 };
 static const uint8_t stereo[] = { 0x7f, 0xff, 0x01, 0x1c, 0x10, 0 };
@@ -219,7 +221,7 @@ static int test_sbr_ps(void)
     return ret;
 }
 
-int main(void)
+int test_dra_parser(void)
 {
     static const Frame opaque = { 0, 40, 48000, 1024, AV_CHANNEL_LAYOUT_STEREO };
     uint8_t input[40 + AV_INPUT_BUFFER_PADDING_SIZE] = { 0 };

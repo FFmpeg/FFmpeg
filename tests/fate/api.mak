@@ -6,9 +6,13 @@ $(FATE_API_AAC-yes): $(APITESTSDIR)/api-aac-test$(EXESUF)
 $(FATE_API_AAC-yes): CMD = run $(APITESTSDIR)/api-aac-test$(EXESUF) $(@:fate-api-%=%)
 $(FATE_API_AAC-yes): CMP = null
 
-FATE_API-$(CONFIG_VC1_PARSER) += fate-api-vc1-parser
-fate-api-vc1-parser: $(APITESTSDIR)/api-vc1-parser-test$(EXESUF)
-fate-api-vc1-parser: CMD = run $(APITESTSDIR)/api-vc1-parser-test$(EXESUF)
+FATE_API_PARSER-$(CONFIG_AMR_PARSER) += fate-api-amr-parser
+FATE_API_PARSER-$(CONFIG_DRA_PARSER) += fate-api-dra-parser
+FATE_API_PARSER-$(CONFIG_VC1_PARSER) += fate-api-vc1-parser
+FATE_API-yes += $(FATE_API_PARSER-yes)
+$(FATE_API_PARSER-yes): $(APITESTSDIR)/api-parser-test$(EXESUF)
+$(FATE_API_PARSER-yes): CMD = run $(APITESTSDIR)/api-parser-test$(EXESUF) $(@:fate-api-%-parser=%)
+fate-api-dra-parser: CMP = null
 
 FATE_API-$(CONFIG_MPEG4_DECODER) += fate-api-mpeg4-vop-clock
 fate-api-mpeg4-vop-clock: $(APITESTSDIR)/api-mpeg4-vop-clock-test$(EXESUF)
@@ -19,15 +23,6 @@ FATE_API-$(call ALLYES, AC3_ENCODER AC3_DECODER EAC3_DECODER AC3_FIXED_DECODER) 
 fate-api-ac3-flush: $(APITESTSDIR)/api-ac3-flush-test$(EXESUF)
 fate-api-ac3-flush: CMD = run $(APITESTSDIR)/api-ac3-flush-test$(EXESUF)
 fate-api-ac3-flush: CMP = null
-
-FATE_API-$(CONFIG_AMR_PARSER) += fate-api-amr-parser
-fate-api-amr-parser: $(APITESTSDIR)/api-amr-parser-test$(EXESUF)
-fate-api-amr-parser: CMD = run $(APITESTSDIR)/api-amr-parser-test$(EXESUF)
-
-FATE_API-$(CONFIG_DRA_PARSER) += fate-api-dra-parser
-fate-api-dra-parser: $(APITESTSDIR)/api-dra-parser-test$(EXESUF)
-fate-api-dra-parser: CMD = run $(APITESTSDIR)/api-dra-parser-test$(EXESUF)
-fate-api-dra-parser: CMP = null
 
 FATE_API-$(call ALLYES, LIBASTCENC_ENCODER LIBASTCENC_DECODER) += fate-api-astc-profile
 fate-api-astc-profile: $(APITESTSDIR)/api-astc-profile-test$(EXESUF)

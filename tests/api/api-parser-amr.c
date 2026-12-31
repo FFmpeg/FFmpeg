@@ -22,6 +22,8 @@
 
 #include "libavcodec/avcodec.h"
 
+#include "api-parser.h"
+
 static void parse(AVCodecParserContext *parser, AVCodecContext *ctx,
                   const char *name, const uint8_t *input, int input_size)
 {
@@ -93,7 +95,7 @@ end:
     return ret;
 }
 
-int main(void)
+int test_amr_parser(void)
 {
     int ret = test_parser(AV_CODEC_ID_AMR_NB, 1, 13);
     ret |= test_parser(AV_CODEC_ID_AMR_NB, 2, 13);

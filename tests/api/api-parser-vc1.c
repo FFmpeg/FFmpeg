@@ -22,6 +22,8 @@
 #include "libavcodec/avcodec.h"
 #include "libavutil/avutil.h"
 
+#include "api-parser.h"
+
 /* Synthetic advanced-profile headers for a progressive 16x16 sequence,
  * with pulldown enabled and no optional display or HRD information.
  * Macroblock data is unnecessary: the parser only reads frame headers. */
@@ -58,7 +60,7 @@ static void parse(AVCodecParserContext *parser, AVCodecContext *ctx,
     printf("%s: %c\n", name, av_get_picture_type_char(parser->pict_type));
 }
 
-int main(void)
+int test_vc1_parser(void)
 {
     AVCodecParserContext *parser = av_parser_init(AV_CODEC_ID_VC1);
     AVCodecContext *ctx = avcodec_alloc_context3(NULL);
