@@ -634,7 +634,7 @@ av_cold int ff_encode_reconf_parse_dict(AVCodecContext *avctx, AVDictionary **di
 
     // Remove the dictionary entries that would be applied to the private codec context
     if (codec->priv_class) {
-        while ((t = av_dict_iterate(*dict, t))) {
+        while ((t = av_dict_iterate(copy, t))) {
             if (av_opt_find(avctx->priv_data, t->key, NULL,
                             AV_OPT_FLAG_RUNTIME_PARAM, 0))
                 av_dict_set(dict, t->key, NULL, 0);
