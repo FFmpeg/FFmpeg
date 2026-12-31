@@ -474,6 +474,8 @@ static int ogg_read_page(AVFormatContext *s, int *sid, int probing)
         readout_buf = os->buf + os->bufpos;
     } else {
         readout_buf = av_malloc(size);
+        if (!readout_buf)
+            return AVERROR(ENOMEM);
     }
 
     ret = avio_read(bc, readout_buf, size);
