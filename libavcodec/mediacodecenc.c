@@ -823,8 +823,10 @@ static int mediacodec_send(AVCodecContext *avctx,
 
     if (s->window) {
         if (!frame) {
+            if (ff_AMediaCodec_signalEndOfInputStream(codec))
+                return AVERROR_EXTERNAL;
             s->eof_sent = 1;
-            return ff_AMediaCodec_signalEndOfInputStream(codec);
+            return 0;
         }
 
         ff_dts_gen_record_pts(&s->dts_gen, frame->pts);
@@ -862,10 +864,16 @@ static int mediacodec_send(AVCodecContext *avctx,
         ff_dts_gen_record_pts(&s->dts_gen, frame->pts);
     } else {
         flags |= ff_AMediaCodec_getBufferFlagEndOfStream(codec);
-        s->eof_sent = 1;
     }
 
-    ff_AMediaCodec_queueInputBuffer(codec, index, 0, input_size, pts, flags);
+    ret = ff_AMediaCodec_queueInputBuffer(codec, index, 0, input_size, pts, flags);
+    if (ret) {
+        av_log(avctx, AV_LOG_ERROR, "Failed to queue %s buffer: %d\n",
+               frame ? "input" : "EOS", ret);
+        return AVERROR_EXTERNAL;
+    }
+    if (!frame)
+        s->eof_sent = 1;
     return 0;
 }
 
