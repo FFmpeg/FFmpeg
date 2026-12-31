@@ -605,8 +605,8 @@ fate-filter-headphone-multich-200ch: CMD = framecrc -auto_conversion_filters -fi
 FATE_AFILTER-$(call FILTERFRAMECRC, ARESAMPLE AEVALSRC ANULLSRC HEADPHONE) += $(FATE_FILTER_HEADPHONE)
 
 FATE_AFILTER_API-$(CONFIG_AMIX_FILTER) += fate-filter-amix-pts
-fate-filter-amix-pts: libavfilter/tests/amix$(EXESUF)
-fate-filter-amix-pts: CMD = run libavfilter/tests/amix$(EXESUF)
+fate-filter-amix-pts: $(APITESTSDIR)/api-filter-amix-test$(EXESUF)
+fate-filter-amix-pts: CMD = run $(APITESTSDIR)/api-filter-amix-test$(EXESUF)
 
 # tdi and di differ only by rounding, far less than half an s16 step
 fate-filter-biquads-tdi-mix: CMD = framecrc -auto_conversion_filters -filter_complex "sine=f=440:r=48000:d=0.2,aformat=dblp,asplit[a][b];[a]lowpass=a=di:mix=0.7[x];[b]lowpass=a=tdi:mix=0.7[y];[x][y]amerge,aeval=not(lte(abs(val(0)-val(1))\,1/65536)):c=mono,aformat=s16"
