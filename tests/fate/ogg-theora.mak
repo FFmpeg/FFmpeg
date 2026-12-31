@@ -6,13 +6,15 @@ OGG_THEORA_CHAIN = \
         -flags +bitexact -fflags +bitexact -f ogg - && \
       ffmpeg -auto_conversion_filters -f lavfi -i testsrc=s=320x240:r=15:d=1 -c:v libtheora \
         -flags +bitexact -fflags +bitexact -serial_offset 1 -f ogg -; } | \
-    run ffprobe$(PROGSSUF)$(EXESUF) -bitexact -of compact=p=0 -show_entries frame=pts,width,height
+    probe -of compact=p=0 -show_entries frame=pts,width,height
 
 FATE_OGG_THEORA_CHAIN-$(call ENCDEC, LIBTHEORA THEORA, OGG, LAVFI_INDEV TESTSRC_FILTER SCALE_FILTER WRAPPED_AVFRAME_DECODER PIPE_PROTOCOL) += fate-ogg-theora-chained-size
-fate-ogg-theora-chained-size: CMD = $(OGG_THEORA_CHAIN) -threads 1 -i pipe:
+fate-ogg-theora-chained-size: override THREADS = 1
+fate-ogg-theora-chained-size: CMD = $(OGG_THEORA_CHAIN) -i pipe:
 
 FATE_OGG_THEORA_CHAIN-$(call ENCDEC, LIBTHEORA THEORA, OGG, LAVFI_INDEV TESTSRC_FILTER SCALE_FILTER WRAPPED_AVFRAME_DECODER PIPE_PROTOCOL) += fate-ogg-theora-chained-size-frame-threads
-fate-ogg-theora-chained-size-frame-threads: CMD = $(OGG_THEORA_CHAIN) -threads 2 -thread_type frame -i pipe:
+fate-ogg-theora-chained-size-frame-threads: override THREADS = 2
+fate-ogg-theora-chained-size-frame-threads: CMD = $(OGG_THEORA_CHAIN) -thread_type frame -i pipe:
 
 FATE_FFMPEG_FFPROBE += $(FATE_OGG_THEORA_CHAIN-yes)
 
