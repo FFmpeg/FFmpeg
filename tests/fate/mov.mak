@@ -1771,16 +1771,24 @@ fate-mov-aac-frag-edit-seek: REF = 23936,K__
 # between the initial movie and its two fragments is absent from the index.
 FATE_MOV_FFMPEG_FFPROBE-$(call ALLYES, SINE_FILTER ARESAMPLE_FILTER AAC_ENCODER \
                                       MP4_MUXER MOV_DEMUXER FILE_PROTOCOL) += fate-mov-sidx-open-duration
-MOV_SIDX_DURATION_PROBE = ffprobe$(PROGSSUF)$(EXESUF) -v error -show_entries stream=duration_ts -of csv=p=0
-fate-mov-sidx-open-duration: CMD = run_with_temp \
-  "$(FFMPEG) -nostdin -v error -filter_complex sine=f=0:r=48000:d=0.8 -c:a aac -use_editlist 1 -movie_timescale 48000 \
-  -movflags +global_sidx+skip_trailer -frag_duration 300000 -flags +bitexact -fflags +bitexact -f mp4 -y" \
-  "$(MOV_SIDX_DURATION_PROBE)" mp4 && \
-  run $(MOV_SIDX_DURATION_PROBE) -read_intervals 0.35%+\#1 -count_packets "$$target_tmpfile" && \
-  patch_bytes "$$tmpfile" 264 "\\000\\000\\070\\000" && \
-  patch_bytes "$$tmpfile" 1010 "\\000\\000\\100\\000" && \
-  patch_bytes "$$tmpfile" 1178 "\\000\\000\\174\\000" && \
-  run $(MOV_SIDX_DURATION_PROBE) -read_intervals 0.35%+\#1 -count_packets "$$target_tmpfile"
+MOV_SIDX_DURATION = tests/data/mov-sidx-open-duration
+$(MOV_SIDX_DURATION).mp4: TAG = GEN
+$(MOV_SIDX_DURATION).mp4: ffmpeg$(PROGSSUF)$(EXESUF) | tests/data
+	$(M)$(TARGET_EXEC) $(TARGET_PATH)/$< -nostdin -v error -filter_complex sine=f=0:r=48000:d=0.8 \
+	    -c:a aac -use_editlist 1 -movie_timescale 48000 -movflags +global_sidx+skip_trailer \
+	    -frag_duration 300000 -flags +bitexact -fflags +bitexact -f mp4 -y $(TARGET_PATH)/$@
+
+MOV_SIDX_DURATION_PROBE = probe -v error -show_entries stream=duration_ts -of csv=p=0
+MOV_SIDX_DURATION_READ = $(MOV_SIDX_DURATION_PROBE) -read_intervals 0.35%+\#1 -count_packets
+fate-mov-sidx-open-duration: $(MOV_SIDX_DURATION).mp4
+fate-mov-sidx-open-duration: CLEANFILES = $(MOV_SIDX_DURATION).mp4 $(MOV_SIDX_DURATION)-gap.mp4
+fate-mov-sidx-open-duration: CMD = $(MOV_SIDX_DURATION_PROBE) $(TARGET_PATH)/$(MOV_SIDX_DURATION).mp4 && \
+    $(MOV_SIDX_DURATION_READ) $(TARGET_PATH)/$(MOV_SIDX_DURATION).mp4 && \
+    cp $(MOV_SIDX_DURATION).mp4 $(MOV_SIDX_DURATION)-gap.mp4 && \
+    patch_bytes $(MOV_SIDX_DURATION)-gap.mp4 264 "\\000\\000\\070\\000" && \
+    patch_bytes $(MOV_SIDX_DURATION)-gap.mp4 1010 "\\000\\000\\100\\000" && \
+    patch_bytes $(MOV_SIDX_DURATION)-gap.mp4 1178 "\\000\\000\\174\\000" && \
+    $(MOV_SIDX_DURATION_READ) $(TARGET_PATH)/$(MOV_SIDX_DURATION)-gap.mp4
 
 # A global sidx spans two edits separated by a single media tick. After a
 # backward seek inserts an earlier fragment, the next seek must use its new index.
