@@ -126,7 +126,7 @@ tests/data/dash_one_range.mpd: ffmpeg$(PROGSSUF)$(EXESUF) tests/data/dash_mixed_
 
 FATE_DASHENC_FFPROBE-$(call ALLYES, $(DASH_VIDEO_COMPONENTS) DASH_MUXER FFPROBE) += fate-dash-one-range-seek
 fate-dash-one-range-seek: tests/data/dash_one_range.mpd
-fate-dash-one-range-seek: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -bitexact -read_intervals 2.5%+\#2,0.3%+\#2 \
+fate-dash-one-range-seek: CMD = probe -read_intervals 2.5%+\#2,0.3%+\#2 \
     -show_entries packet=pts,data_hash -show_data_hash CRC32 -of compact $(TARGET_PATH)/tests/data/dash_one_range.mpd
 
 # MP3 copied from mp4a has to get the .mp3 sample entry.

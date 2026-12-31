@@ -55,7 +55,7 @@ tests/data/matroska-aac-sbr-lace-padding.mka: $(SAMPLES)/aac/sbr_edit_end.mp4 | 
 	      printf '%b' '\0165\0242\0203\0077\0345\0154'; } > $@
 FATE_MATROSKA_FFPROBE-$(call DEMDEC, MATROSKA, AAC, FFPROBE) += fate-matroska-aac-sbr-lace-padding
 fate-matroska-aac-sbr-lace-padding: tests/data/matroska-aac-sbr-lace-padding.mka
-fate-matroska-aac-sbr-lace-padding: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -bitexact -v error -read_intervals %,0% -show_entries frame=nb_samples -of csv=p=0 $(TARGET_PATH)/tests/data/matroska-aac-sbr-lace-padding.mka
+fate-matroska-aac-sbr-lace-padding: CMD = probe -v error -read_intervals %,0% -show_entries frame=nb_samples -of csv=p=0 $(TARGET_PATH)/tests/data/matroska-aac-sbr-lace-padding.mka
 
 FATE_MATROSKA-$(call FRAMECRC, MATROSKA,, VORBIS_PARSER) += fate-matroska-vorbis-best-fit-ts
 fate-matroska-vorbis-best-fit-ts: CMD = framecrc -best_fit_ts 1 -i $(TARGET_SAMPLES)/vp8/RRSF49-short.webm -map 0:a -c copy -frames:a 50

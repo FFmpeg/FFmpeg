@@ -315,7 +315,7 @@ fate-filter-drawgraph-colors: CMD = framecrc -lavfi "color=s=8x8:r=5:d=0.6,metad
 
 # each output frame carries only the side data and metadata of its input frame
 FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER COLOR_FILTER ADDROI_FILTER METADATA_FILTER DRAWGRAPH_FILTER) += fate-filter-drawgraph-props
-fate-filter-drawgraph-props: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -of compact=p=0 -show_entries frame=pts:frame_tags:frame_side_data=side_data_type -bitexact -f lavfi "color=s=4x8:r=5:d=0.6,addroi=0:0:4:4:-1/5,metadata=add:key=a:value=3:enable=not(n),drawgraph=m1=a:s=4x8"
+fate-filter-drawgraph-props: CMD = probe -of compact=p=0 -show_entries frame=pts:frame_tags:frame_side_data=side_data_type -f lavfi "color=s=4x8:r=5:d=0.6,addroi=0:0:4:4:-1/5,metadata=add:key=a:value=3:enable=not(n),drawgraph=m1=a:s=4x8"
 
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT THISTOGRAM) += fate-filter-thistogram-scroll
 fate-filter-thistogram-scroll: CMD = framecrc -lavfi testsrc2=s=65x49:r=1:d=1,format=yuv420p,thistogram=display_mode=parade:components=7:slide=scroll -flags +bitexact
@@ -592,7 +592,7 @@ fate-filter-photosensitivity-blend: CMD = framecrc -lavfi "color=black:s=16x16:r
 PHOTOSENSITIVITY_METADATA_DEPS = FFPROBE LAVFI_INDEV COLOR_FILTER CONCAT_FILTER FORMAT_FILTER \
                                  PHOTOSENSITIVITY_FILTER WRAPPED_AVFRAME_DECODER
 FATE_FILTER_FFPROBE-$(call ALLYES, $(PHOTOSENSITIVITY_METADATA_DEPS)) += fate-filter-metadata-photosensitivity-blend0
-fate-filter-metadata-photosensitivity-blend0: CMD = run $(FILTER_METADATA_COMMAND) "color=black:s=16x16:r=1:d=1[black];color=white:s=16x16:r=1:d=1[white];[black][white]concat=n=2:v=1:a=0,format=rgb24,photosensitivity=frames=2:threshold=95:blend=0"
+fate-filter-metadata-photosensitivity-blend0: CMD = $(FILTER_METADATA_COMMAND) "color=black:s=16x16:r=1:d=1[black];color=white:s=16x16:r=1:d=1[white];[black][white]concat=n=2:v=1:a=0,format=rgb24,photosensitivity=frames=2:threshold=95:blend=0"
 
 FATE_REMOVEGRAIN := 00 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 \
                     16 17 18 19 20 21 22 23 24
@@ -1031,7 +1031,7 @@ $(FATE_DEFLICKER): CMD = framecrc -lavfi "$(call FATE_TSRC2,$(call FATE_NE,$(FMT
 
 # the metadata of a black first frame
 FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER NULLSRC_FILTER FORMAT_FILTER GEQ_FILTER DEFLICKER_FILTER) += fate-filter-deflicker-black
-fate-filter-deflicker-black: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -of compact=p=0 -show_entries frame=pts:frame_tags -read_intervals "%+\#1" -bitexact -f lavfi "nullsrc=s=16x16:r=5:d=1,format=yuv420p,geq=lum=if(eq(N\,0)\,0\,16):cb=128:cr=128,deflicker=s=4:m=pm"
+fate-filter-deflicker-black: CMD = probe -of compact=p=0 -show_entries frame=pts:frame_tags -read_intervals "%+\#1" -f lavfi "nullsrc=s=16x16:r=5:d=1,format=yuv420p,geq=lum=if(eq(N\,0)\,0\,16):cb=128:cr=128,deflicker=s=4:m=pm"
 
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT NEGATE DEFLICKER) += fate-filter-deflicker-short-median
 # three frames in a window of seven
@@ -1110,7 +1110,7 @@ ENTROPY_METADATA_DEPS = FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER NULLSRC_FILT
 FATE_FILTER_FFPROBE-$(call ALLYES, $(ENTROPY_METADATA_DEPS)) += fate-filter-metadata-entropy
 # power-of-two probabilities keep the sums exact. V keeps its normal entropy
 # in frame 1 while its diff entropy rises
-fate-filter-metadata-entropy: CMD = run $(FILTER_METADATA_COMMAND) "nullsrc=s=8x8:r=5:d=0.4,format=yuv420p,geq=lum=16+32*mod(X\,2):cb=64+if(lt(X\,2)\,0\,X-1)*2:cr=128+X*(N+1),entropy,entropy=mode=diff"
+fate-filter-metadata-entropy: CMD = $(FILTER_METADATA_COMMAND) "nullsrc=s=8x8:r=5:d=0.4,format=yuv420p,geq=lum=16+32*mod(X\,2):cb=64+if(lt(X\,2)\,0\,X-1)*2:cr=128+X*(N+1),entropy,entropy=mode=diff"
 
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT FADE) += $(addprefix fate-filter-fade-, color-rgb24 time-yuv420p in-yuv444p10le alpha-yuva420p alpha-yuva444p10le)
 fate-filter-fade-color-rgb24: CMD = framecrc -lavfi "$(call FATE_TSRC2,rgb24,,1),fade=in:1:3:color=0xc08040"
@@ -1985,18 +1985,18 @@ FATE_FFMPEG += $(FATE_FILTER_FREI0R_SRC-yes)
 #
 # Metadata tests
 #
-FILTER_METADATA_COMMAND = ffprobe$(PROGSSUF)$(EXESUF) -of compact=p=0 -show_entries frame=pts:frame_tags -bitexact -f lavfi
+FILTER_METADATA_COMMAND = probe -of compact=p=0 -show_entries frame=pts:frame_tags -f lavfi
 
 SCENEDETECT_DEPS = LAVFI_INDEV MOVIE_FILTER SELECT_FILTER  \
                    SCALE_FILTER MOV_DEMUXER SVQ3_DECODER ZLIB
 FATE_METADATA_FILTER-$(call ALLYES, $(SCENEDETECT_DEPS)) += fate-filter-metadata-scenedetect
 fate-filter-metadata-scenedetect: SRC = $(TARGET_SAMPLES)/svq3/Vertical400kbit.sorenson3.mov
-fate-filter-metadata-scenedetect: CMD = run $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;movie='$(SRC)',select=gt(scene\,.25)"
+fate-filter-metadata-scenedetect: CMD = $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;movie='$(SRC)',select=gt(scene\,.25)"
 
 define FATE_SCENEDETECT_PIXFMT
 FATE_METADATA_FILTER-$$(call ALLYES, $$(SCENEDETECT_DEPS) FORMAT_FILTER) += fate-filter-metadata-scenedetect-$(1)
 fate-filter-metadata-scenedetect-$(1): SRC = $$(TARGET_SAMPLES)/svq3/Vertical400kbit.sorenson3.mov
-fate-filter-metadata-scenedetect-$(1): CMD = run ffprobe$$(PROGSSUF)$$(EXESUF) -of compact=p=0 -show_entries frame=pts,pix_fmt:frame_tags -bitexact -f lavfi "sws_flags=+accurate_rnd+bitexact;movie='$$(SRC)',format=$(1),select=gt(scene\,.25)"
+fate-filter-metadata-scenedetect-$(1): CMD = probe -of compact=p=0 -show_entries frame=pts,pix_fmt:frame_tags -f lavfi "sws_flags=+accurate_rnd+bitexact;movie='$$(SRC)',format=$(1),select=gt(scene\,.25)"
 endef
 
 $(foreach FMT,gray10le rgb48le rgb48be yuv422p10be yuv422p10le yuv444p16le,$(eval $(call FATE_SCENEDETECT_PIXFMT,$(FMT))))
@@ -2005,111 +2005,111 @@ SCDET_DEPS = LAVFI_INDEV MOVIE_FILTER SCDET_FILTER SCALE_FILTER \
                    MOV_DEMUXER SVQ3_DECODER ZLIB
 FATE_METADATA_FILTER-$(call ALLYES, $(SCDET_DEPS)) += fate-filter-metadata-scdet
 fate-filter-metadata-scdet: SRC = $(TARGET_SAMPLES)/svq3/Vertical400kbit.sorenson3.mov
-fate-filter-metadata-scdet: CMD = run $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;movie='$(SRC)',scdet=s=1"
+fate-filter-metadata-scdet: CMD = $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;movie='$(SRC)',scdet=s=1"
 
 CROPDETECT_DEPS = LAVFI_INDEV MOVIE_FILTER MOVIE_FILTER MESTIMATE_FILTER CROPDETECT_FILTER \
                   SCALE_FILTER MOV_DEMUXER H264_DECODER
 FATE_METADATA_FILTER-$(call ALLYES, $(CROPDETECT_DEPS)) += fate-filter-metadata-cropdetect
 fate-filter-metadata-cropdetect: SRC = $(TARGET_SAMPLES)/filter/cropdetect.mp4
-fate-filter-metadata-cropdetect: CMD = run $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;movie='$(SRC)',cropdetect=max_outliers=3"
+fate-filter-metadata-cropdetect: CMD = $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;movie='$(SRC)',cropdetect=max_outliers=3"
 FATE_METADATA_FILTER-$(call ALLYES, $(CROPDETECT_DEPS) MPEG4_DECODER) += fate-filter-metadata-cropdetect1
 fate-filter-metadata-cropdetect1: SRC = $(TARGET_SAMPLES)/filter/cropdetect1.mp4
-fate-filter-metadata-cropdetect1: CMD = run $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;movie='$(SRC)',mestimate,cropdetect=mode=mvedges,metadata=mode=print"
+fate-filter-metadata-cropdetect1: CMD = $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;movie='$(SRC)',mestimate,cropdetect=mode=mvedges,metadata=mode=print"
 FATE_METADATA_FILTER-$(call ALLYES, $(CROPDETECT_DEPS)) += fate-filter-metadata-cropdetect2
 fate-filter-metadata-cropdetect2: SRC = $(TARGET_SAMPLES)/filter/cropdetect2.mp4
-fate-filter-metadata-cropdetect2: CMD = run $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;movie='$(SRC)',mestimate,cropdetect=mode=mvedges,metadata=mode=print"
+fate-filter-metadata-cropdetect2: CMD = $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;movie='$(SRC)',mestimate,cropdetect=mode=mvedges,metadata=mode=print"
 
 IDET_DEPS = FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER WEAVE_FILTER CONCAT_FILTER CROP_FILTER FORMAT_FILTER SCALE_FILTER IDET_FILTER
 FATE_FILTER_FFPROBE-$(call ALLYES, $(IDET_DEPS)) += fate-filter-metadata-idet
-fate-filter-metadata-idet: CMD = run $(FILTER_METADATA_COMMAND) "testsrc2=s=720x288:r=50:d=0.4,weave[a];testsrc2=s=720x288:r=50:d=0.4,weave=bottom[b];testsrc2=s=720x576:r=25:d=0.4[c];[a][b][c]concat=n=3,format=yuv422p10le,crop=720:575:0:0,format=yuv422p10,idet"
+fate-filter-metadata-idet: CMD = $(FILTER_METADATA_COMMAND) "testsrc2=s=720x288:r=50:d=0.4,weave[a];testsrc2=s=720x288:r=50:d=0.4,weave=bottom[b];testsrc2=s=720x576:r=25:d=0.4[c];[a][b][c]concat=n=3,format=yuv422p10le,crop=720:575:0:0,format=yuv422p10,idet"
 
 CORR_DEPS = FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER FORMAT_FILTER CORR_FILTER
 FATE_FILTER_FFPROBE-$(call ALLYES, $(CORR_DEPS) TESTSRC2_FILTER SCALE_FILTER NEGATE_FILTER) += $(addprefix fate-filter-metadata-corr-, gbrp yuv444p16)
 FATE_FILTER_FFPROBE-$(call ALLYES, $(CORR_DEPS) NULLSRC_FILTER GEQ_FILTER) += fate-filter-metadata-corr-gray
-fate-filter-metadata-corr-%: CMD = run $(FILTER_METADATA_COMMAND) "$(call FATE_TSRC2,$(call FATE_TARGET_WORD,5))[a];$(call FATE_TSRC2,$(call FATE_TARGET_WORD,5)),negate$(NEG)[b];[a][b]corr"
+fate-filter-metadata-corr-%: CMD = $(FILTER_METADATA_COMMAND) "$(call FATE_TSRC2,$(call FATE_TARGET_WORD,5))[a];$(call FATE_TSRC2,$(call FATE_TARGET_WORD,5)),negate$(NEG)[b];[a][b]corr"
 fate-filter-metadata-corr-gbrp: NEG = =components=r
 # 2 then 6 of 8 rows flipped in the second input, for correlations of 0.5 and -0.5
 CORR_GRAY_SRC = nullsrc=s=8x8:r=5:d=0.4,format=gray
-fate-filter-metadata-corr-gray: CMD = run $(FILTER_METADATA_COMMAND) "$(CORR_GRAY_SRC),geq=lum=255*mod(X\,2)[a];$(CORR_GRAY_SRC),geq=lum=255*mod(X+lt(Y\,2+4*N)\,2)[b];[a][b]corr"
+fate-filter-metadata-corr-gray: CMD = $(FILTER_METADATA_COMMAND) "$(CORR_GRAY_SRC),geq=lum=255*mod(X\,2)[a];$(CORR_GRAY_SRC),geq=lum=255*mod(X+lt(Y\,2+4*N)\,2)[b];[a][b]corr"
 # flat planes score 0, and blue scores exactly -0.5 with samples that differ by 1
 CORR_GBRP16_SRC = nullsrc=s=15x15:r=1:d=1,format=gbrp16
 FATE_FILTER_FFPROBE-$(call ALLYES, $(CORR_DEPS) NULLSRC_FILTER GEQ_FILTER) += fate-filter-metadata-corr-gbrp16
-fate-filter-metadata-corr-gbrp16: CMD = run $(FILTER_METADATA_COMMAND) "$(CORR_GBRP16_SRC),geq=r=X*4369:g=40000:b=65534+not(mod(X\,3))[a];$(CORR_GBRP16_SRC),geq=r=60000:g=60000:b=65534+eq(mod(X\,3)\,2)[b];[a][b]corr"
+fate-filter-metadata-corr-gbrp16: CMD = $(FILTER_METADATA_COMMAND) "$(CORR_GBRP16_SRC),geq=r=X*4369:g=40000:b=65534+not(mod(X\,3))[a];$(CORR_GBRP16_SRC),geq=r=60000:g=60000:b=65534+eq(mod(X\,3)\,2)[b];[a][b]corr"
 
 FREEZEDETECT_DEPS = LAVFI_INDEV MPTESTSRC_FILTER SCALE_FILTER FREEZEDETECT_FILTER
 FATE_METADATA_FILTER-$(call ALLYES, $(FREEZEDETECT_DEPS)) += fate-filter-metadata-freezedetect
-fate-filter-metadata-freezedetect: CMD = run $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;mptestsrc=r=25:d=10:m=51,freezedetect"
+fate-filter-metadata-freezedetect: CMD = $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;mptestsrc=r=25:d=10:m=51,freezedetect"
 
 SIGNALSTATS_DEPS = LAVFI_INDEV COLOR_FILTER SCALE_FILTER SIGNALSTATS_FILTER
 FATE_METADATA_FILTER-$(call ALLYES, $(SIGNALSTATS_DEPS)) += fate-filter-metadata-signalstats-yuv420p fate-filter-metadata-signalstats-yuv420p10
-fate-filter-metadata-signalstats-yuv420p: CMD = run $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;color=white:duration=1:r=1,signalstats"
-fate-filter-metadata-signalstats-yuv420p10: CMD = run $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;color=white:duration=1:r=1,format=yuv420p10le,signalstats"
+fate-filter-metadata-signalstats-yuv420p: CMD = $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;color=white:duration=1:r=1,signalstats"
+fate-filter-metadata-signalstats-yuv420p10: CMD = $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;color=white:duration=1:r=1,format=yuv420p10le,signalstats"
 
 FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER NULLSRC_FILTER FORMAT_FILTER GEQ_FILTER SIGNALSTATS_FILTER) += fate-filter-metadata-signalstats-tout fate-filter-metadata-signalstats-tout10 fate-filter-metadata-signalstats-tout16
-fate-filter-metadata-signalstats-tout: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -of compact=p=0 -show_entries frame_tags=lavfi.signalstats.TOUT -bitexact -f lavfi "nullsrc=s=64x48:r=1:d=1,format=yuv420p,geq=lum=40+2*eq(mod(Y\,4)\,2)+eq(mod(Y\,4)\,1)*if(lt(X\,26)\,8\,7):cb=128:cr=128,signalstats=stat=tout"
-fate-filter-metadata-signalstats-tout10: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -of compact=p=0 -show_entries frame_tags=lavfi.signalstats.TOUT -bitexact -f lavfi "nullsrc=s=64x48:r=1:d=1,format=yuv420p10,geq=lum=160+8*eq(mod(Y\,4)\,2)+eq(mod(Y\,4)\,1)*if(lt(X\,26)\,32\,31):cb=512:cr=512,signalstats=stat=tout"
-fate-filter-metadata-signalstats-tout16: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -of compact=p=0 -show_entries frame_tags=lavfi.signalstats.TOUT -bitexact -f lavfi "nullsrc=s=64x48:r=1:d=1,format=yuv420p16,geq=lum=10240+512*eq(mod(Y\,4)\,2)+eq(mod(Y\,4)\,1)*if(lt(X\,26)\,2048\,2047):cb=32768:cr=32768,signalstats=stat=tout"
+fate-filter-metadata-signalstats-tout: CMD = probe -of compact=p=0 -show_entries frame_tags=lavfi.signalstats.TOUT -f lavfi "nullsrc=s=64x48:r=1:d=1,format=yuv420p,geq=lum=40+2*eq(mod(Y\,4)\,2)+eq(mod(Y\,4)\,1)*if(lt(X\,26)\,8\,7):cb=128:cr=128,signalstats=stat=tout"
+fate-filter-metadata-signalstats-tout10: CMD = probe -of compact=p=0 -show_entries frame_tags=lavfi.signalstats.TOUT -f lavfi "nullsrc=s=64x48:r=1:d=1,format=yuv420p10,geq=lum=160+8*eq(mod(Y\,4)\,2)+eq(mod(Y\,4)\,1)*if(lt(X\,26)\,32\,31):cb=512:cr=512,signalstats=stat=tout"
+fate-filter-metadata-signalstats-tout16: CMD = probe -of compact=p=0 -show_entries frame_tags=lavfi.signalstats.TOUT -f lavfi "nullsrc=s=64x48:r=1:d=1,format=yuv420p16,geq=lum=10240+512*eq(mod(Y\,4)\,2)+eq(mod(Y\,4)\,1)*if(lt(X\,26)\,2048\,2047):cb=32768:cr=32768,signalstats=stat=tout"
 
 # flat planes score close to 2*a*b/(a*a+b*b)
 SSIM360_SRC = nullsrc=s=128x64:r=1:d=1,format=$(1),geq=r=$(2):g=$(2):b=$(2)
 SSIM360_DEPS = FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER NULLSRC_FILTER FORMAT_FILTER GEQ_FILTER SSIM360_FILTER
 FATE_FILTER_FFPROBE-$(call ALLYES, $(SSIM360_DEPS)) += fate-filter-metadata-ssim360-tape8 fate-filter-metadata-ssim360-tape16
 fate-filter-metadata-ssim360-tape8: REF = $(SRC_PATH)/tests/ref/fate/filter-metadata-ssim360-tape16
-fate-filter-metadata-ssim360-tape8:  CMD = run $(FILTER_METADATA_COMMAND) "$(call SSIM360_SRC,gbrp,240)[a];$(call SSIM360_SRC,gbrp,160)[b];[a][b]ssim360=use_tape=1"
-fate-filter-metadata-ssim360-tape16: CMD = run $(FILTER_METADATA_COMMAND) "$(call SSIM360_SRC,gbrp16,60000)[a];$(call SSIM360_SRC,gbrp16,40000)[b];[a][b]ssim360=use_tape=1"
+fate-filter-metadata-ssim360-tape8:  CMD = $(FILTER_METADATA_COMMAND) "$(call SSIM360_SRC,gbrp,240)[a];$(call SSIM360_SRC,gbrp,160)[b];[a][b]ssim360=use_tape=1"
+fate-filter-metadata-ssim360-tape16: CMD = $(FILTER_METADATA_COMMAND) "$(call SSIM360_SRC,gbrp16,60000)[a];$(call SSIM360_SRC,gbrp16,40000)[b];[a][b]ssim360=use_tape=1"
 
 SILENCEDETECT_DEPS = LAVFI_INDEV AMOVIE_FILTER TTA_DEMUXER TTA_DECODER SILENCEDETECT_FILTER
 FATE_METADATA_FILTER-$(call ALLYES, $(SILENCEDETECT_DEPS)) += fate-filter-metadata-silencedetect
 fate-filter-metadata-silencedetect: SRC = $(TARGET_SAMPLES)/lossless-audio/inside.tta
-fate-filter-metadata-silencedetect: CMD = run $(FILTER_METADATA_COMMAND) "amovie='$(SRC)',silencedetect=n=-33.5dB:d=0.2"
+fate-filter-metadata-silencedetect: CMD = $(FILTER_METADATA_COMMAND) "amovie='$(SRC)',silencedetect=n=-33.5dB:d=0.2"
 
 EBUR128_METADATA_DEPS = LAVFI_INDEV AMOVIE_FILTER FLAC_DEMUXER FLAC_DECODER ARESAMPLE_FILTER EBUR128_FILTER
 FATE_METADATA_FILTER-$(call ALLYES, $(EBUR128_METADATA_DEPS)) += fate-filter-metadata-ebur128
 fate-filter-metadata-ebur128: SRC = $(TARGET_SAMPLES)/filter/seq-3341-7_seq-3342-5-24bit.flac
-fate-filter-metadata-ebur128: CMD = run $(FILTER_METADATA_COMMAND) "amovie='$(SRC)',ebur128=peak=sample:metadata=1"
+fate-filter-metadata-ebur128: CMD = $(FILTER_METADATA_COMMAND) "amovie='$(SRC)',ebur128=peak=sample:metadata=1"
 
 EBUR128_HEIGHT_DEPS = FFPROBE LAVFI_INDEV AEVALSRC_FILTER ARESAMPLE_FILTER EBUR128_FILTER
 FATE_FILTER_FFPROBE-$(call ALLYES, $(EBUR128_HEIGHT_DEPS)) += fate-filter-metadata-ebur128-height
-fate-filter-metadata-ebur128-height: CMD = run $(FILTER_METADATA_COMMAND) "aevalsrc=0.12589*sin(2*PI*997*t):channel_layout=TBL:sample_rate=48000:duration=0.4,ebur128=metadata=1"
+fate-filter-metadata-ebur128-height: CMD = $(FILTER_METADATA_COMMAND) "aevalsrc=0.12589*sin(2*PI*997*t):channel_layout=TBL:sample_rate=48000:duration=0.4,ebur128=metadata=1"
 
 FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER BBOX_FILTER) += fate-filter-metadata-bbox-yuv420p
-fate-filter-metadata-bbox-yuv420p: CMD = run $(FILTER_METADATA_COMMAND) "testsrc2=s=64x48:r=5:d=0.2,bbox=min_val=100"
+fate-filter-metadata-bbox-yuv420p: CMD = $(FILTER_METADATA_COMMAND) "testsrc2=s=64x48:r=5:d=0.2,bbox=min_val=100"
 FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER FORMAT_FILTER SCALE_FILTER BBOX_FILTER) += fate-filter-metadata-bbox-gray16
-fate-filter-metadata-bbox-gray16: CMD = run $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;testsrc2=s=64x48:r=5:d=0.2,format=yuv420p,scale,format=gray16,bbox=min_val=40000"
+fate-filter-metadata-bbox-gray16: CMD = $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;testsrc2=s=64x48:r=5:d=0.2,format=yuv420p,scale,format=gray16,bbox=min_val=40000"
 
 FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER BITPLANENOISE_FILTER) += fate-filter-metadata-bitplanenoise-yuv420p
-fate-filter-metadata-bitplanenoise-yuv420p: CMD = run $(FILTER_METADATA_COMMAND) "testsrc2=s=64x48:r=5:d=0.4,bitplanenoise"
+fate-filter-metadata-bitplanenoise-yuv420p: CMD = $(FILTER_METADATA_COMMAND) "testsrc2=s=64x48:r=5:d=0.4,bitplanenoise"
 FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER SCALE_FILTER FORMAT_FILTER BITPLANENOISE_FILTER) += fate-filter-metadata-bitplanenoise-gbrp12
-fate-filter-metadata-bitplanenoise-gbrp12: CMD = run $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;testsrc2=s=64x48:r=5:d=0.4,format=yuv420p,scale,format=gbrp12,bitplanenoise=bitplane=4"
+fate-filter-metadata-bitplanenoise-gbrp12: CMD = $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;testsrc2=s=64x48:r=5:d=0.4,format=yuv420p,scale,format=gbrp12,bitplanenoise=bitplane=4"
 
 FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER BLACKFRAME_FILTER) += fate-filter-metadata-blackframe-testsrc2
-fate-filter-metadata-blackframe-testsrc2: CMD = run $(FILTER_METADATA_COMMAND) "testsrc2=s=64x48:r=5:d=0.2,blackframe=amount=10:threshold=100"
+fate-filter-metadata-blackframe-testsrc2: CMD = $(FILTER_METADATA_COMMAND) "testsrc2=s=64x48:r=5:d=0.2,blackframe=amount=10:threshold=100"
 FATE_FILTER_FFPROBE-$(call ALLYES, FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER COLOR_FILTER BLACKFRAME_FILTER) += fate-filter-metadata-blackframe-black
-fate-filter-metadata-blackframe-black: CMD = run $(FILTER_METADATA_COMMAND) "color=black:s=64x48:r=5:d=0.2,blackframe"
+fate-filter-metadata-blackframe-black: CMD = $(FILTER_METADATA_COMMAND) "color=black:s=64x48:r=5:d=0.2,blackframe"
 
 BLACKDETECT_DEPS = FFPROBE LAVFI_INDEV WRAPPED_AVFRAME_DECODER TESTSRC2_FILTER COLOR_FILTER CONCAT_FILTER SCALE_FILTER FORMAT_FILTER BLACKDETECT_FILTER
 FATE_FILTER_FFPROBE-$(call ALLYES, $(BLACKDETECT_DEPS)) += $(addprefix fate-filter-metadata-blackdetect-, yuv420p yuv420p10 alpha)
-fate-filter-metadata-blackdetect-yuv420p:   CMD = run $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;color=black:s=64x48:r=5:d=0.6[a];testsrc2=s=64x48:r=5:d=0.4[b];[a][b]concat=n=2:v=1:a=0,blackdetect"
-fate-filter-metadata-blackdetect-yuv420p10: CMD = run $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;color=0x282828:s=64x48:r=5:d=0.4,format=yuv420p10[a];testsrc2=s=64x48:r=5:d=0.4,format=yuv420p10[b];[a][b]concat=n=2:v=1:a=0,blackdetect=pix_th=0.2"
-fate-filter-metadata-blackdetect-alpha:     CMD = run $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;color=c=white@0:s=64x48:r=5:d=0.8,format=yuva420p[a];testsrc2=s=64x48:r=5:d=0.4,format=yuva420p[b];[a][b]concat=n=2:v=1:a=0,blackdetect=alpha=1"
+fate-filter-metadata-blackdetect-yuv420p:   CMD = $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;color=black:s=64x48:r=5:d=0.6[a];testsrc2=s=64x48:r=5:d=0.4[b];[a][b]concat=n=2:v=1:a=0,blackdetect"
+fate-filter-metadata-blackdetect-yuv420p10: CMD = $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;color=0x282828:s=64x48:r=5:d=0.4,format=yuv420p10[a];testsrc2=s=64x48:r=5:d=0.4,format=yuv420p10[b];[a][b]concat=n=2:v=1:a=0,blackdetect=pix_th=0.2"
+fate-filter-metadata-blackdetect-alpha:     CMD = $(FILTER_METADATA_COMMAND) "sws_flags=+accurate_rnd+bitexact;color=c=white@0:s=64x48:r=5:d=0.8,format=yuva420p[a];testsrc2=s=64x48:r=5:d=0.4,format=yuva420p[b];[a][b]concat=n=2:v=1:a=0,blackdetect=alpha=1"
 
 READVITC_METADATA_DEPS = LAVFI_INDEV MOVIE_FILTER \
                          AVI_DEMUXER FFVHUFF_DECODER READVITC_FILTER
 FATE_METADATA_FILTER-$(call ALLYES, $(READVITC_METADATA_DEPS)) += fate-filter-metadata-readvitc-def
 fate-filter-metadata-readvitc-def: SRC = $(TARGET_SAMPLES)/filter/sample-vitc.avi
-fate-filter-metadata-readvitc-def: CMD = run $(FILTER_METADATA_COMMAND) "movie='$(SRC)',readvitc"
+fate-filter-metadata-readvitc-def: CMD = $(FILTER_METADATA_COMMAND) "movie='$(SRC)',readvitc"
 
 FATE_METADATA_FILTER-$(call ALLYES, $(READVITC_METADATA_DEPS)) += fate-filter-metadata-readvitc-thr
 fate-filter-metadata-readvitc-thr: SRC = $(TARGET_SAMPLES)/filter/sample-vitc.avi
-fate-filter-metadata-readvitc-thr: CMD = run $(FILTER_METADATA_COMMAND) "movie='$(SRC)',readvitc=thr_b=0.3:thr_w=0.5"
+fate-filter-metadata-readvitc-thr: CMD = $(FILTER_METADATA_COMMAND) "movie='$(SRC)',readvitc=thr_b=0.3:thr_w=0.5"
 
 AVF_PHASE_METER_DEPS = FFPROBE LAVFI_INDEV AMOVIE_FILTER FLAC_DEMUXER FLAC_DECODER SINE_FILTER APHASEMETER_FILTER ARESAMPLE_FILTER
 FATE_METADATA_FILTER-$(call ALLYES, $(AVF_PHASE_METER_DEPS)) += fate-filter-metadata-avf-aphase-meter-mono
-fate-filter-metadata-avf-aphase-meter-mono: CMD = run $(FILTER_METADATA_COMMAND) sine="frequency=1000:sample_rate=48000:duration=1,aphasemeter=video=0"
+fate-filter-metadata-avf-aphase-meter-mono: CMD = $(FILTER_METADATA_COMMAND) sine="frequency=1000:sample_rate=48000:duration=1,aphasemeter=video=0"
 
 FATE_METADATA_FILTER-$(call ALLYES, $(AVF_PHASE_METER_DEPS)) += fate-filter-metadata-avf-aphase-meter-out-of-phase
 fate-filter-metadata-avf-aphase-meter-out-of-phase: SRC = $(TARGET_SAMPLES)/filter/out-of-phase-1000hz.flac
-fate-filter-metadata-avf-aphase-meter-out-of-phase: CMD = run $(FILTER_METADATA_COMMAND) "amovie='$(SRC)',aphasemeter=video=0"
+fate-filter-metadata-avf-aphase-meter-out-of-phase: CMD = $(FILTER_METADATA_COMMAND) "amovie='$(SRC)',aphasemeter=video=0"
 
 FATE_FILTER_SAMPLES-$(call TRANSCODE, RAWVIDEO H264, MOV, ARESAMPLE_FILTER  AAC_FIXED_DECODER) += fate-filter-meta-4560-rotate0
 fate-filter-meta-4560-rotate0: CMD = transcode "mov -display_rotation:v:0 0" $(TARGET_SAMPLES)/filter/sample-in-issue-505.mov mov "-c copy" "-af aresample" "" "" "-flags +bitexact -c:a aac_fixed"

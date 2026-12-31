@@ -2,32 +2,32 @@
 # Test probing MPEGTS format and codecs
 #
 PROBE_CODEC_NAME_COMMAND = \
-    ffprobe$(PROGSSUF)$(EXESUF) -show_entries stream=codec_name \
-    -print_format default -bitexact -v 0
+    probe -show_entries stream=codec_name \
+    -print_format default -v 0
 
 FATE_MPEGTS_PROBE-$(call DEMDEC, MPEGTS, HEVC, LOAS_DEMUXER) += fate-mpegts-probe-latm
 fate-mpegts-probe-latm: SRC = $(TARGET_SAMPLES)/mpegts/loewe.ts
-fate-mpegts-probe-latm: CMD = run $(PROBE_CODEC_NAME_COMMAND) -i "$(SRC)"
+fate-mpegts-probe-latm: CMD = $(PROBE_CODEC_NAME_COMMAND) -i "$(SRC)"
 
 FATE_MPEGTS_PROBE-$(call DEMDEC, MPEGTS, HEVC, LOAS_DEMUXER) += fate-mpegts-probe-show-program
 fate-mpegts-probe-show-program: SRC = $(TARGET_SAMPLES)/mpegts/loewe.ts
-fate-mpegts-probe-show-program: CMD = run $(PROBE_CODEC_NAME_COMMAND) -show_programs \
+fate-mpegts-probe-show-program: CMD = $(PROBE_CODEC_NAME_COMMAND) -show_programs \
     -show_entries program=:program_tags=:program_stream_disposition=:program_stream_tags=:stream=codec_name -i "$(SRC)"
 
 FATE_MPEGTS_PROBE-$(call DEMDEC, MPEGTS, HEVC, LOAS_DEMUXER) += fate-mpegts-probe-program-stream
 fate-mpegts-probe-program-stream: SRC = $(TARGET_SAMPLES)/mpegts/loewe.ts
-fate-mpegts-probe-program-stream: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -v 0 -bitexact \
+fate-mpegts-probe-program-stream: CMD = probe -v 0 \
     -select_streams p:769:v:0 -show_entries program_stream=codec_name -i "$(SRC)"
 
 
 FATE_MPEGTS_PROBE-$(call DEMDEC, MPEGTS, HEVC, LOAS_DEMUXER) += fate-mpegts-probe-program
 fate-mpegts-probe-program: SRC = $(TARGET_SAMPLES)/mpegts/loewe.ts
-fate-mpegts-probe-program: CMD = run $(PROBE_CODEC_NAME_COMMAND) -select_streams p:769:v:0 -i "$(SRC)"
+fate-mpegts-probe-program: CMD = $(PROBE_CODEC_NAME_COMMAND) -select_streams p:769:v:0 -i "$(SRC)"
 
 
 FATE_MPEGTS_PROBE-$(call DEMDEC, MPEGTS) += fate-mpegts-probe-pmt-merge
 fate-mpegts-probe-pmt-merge: SRC = $(TARGET_SAMPLES)/mpegts/pmtchange.ts
-fate-mpegts-probe-pmt-merge: CMD = run $(PROBE_CODEC_NAME_COMMAND) -merge_pmt_versions 1 -i "$(SRC)"
+fate-mpegts-probe-pmt-merge: CMD = $(PROBE_CODEC_NAME_COMMAND) -merge_pmt_versions 1 -i "$(SRC)"
 
 # Shanghai DTMB 522, program 301. The first PES starts inside a frame.
 # A later frame spans two PES packets with the data alignment indicator clear.
@@ -70,7 +70,7 @@ fate-mpegts-dra-remux: CMD = stream_remux mpegts $(TARGET_SAMPLES)/dra/shanghai-
 
 FATE_MPEGTS_PROBE-$(call DEMDEC, MPEGTS, HEVC, LOAS_DEMUXER) += fate-mpegts-probe-program-compact
 fate-mpegts-probe-program-compact: SRC = $(TARGET_SAMPLES)/mpegts/loewe.ts
-fate-mpegts-probe-program-compact: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -v 0 -bitexact -of compact \
+fate-mpegts-probe-program-compact: CMD = probe -v 0 -of compact \
     -show_entries packet=stream_index,pts:packet_side_data_list:program=program_id,nb_streams:program_stream=index,codec_name \
     -read_intervals "%+\#2" -i "$(SRC)"
 

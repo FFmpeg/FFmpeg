@@ -106,7 +106,7 @@ FATE_SAMPLES_DEMUX-$(call FRAMECRC, MOV) += fate-mov-mp3-demux
 fate-mov-mp3-demux: CMD = framecrc -i $(TARGET_SAMPLES)/mpegaudio/packed_maindata.mp3.mp4 -c copy
 
 FATE_FFPROBE_DEMUX-$(call PARSERDEM, AC4, MPEGTS) += fate-ts-ac4-demux
-fate-ts-ac4-demux: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -v error -bitexact \
+fate-ts-ac4-demux: CMD = probe -v error \
     -select_streams a:0 -show_entries stream=sample_rate:packet=pts,dts,pos,duration,size,flags,data_hash:packet_side_data= \
     -show_data_hash CRC32 -of compact $(TARGET_SAMPLES)/ac4/sync-frames.ts
 

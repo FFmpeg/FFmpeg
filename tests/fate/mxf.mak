@@ -16,39 +16,39 @@ fate-mxf-metadata-source-ref2: CMD = fmtstdout ffmetadata -i $(TARGET_SAMPLES)/m
 # Tests probing MXF format and stream properties
 #
 PROBE_FORMAT_STREAMS_COMMAND = \
-    ffprobe$(PROGSSUF)$(EXESUF) -show_entries format=format_name,duration,bit_rate:format_tags:streams:stream_tags \
-    -print_format default -bitexact -v 0
+    probe -show_entries format=format_name,duration,bit_rate:format_tags:streams:stream_tags \
+    -print_format default -v 0
 
 FATE_MXF_PROBE-$(call DEMDEC, MXF, MPEG2VIDEO PCM_S16LE, MPEGVIDEO_PARSER EXTRACT_EXTRADATA_BSF) += fate-mxf-probe-d10
 fate-mxf-probe-d10: SRC = $(TARGET_SAMPLES)/mxf/Sony-00001.mxf
-fate-mxf-probe-d10: CMD = run $(PROBE_FORMAT_STREAMS_COMMAND) -i "$(SRC)"
+fate-mxf-probe-d10: CMD = $(PROBE_FORMAT_STREAMS_COMMAND) -i "$(SRC)"
 
 # Long GOP AVC must retain its in-band parameter sets, not AVC-Intra defaults.
 # Count both fields per packet; discard the sample's truncated final packet.
 FATE_MXF_PROBE-$(call DEMDEC, MXF, H264, H264_PARSER EXTRACT_EXTRADATA_BSF) += fate-mxf-probe-h264-extradata
 fate-mxf-probe-h264-extradata: SRC = $(TARGET_SAMPLES)/h264/SonyXAVC_LongGOP_green_pixelation_early_Frames.MXF
-fate-mxf-probe-h264-extradata: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -bitexact -v 0 -fflags +discardcorrupt -select_streams v -show_entries stream=avg_frame_rate,extradata,extradata_size,extradata_hash -show_data_hash md5 -i "$(SRC)"
+fate-mxf-probe-h264-extradata: CMD = probe -v 0 -fflags +discardcorrupt -select_streams v -show_entries stream=avg_frame_rate,extradata,extradata_size,extradata_hash -show_data_hash md5 -i "$(SRC)"
 
 # Keep the truncated final packet to exercise corrupt-packet FPS accounting.
 FATE_MXF_PROBE-$(call DEMDEC, MXF, H264, H264_PARSER EXTRACT_EXTRADATA_BSF) += fate-mxf-probe-h264-corrupt
 fate-mxf-probe-h264-corrupt: SRC = $(TARGET_SAMPLES)/h264/SonyXAVC_LongGOP_green_pixelation_early_Frames.MXF
-fate-mxf-probe-h264-corrupt: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -bitexact -v 0 -select_streams v -show_entries stream=avg_frame_rate -i "$(SRC)"
+fate-mxf-probe-h264-corrupt: CMD = probe -v 0 -select_streams v -show_entries stream=avg_frame_rate -i "$(SRC)"
 
 FATE_MXF_PROBE-$(call DEMDEC, MXF, DNXHD) += fate-mxf-probe-dnxhd
 fate-mxf-probe-dnxhd: SRC = $(TARGET_SAMPLES)/mxf/multiple_components.mxf
-fate-mxf-probe-dnxhd: CMD = run $(PROBE_FORMAT_STREAMS_COMMAND) -i "$(SRC)"
+fate-mxf-probe-dnxhd: CMD = $(PROBE_FORMAT_STREAMS_COMMAND) -i "$(SRC)"
 
 FATE_MXF_PROBE-$(call DEMDEC, MXF, JPEG2000) += fate-mxf-probe-j2k
 fate-mxf-probe-j2k: SRC = $(TARGET_SAMPLES)/imf/countdown/countdown-small.mxf
-fate-mxf-probe-j2k: CMD = run $(PROBE_FORMAT_STREAMS_COMMAND) -i "$(SRC)"
+fate-mxf-probe-j2k: CMD = $(PROBE_FORMAT_STREAMS_COMMAND) -i "$(SRC)"
 
 FATE_MXF_PROBE-$(call DEMDEC, MXF, DVVIDEO PCM_S16LE) += fate-mxf-probe-dv25
 fate-mxf-probe-dv25: SRC = $(TARGET_SAMPLES)/mxf/Avid-00005.mxf
-fate-mxf-probe-dv25: CMD = run $(PROBE_FORMAT_STREAMS_COMMAND) -i "$(SRC)"
+fate-mxf-probe-dv25: CMD = $(PROBE_FORMAT_STREAMS_COMMAND) -i "$(SRC)"
 
 FATE_MXF_PROBE-$(call DEMDEC, MXF, PRORES PCM_S24LE) += fate-mxf-probe-applehdr10
 fate-mxf-probe-applehdr10: SRC = $(TARGET_SAMPLES)/mxf/Meridian-Apple_ProResProxy-HDR10.mxf
-fate-mxf-probe-applehdr10: CMD = run $(PROBE_FORMAT_STREAMS_COMMAND) -i "$(SRC)"
+fate-mxf-probe-applehdr10: CMD = $(PROBE_FORMAT_STREAMS_COMMAND) -i "$(SRC)"
 
 # JPEG 2000 sub descriptor Rsiz, Xsiz and Ysiz from a codestream with a nonzero image origin
 FATE_MXF-$(call DEMMUX, IMAGE_J2K_PIPE, MXF, JPEG2000_DECODER) += fate-mxf-jpeg2000-siz
@@ -237,7 +237,7 @@ tests/data/mxf-jpeg2000-yuv444.mxf: ffmpeg$(PROGSSUF)$(EXESUF) | tests/data
 
 FATE_MXF_GENERATED-$(call DEMDEC, MXF, JPEG2000, FFPROBE $(MXF_JPEG2000_YUV_DEPS)) += fate-mxf-jpeg2000-yuv444
 fate-mxf-jpeg2000-yuv444: tests/data/mxf-jpeg2000-yuv444.mxf
-fate-mxf-jpeg2000-yuv444: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -v error -bitexact -nofind_stream_info \
+fate-mxf-jpeg2000-yuv444: CMD = probe -v error -nofind_stream_info \
     -show_entries stream=profile,pix_fmt,bits_per_raw_sample -of csv=p=0 $(TARGET_PATH)/tests/data/mxf-jpeg2000-yuv444.mxf
 fate-mxf-jpeg2000-yuv444: CMP = oneline
 fate-mxf-jpeg2000-yuv444: REF = 0,yuv444p10,10

@@ -578,7 +578,7 @@ FATE_SAMPLES_AUDIO-$(call DEMDEC, WSVQA, WS_SND1, ARESAMPLE_FILTER) += fate-ws_s
 fate-ws_snd: CMD = md5 -i $(TARGET_SAMPLES)/vqa/ws_snd.vqa -f s16le -af aresample
 
 FATE_SAMPLES_AUDIO_FFPROBE-$(call DEMDEC, BINKA, BINKAUDIO_DCT) += fate-binkaudio-ueba-trimming
-fate-binkaudio-ueba-trimming: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -bitexact \
+fate-binkaudio-ueba-trimming: CMD = probe \
     -show_entries packet=pts,duration:packet_side_data:frame=pts,nb_samples:stream=duration_ts \
     -of compact $(TARGET_SAMPLES)/bink/SW_Limon_01.binka
 

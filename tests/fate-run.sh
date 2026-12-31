@@ -230,7 +230,7 @@ mxf_field_order(){
     cleanfiles="$cleanfiles $mxf_file $probe_file"
     ffmpeg -v error -y "$@" -f mxf "$(target_path "$mxf_file")" || return 1
     mxf_video_line_map "$mxf_file" || return 1
-    run ffprobe${PROGSUF}${EXECSUF} -bitexact -v debug -show_entries "$probe_entries" \
+    probe -v debug -show_entries "$probe_entries" \
         -print_format default=nw=1 "$(target_path "$mxf_file")" > "$probe_file" 2>&1 ||
         { cat "$probe_file" >&2; return 1; }
     if [ -n "${mxf_expected_layout-}" ]; then

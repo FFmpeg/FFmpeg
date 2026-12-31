@@ -191,11 +191,11 @@ FATE_MOV_FFMPEG_SAMPLES-$(call FRAMEMD5, MOV, AAC_FIXED H264, ARESAMPLE_FILTER) 
 fate-mov-bbi-elst-starts-b: CMD = framemd5 -flags +bitexact -acodec aac_fixed -i $(TARGET_SAMPLES)/h264/twofields_packet.mp4 -af aresample
 
 # Makes sure that the stream start_time is not negative when the first packet is a DISCARD packet with negative timestamp.
-fate-mov-neg-firstpts-discard: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -show_entries stream=start_time -bitexact $(TARGET_SAMPLES)/mov/mov_neg_first_pts_discard.mov
+fate-mov-neg-firstpts-discard: CMD = probe -show_entries stream=start_time $(TARGET_SAMPLES)/mov/mov_neg_first_pts_discard.mov
 
 # Makes sure that the VORBIS audio stream start_time is not negative when the first few packets are DISCARD packets
 # with negative timestamps (skip_samples is not set for Vorbis, so ffmpeg computes start_time as negative if not specified by demuxer).
-fate-mov-neg-firstpts-discard-vorbis: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -show_entries stream=start_time -bitexact $(TARGET_SAMPLES)/mov/mov_neg_first_pts_discard_vorbis.mp4
+fate-mov-neg-firstpts-discard-vorbis: CMD = probe -show_entries stream=start_time $(TARGET_SAMPLES)/mov/mov_neg_first_pts_discard_vorbis.mp4
 
 # Makes sure that expected frames are generated for mov_neg_first_pts_discard.mov with -fps_mode cfr
 fate-mov-neg-firstpts-discard-frames: CMD = framemd5 -flags +bitexact -i $(TARGET_SAMPLES)/mov/mov_neg_first_pts_discard.mov -fps_mode cfr
