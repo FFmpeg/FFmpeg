@@ -28,8 +28,8 @@ fate-id3v2enc: libavformat/tests/id3v2enc$(EXESUF)
 fate-id3v2enc: CMD = run libavformat/tests/id3v2enc$(EXESUF)
 
 FATE_LIBAVFORMAT-$(CONFIG_MP3_MUXER) += fate-id3v2chap
-fate-id3v2chap: libavformat/tests/id3v2chap$(EXESUF)
-fate-id3v2chap: CMD = run libavformat/tests/id3v2chap$(EXESUF)
+fate-id3v2chap: libavformat/tests/id3v2enc$(EXESUF)
+fate-id3v2chap: CMD = run libavformat/tests/id3v2enc$(EXESUF) chap
 
 FATE_LIBAVFORMAT-$(call ALLYES, AU_MUXER AU_DEMUXER) += fate-auenc
 fate-auenc: libavformat/tests/auenc$(EXESUF)

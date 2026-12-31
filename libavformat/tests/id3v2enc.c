@@ -17,13 +17,23 @@
  */
 
 #include <stdio.h>
+#include <string.h>
 
 #include "libavutil/mem.h"
 #include "libavformat/avio.h"
 #include "libavformat/id3v2.h"
 
-int main(void)
+int id3v2chap_test(void);
+
+int main(int argc, char **argv)
 {
+    if (argc > 1) {
+        if (argc == 2 && !strcmp(argv[1], "chap"))
+            return id3v2chap_test();
+        fprintf(stderr, "usage: %s [chap]\n", argv[0]);
+        return 1;
+    }
+
     for (int version = 3; version <= 4; version++) {
         ID3v2EncContext id3 = { 0 };
 

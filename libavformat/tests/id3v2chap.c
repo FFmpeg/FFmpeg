@@ -207,7 +207,9 @@ done:
     return ret;
 }
 
-int main(void)
+int id3v2chap_test(void);
+
+int id3v2chap_test(void)
 {
     int ret = roundtrip(3, 0);
 

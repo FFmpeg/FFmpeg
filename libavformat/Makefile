@@ -810,10 +810,12 @@ TESTPROGS-$(CONFIG_NETWORK)              += noproxy
 TESTPROGS-$(CONFIG_SRTP)                 += srtp
 TESTPROGS-$(CONFIG_IMF_DEMUXER)          += imf
 TESTPROGS-$(CONFIG_LIBSSH_PROTOCOL)      += libssh
-TESTPROGS-$(CONFIG_MP3_MUXER)            += id3v2enc id3v2chap
+TESTPROGS-$(CONFIG_MP3_MUXER)            += id3v2enc
 TESTPROGS-$(CONFIG_AU_MUXER)             += auenc
 TESTPROGS-$(CONFIG_MPEGTS_DEMUXER)       += mpegts_probe
 TESTPROGS-$(CONFIG_OGG_MUXER)            += ogg_pages
+
+TESTOBJS  = id3v2chap.o
 
 TOOLS     = aviocat                                                     \
             ismindex                                                    \
@@ -822,3 +824,5 @@ TOOLS     = aviocat                                                     \
             seek_print                                                  \
             sidxindex                                                   \
             venc_data_dump
+
+$(SUBDIR)tests/id3v2enc$(EXESUF): $(SUBDIR)tests/id3v2chap.o
