@@ -259,7 +259,10 @@ fate-mov-aac-2048-priming-seek: CMD = framecrc -ss 2.3 -t 0.15 -i $(TARGET_SAMPL
 FATE_MOV-$(call DEMMUX, MOV, FRAMECRC, PIPE_PROTOCOL) += fate-mov-aac-eld-dual-rate
 fate-mov-aac-eld-dual-rate: CMD = framecrc -nofind_stream_info -ignore_editlist 1 -i $(TARGET_SAMPLES)/mov/aac-eld-dual-rate.mp4 -c:a copy
 
-fate-mov-zombie: CMD = run ffprobe$(PROGSSUF)$(EXESUF) -show_streams -show_packets -show_frames -bitexact -print_format compact $(TARGET_SAMPLES)/mov/white_zombie_scrunch-part.mov
+# We need to disable threading for this test because of the packet and frame
+# interleaving is threading dependent.
+fate-mov-zombie: override THREADS = 1
+fate-mov-zombie: CMD = probe -show_streams -show_packets -show_frames -print_format compact $(TARGET_SAMPLES)/mov/white_zombie_scrunch-part.mov
 
 fate-mov-init-nonkeyframe: CMD = probe -show_packets -print_format compact -select_streams v $(TARGET_SAMPLES)/mov/mp4-init-nonkeyframe.mp4
 
