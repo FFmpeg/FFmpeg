@@ -400,8 +400,9 @@ FF_ENABLE_DEPRECATION_WARNINGS
         av_dict_set(&s->metadata, "encoder", NULL, 0);
     }
 
-    for (e = NULL; e = av_dict_get(s->metadata, "encoder-", e, AV_DICT_IGNORE_SUFFIX); ) {
-        av_dict_set(&s->metadata, e->key, NULL, 0);
+    while ((e = av_dict_get(s->metadata, "encoder-", NULL, AV_DICT_IGNORE_SUFFIX))) {
+        if ((ret = av_dict_set(&s->metadata, e->key, NULL, 0)) < 0)
+            goto fail;
     }
 
     if (options) {
