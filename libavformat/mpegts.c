@@ -3611,6 +3611,7 @@ static int mpegts_read_header(AVFormatContext *s)
         av_log(ts->stream, AV_LOG_TRACE, "tuning done\n");
 
         s->ctx_flags |= AVFMTCTX_NOHEADER;
+        seek_back(s, pb, pos);
     } else {
         AVStream *st;
         int nb_packets, ret, pcr_l;
@@ -3663,13 +3664,15 @@ static int mpegts_read_header(AVFormatContext *s)
         ts->cur_pcr  = prev->pcr - ts->pcr_incr * (prev->nb_packets - 1);
         s->bit_rate  = TS_PACKET_SIZE * 8 * 27000000LL / ts->pcr_incr;
         st->codecpar->bit_rate = s->bit_rate;
+        seek_back(s, pb, pos);
+        if (avio_tell(pb) != pos)
+            ts->cur_pcr = pcr + ts->pcr_incr;
         st->start_time      = ts->cur_pcr;
         av_log(ts->stream, AV_LOG_TRACE, "start=%0.3f pcr=%0.3f incr=%"PRId64"\n",
                 st->start_time / 1000000.0, prev->pcr / 27e6, ts->pcr_incr);
         av_free(pcrs);
     }
 
-    seek_back(s, pb, pos);
     return 0;
 }
 
