@@ -259,6 +259,7 @@ FATE_H264-$(call FRAMECRC, MPEGTS, H264, H264_PARSER MP3_DECODER SCALE_FILTER AR
 FATE_H264_FFPROBE-$(call DEMDEC, MATROSKA, H264) += fate-h264-dts_5frames
 FATE_H264_FFPROBE-$(call DEMDEC, MATROSKA, H264) += fate-h264-skip-pred-pts
 FATE_H264_FFPROBE-$(call DEMDEC, MOV, H264) += fate-h264-late-sei
+FATE_H264_FFPROBE-$(call DEMDEC, MOV, H264) += fate-h264-pic-timing-frame-threads
 FATE_H264_FFPROBE-$(call DEMDEC, MOV, H264, H264_PARSER) += fate-h264-twofields-packet-probe
 FATE_H264_FFPROBE-$(call PARSERDEMDEC, H264, H264, H264) += fate-h264-afd
 FATE_H264_FFPROBE-$(call PARSERDEMDEC, H264, H264, H264) += fate-h264-interlaced-flag-frame-threads
@@ -534,6 +535,9 @@ fate-h264-late-sei:                               CMD = probeframes -of compact 
 # Some of these progressive frames take the interlaced flag from the previous frame.
 fate-h264-interlaced-flag-frame-threads:          CMD = threads=4 probeframes -of compact -show_entries frame=interlaced_frame \
                                                         -read_intervals "%+\#8" $(TARGET_SAMPLES)/h264-conformance/CVSE2_Sony_B.jsv
+# The picture timing SEI is in a packet of its own.
+fate-h264-pic-timing-frame-threads:               CMD = threads=2 probeframes -of compact -show_entries frame=interlaced_frame,repeat_pict \
+                                                        -select_streams v -read_intervals "%+\#24" $(TARGET_SAMPLES)/h264/attachment631-small.mp4
 fate-h264-timecode-probe:                         CMD = probe -of compact -show_entries frame=key_frame,pict_type:frame_side_data_list \
                                                         -read_intervals "%+\#2" $(TARGET_SAMPLES)/h264/crew_cif_timecode-2.h264
 fate-h264-afd:                                    CMD = probe -apply_cropping 0 \
