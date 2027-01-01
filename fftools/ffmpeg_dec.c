@@ -262,7 +262,7 @@ static void audio_ts_process(DecoderPriv *dp, AVFrame *frame, int same_packet)
     if (frame->pts == AV_NOPTS_VALUE ||
         (same_packet && frame->pkt_dts == AV_NOPTS_VALUE &&
          FFABS64U(av_sat_sub64(frame->pts, av_rescale_q(pts_pred, tb, frame->time_base))) <=
-         av_rescale_q_rnd(1, tb, frame->time_base, AV_ROUND_UP))) {
+         1 + av_rescale_q(1, tb, frame->time_base))) {
         frame->pts = pts_pred;
         frame->time_base = tb;
     } else if (dp->last_frame_pts != AV_NOPTS_VALUE &&

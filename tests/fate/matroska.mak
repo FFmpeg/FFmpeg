@@ -103,9 +103,10 @@ fate-matroska-alac-remux: CMD = transcode mov $(TARGET_SAMPLES)/lossless-audio/i
 
 # Tests that the frames of a packet decoded in several calls stay contiguous
 # if the time base cannot hold their exact timestamps.
-FATE_MATROSKA-$(call REMUX, MATROSKA, WAV_DEMUXER ADPCM_MS_DECODER PCM_S16LE_ENCODER) += fate-matroska-adpcm-ms-coarse-ts fate-matroska-adpcm-ms-fine-ts
+FATE_MATROSKA-$(call REMUX, MATROSKA, WAV_DEMUXER ADPCM_MS_DECODER PCM_S16LE_ENCODER) += fate-matroska-adpcm-ms-coarse-ts fate-matroska-adpcm-ms-fine-ts fate-matroska-adpcm-ms-rounding
 fate-matroska-adpcm-ms-coarse-ts: CMD = transcode wav $(TARGET_SAMPLES)/wav/msadpcm-stereo-22050.wav matroska "-c copy -timestamp_scale 1000000" "-c:a pcm_s16le -t 1"
 fate-matroska-adpcm-ms-fine-ts: CMD = transcode wav $(TARGET_SAMPLES)/wav/msadpcm-stereo-22050.wav matroska "-c copy -timestamp_scale 10000 -output_ts_offset 0.000020" "-copyts -c:a pcm_s16le -frames:a 4"
+fate-matroska-adpcm-ms-rounding: CMD = transcode wav $(TARGET_SAMPLES)/wav/msadpcm-stereo-22050.wav matroska "-copyts -c copy -timestamp_scale 55000" "-copyts -c:a pcm_s16le -frames:a 4" "" "" "" "-itsoffset 0.000635"
 
 # This tests that the matroska demuxer correctly propagates
 # the channel layout contained in vorbis comments in the CodecPrivate

@@ -1,0 +1,11 @@
+58375fd06143c1b707203640f3492183 *tests/data/fate/matroska-adpcm-ms-rounding.matroska
+112514 tests/data/fate/matroska-adpcm-ms-rounding.matroska
+#tb 0: 1/22050
+#media_type 0: audio
+#codec_id 0: pcm_s16le
+#sample_rate 0: 22050
+#channel_layout_name 0: stereo
+0,         15,         15,     1012,     4048, 0xffd0cfc8
+0,       1027,       1027,     1012,     4048, 0xe4e6e31b
+0,       2039,       2039,     1012,     4048, 0x5620f287
+0,       3051,       3051,     1012,     4048, 0x6b1de95b
