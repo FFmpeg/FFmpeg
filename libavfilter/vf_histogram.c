@@ -456,6 +456,47 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *in)
         }
     }
 
+    if (s->thistogram && (s->slide == 2 || s->slide == 3)) {
+        s->x_pos = s->slide == 2 ? s->width - 1 : 0;
+
+        if (s->envelope) {
+            const int bpp = 1 + (s->histogram_size > 256);
+            unsigned plane_mask = 0;
+
+            for (k = 0; k < s->ncomp; k++) {
+                if ((1 << k) & s->components) {
+                    plane_mask |= 1U << s->desc->comp[k].plane;
+                    plane_mask |= s->dncomp >= 3 ? 0x7U : 0x1U;
+                }
+            }
+
+            for (k = 0; k < s->dncomp; k++) {
+                const int p = s->odesc->comp[k].plane;
+                const int bg = s->bg_color[0][k] * s->mult;
+
+                if (!(plane_mask & (1U << p)))
+                    continue;
+
+                for (j = 0; j < outlink->h; j++) {
+                    uint8_t *dst = out->data[p] + j * out->linesize[p];
+
+                    if (s->width > 1) {
+                        if (s->slide == 2)
+                            memmove(dst, dst + bpp, (outlink->w - 1) * bpp);
+                        else
+                            memmove(dst + bpp, dst, (outlink->w - 1) * bpp);
+                    }
+                    for (i = s->x_pos; i < outlink->w; i += s->width) {
+                        if (bpp == 1)
+                            dst[i] = bg;
+                        else
+                            AV_WN16(dst + i * 2, bg);
+                    }
+                }
+            }
+        }
+    }
+
     for (m = 0, k = 0; k < s->ncomp; k++) {
         const int p = s->desc->comp[k].plane;
         const int max_value = s->histogram_size - 1 - s->start[p];
@@ -495,22 +536,18 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *in)
         max_hval_log = log2(max_hval + 1);
 
         if (s->thistogram) {
-            const int bpp = 1 + (s->histogram_size > 256);
             int minh = s->histogram_size - 1, maxh = 0;
 
-            if (s->slide == 2) {
-                s->x_pos = s->width - 1;
-                for (j = 0; j < outlink->h; j++) {
-                    memmove(out->data[p] + j * out->linesize[p] ,
-                            out->data[p] + j * out->linesize[p] + bpp,
-                            (outlink->w - 1) * bpp);
-                }
-            } else if (s->slide == 3) {
-                s->x_pos = 0;
-                for (j = 0; j < outlink->h; j++) {
-                    memmove(out->data[p] + j * out->linesize[p] + bpp,
-                            out->data[p] + j * out->linesize[p],
-                            (outlink->w - 1) * bpp);
+            if (!s->envelope && (s->slide == 2 || s->slide == 3) && s->width > 1) {
+                const int bpp = 1 + (s->histogram_size > 256);
+
+                for (j = 0; j < s->histogram_size; j++) {
+                    uint8_t *dst = out->data[p] + (j + starty) * out->linesize[p] + startx * bpp;
+
+                    if (s->slide == 2)
+                        memmove(dst, dst + bpp, (s->width - 1) * bpp);
+                    else
+                        memmove(dst + bpp, dst, (s->width - 1) * bpp);
                 }
             }
 

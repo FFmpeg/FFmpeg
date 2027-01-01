@@ -329,6 +329,9 @@ fate-filter-thistogram-reverse-%: CMD = framecrc -lavfi "testsrc2=s=64x48:r=5:d=
 FATE_FILTER-$(call FILTERFRAMECRC, COLOR FORMAT THISTOGRAM) += fate-filter-thistogram-gbrp-envelope
 fate-filter-thistogram-gbrp-envelope: CMD = framecrc -lavfi "color=c=black:s=4x4:r=1:d=1,format=gbrp,thistogram=width=1:display_mode=overlay:envelope=1:ecolor=0xff8040" -flags +bitexact
 
+FATE_FILTER-$(call FILTERFRAMECRC, COLOR FORMAT GEQ THISTOGRAM) += $(addprefix fate-filter-thistogram-parade-, scroll rscroll)
+fate-filter-thistogram-parade-%: CMD = framecrc -lavfi "color=s=4x4:r=1:d=4,format=yuv444p,geq=lum=16+32*mod(X\,N+1):cb=128+8*N:cr=128,thistogram=width=3:display_mode=parade:components=3:envelope=1:ecolor=red:slide=$(call FATE_TARGET_WORD,5)" -flags +bitexact
+
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 FORMAT HISTOGRAM) += fate-filter-histogram-overlay-alpha
 fate-filter-histogram-overlay-alpha: CMD = framecrc -lavfi testsrc2=s=65x49:r=1:d=1,format=yuva444p,histogram=components=15:display_mode=overlay,format=yuv444p -flags +bitexact
 
