@@ -1368,7 +1368,8 @@ void ff_vp9_decode_block(VP9TileData *td, int row, int col,
     emu[0] = (col + w4) * 8 * bytesperpixel > f->linesize[0] ||
              (row + h4) > s->rows;
     emu[1] = ((col + w4) * 8 >> s->ss_h) * bytesperpixel > f->linesize[1] ||
-             (row + h4) > s->rows;
+             row + h4 + (s->rows & s->ss_v) > s->rows ||
+             col + w4 + (s->cols & s->ss_h) > s->cols;
     if (emu[0]) {
         td->dst[0] = td->tmp_y;
         td->y_stride = 128;
@@ -1413,8 +1414,10 @@ void ff_vp9_decode_block(VP9TileData *td, int row, int col,
         }
     }
     if (emu[1]) {
-        int w = FFMIN(s->cols - col, w4) * 8 >> s->ss_h;
-        int h = FFMIN(s->rows - row, h4) * 8 >> s->ss_v, n, o = 0;
+        int ew = (col + w4 >= s->cols) & s->cols & s->ss_h;
+        int eh = (row + h4 >= s->rows) & s->rows & s->ss_v;
+        int w = (FFMIN(s->cols - col, w4) + ew) * 8 >> s->ss_h;
+        int h = (FFMIN(s->rows - row, h4) + eh) * 8 >> s->ss_v, n, o = 0;
 
         for (n = s->ss_h; o < w; n++) {
             int bw = 64 >> n;
