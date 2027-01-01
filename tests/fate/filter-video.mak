@@ -390,7 +390,8 @@ fate-filter-waveform-tint-%: OPTS = t0=0.5:t1=-0.75
 FATE_WAVEFORM += $(addprefix fate-filter-waveform-overlay-, gbrp gbrp12le yuv444p yuv444p9le gray gray12le)
 fate-filter-waveform-overlay-%: OPTS = d=overlay
 $(FATE_WAVEFORM): FMT = $(call FATE_TARGET_WORD,5)
-$(FATE_WAVEFORM): CMD = framecrc -lavfi "$(WAVEFORM_4WAY)"
+# the default thread count runs out of address space on 32-bit machines
+$(FATE_WAVEFORM): CMD = framecrc -filter_complex_threads 2 -lavfi "$(WAVEFORM_4WAY)" -threads 1
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE NULL FORMAT TRANSPOSE VFLIP WAVEFORM) += $(FATE_WAVEFORM)
 
 WAVEFORM_GRAT_IN = $(call FATE_TSRC2,$(call FATE_NE,$(1))),waveform=c=7:$(OPTS)
@@ -402,7 +403,7 @@ fate-filter-waveform-graticule-%: CMD = framecrc -lavfi "$(call WAVEFORM_GRAT_IN
 # one output for every bit depth
 FATE_WAVEFORM_SCALE = $(foreach F,lowpass chroma aflat flat,$(foreach S,digital millivolts ire,fate-filter-waveform-scale-$(F)-$(S)))
 fate-filter-waveform-scale-%: OPTS = f=$(call FATE_TARGET_WORD,5):s=$(call FATE_TARGET_WORD,6):g=green:o=1
-fate-filter-waveform-scale-%: CMD = framecrc -lavfi "$(call WAVEFORM_GRAT_IN,yuv444p);$(call WAVEFORM_GRAT_IN,yuv444p9),scale,format=yuv444p9le;$(call WAVEFORM_GRAT_IN,yuv444p10),scale,format=yuv444p10le;$(call WAVEFORM_GRAT_IN,yuv444p12),scale,format=yuv444p12le"
+fate-filter-waveform-scale-%: CMD = framecrc -filter_complex_threads 2 -lavfi "$(call WAVEFORM_GRAT_IN,yuv444p);$(call WAVEFORM_GRAT_IN,yuv444p9),scale,format=yuv444p9le;$(call WAVEFORM_GRAT_IN,yuv444p10),scale,format=yuv444p10le;$(call WAVEFORM_GRAT_IN,yuv444p12),scale,format=yuv444p12le" -threads 1
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT WAVEFORM) += $(FATE_WAVEFORM_GRATICULE) $(FATE_WAVEFORM_SCALE) fate-filter-waveform-fitmode
 fate-filter-waveform-fitmode: CMD = framecrc -lavfi "$(call FATE_TSRC2,yuv444p),waveform=fm=size;$(call FATE_TSRC2,yuv444p),waveform=fm=size:m=row"
 
@@ -2299,7 +2300,7 @@ fate-filter-xfade-4way-reveal-%: T = revealleft revealright revealup revealdown
 fate-filter-xfade-4way-slice-%:  T = hlslice hrslice vuslice vdslice
 FATE_XFADE_4WAY = $(foreach T,slide cover reveal slice,fate-filter-xfade-4way-$(T)-yuv444p fate-filter-xfade-4way-$(T)-gbrp16le)
 $(FATE_XFADE_4WAY): FMT = $(call FATE_TARGET_WORD,6)
-$(FATE_XFADE_4WAY): CMD = framecrc -lavfi "$(XFADE_4WAY)"
+$(FATE_XFADE_4WAY): CMD = framecrc -filter_complex_threads 2 -lavfi "$(XFADE_4WAY)" -threads 1
 FATE_FILTER-$(call FILTERFRAMECRC, TESTSRC2 SCALE FORMAT SPLIT NULL HFLIP VFLIP NEGATE TRANSPOSE XFADE) += $(FATE_XFADE_4WAY)
 
 # one transition in two directions, both outputs are equal
