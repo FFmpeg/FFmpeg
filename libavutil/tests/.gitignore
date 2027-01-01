@@ -36,6 +36,7 @@
 /hmac
 /hwcontext_cuda
 /hwdevice
+/iamf
 /imgutils
 /integer
 /lfg

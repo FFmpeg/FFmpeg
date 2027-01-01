@@ -10,11 +10,13 @@
 /celp_math
 /codec_desc
 /dct
+/dts_gen
 /golomb
 /hashtable
 /h264_levels
 /h265_levels
 /htmlsubtitles
+/hw_base_encode
 /jpeg2000dwt
 /mathops
 /mjpegenc_huffman

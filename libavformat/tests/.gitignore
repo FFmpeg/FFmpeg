@@ -1,4 +1,5 @@
 /auenc
+/codecstring
 /demux_flush
 /demux_probe
 /id3v2
@@ -17,6 +18,7 @@
 /url
 /seek_utils
 /http
+/http_nobody
 /httpcookie
 /ogg_pages
 /parse_skip_samples
