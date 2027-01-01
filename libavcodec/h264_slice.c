@@ -502,6 +502,7 @@ int ff_h264_update_thread_context(AVCodecContext *dst,
         return ret;
 
     h->sei.common.unregistered.x264_build = h1->sei.common.unregistered.x264_build;
+    h->sei.picture_timing = h1->sei.picture_timing;
 
     if (!h->cur_pic_ptr)
         return 0;
