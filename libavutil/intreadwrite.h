@@ -239,9 +239,9 @@ union unaligned_16 { uint16_t l; } __attribute__((packed)) av_alias;
 #endif
 #ifndef AV_WB16
 #   define AV_WB16(p, val) do {                 \
-        uint16_t d = (val);                     \
-        ((uint8_t*)(p))[1] = (d);               \
-        ((uint8_t*)(p))[0] = (d)>>8;            \
+        uint16_t _d = (val);                    \
+        ((uint8_t*)(p))[1] = (_d);              \
+        ((uint8_t*)(p))[0] = (_d)>>8;           \
     } while(0)
 #endif
 
@@ -252,9 +252,9 @@ union unaligned_16 { uint16_t l; } __attribute__((packed)) av_alias;
 #endif
 #ifndef AV_WL16
 #   define AV_WL16(p, val) do {                 \
-        uint16_t d = (val);                     \
-        ((uint8_t*)(p))[0] = (d);               \
-        ((uint8_t*)(p))[1] = (d)>>8;            \
+        uint16_t _d = (val);                    \
+        ((uint8_t*)(p))[0] = (_d);              \
+        ((uint8_t*)(p))[1] = (_d)>>8;           \
     } while(0)
 #endif
 
@@ -267,11 +267,11 @@ union unaligned_16 { uint16_t l; } __attribute__((packed)) av_alias;
 #endif
 #ifndef AV_WB32
 #   define AV_WB32(p, val) do {                 \
-        uint32_t d = (val);                     \
-        ((uint8_t*)(p))[3] = (d);               \
-        ((uint8_t*)(p))[2] = (d)>>8;            \
-        ((uint8_t*)(p))[1] = (d)>>16;           \
-        ((uint8_t*)(p))[0] = (d)>>24;           \
+        uint32_t _d = (val);                    \
+        ((uint8_t*)(p))[3] = (_d);              \
+        ((uint8_t*)(p))[2] = (_d)>>8;           \
+        ((uint8_t*)(p))[1] = (_d)>>16;          \
+        ((uint8_t*)(p))[0] = (_d)>>24;          \
     } while(0)
 #endif
 
@@ -284,11 +284,11 @@ union unaligned_16 { uint16_t l; } __attribute__((packed)) av_alias;
 #endif
 #ifndef AV_WL32
 #   define AV_WL32(p, val) do {                 \
-        uint32_t d = (val);                     \
-        ((uint8_t*)(p))[0] = (d);               \
-        ((uint8_t*)(p))[1] = (d)>>8;            \
-        ((uint8_t*)(p))[2] = (d)>>16;           \
-        ((uint8_t*)(p))[3] = (d)>>24;           \
+        uint32_t _d = (val);                    \
+        ((uint8_t*)(p))[0] = (_d);              \
+        ((uint8_t*)(p))[1] = (_d)>>8;           \
+        ((uint8_t*)(p))[2] = (_d)>>16;          \
+        ((uint8_t*)(p))[3] = (_d)>>24;          \
     } while(0)
 #endif
 
@@ -305,15 +305,15 @@ union unaligned_16 { uint16_t l; } __attribute__((packed)) av_alias;
 #endif
 #ifndef AV_WB64
 #   define AV_WB64(p, val) do {                 \
-        uint64_t d = (val);                     \
-        ((uint8_t*)(p))[7] = (d);               \
-        ((uint8_t*)(p))[6] = (d)>>8;            \
-        ((uint8_t*)(p))[5] = (d)>>16;           \
-        ((uint8_t*)(p))[4] = (d)>>24;           \
-        ((uint8_t*)(p))[3] = (d)>>32;           \
-        ((uint8_t*)(p))[2] = (d)>>40;           \
-        ((uint8_t*)(p))[1] = (d)>>48;           \
-        ((uint8_t*)(p))[0] = (d)>>56;           \
+        uint64_t _d = (val);                    \
+        ((uint8_t*)(p))[7] = (_d);              \
+        ((uint8_t*)(p))[6] = (_d)>>8;           \
+        ((uint8_t*)(p))[5] = (_d)>>16;          \
+        ((uint8_t*)(p))[4] = (_d)>>24;          \
+        ((uint8_t*)(p))[3] = (_d)>>32;          \
+        ((uint8_t*)(p))[2] = (_d)>>40;          \
+        ((uint8_t*)(p))[1] = (_d)>>48;          \
+        ((uint8_t*)(p))[0] = (_d)>>56;          \
     } while(0)
 #endif
 
@@ -330,15 +330,15 @@ union unaligned_16 { uint16_t l; } __attribute__((packed)) av_alias;
 #endif
 #ifndef AV_WL64
 #   define AV_WL64(p, val) do {                 \
-        uint64_t d = (val);                     \
-        ((uint8_t*)(p))[0] = (d);               \
-        ((uint8_t*)(p))[1] = (d)>>8;            \
-        ((uint8_t*)(p))[2] = (d)>>16;           \
-        ((uint8_t*)(p))[3] = (d)>>24;           \
-        ((uint8_t*)(p))[4] = (d)>>32;           \
-        ((uint8_t*)(p))[5] = (d)>>40;           \
-        ((uint8_t*)(p))[6] = (d)>>48;           \
-        ((uint8_t*)(p))[7] = (d)>>56;           \
+        uint64_t _d = (val);                    \
+        ((uint8_t*)(p))[0] = (_d);              \
+        ((uint8_t*)(p))[1] = (_d)>>8;           \
+        ((uint8_t*)(p))[2] = (_d)>>16;          \
+        ((uint8_t*)(p))[3] = (_d)>>24;          \
+        ((uint8_t*)(p))[4] = (_d)>>32;          \
+        ((uint8_t*)(p))[5] = (_d)>>40;          \
+        ((uint8_t*)(p))[6] = (_d)>>48;          \
+        ((uint8_t*)(p))[7] = (_d)>>56;          \
     } while(0)
 #endif
 
@@ -444,10 +444,10 @@ union unaligned_16 { uint16_t l; } __attribute__((packed)) av_alias;
 #endif
 #ifndef AV_WB24
 #   define AV_WB24(p, val) do {                 \
-        uint32_t d = (val);                     \
-        ((uint8_t*)(p))[2] = (d);               \
-        ((uint8_t*)(p))[1] = (d)>>8;            \
-        ((uint8_t*)(p))[0] = (d)>>16;           \
+        uint32_t _d = (val);                    \
+        ((uint8_t*)(p))[2] = (_d);              \
+        ((uint8_t*)(p))[1] = (_d)>>8;           \
+        ((uint8_t*)(p))[0] = (_d)>>16;          \
     } while(0)
 #endif
 
@@ -459,10 +459,10 @@ union unaligned_16 { uint16_t l; } __attribute__((packed)) av_alias;
 #endif
 #ifndef AV_WL24
 #   define AV_WL24(p, val) do {                 \
-        uint32_t d = (val);                     \
-        ((uint8_t*)(p))[0] = (d);               \
-        ((uint8_t*)(p))[1] = (d)>>8;            \
-        ((uint8_t*)(p))[2] = (d)>>16;           \
+        uint32_t _d = (val);                    \
+        ((uint8_t*)(p))[0] = (_d);              \
+        ((uint8_t*)(p))[1] = (_d)>>8;           \
+        ((uint8_t*)(p))[2] = (_d)>>16;          \
     } while(0)
 #endif
 
@@ -477,13 +477,13 @@ union unaligned_16 { uint16_t l; } __attribute__((packed)) av_alias;
 #endif
 #ifndef AV_WB48
 #   define AV_WB48(p, darg) do {                \
-        uint64_t d = (darg);                    \
-        ((uint8_t*)(p))[5] = (d);               \
-        ((uint8_t*)(p))[4] = (d)>>8;            \
-        ((uint8_t*)(p))[3] = (d)>>16;           \
-        ((uint8_t*)(p))[2] = (d)>>24;           \
-        ((uint8_t*)(p))[1] = (d)>>32;           \
-        ((uint8_t*)(p))[0] = (d)>>40;           \
+        uint64_t _d = (darg);                   \
+        ((uint8_t*)(p))[5] = (_d);              \
+        ((uint8_t*)(p))[4] = (_d)>>8;           \
+        ((uint8_t*)(p))[3] = (_d)>>16;          \
+        ((uint8_t*)(p))[2] = (_d)>>24;          \
+        ((uint8_t*)(p))[1] = (_d)>>32;          \
+        ((uint8_t*)(p))[0] = (_d)>>40;          \
     } while(0)
 #endif
 
@@ -498,13 +498,13 @@ union unaligned_16 { uint16_t l; } __attribute__((packed)) av_alias;
 #endif
 #ifndef AV_WL48
 #   define AV_WL48(p, darg) do {                \
-        uint64_t d = (darg);                    \
-        ((uint8_t*)(p))[0] = (d);               \
-        ((uint8_t*)(p))[1] = (d)>>8;            \
-        ((uint8_t*)(p))[2] = (d)>>16;           \
-        ((uint8_t*)(p))[3] = (d)>>24;           \
-        ((uint8_t*)(p))[4] = (d)>>32;           \
-        ((uint8_t*)(p))[5] = (d)>>40;           \
+        uint64_t _d = (darg);                   \
+        ((uint8_t*)(p))[0] = (_d);              \
+        ((uint8_t*)(p))[1] = (_d)>>8;           \
+        ((uint8_t*)(p))[2] = (_d)>>16;          \
+        ((uint8_t*)(p))[3] = (_d)>>24;          \
+        ((uint8_t*)(p))[4] = (_d)>>32;          \
+        ((uint8_t*)(p))[5] = (_d)>>40;          \
     } while(0)
 #endif
 
