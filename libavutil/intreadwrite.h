@@ -443,7 +443,8 @@ union unaligned_16 { uint16_t l; } __attribute__((packed)) av_alias;
       ((const uint8_t*)(x))[2])
 #endif
 #ifndef AV_WB24
-#   define AV_WB24(p, d) do {                   \
+#   define AV_WB24(p, val) do {                 \
+        uint32_t d = (val);                     \
         ((uint8_t*)(p))[2] = (d);               \
         ((uint8_t*)(p))[1] = (d)>>8;            \
         ((uint8_t*)(p))[0] = (d)>>16;           \
@@ -457,7 +458,8 @@ union unaligned_16 { uint16_t l; } __attribute__((packed)) av_alias;
       ((const uint8_t*)(x))[0])
 #endif
 #ifndef AV_WL24
-#   define AV_WL24(p, d) do {                   \
+#   define AV_WL24(p, val) do {                 \
+        uint32_t d = (val);                     \
         ((uint8_t*)(p))[0] = (d);               \
         ((uint8_t*)(p))[1] = (d)>>8;            \
         ((uint8_t*)(p))[2] = (d)>>16;           \
