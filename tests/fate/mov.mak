@@ -93,6 +93,12 @@ fate-ffprobe-show-groups-tmcd: CMD = probe -v error -select_streams v:0 -show_st
     -show_entries stream_group=:stream_group_disposition=:stream_group_tags=:stream_group_components=:stream_group_stream_disposition=:stream_group_stream_tags=:stream_group_stream_side_data=:stream=index \
     -of compact $(TARGET_SAMPLES)/mov/fcp_export8-236.mov
 
+# Start the first tmcd edit 275 ticks (2.75 frames) into its sample.
+FATE_MOV_FFPROBE-$(call ALLYES, MOV_DEMUXER FILE_PROTOCOL) += fate-mov-tmcd-edit
+fate-mov-tmcd-edit: CMD = tmp="$$outfile.mov" && cleanfiles="$$cleanfiles $$tmp" && \
+    cp "$(SAMPLES)/mov/fcp_export8-236.mov" "$$tmp" && patch_bytes "$$tmp" 2047 "\001\023" && \
+    probe -v error -nofind_stream_info -select_streams v:0 -show_entries stream_tags=timecode -of compact "$$(target_path "$$tmp")"
+
 # The two-channel sample entry alone says nothing about the decoded layout.
 FATE_MOV_FFPROBE-$(call ALLYES, MOV_DEMUXER FILE_PROTOCOL) += fate-mov-aac-probe-free-channels
 fate-mov-aac-probe-free-channels: CMD = \
